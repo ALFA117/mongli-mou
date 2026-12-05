@@ -2,12 +2,64 @@
    escena activa (imagen + profundidad) con "cover", avance de cámara, paralaje por profundidad
    muy sutil (con tope) y la disolvencia guiada por profundidad hacia la siguiente escena.
    Mantiene solo las texturas que se le piden (actual, anterior y siguiente) y sobrevive a la
-   pérdida del contexto. Sin dependencias. */
+   pérdida del contexto. Sin dependencias.
+   Capas 3D (también dentro del shader, así nunca se desfasan de la imagen): por escena, un título
+   grande en un plano a profundidad dT que se oculta donde la escena está más cerca que dT, y Mongli
+   de plastilina a profundidad dS con sombra de contacto. Ambos se mueven con el mismo paralaje que
+   la imagen y se disuelven con su escena. */
 
 import type { Cam } from "./camara";
 
-export type Want = { key: string; img: string; dep: string };
-export type DrawArgs = { a: string; b: string | null; m: number; camA: Cam; camB: Cam; ptr: [number, number] };
+export type Want = {
+  key: string;
+  img: string;
+  dep: string;
+  /** Rasteriza el título (canvas 2D) o devuelve null si aún no se puede (fuentes sin cargar). */
+  title?: () => TexImageSource | null;
+  /** PNG/WebP con alfa de Mongli para esta escena. */
+  sprite?: string;
+};
+
+/** Estado de las capas de una escena para un cuadro (objetos reutilizados: sin allocations). */
+export type Over = {
+  /** Título: homografía inversa (columna mayor), profundidad, opacidad, posición del brillo, sombra. */
+  tH: Float32Array;
+  tD: number;
+  tA: number;
+  sheen: number;
+  tSh: number;
+  /** Mongli: homografía inversa, profundidad, opacidad, sombra de contacto y su elipse, tinte. */
+  sH: Float32Array;
+  sD: number;
+  sA: number;
+  shS: number;
+  shE: Float32Array;
+  tint: Float32Array;
+};
+export const newOver = (): Over => ({
+  tH: new Float32Array(9),
+  tD: 0.6,
+  tA: 0,
+  sheen: -9,
+  tSh: 0,
+  sH: new Float32Array(9),
+  sD: 0.7,
+  sA: 0,
+  shS: 0,
+  shE: new Float32Array(4),
+  tint: new Float32Array([1, 1, 1]),
+});
+
+export type DrawArgs = {
+  a: string;
+  b: string | null;
+  m: number;
+  camA: Cam;
+  camB: Cam;
+  ptr: [number, number];
+  oA?: Over | null;
+  oB?: Over | null;
+};
 
 type Pix = ImageBitmap | HTMLImageElement;
 type Entry = {
@@ -19,16 +71,32 @@ type Entry = {
   depTex?: WebGLTexture | null;
   w: number;
   h: number;
+  titleFn?: () => TexImageSource | null;
+  titleTex?: WebGLTexture | null;
+  /** alto/ancho del título rasterizado */
+  tAsp: number;
+  spriteUrl?: string;
+  sprState?: "loading" | "decoded" | "ready" | "error";
+  spr?: Pix;
+  sprTex?: WebGLTexture | null;
+  /** Momento en que se subió cada capa: entra con un fundido corto (nunca aparece de golpe). */
+  tAt: number;
+  sAt: number;
 };
+
+const FUNDIDO_CAPA = 350;
 
 const VS = `attribute vec2 p;varying vec2 vUv;
 void main(){vUv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
 
 const FS = (hi: boolean) => `precision ${hi ? "highp" : "mediump"} float;
 varying vec2 vUv;
-uniform sampler2D uImgA,uDepA,uImgB,uDepB;
+uniform sampler2D uImgA,uDepA,uImgB,uDepB,uTitA,uTitB,uSprA,uSprB;
 uniform vec2 uCovA,uCovB,uPanA,uPanB,uPtr,uTexA,uTexB;
-uniform float uZoomA,uZoomB,uDollyA,uDollyB,uMix;
+uniform float uZoomA,uZoomB,uDollyA,uDollyB,uMix,uAsp,uZ0;
+uniform mat3 uTHA,uTHB,uSHA,uSHB;
+uniform vec4 uTLA,uTLB,uSLA,uSLB,uSEA,uSEB;
+uniform vec3 uSTA,uSTB;
 const float MAXOFF=0.02;
 float depthAt(sampler2D d,vec2 c,vec2 t){
   float s=texture2D(d,c,1.5).r*.4;
@@ -38,20 +106,59 @@ float depthAt(sampler2D d,vec2 c,vec2 t){
   s+=texture2D(d,c-vec2(0.,t.y),1.5).r*.15;
   return s;
 }
-vec3 scene(sampler2D img,sampler2D dep,vec2 cov,float zoom,vec2 pan,float dolly,vec2 tx,out float d){
+vec2 lim(vec2 o){float L=length(o);return L>MAXOFF?o*(MAXOFF/L):o;}
+/* Desplazamiento de paralaje para algo a profundidad d (el mismo que usa la imagen). */
+vec2 par(vec2 c,vec2 pan,float dolly,float d){return lim(uPtr*(d-.45)-(c-.5-pan)*dolly*(d-.5));}
+/* Coordenadas del plano "en reposo" (alto de pantalla = 1, centro = 0) de un punto de la imagen. */
+vec2 plano(vec2 q,vec2 cov){return (q-.5)/cov*uZ0*vec2(uAsp,1.);}
+float dentro(vec2 t){vec2 b=step(vec2(0.),t)*step(t,vec2(1.));return b.x*b.y;}
+vec3 scene(sampler2D img,sampler2D dep,sampler2D tit,sampler2D spr,vec2 cov,float zoom,vec2 pan,float dolly,vec2 tx,
+  mat3 TH,vec4 TL,mat3 SH,vec4 SL,vec4 SE,vec3 ST,out float d){
   vec2 c=(vUv-.5)*cov/zoom+.5+pan;
   d=depthAt(dep,c,tx);
-  vec2 off=uPtr*(d-.45)-(c-.5-pan)*dolly*(d-.5);
-  float L=length(off);
-  if(L>MAXOFF)off*=MAXOFF/L;
-  return texture2D(img,clamp(c+off,vec2(.001),vec2(.999))).rgb;
+  vec2 uv=clamp(c+par(c,pan,dolly,d),vec2(.001),vec2(.999));
+  vec3 col=texture2D(img,uv).rgb;
+  if(TL.y>0.||SL.y>0.){
+    // profundidad de lo que se ve en este píxel (nítida: el borde de la oclusión cae en el borde del objeto)
+    float ds=texture2D(dep,uv).r;
+    if(TL.y>0.){
+      vec3 h=TH*vec3(plano(c+par(c,pan,dolly,TL.x),cov),1.);
+      if(h.z>0.){
+        vec2 t=h.xy/h.z;
+        float vis=TL.y*(1.-smoothstep(TL.x-.04,TL.x+.04,ds));
+        // halo oscuro muy suave, un poco por debajo de las letras: las despega del fondo
+        vec2 ts=t-vec2(0.,.035);
+        col*=1.-dentro(ts)*texture2D(tit,ts,3.).a*TL.w*vis;
+        vec4 tc=dentro(t)*texture2D(tit,t);
+        // (sin pow: con base negativa es indefinido en GLSL ES y algunos GPU de Android dan NaN)
+        float q=(t.x+t.y*.3-TL.z)*5.;
+        float br=exp(-q*q)*.4;
+        col=col*(1.-tc.a*vis)+(tc.rgb+tc.a*br*vec3(1.,.84,.4))*vis;
+      }
+    }
+    if(SL.y>0.){
+      vec2 P=plano(c+par(c,pan,dolly,SL.x),cov);
+      float vis=SL.y*(1.-smoothstep(SL.x-.04,SL.x+.04,ds));
+      if(SL.z>0.){
+        float e=length((P-SE.xy)/SE.zw);
+        col*=1.-(1.-smoothstep(.15,1.,e))*SL.z*SL.y*(1.-smoothstep(SL.x,SL.x+.08,ds));
+      }
+      vec3 h=SH*vec3(P,1.);
+      if(h.z>0.){
+        vec2 t=h.xy/h.z;
+        vec4 sc=dentro(t)*texture2D(spr,t);
+        col=col*(1.-sc.a*vis)+sc.rgb*ST*vis;
+      }
+    }
+  }
+  return col;
 }
 void main(){
   float dA;
-  vec3 a=scene(uImgA,uDepA,uCovA,uZoomA,uPanA,uDollyA,uTexA,dA);
+  vec3 a=scene(uImgA,uDepA,uTitA,uSprA,uCovA,uZoomA,uPanA,uDollyA,uTexA,uTHA,uTLA,uSHA,uSLA,uSEA,uSTA,dA);
   if(uMix<=0.){gl_FragColor=vec4(a,1.);return;}
   float dB;
-  vec3 b=scene(uImgB,uDepB,uCovB,uZoomB,uPanB,uDollyB,uTexB,dB);
+  vec3 b=scene(uImgB,uDepB,uTitB,uSprB,uCovB,uZoomB,uPanB,uDollyB,uTexB,uTHB,uTLB,uSHB,uSLB,uSEB,uSTB,dB);
   float d=mix(dA,dB,.3);
   const float soft=.24;
   float th=uMix*(1.+2.*soft)-soft;
@@ -61,8 +168,11 @@ void main(){
 
 /* Decodifica fuera del hilo principal: fetch → blob → createImageBitmap (en Chrome no traba cuadros).
    Respaldo: <img> + decode() donde no exista createImageBitmap con opciones. */
-async function decode(url: string, depth: boolean): Promise<Pix> {
-  const opts: ImageBitmapOptions = depth ? { colorSpaceConversion: "none", premultiplyAlpha: "none" } : { premultiplyAlpha: "none" };
+async function decode(url: string, depth: boolean, alpha = false): Promise<Pix> {
+  // Con alfa (Mongli) se premultiplica al decodificar: el filtrado lineal no deja halos oscuros.
+  const opts: ImageBitmapOptions = depth
+    ? { colorSpaceConversion: "none", premultiplyAlpha: "none" }
+    : { premultiplyAlpha: alpha ? "premultiply" : "none" };
   if (typeof createImageBitmap === "function") {
     try {
       const res = await fetch(url);
@@ -88,6 +198,9 @@ export class Motor {
   private gl2 = false;
   private prog: WebGLProgram | null = null;
   private buf: WebGLBuffer | null = null;
+  /** Textura 1×1 transparente para las capas que no hay (nunca se muestrea una unidad vacía). */
+  private empty: WebGLTexture | null = null;
+  private none = newOver();
   private U: Record<string, WebGLUniformLocation | null> = {};
   private entries = new Map<string, Entry>();
   private wanted: Want[] = [];
@@ -95,10 +208,20 @@ export class Motor {
   private cleanup: (() => void)[] = [];
   /** Veces que se reasignó el tamaño del canvas (para pruebas). */
   reallocs = 0;
+  /** Lo que recibió el shader en el último cuadro (para pruebas): escenas, mezcla y opacidad
+      efectiva [títuloA, MongliA, títuloB, MongliB] (ya con su fundido de carga). */
+  drawnA: string | null = null;
+  drawnB: string | null = null;
+  drawnM = 0;
+  readonly efectivo = new Float32Array(4);
+  /** El último cuadro llevaba alguna capa a medio fundido de carga. */
+  private partial = false;
 
   constructor(
     private cv: HTMLCanvasElement,
     private opts: { preserve?: boolean; onLost?: () => void; onRestored?: () => void } = {},
+    /** Zoom base de la cámara: el plano de las capas se define con la cámara en reposo. */
+    private z0 = 1,
   ) {
     const attrs: WebGLContextAttributes = {
       alpha: false,
@@ -121,7 +244,14 @@ export class Motor {
       e.preventDefault();
       this.lost = true;
       // Las texturas ya no existen: se vuelven a pedir al restaurarse.
-      for (const [k, en] of this.entries) if (en.state === "ready") this.entries.delete(k);
+      for (const [k, en] of this.entries) {
+        if (en.state !== "ready") continue;
+        en.dead = true;
+        close(en.spr);
+        en.spr = undefined;
+        en.tex = en.depTex = en.titleTex = en.sprTex = null;
+        this.entries.delete(k);
+      }
       this.opts.onLost?.();
     };
     const onRestored = () => {
@@ -179,14 +309,16 @@ export class Motor {
     const lp = gl.getAttribLocation(pr, "p");
     gl.enableVertexAttribArray(lp);
     gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0"];
+    for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST"]) names.push(n + x);
     this.U = {};
-    for (const n of ["uImgA", "uDepA", "uImgB", "uDepB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix"]) {
-      this.U[n] = gl.getUniformLocation(pr, n);
-    }
-    gl.uniform1i(this.U.uImgA, 0);
-    gl.uniform1i(this.U.uDepA, 1);
-    gl.uniform1i(this.U.uImgB, 2);
-    gl.uniform1i(this.U.uDepB, 3);
+    for (const n of names) this.U[n] = gl.getUniformLocation(pr, n);
+    ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB"].forEach((n, i) => gl.uniform1i(this.U[n], i));
+    this.empty = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.empty);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     this.prog = pr;
@@ -215,8 +347,21 @@ export class Motor {
     }
     for (const w of list) {
       if (this.entries.has(w.key)) continue;
-      const en: Entry = { state: "loading", w: 1, h: 1 };
+      const en: Entry = { state: "loading", w: 1, h: 1, tAsp: 0.3, titleFn: w.title, spriteUrl: w.sprite, tAt: 0, sAt: 0 };
       this.entries.set(w.key, en);
+      if (w.sprite) {
+        en.sprState = "loading";
+        decode(w.sprite, false, true)
+          .then((p) => {
+            if (en.dead) return close(p);
+            en.spr = p;
+            en.sprState = "decoded";
+          })
+          .catch(() => {
+            // sin Mongli no pasa nada: la escena sigue
+            en.sprState = "error";
+          });
+      }
       Promise.all([decode(w.img, false), decode(w.dep, true)])
         .then(([img, dep]) => {
           if (en.dead) {
@@ -232,7 +377,11 @@ export class Motor {
         })
         .catch(() => {
           en.state = "error";
-          // se reintenta la próxima vez que se pida
+          // se reintenta la próxima vez que se pida: la entrada muere (y con ella su Mongli, si llega
+          // después o ya había llegado), así ningún ImageBitmap queda sin cerrar
+          en.dead = true;
+          close(en.spr);
+          en.spr = undefined;
           if (this.entries.get(w.key) === en) this.entries.delete(w.key);
         });
     }
@@ -241,20 +390,21 @@ export class Motor {
   private free(en: Entry) {
     close(en.img);
     close(en.dep);
-    en.img = en.dep = undefined;
+    close(en.spr);
+    en.img = en.dep = en.spr = undefined;
     if (this.gl && !this.lost) {
-      if (en.tex) this.gl.deleteTexture(en.tex);
-      if (en.depTex) this.gl.deleteTexture(en.depTex);
+      for (const t of [en.tex, en.depTex, en.titleTex, en.sprTex]) if (t) this.gl.deleteTexture(t);
     }
-    en.tex = en.depTex = null;
+    en.tex = en.depTex = en.titleTex = en.sprTex = null;
   }
 
-  private upload(pix: Pix, depth: boolean) {
+  private upload(pix: TexImageSource, depth: boolean, premul = false) {
     const gl = this.gl!;
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // (para ImageBitmap se ignora: ya viene premultiplicado desde createImageBitmap)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, depth ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pix);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -270,7 +420,7 @@ export class Motor {
     return t;
   }
 
-  /** Sube a la GPU como mucho UNA escena decodificada por llamada (para no trabar un cuadro). */
+  /** Sube a la GPU como mucho UNA cosa por llamada (escena, Mongli o título) para no trabar un cuadro. */
   pump(): boolean {
     if (!this.ok) return false;
     for (const en of this.entries.values()) {
@@ -283,15 +433,50 @@ export class Motor {
       en.state = "ready";
       return true;
     }
+    for (const en of this.entries.values()) {
+      if (en.state !== "ready") continue;
+      if (en.sprState === "decoded" && en.spr) {
+        // un <img> de respaldo sí respeta UNPACK_PREMULTIPLY_ALPHA_WEBGL
+        en.sprTex = this.upload(en.spr, false, !("close" in en.spr));
+        close(en.spr);
+        en.spr = undefined;
+        en.sprState = "ready";
+        en.sAt = performance.now();
+        return true;
+      }
+      if (en.titleFn && !en.titleTex) {
+        const src = en.titleFn();
+        if (!src) continue;
+        const w = "width" in src ? Number(src.width) : 1;
+        const h = "height" in src ? Number(src.height) : 1;
+        en.tAsp = h / Math.max(1, w);
+        en.titleTex = this.upload(src, false, true);
+        en.tAt = performance.now();
+        return true;
+      }
+    }
     return false;
+  }
+
+  /** El título de la escena ya está en la GPU (sin crear objetos: se llama en cada cuadro). */
+  titleReady(key: string | null) {
+    return !!key && !!this.entries.get(key)?.titleTex;
+  }
+
+  spriteReady(key: string | null) {
+    return !!key && !!this.entries.get(key)?.sprTex;
   }
 
   ready(key: string | null) {
     return !!key && this.entries.get(key)?.state === "ready";
   }
 
+  /** Falta algo por llegar o por subir (escena o Mongli): el bucle no debe dormirse todavía. */
   pending() {
-    for (const en of this.entries.values()) if (en.state === "loading" || en.state === "decoded") return true;
+    for (const en of this.entries.values()) {
+      if (en.state === "loading" || en.state === "decoded") return true;
+      if (en.sprState === "loading" || en.sprState === "decoded") return true;
+    }
     return false;
   }
 
@@ -300,6 +485,10 @@ export class Motor {
     const gl = this.gl!;
     const A = this.entries.get(d.a);
     if (!A || A.state !== "ready") return false;
+    this.drawnA = d.a;
+    this.drawnB = null;
+    this.drawnM = 0;
+    this.partial = false;
     const B = d.b && d.m > 0 ? this.entries.get(d.b) : undefined;
     const useB = !!B && B.state === "ready";
     const W = this.cv.width;
@@ -320,6 +509,16 @@ export class Motor {
     const Bx = useB ? B! : A;
     bind(2, Bx.tex);
     bind(3, Bx.depTex);
+    const oA = d.oA ?? this.none;
+    const oB = (useB && d.oB) || this.none;
+    bind(4, A.titleTex ?? this.empty);
+    bind(5, (useB && Bx.titleTex) || this.empty);
+    bind(6, A.sprTex ?? this.empty);
+    bind(7, (useB && Bx.sprTex) || this.empty);
+    this.lay(U.uTHA, U.uTLA, U.uSHA, U.uSLA, U.uSEA, U.uSTA, oA, A, true, 0);
+    this.lay(U.uTHB, U.uTLB, U.uSHB, U.uSLB, U.uSEB, U.uSTB, oB, Bx, useB, 2);
+    gl.uniform1f(U.uAsp, W / H);
+    gl.uniform1f(U.uZ0, this.z0);
     gl.uniform2fv(U.uCovA, cov(A));
     gl.uniform2fv(U.uCovB, cov(Bx));
     gl.uniform2fv(U.uTexA, tx(A));
@@ -332,8 +531,62 @@ export class Motor {
     gl.uniform1f(U.uDollyB, d.camB.dolly);
     gl.uniform2fv(U.uPtr, d.ptr);
     gl.uniform1f(U.uMix, useB ? d.m : 0);
+    if (useB) {
+      this.drawnB = d.b;
+      this.drawnM = d.m;
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
+  }
+
+  /** Uniformes de las capas (título y Mongli) de una escena. */
+  private lay(
+    uTH: WebGLUniformLocation | null,
+    uTL: WebGLUniformLocation | null,
+    uSH: WebGLUniformLocation | null,
+    uSL: WebGLUniformLocation | null,
+    uSE: WebGLUniformLocation | null,
+    uST: WebGLUniformLocation | null,
+    o: Over,
+    en: Entry,
+    on: boolean,
+    slot: number,
+  ) {
+    const gl = this.gl!;
+    const now = performance.now();
+    const kt = Math.min(1, (now - en.tAt) / FUNDIDO_CAPA);
+    const ks = Math.min(1, (now - en.sAt) / FUNDIDO_CAPA);
+    const tA = on && en.titleTex ? o.tA * kt : 0;
+    const sA = on && en.sprTex ? o.sA * ks : 0;
+    this.efectivo[slot] = tA;
+    this.efectivo[slot + 1] = sA;
+    if (on && ((en.titleTex && kt < 1) || (en.sprTex && ks < 1))) this.partial = true;
+    gl.uniformMatrix3fv(uTH, false, o.tH);
+    // El halo usa un mipmap borroso (sesgo 3): en WebGL1 no hay mipmaps de texturas NPOT y saldría
+    // como una copia nítida de las letras (letras dobles). Ahí se omite.
+    gl.uniform4f(uTL, o.tD, tA, o.sheen, this.gl2 ? o.tSh : 0);
+    gl.uniformMatrix3fv(uSH, false, o.sH);
+    gl.uniform4f(uSL, o.sD, sA, o.shS * ks, 0);
+    gl.uniform4fv(uSE, o.shE);
+    gl.uniform3fv(uST, o.tint);
+  }
+
+  /** Alguna capa recién subida sigue entrando (hay que seguir dibujando): por tiempo, o porque el
+      último cuadro dibujado todavía la llevaba a medias (así el bucle nunca duerme con una capa
+      a opacidad parcial, aunque los cuadros lleguen espaciados). */
+  settling() {
+    if (this.partial) return true;
+    const now = performance.now();
+    for (const en of this.entries.values()) {
+      if (now - en.tAt < FUNDIDO_CAPA || now - en.sAt < FUNDIDO_CAPA) return true;
+    }
+    return false;
+  }
+
+  /** Alto/ancho del título rasterizado de la escena (0.3 si aún no está). */
+  tAsp(key: string) {
+    const en = this.entries.get(key);
+    return en?.titleTex ? en.tAsp : 0.3;
   }
 
   /** Luminancia (0–255) de 5 puntos del búfer: centro y cuatro cuartos. Solo para pruebas. */
@@ -362,6 +615,8 @@ export class Motor {
       this.free(en);
     }
     this.entries.clear();
+    if (this.gl && !this.lost && this.empty) this.gl.deleteTexture(this.empty);
+    this.empty = null;
     // El canvas (y su contexto) sobrevive al ocultar la ruta con <Activity>: sin esto cada visita
     // dejaba un programa y un búfer huérfanos en la GPU.
     if (this.gl && !this.lost) {

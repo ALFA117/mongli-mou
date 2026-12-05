@@ -8,7 +8,9 @@ import { CineFinal } from "./Final";
 /* Recorrido cinematográfico: un SOLO canvas WebGL fijo detrás del contenido dibuja la escena activa
    (imagen + mapa de profundidad) con avance de cámara guiado por el scroll y disolvencia guiada por
    profundidad entre escenas. Los textos van en el flujo normal (una diapositiva por tarjeta) y
-   aparecen con el mismo valor suavizado del scroll que mueve la cámara. Al final, Mongli en 3D. */
+   aparecen con el mismo valor suavizado del scroll que mueve la cámara. En el mismo shader van los
+   títulos grandes (pasan por detrás de lo cercano) y Mongli de plastilina en la portada, en «Mongli
+   corta camino» y en Desarrolladores. Al final, Mongli en 3D. */
 
 export function Recorrido() {
   const root = useRef<HTMLDivElement>(null);
@@ -22,6 +24,8 @@ export function Recorrido() {
   const slides = useRef<HTMLElement[]>([]);
   const cards = useRef<HTMLElement[]>([]);
   const finale = useRef<HTMLElement>(null);
+  const decoT = useRef<HTMLElement[]>([]);
+  const decoM = useRef<(HTMLImageElement | undefined)[]>([]);
 
   useEffect(() => {
     const r = root.current;
@@ -45,6 +49,8 @@ export function Recorrido() {
       slides: slides.current,
       cards: cards.current,
       finale: fi,
+      decoT: decoT.current,
+      decoM: decoM.current,
     });
   }, []);
 
@@ -83,6 +89,33 @@ export function Recorrido() {
               />
             ),
           )}
+        </div>
+        {/* Respaldo de las capas 3D (sin WebGL o con el contexto perdido): título como texto y Mongli
+            como <img>, estáticos. Con WebGL se ocultan: el shader los dibuja con oclusión. */}
+        <div className="cine-deco">
+          {SCENES.map((s, j) => (
+            <div key={s.id}>
+              <p
+                ref={(n) => {
+                  if (n) decoT.current[j] = n;
+                }}
+                className="cine-deco-title"
+              >
+                {s.rotulo.palabra}
+              </p>
+              {s.mongli && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  ref={(n) => {
+                    if (n) decoM.current[j] = n;
+                  }}
+                  alt=""
+                  decoding="async"
+                  className="cine-deco-mono"
+                />
+              )}
+            </div>
+          ))}
         </div>
         <canvas ref={canvas} className="cine-canvas" />
         <div className="cine-shade" />

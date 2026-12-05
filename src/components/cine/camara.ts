@@ -83,10 +83,17 @@ export const sceneAt = (s: number) => {
   return f.m > 0.5 ? f.b : f.a;
 };
 
-/** Opacidad y desplazamiento de la tarjeta de la diapositiva i. */
-export function cardAt(s: number, i: number, quiet = false) {
+/** Fracción del scroll que la tarjeta "frena": se mueve al 60 % de la página (más tiempo abajo). */
+export const FRENO = 0.4;
+
+/**
+ * Opacidad y desplazamiento (px) de la tarjeta de la diapositiva i; ih = alto de la ventana.
+ * La tarjeta va más lenta que la página y, al salir hacia arriba, se apaga antes de cruzar la zona
+ * del título grande de la escena (entra desde abajo, donde no estorba).
+ */
+export function cardAt(s: number, i: number, quiet = false, ih = 800) {
   if (quiet) return { o: 1, dy: 0 };
   const d = s - i;
-  const o = 1 - smooth(0.2, 0.46, Math.abs(d));
-  return { o, dy: d * 56 };
+  const o = d > 0 ? 1 - smooth(0.16, 0.34, d) : 1 - smooth(0.2, 0.46, -d);
+  return { o, dy: d * ih * FRENO };
 }

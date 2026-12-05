@@ -362,6 +362,32 @@ body {
   transition: opacity 0.6s ease;
 }
 .cine-canvas[data-on] { opacity: 1; }
+/* Respaldo DOM de los títulos grandes y de Mongli: solo en modo CSS (sin WebGL o contexto perdido). */
+.cine-deco { position: absolute; inset: 0; }
+.cine[data-cine-modo="gl"] .cine-deco { display: none; }
+.cine-deco-title {
+  position: absolute;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: semi-condensed;
+  line-height: 1;
+  white-space: nowrap;
+  color: #f4efe2;
+  background: linear-gradient(180deg, #fffaf0, #f4efe2 55%, #ffe08a);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.35));
+  opacity: 0;
+}
+.cine-deco-mono {
+  position: absolute;
+  width: auto;
+  opacity: 0;
+  filter: drop-shadow(0 18px 18px rgba(0, 0, 0, 0.35));
+}
 .cine-shade {
   position: absolute;
   inset: 0;
@@ -419,13 +445,14 @@ body {
   50% { opacity: 1; transform: translate(-50%, 6px); }
 }
 /* Una diapositiva por tarjeta: alto de pantalla, contenido centrado. */
+/* Tarjetas en el tercio de abajo: el centro queda libre para los títulos grandes de la escena. */
 .cine-slide {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   min-height: 100vh;
   min-height: 100svh;
-  padding: 6rem 6vw;
+  padding: 6rem 6vw 10vh;
 }
 .cine-slide-izq { justify-content: flex-start; }
 .cine-slide-der { justify-content: flex-end; }
@@ -437,6 +464,7 @@ body {
 }
 .cine-hero-copy { will-change: opacity, transform; }
 .cine-card {
+  --luz: 50%;
   position: relative;
   max-width: min(30rem, 100%);
   padding: 1.5rem 1.7rem;
@@ -446,6 +474,19 @@ body {
   backdrop-filter: blur(12px) saturate(1.2);
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
   will-change: opacity, transform;
+}
+/* Luz que barre el borde de la tarjeta (la posición --luz la fija el mismo bucle del scroll). */
+.cine-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent calc(var(--luz) - 22%), rgba(255, 226, 140, 0.75) var(--luz), transparent calc(var(--luz) + 22%));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .cine-card-title {
   margin: 0.45rem 0 0.6rem;
@@ -475,6 +516,14 @@ body {
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
   }
+}
+/* Celular girado (apaisado y bajo): tarjetas más compactas y pegadas abajo; la franja de arriba queda
+   libre para el título grande de la escena (forma "b" en escenas.ts, mismo umbral que BAJA_H). */
+@media (orientation: landscape) and (max-height: 560px) {
+  .cine-slide:not(.cine-slide-hero) { padding: 4.75rem 4vw 0.9rem; }
+  .cine-card { max-width: min(27rem, 100%); padding: 0.95rem 1.2rem; }
+  .cine-card-title { margin: 0.3rem 0 0.4rem; font-size: 1.35rem; }
+  .cine-card > p:last-child { font-size: 14px; line-height: 1.45; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cine-word { opacity: 1; transform: none; animation: none; }
