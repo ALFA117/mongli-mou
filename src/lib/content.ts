@@ -234,21 +234,21 @@ export const ROADMAP = [
     title: "SCF Instawards",
     when: "Semanas 4–8",
     status: "later" as const,
-    items: ["Entrar por el capítulo de Embajadores de México", "SOW con entregables numerados", "Evidencia verificable en testnet"],
+    items: ["Interest Form + capítulo Stellar México", "Sprints de 30 días: US$1K–5K, hasta US$15K", "Entregables numerados y verificables en testnet"],
   },
   {
     phase: "Fase 3",
     title: "Mainnet",
     when: "Tras el award",
     status: "later" as const,
-    items: ["Auditoría de contratos", "Anchor SEP-24/31/38 propio", "Precios públicos y página de estado"],
+    items: ["Build Award (hasta US$150K, pagos 10/20/30/40)", "Threat model STRIDE + auditoría (Audit Bank)", "Anchor SEP-24/31/38 propio y página de estado"],
   },
   {
     phase: "Fase 4",
     title: "Crecer",
     when: "Después",
     status: "later" as const,
-    items: ["Build Award del SCF", "SDKs Python y Go", "Servidor MCP para agentes"],
+    items: ["Integration Track con métricas on-chain", "SDKs Python y Go", "Servidor MCP para agentes"],
   },
 ];
 

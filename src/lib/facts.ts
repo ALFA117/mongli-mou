@@ -44,4 +44,20 @@ export const FACTS: Fact[] = [
     source: "https://developers.stellar.org/docs/build/apps/smart-wallets",
     sourceLabel: "developers.stellar.org",
   },
+  {
+    label: "Protocolo «Bell»",
+    detail: "Versión 30 en mainnet desde el 23-nov-2026: direcciones muxed de contrato y firmas poscuánticas ML-DSA.",
+    value: 30,
+    prefix: "v",
+    source: "https://horizon.stellar.org/",
+    sourceLabel: "Horizon mainnet (consulta en vivo)",
+  },
+  {
+    label: "Operaciones por ledger",
+    detail: "Tope de operaciones clásicas por ledger en mainnet (max_tx_set_size), sin contar contratos Soroban.",
+    value: 1000,
+    prefix: "",
+    source: "https://horizon.stellar.org/ledgers",
+    sourceLabel: "Horizon /ledgers",
+  },
 ];

@@ -37,7 +37,7 @@ export function Facts() {
         title="Una red hecha para mover dinero, no para especular."
         lead="Datos públicos de la red y de su documentación. Cada número dice de dónde sale."
       />
-      <StaggerGroup className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StaggerGroup className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {FACTS.map((f) => (
           <StaggerItem key={f.label} className="rounded-3xl border border-line bg-surface/80 p-6 shadow-1 backdrop-blur-md">
             <p className="font-display text-4xl font-bold tracking-tight text-ink">
