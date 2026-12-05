@@ -269,7 +269,7 @@ Copiar y pegar tal cual. Todos los enlaces se abrieron el 4-dic-2026.
 ```
 Equipo, para arrancar Mongli.mou en testnet necesitamos abrir estas cuentas ESTA SEMANA (antes del viernes 11 de diciembre).
 Reglas: usen el correo del equipo (no el personal), activen 2FA y NO pasen llaves por chat: van al gestor de contraseñas.
-Ninguna de estas altas cuesta dinero ni pide empresa constituida.
+Ninguna cuesta dinero para abrirla ni pide empresa constituida (todas tienen plan gratis; CoDi/pey no tiene sandbox y se prueba con cobros reales de $0.01).
 
 STELLAR Y FONDEO (todos):
 1) Discord de Stellar Developers; entren a #mexico y #latam: https://discord.com/invite/stellardev
