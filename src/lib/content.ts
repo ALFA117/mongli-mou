@@ -166,7 +166,7 @@ export const COMPARISON: Row[] = [
   },
   {
     feature: "Rampa de pesos (MXN)",
-    mongli: { v: "si", note: "CoDi + SPEI propios (KioPay) y Etherfuse, con ruteo" },
+    mongli: { v: "si", note: "Cobro CoDi (base KioPay) + Etherfuse por SPEI, con ruteo a otros anchors" },
     accesly: { v: "parcial", note: "Solo vía Etherfuse" },
     pollar: { v: "parcial", note: "MXN/SPEI en su modelo; activo en Live sin confirmar" },
   },
@@ -217,39 +217,53 @@ export const COMPARISON: Row[] = [
 export const ROADMAP = [
   {
     phase: "Fase 0",
-    title: "Demo y plan",
-    when: "Hoy",
-    status: "done" as const,
-    items: ["Investigación del ecosistema", "Plan maestro", "Landing y consola demo"],
+    title: "Demo, plan y capítulo",
+    when: "7–20 dic 2026",
+    status: "now" as const,
+    items: ["Investigación y plan maestro", "Landing y consola demo", "Interest Form del SCF + capítulo Stellar México"],
   },
   {
     phase: "Fase 1",
     title: "Beta en testnet",
-    when: "Semanas 1–6",
+    when: "21 dic – 14 feb",
     status: "next" as const,
-    items: ["API v1 con idempotencia", "Wallets con passkey + gas patrocinado", "Rampa MXN→USDC con CoDi de KioPay", "Webhooks y ledger"],
+    items: ["Ledger con invariantes probadas (pgTAP)", "API v1 + SDK TypeScript", "Wallets con passkey y gas patrocinado", "On-ramp MXN→USDC con Etherfuse sandbox en < 2 min"],
   },
   {
     phase: "Fase 2",
-    title: "SCF Instawards",
-    when: "Semanas 4–8",
+    title: "Instawards",
+    when: "ene – mar 2027",
     status: "later" as const,
-    items: ["Interest Form + capítulo Stellar México", "Sprints de 30 días: US$1K–5K, hasta US$15K", "Entregables numerados y verificables en testnet"],
+    items: ["#1 Ramp API en testnet (US$3–5K)", "#2 Verify, KYC por niveles y conciliación", "Evidencia: 3 apps externas y hashes en testnet"],
   },
   {
     phase: "Fase 3",
-    title: "Mainnet",
-    when: "Tras el award",
+    title: "Build Award",
+    when: "Ronda #47 o #48",
     status: "later" as const,
-    items: ["Build Award (hasta US$150K, pagos 10/20/30/40)", "Threat model STRIDE + auditoría (Audit Bank)", "Anchor SEP-24/31/38 propio y página de estado"],
+    items: ["Integration Track del SCF", "Pagos 10/20/30/40 por entregable", "Threat model STRIDE en el segundo tranche"],
   },
   {
     phase: "Fase 4",
-    title: "Crecer",
-    when: "Después",
+    title: "Mainnet",
+    when: "abr – jul 2027",
     status: "later" as const,
-    items: ["Integration Track con métricas on-chain", "SDKs Python y Go", "Servidor MCP para agentes"],
+    items: ["Opinión legal y Etherfuse en producción", "Auditoría con Audit Bank", "Anchor SEP-24/38 propio, límites bajos al inicio"],
   },
+  {
+    phase: "Fase 5",
+    title: "Crecer",
+    when: "H2 2027",
+    status: "later" as const,
+    items: ["Dispersión masiva y rendimiento en CETES", "Segunda fuente de liquidez (Koywe o Bitso)", "SDKs Python y Go · servidor MCP"],
+  },
+];
+
+export const PRICING = [
+  { name: "Sandbox", price: "$0", unit: "", lines: ["Todo en testnet", "Simuladores de depósitos y fallas", "25 peticiones por segundo"] },
+  { name: "Inicio", price: "$0", unit: "/mes", lines: ["1,000 wallets activas y 5,000 operaciones gratis", "Luego $0.20 por wallet activa", "y $0.10 por operación"], highlight: true },
+  { name: "Rampas", price: "0.50 %", unit: "por operación", lines: ["Más el costo del proveedor, desglosado", "Recibo con red, cambio y nuestra parte", "Sin saldo mínimo"] },
+  { name: "Pro", price: "$1,999", unit: "/mes", lines: ["SLA 99.9 % y 100 rps", "Soporte prioritario", "Logs de 90 días"] },
 ];
 
 export const FAQ = [
@@ -263,11 +277,11 @@ export const FAQ = [
   },
   {
     q: "¿Cómo entran los pesos?",
-    a: "Por SPEI o CoDi. Reutilizamos el cobro CoDi que ya probamos en KioPay y lo combinamos con anchors como Etherfuse. Cada depósito se concilia contra su referencia antes de acreditar.",
+    a: "Por SPEI o CoDi. El cobro CoDi parte de lo que ya probamos en KioPay; el SPEI y la liquidación los hace Etherfuse, la rampa MXN de referencia en Stellar y contraparte regulada. Cada depósito se concilia contra su referencia antes de acreditar.",
   },
   {
     q: "¿Qué pasa si algo falla a media rampa?",
-    a: "La operación queda en un estado claro del ledger, el dinero regresa por el mismo riel y tu servidor recibe un webhook con la causa y quién debe resolverla.",
+    a: "La operación queda en un estado claro del ledger, se reembolsa con el proveedor del riel y tu servidor recibe un webhook con la causa y quién debe resolverla.",
   },
   {
     q: "¿En qué se diferencia de Accesly o Pollar?",

@@ -1,6 +1,6 @@
 # 01 · Accesly: infraestructura de wallets no custodiales sobre Stellar
 
-> Investigación para Moni.mou. Fecha de corte: 4 de diciembre de 2026.
+> Investigación para Mongli.mou. Fecha de corte: 4 de diciembre de 2026.
 > Fuentes: repos públicos de GitHub (código leído directamente), npm, sitio accesly.xyz, Stellar Community Fund y blog de Stellar. Lista de URLs al final.
 
 ---
@@ -271,7 +271,7 @@ Fuentes de ingreso visibles en el código:
 
 ---
 
-## 7. Debilidades y huecos (donde Moni.mou puede ganar)
+## 7. Debilidades y huecos (donde Mongli.mou puede ganar)
 
 1. **Madurez y confianza baja:**
    - No tiene organización formal en GitHub: es una cuenta de usuario con 0 estrellas.
@@ -297,7 +297,7 @@ Fuentes de ingreso visibles en el código:
 
 ---
 
-## 8. Implicaciones para Moni.mou (ideas accionables)
+## 8. Implicaciones para Mongli.mou (ideas accionables)
 
 ### Copiar y mejorar
 1. **Adoptar Smart Accounts de OpenZeppelin Stellar (v0.7.x o la más reciente)** con verificadores y políticas compartidas, igual que Accesly, pero **desplegar desde el día 1 un timelock de governance en mainnet** y publicar los hashes WASM verificables.
@@ -313,16 +313,16 @@ Fuentes de ingreso visibles en el código:
 7. **Rampas multi-proveedor:** **KioPay/CoDi** (nuestro propio cobro en pesos) + **Etherfuse** (CETES/MXNe y SPEI) + anclas SEP-24/SEP-31, con un ruteo que elija el mejor precio. Accesly depende solo de Etherfuse.
 8. **Evitar la G-address puente cuando se pueda**: depositar directo a C-address si la rampa lo soporta (Etherfuse/MXNe, SAC), o abstraerlo totalmente en una sola llamada `deposit()` con estados claros.
 9. **Precios públicos y simples:** tabla por operación (wallet activa al mes, transacción patrocinada, cotización de rampa, verificación de correo/KYC) más un plan gratis generoso en testnet. Accesly no publica precios.
-10. **Infra de confianza visible:** dominio propio para la API (`api.moni.mou`), página de estado, docs completas (Mintlify o Fumadocs), un dashboard que **sí funcione**, un explorador de transacciones por app y SLA medido.
+10. **Infra de confianza visible:** dominio propio para la API (`api.mongli.mou`), página de estado, docs completas (Mintlify o Fumadocs), un dashboard que **sí funcione**, un explorador de transacciones por app y SLA medido.
 11. **Más canales:** React, React Native, Vue y Svelte, web components (`<moni-pay>`), un plugin de WordPress/Shopify, un servidor **MCP** para agentes de IA y bots de WhatsApp y Telegram (su capa 01 existe solo en diagrama).
 12. **x402 más barato:** pre-crear el storage de la política al crear la wallet (patrocinado) para que el primer pago no cueste entre 2.6 y 6 XLM, y precalentar o extender el TTL de las entradas compartidas.
 13. **Verificación de correo/teléfono y KYC como API independiente** (no atada a una wallet). El usuario lo pidió y Accesly no lo ofrece así.
 
 ### Estrategia de financiamiento (aprendida de Accesly)
 14. Accesly **no ganó el Build Award de SCF #40 (pidió US$100K)**, pero se financió con **Instawards encadenados** (sprints de 30 días con SOW y entregables numerados y verificables on-chain).
-    - Moni.mou debería entrar por el **capítulo de Embajadores de México** con un primer Instaward muy concreto, por ejemplo "rampa MXN→USDC con CoDi de KioPay en testnet + API pública + dashboard", con evidencia en Stellar Expert.
+    - Mongli.mou debería entrar por el **capítulo de Embajadores de México** con un primer Instaward muy concreto, por ejemplo "rampa MXN→USDC con CoDi de KioPay en testnet + API pública + dashboard", con evidencia en Stellar Expert.
     - Luego vendrían más Instawards y después el Build Award con tracción medible (descargas, wallets, volumen).
-15. **Diferenciarnos en el pitch**: "Accesly = wallet embebida; Moni.mou = **infraestructura completa de dinero** (cobros, pagos, rampas, verificación, ledger y API de servidor) con wallets incluidas". También conviene **ofrecer un adaptador para Pollar** y para Stellar Wallets Kit en lugar de competir en agregación.
+15. **Diferenciarnos en el pitch**: "Accesly = wallet embebida; Mongli.mou = **infraestructura completa de dinero** (cobros, pagos, rampas, verificación, ledger y API de servidor) con wallets incluidas". También conviene **ofrecer un adaptador para Pollar** y para Stellar Wallets Kit en lugar de competir en agregación.
 
 ---
 

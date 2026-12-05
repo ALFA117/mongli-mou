@@ -7,6 +7,7 @@ import { Architecture } from "@/components/sections/Architecture";
 import { Comparison } from "@/components/sections/Comparison";
 import { Facts } from "@/components/sections/Facts";
 import { Roadmap } from "@/components/sections/Roadmap";
+import { Pricing } from "@/components/sections/Pricing";
 import { Faq } from "@/components/sections/Faq";
 import { Cta, Footer, Marquee } from "@/components/sections/Closing";
 
@@ -23,6 +24,7 @@ export default function Home() {
         <Architecture />
         <Facts />
         <Comparison />
+        <Pricing />
         <Roadmap />
         <Faq />
         <Cta />

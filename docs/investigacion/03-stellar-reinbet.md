@@ -1,6 +1,6 @@
 # 03 — ¿Qué es "Stellar reinbet"?
 
-> Investigación hecha el 4 de diciembre de 2026 para Moni.mou.
+> Investigación hecha el 4 de diciembre de 2026 para Mongli.mou.
 > El nombre llegó por dictado de voz ("Stellar reinbet" / "Reinvent stellar"). Nadie del equipo sabía cómo se escribe, así que aquí se prueban las variantes, se dice cuál es la más probable y con qué evidencia, y se explica cómo nos sirve cada una.
 
 ---
@@ -15,7 +15,7 @@
 | **Rise In** | Plataforma educativa que hace hackatones, bootcamps y "Builder Challenges" de Stellar con el SDF | Medio-bajo ("raiz-in") | Bajo-medio | ~5 % |
 | "Stellar Reinvent", "Stellar Rainbow", "Stellar Rebate", "Stellar Rewards", "Stellar Rainmaker", "Stellar Raise" | **No existe** ningún programa, producto ni herramienta oficial con esos nombres (búsquedas en stellar.org, developers.stellar.org, communityfund y prensa 2025-2026) | — | — | ~0 % |
 
-**Conclusión:** lo más probable es que la persona del equipo dijera **"Rabet"** (la wallet). La segunda opción seria es **Stellar Wave** (el programa de recompensas de Drips). Como las dos sirven para Moni.mou y cuestan poco, **la recomendación es integrar Rabet (vía Stellar Wallets Kit) Y meter nuestros repos públicos a Stellar Wave**. Aun así, **conviene preguntarle a esa persona con una sola frase**: "¿la wallet Rabet o el programa Stellar Wave de Drips?".
+**Conclusión:** lo más probable es que la persona del equipo dijera **"Rabet"** (la wallet). La segunda opción seria es **Stellar Wave** (el programa de recompensas de Drips). Como las dos sirven para Mongli.mou y cuestan poco, **la recomendación es integrar Rabet (vía Stellar Wallets Kit) Y meter nuestros repos públicos a Stellar Wave**. Aun así, **conviene preguntarle a esa persona con una sola frase**: "¿la wallet Rabet o el programa Stellar Wave de Drips?".
 
 Lo que **no se pudo confirmar**: no hay ninguna fuente que diga "Stellar reinbet" literalmente; todo lo de arriba es inferencia fonética + contexto.
 
@@ -66,7 +66,7 @@ Gratis, sin llaves de API, sin contrato. El único "costo" es la fee normal de S
 ### 2.6 Debilidades / huecos
 - Ritmo de mantenimiento bajo (sin release en 2026).
 - Sin `signAuthEntry` → incompleta para Soroban moderno.
-- Es para **usuarios cripto** que ya tienen extensión; el público de Moni.mou (empresas y personas en México que pagan en pesos) normalmente **no** tendrá Rabet. Para ellos necesitamos wallets embebidas (passkeys / smart wallets / custodia propia), no extensiones.
+- Es para **usuarios cripto** que ya tienen extensión; el público de Mongli.mou (empresas y personas en México que pagan en pesos) normalmente **no** tendrá Rabet. Para ellos necesitamos wallets embebidas (passkeys / smart wallets / custodia propia), no extensiones.
 - Licencia GPL-3.0: podemos **usarla** sin problema (es otro programa), pero **no** copiar su código dentro de nuestros SDKs sin volverlos GPL.
 
 ---
@@ -92,7 +92,7 @@ Gratis, sin llaves de API, sin contrato. El único "costo" es la fee normal de S
 ### 3.3 Precios y límites
 Gratis para el mantenedor. Sólo repos **públicos**. Hay límites de cuántas aplicaciones puede tener un contribuidor a la vez. La conversión puntos → dólares no es fija (depende de la bolsa y de cuántos puntos se generen ese mes).
 
-### 3.4 Fortalezas para Moni.mou
+### 3.4 Fortalezas para Mongli.mou
 - **Mano de obra pagada por el SDF** para lo que es bien de público: SDKs (JS/TS, Python, Go, PHP), ejemplos, docs en inglés/español, tests, plugins (WooCommerce, Shopify, Next.js), CLI, adaptadores de wallets.
 - **Señal fuerte para el SCF / Instawards**: tener repos aprobados en Stellar Wave, con contribuidores externos e issues resueltos, demuestra tracción de desarrolladores y compromiso con el ecosistema (los revisores del SCF valoran actividad open source real).
 - Visibilidad ante 700+ devs de Stellar cada mes = futuros integradores de nuestras APIs.
@@ -110,14 +110,14 @@ Gratis para el mantenedor. Sólo repos **públicos**. Hay límites de cuántas a
 - **Stellar:** el 29-mayo-2025 anunció **soporte nativo en Stellar** (con Solana; la nota de prensa sindicada también incluye Tron), orientado a remesas y pagos transfronterizos. Funciona con wallets custodiales y no custodiales.
 - **LatAm:** dice operar en Norteamérica y LAC; tiene programas en Colombia (Qash) y LatAm (NAKA+). **No encontré confirmación de un programa en México.**
 - **Integración:** su documentación (`docs.rain.xyz`) está **cerrada con código de acceso**; hay que ser partner (proceso comercial + KYB). No pude ver endpoints públicos.
-- **Para Moni.mou:** sería la pieza "tarjeta" del menú (gastar el saldo USDC de Stellar en cualquier comercio Visa). No es para la beta; sí para la fase post-award. Alternativas a comparar en su momento: Reap (emisor principal en México y Hong Kong), BlindPay, etc.
+- **Para Mongli.mou:** sería la pieza "tarjeta" del menú (gastar el saldo USDC de Stellar en cualquier comercio Visa). No es para la beta; sí para la fase post-award. Alternativas a comparar en su momento: Reap (emisor principal en México y Hong Kong), BlindPay, etc.
 
 ---
 
 ## 5. Candidato 4: Rise In
 
 - Plataforma educativa que, junto con el SDF, organiza hackatones (p. ej. APAC Stellar Hackathon 2026), "Stellar Build Station" (sprints de 21 días en ciudades de India), residencias y "Builder Challenges" mensuales.
-- Para Moni.mou: canal para **difundir nuestras APIs** (talleres "construye tu app de pagos en pesos con Moni.mou") y posible fuente de usuarios-desarrolladores. Poca relación con "reinbet".
+- Para Mongli.mou: canal para **difundir nuestras APIs** (talleres "construye tu app de pagos en pesos con Mongli.mou") y posible fuente de usuarios-desarrolladores. Poca relación con "reinbet".
 
 ---
 
@@ -130,7 +130,7 @@ Gratis para el mantenedor. Sólo repos **públicos**. Hay límites de cuántas a
 
 ---
 
-## 7. Implicaciones para Moni.mou (accionable)
+## 7. Implicaciones para Mongli.mou (accionable)
 
 1. **Confirmar con una pregunta** a la persona del equipo: "¿Rabet (la wallet) o Stellar Wave (Drips)?". Mientras tanto, hacer las dos cosas de abajo, que son baratas.
 2. **Wallets "trae la tuya" con Stellar Wallets Kit** en nuestro widget/checkout y en el dashboard de desarrolladores: un solo componente soporta Rabet, Varial (ex-Freighter), xBull, Lobstr, Hana, Albedo, Ledger, Trezor, MetaMask y WalletConnect. No escribir integraciones wallet por wallet.
@@ -140,7 +140,7 @@ Gratis para el mantenedor. Sólo repos **públicos**. Hay límites de cuántas a
 6. **Abrir repos públicos y aplicarlos a Stellar Wave desde la beta (testnet):** `moni-sdk-js`, `moni-sdk-python`, `moni-cli`, `moni-examples`, `moni-docs`, plugins (WooCommerce/Shopify/Next.js), adaptadores de webhooks. Preparar 20-40 issues bien escritos con etiqueta `Stellar Wave` (mezcla 100/150/200 puntos). El núcleo (rampas MXN/CoDi de KioPay, KYC, conciliación, antifraude) se queda **privado**.
 7. **Usar las métricas de Stellar Wave en la solicitud del SCF/Instawards:** número de contribuidores externos, issues cerrados, repos aprobados. Es evidencia concreta de "bien público" y adopción de desarrolladores.
 8. **Unirse al Stellar Ambassador Program (nivel Builder)** como ruta adicional hacia Instawards (hasta USD 15 mil para prototipar).
-9. **Tarjetas (Rain) como fase 3, post-award y post-mainnet:** abrir conversación comercial con Rain (y comparar con Reap, que sí documenta México) para que los saldos USDC de Moni.mou puedan gastarse con Visa. No meterlo en la beta.
+9. **Tarjetas (Rain) como fase 3, post-award y post-mainnet:** abrir conversación comercial con Rain (y comparar con Reap, que sí documenta México) para que los saldos USDC de Mongli.mou puedan gastarse con Visa. No meterlo en la beta.
 10. **Revisar licencias:** Rabet es GPL-3.0 → usarla como dependencia externa (extensión del usuario) está bien; no copiar su código. Stellar Wallets Kit tiene licencia propia (revisar antes de distribuir).
 
 ---

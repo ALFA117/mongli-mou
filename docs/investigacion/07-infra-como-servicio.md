@@ -1,7 +1,7 @@
 # 07 · Infraestructura de pagos y wallets como servicio: el estándar a superar
 
-> Investigación para **Moni.mou** · 4 de diciembre de 2026
-> Alcance: proveedores de "wallet / pagos / rampas como servicio" en cripto y fintech (globales y del ecosistema Stellar), su catálogo de funciones, precios, límites y huecos, y qué debe tener Moni.mou para competir y ganar un SCF Instawards.
+> Investigación para **Mongli.mou** · 4 de diciembre de 2026
+> Alcance: proveedores de "wallet / pagos / rampas como servicio" en cripto y fintech (globales y del ecosistema Stellar), su catálogo de funciones, precios, límites y huecos, y qué debe tener Mongli.mou para competir y ganar un SCF Instawards.
 >
 > **Nota de método.** Las páginas de precios cambian seguido y varias no se pudieron leer completas (Coinbase devolvió 403; Magic, MetaMask y Alchemy solo por terceros). Cada cifra trae su origen: **[oficial]** = página del proveedor leída hoy; **[terceros]** = blogs/comparadores (markaicode, costbench, sacra, etc.), que a veces se contradicen. Lo que no se pudo confirmar se marca como tal.
 
@@ -12,7 +12,7 @@
 1. **El mercado se consolidó en 2025-2026.** Los grandes de "wallet como servicio" ya tienen dueño: Stripe compró **Bridge** (feb-2025, ~US$1.1 mil millones) y **Privy** (anunciado 11-jun-2025); Fireblocks compró **Dynamic** (oct-2025, ~US$90 M); Consensys convirtió **Web3Auth** en *MetaMask Embedded Wallets* (el nombre Web3Auth se retira en 2026); Payward (Kraken) compró el negocio de wallets de **Magic** (acuerdo del 27-jul-2026; Magic pasa a llamarse Newton Labs). Lo que queda independiente y fuerte: Turnkey, Crossmint, thirdweb, Circle, Coinbase CDP, Alchemy.
 2. **Casi ninguno trata a Stellar como ciudadano de primera clase.** Privy firma Stellar solo con "raw sign" (Tier 2); Circle Wallets no lista Stellar; Dynamic no lo menciona; Turnkey firma ed25519 pero no tiene página de Stellar. **Crossmint** es la excepción global: wallets inteligentes sobre Soroban con SDK `StellarWallet`. **Bridge** acepta el riel `stellar` (con memo o dirección M "muxed"). **Stripe Onramp** vende XLM y USDC-Stellar, pero solo en EE. UU. y la UE.
 3. **En Stellar, las piezas existen pero están sueltas:** Anchor Platform (SEP-1/6/10/12/24/31/38/45), Stellar Disbursement Platform (pagos masivos con wallets de passkey), OpenZeppelin Relayer/Channels (patrocinio de comisiones; reemplazó a Launchtube, ya descontinuado), Smart Account Kit (sucesor de passkey-kit), Stellar Wallets Kit, MoneyGram Ramps (efectivo), Etherfuse (MXN y CETES), facilitador x402. **Nadie las empaqueta en una sola API con dashboard, KYC, ledger y webhooks firmados** salvo, en parte, **Pollar** (el mejor competidor directo) y **Accesly** (todavía en 0.1.0).
-4. **El hueco más claro para Moni.mou:** rampas **MXN ↔ USDC/XLM sobre Stellar** con SPEI/CoDi, reconciliación automática y validaciones fuertes en base de datos. Bridge ya tiene MXN/SPEI con CLABE virtual, pero detrás de ventas, en dólares-OUSD/Tempo y sin enfoque en Stellar ni en desarrolladores pequeños mexicanos. Etherfuse ofrece rampa MXN en Stellar, pero es un proveedor, no una plataforma para que otros "tengan su propio Moni".
+4. **El hueco más claro para Mongli.mou:** rampas **MXN ↔ USDC/XLM sobre Stellar** con SPEI/CoDi, reconciliación automática y validaciones fuertes en base de datos. Bridge ya tiene MXN/SPEI con CLABE virtual, pero detrás de ventas, en dólares-OUSD/Tempo y sin enfoque en Stellar ni en desarrolladores pequeños mexicanos. Etherfuse ofrece rampa MXN en Stellar, pero es un proveedor, no una plataforma para que otros "tengan su propio Mongli".
 
 ---
 
@@ -85,7 +85,7 @@ Esta lista se armó a partir de lo que repiten Privy, Turnkey, Crossmint, Circle
 - **Wallets [oficial]:** tres modelos: controladas por el desarrollador (pagos, tesorería), controladas por el usuario (PIN, correo, social) y modulares (smart wallets con passkey). Gas Station (sponsor de comisiones con tarjeta) y Paymaster (pagar gas en USDC). **Compliance Engine** para filtrar AML/CTF con reglas, allowlists y alertas. Webhooks para operaciones asíncronas.
 - **Precio [terceros, nov-2026]:** 1,000 wallets activas gratis; luego US$0.050 → US$0.020 por wallet (todo incluido) o US$0.038 → US$0.012 (solo firma); Gas Station = gas + 5%; reembolso de US$0.01 por wallet con 10+ USDC.
 - **Stellar:** Circle Wallets **no lista Stellar**. Pero **CCTP V2 llegó a Stellar en mayo de 2026** (USDC nativo, quema y acuña contra 23 cadenas; transferencia estándar sin comisión de Circle; "Fast Transfer" con comisión en bps; Hooks para ejecución programable). USDC nativo y Circle Mint ya existen en Stellar desde antes.
-- **Implicación:** Moni.mou puede ofrecer "trae USDC de cualquier cadena a Stellar" vía CCTP como función diferenciadora.
+- **Implicación:** Mongli.mou puede ofrecer "trae USDC de cualquier cadena a Stellar" vía CCTP como función diferenciadora.
 
 ### 3.9 Bridge (Stripe)
 - **Qué es:** API de orquestación de stablecoins: clientes + KYC/KYB (links hospedados y "endorsements" por riel), cuentas virtuales (fiat → stablecoin), direcciones de liquidación (cripto → fiat o a otra dirección, permanentes), transferencias, wallets custodiadas, tarjetas y emisión de stablecoins propias (con ella MoneyGram lanzó **MGUSD** en Stellar en junio de 2026).
@@ -124,7 +124,7 @@ Esta lista se armó a partir de lo que repiten Privy, Turnkey, Crossmint, Circle
 - **Qué es:** custodia institucional MPC + red de pagos (Fireblocks Network for Payments, sep-2025; reportan >US$100 mil millones mensuales) + Flow + Dynamic.
 - **Stellar:** sí (USDC y USDP en Stellar); cobra cada memo de Stellar como una dirección.
 - **Precio:** no público; terceros estiman US$10 K–50 K/mes para instituciones medianas.
-- **Lección:** el segmento institucional paga mucho; Moni.mou no debe competir ahí al inicio, pero sí ofrecer "cuentas de empresa con quórum".
+- **Lección:** el segmento institucional paga mucho; Mongli.mou no debe competir ahí al inicio, pero sí ofrecer "cuentas de empresa con quórum".
 
 ---
 
@@ -134,7 +134,7 @@ Esta lista se armó a partir de lo que repiten Privy, Turnkey, Crossmint, Circle
 
 | App | Qué hace | Qué aprender |
 |---|---|---|
-| **Freighter** (SDF) | Extensión de navegador; `@stellar/freighter-api` (firmar, agregar tokens Soroban). Un doc de Stellar ya la nombra "Varial (antes Freighter)"; no se pudo confirmar el cambio de marca en otras fuentes. | Moni.mou debe aceptar wallets externas vía **Stellar Wallets Kit** (`@creit.tech/stellar-wallets-kit`). |
+| **Freighter** (SDF) | Extensión de navegador; `@stellar/freighter-api` (firmar, agregar tokens Soroban). Un doc de Stellar ya la nombra "Varial (antes Freighter)"; no se pudo confirmar el cambio de marca en otras fuentes. | Mongli.mou debe aceptar wallets externas vía **Stellar Wallets Kit** (`@creit.tech/stellar-wallets-kit`). |
 | **LOBSTR** | Wallet no custodial de Stellar y XRPL (v16.1.0, oct-2026), compra de XLM/XRP, swaps, multisig, 2FA, WalletConnect; app aparte "LOBSTR Vault"; desde nov-2025 paga en comercios de Brasil/Colombia con USDC gracias a Abroad. | +1 M de usuarios: la integración con LOBSTR es un canal de distribución. |
 | **Beans** | Wallet no custodial, saldos multimoneda con *path payments* (el usuario no ve trustlines), efectivo con MoneyGram, tarjeta, rendimiento; está en el Stellar Disbursement Platform. | Ocultar trustlines y conversiones es lo que el usuario espera. |
 | **Decaf** | Wallet no custodial; retiro en efectivo vía MoneyGram (hasta 2,500 USDC diarios, con número de referencia), retiros bancarios a MXN, COP, BRL, ARS. | La experiencia "cash out" con referencia y ID es replicable vía MoneyGram Ramps. |
@@ -142,7 +142,7 @@ Esta lista se armó a partir de lo que repiten Privy, Turnkey, Crossmint, Circle
 | **Meru** | Wallet USDC/EURC para freelancers de LatAm; cuenta en EE. UU. (ACH/wire) e IBAN (SEPA); rendimiento vía yUSDC; 13+ países (cifras de la propia empresa). | "Cuentas virtuales en dólares" es una función estrella para LatAm. |
 | **Abroad** | Capa de pago que conecta wallets Stellar con PIX (Brasil) y Bre-B/Nequi (Colombia) por QR; "una API" de conversión USDC → moneda local; AML/KYC; próximo: Vietnam, Argentina, Filipinas. | **México no está cubierto**: es nuestro hueco natural (SPEI/CoDi). |
 
-### 4.2 Piezas de infraestructura de Stellar que Moni.mou debe reutilizar (no reinventar)
+### 4.2 Piezas de infraestructura de Stellar que Mongli.mou debe reutilizar (no reinventar)
 
 | Pieza | Estado y uso |
 |---|---|
@@ -194,7 +194,7 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 | Fireblocks | — | — | — | ✅ custodial MPC | ✅ | ◐ | ◐ red | ? | ✅ | ✅ | ✅ | ✅ quórum | ✅ | ~US$10–50 K/mes (terceros) |
 | Pollar | ✅ | ✅ recup. | ✅ | ✅ 3 modelos | ✅ | ✅ Didit | ◐ órdenes | ? | ✅ firmados | ? | ✅ Test/Live | ◐ reglas Soroban | ✅ | no público |
 | Accesly | ✅ | ✅ | ✅ Google | ✅ Shamir | ✅ | ◐ Etherfuse | ❌ | ◐ vía Etherfuse | ? | ? | ◐ dev | ◐ límites | ◐ | no público |
-| **Moni.mou (meta)** | ✅ | ✅ | ✅ | ✅ smart + custodia opcional | ✅ nativo | ✅ progresivo | ✅ | ✅ **SPEI + CoDi** | ✅ firmados + reintentos + replay | ✅ 24 h + constraint en BD | ✅ simuladores | ✅ | ✅ | gratis generoso + por operación |
+| **Mongli.mou (meta)** | ✅ | ✅ | ✅ | ✅ smart + custodia opcional | ✅ nativo | ✅ progresivo | ✅ | ✅ **SPEI + CoDi** | ✅ firmados + reintentos + replay | ✅ 24 h + constraint en BD | ✅ simuladores | ✅ | ✅ | gratis generoso + por operación |
 
 ---
 
@@ -208,7 +208,7 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 
 ---
 
-## 7. Lo que falta en el mercado (huecos para Moni.mou)
+## 7. Lo que falta en el mercado (huecos para Mongli.mou)
 
 1. **México sobre Stellar.** Bridge (MXN detrás de ventas, enfocado en Tempo/OUSD), Sphere (MXN anunciado, sin Stellar), Abroad (Brasil/Colombia), Etherfuse (proveedor, no plataforma). Nadie ofrece **CLABE virtual + CoDi + USDC/XLM en Stellar + API abierta para desarrolladores pequeños**.
 2. **Un "Stripe de Stellar" que empaquete las piezas oficiales.** Anchor Platform, SDP, Relayer/Channels, Smart Account Kit, Wallets Kit, MoneyGram Ramps, x402 y CCTP están en repos separados; cada equipo reimplementa SEP-10/24, fee-bump, trustlines e indexado.
@@ -219,7 +219,7 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 
 ---
 
-## 8. Funciones IMPRESCINDIBLES para Moni.mou (beta en testnet → requisito para un Instaward)
+## 8. Funciones IMPRESCINDIBLES para Mongli.mou (beta en testnet → requisito para un Instaward)
 
 **Identidad y wallets**
 1. Login con correo + OTP y passkey (WebAuthn); Google como social mínimo; "trae tu propio JWT".
@@ -253,7 +253,7 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 
 ## 9. Funciones DIFERENCIADORAS (lo que nos hace "el mejor")
 
-1. **"Ten tu propio Moni" (multi-tenant / marca blanca):** cada cliente crea su app en el dashboard, elige nombre, colores, dominio, activos y límites, y obtiene su propia wallet, rampas y KYC sin escribir backend. Equivalente a "Ecosystem Wallets" de thirdweb, pero con dinero fiat incluido.
+1. **"Ten tu propio Mongli" (multi-tenant / marca blanca):** cada cliente crea su app en el dashboard, elige nombre, colores, dominio, activos y límites, y obtiene su propia wallet, rampas y KYC sin escribir backend. Equivalente a "Ecosystem Wallets" de thirdweb, pero con dinero fiat incluido.
 2. **CLABE virtual por usuario sobre Stellar** (como Bridge, pero abierta en sandbox): depósito SPEI → acuña/entrega USDC o token MXN a la smart account automáticamente.
 3. **Dirección muxed (M…) por cliente** para depósitos sin memo, copiando la `memoless_address` de Bridge: resuelve el error número uno en Stellar (olvidar el memo).
 4. **API de verificación independiente:** `POST /verify/email` y `/verify/phone` (OTP), `/verify/clabe` (existe y a nombre de quién, como hace Bridge), `/verify/rfc|curp` (formato y dígito verificador), `/verify/stellar-address` (existe, tiene trustline, es contrato o cuenta), usable fuera del login.
@@ -265,21 +265,21 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 10. **Pagos masivos** (nómina, remesas, incentivos) apoyados en el Stellar Disbursement Platform, con distribución Merkle para drops grandes.
 11. **Precios en pesos y transparentes:** plan gratis de 5,000 wallets activas (igualar a Crossmint) y cobro por operación (modelo Coinbase), más bps en rampas; SLA publicado desde la beta.
 12. **Español primero:** docs, errores de API (`code` + `mensaje`), dashboard y soporte en español de México, con inglés como segundo idioma.
-13. **Recuperación sin semilla y sin custodio único:** passkey + correo + servidor de recuperación como firmantes en cadena (modelo Crossmint), para que el usuario siga controlando su dinero aunque Moni.mou desaparezca, argumento fuerte ante el SCF.
+13. **Recuperación sin semilla y sin custodio único:** passkey + correo + servidor de recuperación como firmantes en cadena (modelo Crossmint), para que el usuario siga controlando su dinero aunque Mongli.mou desaparezca, argumento fuerte ante el SCF.
 
 ---
 
-## 10. Implicaciones para Moni.mou (acciones concretas)
+## 10. Implicaciones para Mongli.mou (acciones concretas)
 
 1. **No construir criptografía de llaves propia.** Usar Smart Account Kit + contratos de OpenZeppelin (auditados) para la wallet y, si se necesita custodia de servidor, KMS de AWS/GCP. Esto acorta la beta y suma credibilidad ante el SCF.
 2. **Reutilizar las piezas oficiales de Stellar y decirlo en la propuesta:** Relayer/Channels (comisiones), Anchor Platform (SEP-10/24/38/45), SDP (pagos masivos), Wallets Kit (wallets externas). El SCF valora construir sobre el stack del ecosistema; nuestro valor es empaquetarlo con DX, ledger, validaciones y México.
-3. **Llevar el núcleo de cobros de KioPay a Moni.mou** como módulo `payments-core`: ingesta idempotente de webhooks, pagos tardíos, dobles pagos a devolución, montos en centavos. Ya está probado (60/60 pruebas en KioPay); hay que generalizarlo de "pey/CoDi" a "cualquier proveedor" (pey, Etherfuse, MoneyGram).
+3. **Llevar el núcleo de cobros de KioPay a Mongli.mou** como módulo `payments-core`: ingesta idempotente de webhooks, pagos tardíos, dobles pagos a devolución, montos en centavos. Ya está probado (60/60 pruebas en KioPay); hay que generalizarlo de "pey/CoDi" a "cualquier proveedor" (pey, Etherfuse, MoneyGram).
 4. **Diseñar la base de datos primero** (Postgres/Supabase): tablas `tenants`, `api_keys` (hash, nunca texto plano), `users`, `wallets`, `ledger_accounts`, `ledger_entries` (CHECK de suma cero por transacción), `operations` (máquina de estados con CHECK de transiciones), `idempotency_keys` (UNIQUE por tenant+llave, hash del cuerpo, expira 24 h), `webhook_endpoints`, `webhook_deliveries`, `kyc_profiles`, `audit_log` (solo inserción). Row Level Security por tenant.
 5. **Beta en testnet con tres flujos de demostración** para el Instaward: (a) login con correo/passkey → smart account con comisiones patrocinadas; (b) depósito CoDi simulado → USDC en Stellar testnet con ledger cuadrado; (c) retiro USDC → MXN (simulado) con webhook firmado y conciliación. Mostrar el dashboard y los webhooks en vivo.
 6. **Plan de mainnet después del award:** contratos con Etherfuse (MXN/CETES) y MoneyGram (efectivo), revisión legal (en México, operar fondos de terceros puede requerir figura regulada, p. ej. IFPE o alianza con una entidad regulada; validar con abogado antes de producción), auditoría de contratos y prueba de carga del relayer.
 7. **Medir lo que miden los grandes:** wallets activas, operaciones, volumen de rampas, tasa de éxito de webhooks, tiempo de conciliación. Publicarlo en el dashboard y en la propuesta del SCF.
 8. **Mensaje de posicionamiento:** "Privy + Bridge para Stellar, hecho en México": login, wallet, pesos, USDC, KYC, ledger y webhooks en una sola API, con garantías de que el dinero cuadra.
-9. **Vigilar a Pollar** (el competidor más completo en Stellar): diferenciarse por México (SPEI/CoDi/CETES), ledger y conciliación, validaciones en base de datos y marca blanca; considerar compatibilidad (un adaptador Moni.mou para Pollar o Wallets Kit) en vez de competir en todo.
+9. **Vigilar a Pollar** (el competidor más completo en Stellar): diferenciarse por México (SPEI/CoDi/CETES), ledger y conciliación, validaciones en base de datos y marca blanca; considerar compatibilidad (un adaptador Mongli.mou para Pollar o Wallets Kit) en vez de competir en todo.
 
 ---
 

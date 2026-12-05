@@ -16,7 +16,7 @@ const EVENTS = [
   { icon: Mail, tone: "info", name: "email.verified", detail: "ana@tuapp.mx", time: "0.4 s" },
   { icon: Wallet, tone: "accent", name: "wallet.created", detail: "passkey · C…QX4F", time: "1.1 s" },
   { icon: Building2, tone: "gold", name: "ramp.mxn_received", detail: "$500.00 MXN · SPEI", time: "—" },
-  { icon: Zap, tone: "accent", name: "payment.settled", detail: "27.31 USDC", time: "≈5 s" },
+  { icon: Zap, tone: "accent", name: "payment.settled", detail: "27.13 USDC", time: "≈5 s" },
   { icon: BadgeCheck, tone: "info", name: "kyc.approved", detail: "nivel 1 · SEP-12", time: "—" },
 ] as const;
 

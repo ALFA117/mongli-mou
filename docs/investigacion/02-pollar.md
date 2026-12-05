@@ -1,6 +1,6 @@
 # 02 · Pollar ("Polar con 2 L") y referencias de infraestructura en Avalanche
 
-> Investigación para Moni.mou · 4 de diciembre de 2026
+> Investigación para Mongli.mou · 4 de diciembre de 2026
 > Fuentes: docs oficiales de Pollar (docs.pollar.xyz, incluido su `llms-full.txt`), repos de GitHub `pollar-xyz`, el registro de npm, la página del Stellar Community Fund, Trustless Work, y docs y blogs oficiales de Avalanche, AvaCloud, Rain y Kite. Lista de URLs al final.
 
 ---
@@ -163,7 +163,7 @@ Inferencia (no confirmada por el SCF): el SCF rechazó la propuesta de "otro SDK
 7. **Modelo de créditos simple** y pagable en stablecoins.
 8. **Interoperable:** adaptadores para Privy, Accesly, Stellar Wallets Kit y Trustless Work.
 
-## 7. Debilidades y huecos (oportunidades para Moni.mou)
+## 7. Debilidades y huecos (oportunidades para Mongli.mou)
 
 1. **México está débil o sin confirmar:** el modelo soporta MXN y SPEI (probablemente vía Etherfuse), pero su pitch no incluye México. **No hay CoDi, DiMo ni efectivo en tiendas (OXXO) confirmados.** Ese es justo el terreno de KioPay.
 2. **Pollar no es un anchor:** consume anchors (Abroad, Anclap, Etherfuse) en vez de serlo. **No expone SEP-6, SEP-12, SEP-31 ni SEP-38** como servidor, así que wallets de terceros como Lobstr, Vibrant o Beans no pueden usarlo como anchor.
@@ -188,39 +188,39 @@ No encontré proyectos llamados Pollar ni Accesly en Avalanche. Estas son las re
 - **Webhooks:** actividad de direcciones, transferencias ERC-20/721 y eventos de validadores, con firma por secreto compartido y **reintentos por mensaje durante unas 44.8 h** (1 min, 5 min, 10 min, 30 min, 2 h, 6 h, 12 h, 24 h). En el plan Free el webhook se desactiva tras 5 mensajes en la cola de reintentos.
 - **Dato reciente:** la autenticación por API key está **deprecada**: las llaves dejan de funcionar el **15-ene-2027** y ya no se pueden crear nuevas. Todo migra a cuentas del Builder Console.
 - **Precios** (contradictorios entre fuentes): Starter desde unos $999 al mes con prueba de 5 días. Un PR de oct-2026 cita Testnet Pro en $1 299 y Mainnet Starter en $1 999 al mes, con Data API y Webhooks solo en Pro.
-- **Lección para Moni.mou:** usar CU con pesos por endpoint es una forma justa de cobrar y limitar uso. La política de reintentos documentada en tabla es buen modelo, y la desactivación automática protege la plataforma.
+- **Lección para Mongli.mou:** usar CU con pesos por endpoint es una forma justa de cobrar y limitar uso. La política de reintentos documentada en tabla es buen modelo, y la desactivación automática protege la plataforma.
 
 ### 8.2 Avalanche Builder Hub / Builder Console: herramientas self-service
 - **Qué ofrece:** una consola web gratuita para crear L1s, faucet de testnet, configurar ICM e ICTT (bridges de tokens entre L1s), dashboards de validadores, multisig Safe pre-desplegado en el génesis, un directorio de integraciones (por ejemplo Rain, Tesseract, Zeeve, Ash), y la Academy con cursos.
-- **Lección para Moni.mou:** el onboarding se hace "en la consola, sin código". Conviene tener un faucet propio (MXN de prueba y USDC de testnet), un directorio de integraciones y una academia en español.
+- **Lección para Mongli.mou:** el onboarding se hace "en la consola, sin código". Conviene tener un faucet propio (MXN de prueba y USDC de testnet), un directorio de integraciones y una academia en español.
 
 ### 8.3 Rain: tarjetas y stablecoins como servicio (Payments Collective)
 - **Qué ofrece:** emisión de tarjetas Visa (Rain es miembro principal y no necesita banco patrocinador), cuentas, entrada y salida de dinero, KYC/AML integrado, Apple Pay y Google Pay, y tarjetas programáticas para agentes de IA. Todo **modular**: tarjetas, cuentas, money-in y money-out.
 - **En Avalanche:** es el socio tecnológico exclusivo de la Avalanche Card (gasto no custodial desde wallets propias) y emite la tarjeta de **FRNT**, la stablecoin del estado de Wyoming. Es miembro del **Avalanche Payments Collective**, formado en el Q2-2026 por 28 organizaciones que alcanzan 150+ países y 96 monedas (según Nansen).
-- **Lección para Moni.mou:** vender módulos sueltos que se combinan entre sí ("money-in, store, spend, money-out") es más claro que un solo producto monolítico.
+- **Lección para Mongli.mou:** vender módulos sueltos que se combinan entre sí ("money-in, store, spend, money-out") es más claro que un solo producto monolítico.
 
 ### 8.4 Kite: L1 de pagos para agentes de IA
 - **Qué ofrece:** una L1 soberana de Avalanche con mainnet desde el **28-abr-2026**. Su pieza central es **Kite Passport**: identidad del agente más una wallet programable con permisos, delegación y límites de gasto aplicados de forma criptográfica. Liquida en stablecoins y es compatible con x402 según su documentación técnica.
 - **Tracción:** 1.9 mil millones de interacciones en testnet, $33M levantados (PayPal Ventures, General Catalyst, Coinbase Ventures, Avalanche Foundation), piloto con PayPal e integración con Shopify en curso.
-- **Lección para Moni.mou:** las "wallets de agente con políticas de gasto" combinadas con x402 en Stellar son un producto diferenciador que Pollar solo cubre parcialmente.
+- **Lección para Mongli.mou:** las "wallets de agente con políticas de gasto" combinadas con x402 en Stellar son un producto diferenciador que Pollar solo cubre parcialmente.
 
 ### 8.5 Tesseract: enrutamiento de liquidez entre L1s (Retro9000)
 - **Qué hace:** trading on-chain no custodial que conecta liquidez entre la C-Chain y las L1s mediante ICM e ICTT. Sus acciones son Hop, HopAndCall, SwapAndHop y SwapAndTransfer, y está auditado por OpenZeppelin. Es grantee del Retro9000 (cohorte 3, dic-2025).
-- **Lección para Moni.mou:** el patrón "swap + hop" es el mismo que el de las legs SWAP y BRIDGE de Pollar.
+- **Lección para Mongli.mou:** el patrón "swap + hop" es el mismo que el de las legs SWAP y BRIDGE de Pollar.
 
 ### 8.6 Programas de financiamiento de Avalanche (contexto)
 - **Retro9000:** bolsa de $40M en premios **retroactivos** por uso real en mainnet. Ya van 4 cohortes: más de $1M en la primera; más de $140K en la tercera (Tesseract, Blaze Stream, Hashfire, Transparency Protocol); más de $160K en la cuarta (feb-2026: ChainArq, Orange, Paradise Tycoon, The Grotto, FanHub, TURF Network). La nueva ronda de C-Chain **otorga puntos según el AVAX quemado**, y el pago exige KYB y KYC.
 - **infraBUIDL(AI):** hasta $15M para infraestructura e IA (Bitte, Vexom, AeraTech, Panorama Block, entre otros).
 - **Codebase:** incubadora con estipendio de $50K por empresa y bolsa de $500K. Ya pasó la temporada 4 (ganadores de la temporada 2: Chiss Protocol, AutoPen, Disgo).
-- **Lección para Moni.mou:** tanto Avalanche como el SCF premian el **uso real medible**. Hay que instrumentar métricas públicas desde el día 1 (wallets activadas, volumen en MXN, órdenes de rampa, latencia).
+- **Lección para Mongli.mou:** tanto Avalanche como el SCF premian el **uso real medible**. Hay que instrumentar métricas públicas desde el día 1 (wallets activadas, volumen en MXN, órdenes de rampa, latencia).
 
 ---
 
-## 9. Implicaciones para Moni.mou (ideas accionables)
+## 9. Implicaciones para Mongli.mou (ideas accionables)
 
 ### 9.1 Posicionamiento
-1. **No competir de frente con Pollar en wallets embebidas.** Es un terreno con mucha competencia (Pollar, Accesly, Privy, Crossmint) y el SCF #42 rechazó justo esa propuesta. Moni.mou debe ser **la infraestructura de dinero mexicana sobre Stellar**: anchor de MXN, cobros con CoDi y SPEI (sobre KioPay), APIs de verificación y webhooks. Las wallets se pueden **integrar** en lugar de construirse: soportar Stellar Wallets Kit, passkeys y, opcionalmente, un adaptador para Pollar o Accesly.
-2. **Ser un anchor SEP completo** (SEP-1, 10, 12, 24, 6, 31 y 38) para MXN ↔ USDC/XLM. Pollar no lo es, y así **cualquier wallet de Stellar** (incluido Pollar, que ya suma proveedores como Etherfuse, Abroad y Anclap) podría usar a Moni.mou como **proveedor de rutas MXN**. Eso convierte a Pollar en un **canal de distribución** y no en un rival: hay que proponerles integrar a Moni.mou como provider de MX.
+1. **No competir de frente con Pollar en wallets embebidas.** Es un terreno con mucha competencia (Pollar, Accesly, Privy, Crossmint) y el SCF #42 rechazó justo esa propuesta. Mongli.mou debe ser **la infraestructura de dinero mexicana sobre Stellar**: anchor de MXN, cobros con CoDi y SPEI (sobre KioPay), APIs de verificación y webhooks. Las wallets se pueden **integrar** en lugar de construirse: soportar Stellar Wallets Kit, passkeys y, opcionalmente, un adaptador para Pollar o Accesly.
+2. **Ser un anchor SEP completo** (SEP-1, 10, 12, 24, 6, 31 y 38) para MXN ↔ USDC/XLM. Pollar no lo es, y así **cualquier wallet de Stellar** (incluido Pollar, que ya suma proveedores como Etherfuse, Abroad y Anclap) podría usar a Mongli.mou como **proveedor de rutas MXN**. Eso convierte a Pollar en un **canal de distribución** y no en un rival: hay que proponerles integrar a Mongli.mou como provider de MX.
 3. **Cerrar los huecos de Pollar:** cobros para comercios (QR CoDi, links de pago, conciliación y webhooks), **webhooks de eventos on-chain** (los de Pollar siguen "upcoming"), **verificación como servicio** (email OTP, teléfono, CLABE, RFC y CURP, listas de riesgo) y **precios públicos**.
 
 ### 9.2 Patrones que conviene copiar (están probados)
@@ -236,7 +236,7 @@ No encontré proyectos llamados Pollar ni Accesly en Avalanche. Estas son las re
 - **x402 en Stellar:** ofrecer un facilitador x402 propio y "wallets de agente" con límites de gasto, inspiradas en Kite Passport.
 
 ### 9.3 Validaciones en base de datos (lo que el usuario pidió explícitamente)
-Pollar valida casi todo en la capa de servidor. Moni.mou puede diferenciarse llevando las reglas **hasta Postgres**:
+Pollar valida casi todo en la capa de servidor. Mongli.mou puede diferenciarse llevando las reglas **hasta Postgres**:
 - **Ledger de doble entrada** con `CHECK (debit = credit)` por asiento y saldos que nunca bajan de cero (`CHECK (balance >= 0)`).
 - **Montos** en `numeric(20,7)` con escala de 7 decimales para Stellar.
 - **Llaves de idempotencia únicas** (`UNIQUE (app_id, idempotency_key)`).
@@ -246,7 +246,7 @@ Pollar valida casi todo en la capa de servidor. Moni.mou puede diferenciarse lle
 - **RLS por app y por entorno**, de modo que una llave de test jamás lea datos de live.
 
 ### 9.4 Para el SCF e Instawards
-- Evidencia: Pollar ganó con un **orquestador de rampas y KYC para LATAM** ($89.5K) y no con un SDK de wallets. La propuesta de Moni.mou debería centrarse en **"rampas MXN y cobros CoDi y SPEI con validación de nivel bancario, como API y anchor SEP"**, con entregables medibles en testnet.
+- Evidencia: Pollar ganó con un **orquestador de rampas y KYC para LATAM** ($89.5K) y no con un SDK de wallets. La propuesta de Mongli.mou debería centrarse en **"rampas MXN y cobros CoDi y SPEI con validación de nivel bancario, como API y anchor SEP"**, con entregables medibles en testnet.
 - Llevar desde la beta una **página pública de métricas**: es la lección de Retro9000 y del SCF.
 - Mencionar la interoperabilidad: un anchor SEP consumible por Pollar, Accesly, Beans y Lobstr, y el uso de Etherfuse o un anchor propio para MXN (ver los demás docs de investigación).
 

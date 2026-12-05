@@ -81,7 +81,7 @@ const wallet = await mongli.wallets.create({
 const ramp = await mongli.ramps.create({ quote: quote.id });
 // ramp.instructions → CLABE de depósito y referencia única`,
     steps: [
-      { label: "Cotizar (SEP-38) con vigencia de 60 s", ms: 600 },
+      { label: "Cotizar (SEP-38) con vigencia de 2 min", ms: 600 },
       { label: "Validar KYC nivel 1 y límites del día", ms: 500 },
       { label: "Generar CLABE + referencia única", ms: 700 },
       { label: "Esperar depósito SPEI / CoDi", ms: 1200 },
@@ -92,7 +92,7 @@ const ramp = await mongli.ramps.create({ quote: quote.id });
   "object": "ramp",
   "direction": "on",
   "source": { "asset": "MXN", "amount": "500.00" },
-  "destination": { "asset": "USDC", "amount": "27.31" },
+  "destination": { "asset": "USDC", "amount": "27.13" },
   "rate_note": "tipo de cambio de ejemplo",
   "status": "completed"
 }`,

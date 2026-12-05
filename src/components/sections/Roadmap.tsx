@@ -9,6 +9,7 @@ import { Reveal } from "@/components/ui/Reveal";
 
 const STATUS = {
   done: { Icon: CheckCircle2, cls: "text-accent border-accent bg-accent-soft", label: "Hecho" },
+  now: { Icon: CircleDot, cls: "text-accent border-accent bg-accent-soft", label: "En curso" },
   next: { Icon: CircleDot, cls: "text-info border-info bg-info-soft", label: "Sigue" },
   later: { Icon: Circle, cls: "text-subtle border-line-strong bg-surface-2", label: "Después" },
 };

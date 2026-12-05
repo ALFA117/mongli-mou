@@ -1,6 +1,6 @@
 # 04 — Stellar Community Fund (SCF), Instawards y otros fondos del SDF
 
-> Investigación hecha el 4 de diciembre de 2026 para Moni.mou.
+> Investigación hecha el 4 de diciembre de 2026 para Mongli.mou.
 > Fuente principal: el **SCF Handbook** (stellar.gitbook.io/scf-handbook, que se declara "fuente de verdad" del programa), leído completo en su versión Markdown, más los recaps oficiales de las rondas #41 a #45, el Impact Report 2025 y los recaps del Ambassador Program de septiembre a noviembre de 2026.
 > Los montos del SCF están en USD, pero **siempre se pagan en XLM** al precio de CF Benchmarks (`XLMUSD_RR`) del día del pago.
 
@@ -16,7 +16,7 @@
 6. Desde agosto de 2026, **el tranche 2 exige un threat model (STRIDE) y un plan de monitoreo onchain**. Desde julio de 2026, si pasan **90 días sin entregar un tranche y no avisaste**, pierdes el resto del award.
 7. Las **referencias pesan mucho**: en SCF #45, 25 de 40 premiados (63 %) llegaron referidos, y 7 de 8 en el Open Track.
 8. Las rondas recientes repartieron $2.5M a $4.6M cada una. **#45**: 40 proyectos y $4.04M. **#46** cerró el 9 de noviembre de 2026 y está en Panel Review. **#47 todavía no tiene fecha publicada.**
-9. **Alerta competitiva:** **Pollar** ganó **$89,500 en SCF #45 (Open Track)** con un pitch casi igual al nuestro: un SDK de wallets embebidas con login por Google o correo, cobro en USDC y **una API unificada de on/off-ramp sobre 7 anchors en 6 países de LatAm**, con webhooks, conciliación y niveles de KYC. Moni.mou tiene que diferenciarse con claridad o integrarse con Pollar.
+9. **Alerta competitiva:** **Pollar** ganó **$89,500 en SCF #45 (Open Track)** con un pitch casi igual al nuestro: un SDK de wallets embebidas con login por Google o correo, cobro en USDC y **una API unificada de on/off-ramp sobre 7 anchors en 6 países de LatAm**, con webhooks, conciliación y niveles de KYC. Mongli.mou tiene que diferenciarse con claridad o integrarse con Pollar.
 10. Las rampas de **MXN** ya tienen piezas oficiales en la **Integration List**: **Etherfuse** (CETES tokenizados), **Koywe** (opera en México), **alfredpay**, **Bridge**, **MoneyGram**, **Anchor Platform** y **SDP**. Integrarlas es justo lo que premia el Integration Track.
 11. Programas que vienen después del Build: Audit Bank (auditorías casi gratis), Growth Hack ($20K más hasta $200K por desempeño), Liquidity Award (hasta $100K), Public Goods (hasta $50K por trimestre) y, fuera del SCF, Matching Fund (hasta $500K) y Marketing Grants (hasta $500K).
 12. **Riesgos:** el SDF puede imponer **condiciones por jurisdicción**, por ejemplo financiar solo hasta testnet. **El juego está prohibido.** La documentación generada con IA y la falta de experiencia verificable en Soroban/Rust son motivos frecuentes de voto "No". En el Open Track es **obligatorio declarar el uso de IA**.
@@ -108,7 +108,7 @@ Son becas **pequeñas y rápidas** para builders en etapa temprana que **partici
 1. Analítica web y de API multi-tenant para proyectos del ecosistema (Umami o GoatCounter, OpenTelemetry, 12 meses de hosting).
 2. Herramienta de auditoría de cobertura XDR/CAP y guía para endurecer indexers.
 
-Ninguno encaja con Moni.mou.
+Ninguno encaja con Mongli.mou.
 
 ### 3.3 La **Integration List** (lo que más nos sirve)
 Para entrar al Integration Track hay que integrar al menos un building block de esta lista. Se revisa cada trimestre. Las más relevantes para rampas MXN e infraestructura:
@@ -205,7 +205,7 @@ El sitio dice que las rondas son "cada 6 semanas", pero en la práctica el inter
 
 **Lectura:** el **Integration Track se lleva la mayor parte del dinero** y su tasa de aceptación va del 27 % al 63 %.
 
-### 4.2 Ejemplos concretos con monto (los más parecidos a Moni.mou)
+### 4.2 Ejemplos concretos con monto (los más parecidos a Mongli.mou)
 
 | Proyecto | Ronda / track | Monto | Qué hace |
 |---|---|---|---|
@@ -294,14 +294,14 @@ El sitio dice que las rondas son "cada 6 semanas", pero en la práctica el inter
 
 ---
 
-## 8. Implicaciones para Moni.mou (acciones concretas)
+## 8. Implicaciones para Mongli.mou (acciones concretas)
 
 ### 8.1 Ruta recomendada de financiamiento
 1. **Esta semana:**
    - Unirse al **capítulo Stellar México**: formulario de la página del capítulo, Discord `#mexico` y `#latam`, Telegram StarMaker.
    - Presentarse con **Fernanda Tello** (Chapter Lead) y empezar a ir a las llamadas semanales.
    - Mandar el **Interest Form del SCF** marcando el **Integration Track** y pidiendo un **código de referido** al Chapter Lead o a algún alumni del SCF.
-2. **Sprint Instaward 1 (30 días, $3–5K): "Moni.mou Ramp API en testnet".**
+2. **Sprint Instaward 1 (30 días, $3–5K): "Mongli.mou Ramp API en testnet".**
    - Endpoint `POST /v1/onramp` MXN→USDC en testnet, usando la experiencia de cobro CoDi de KioPay (Pey) como origen de fondos simulado.
    - Webhook firmado.
    - SDK de TypeScript mínimo.
@@ -327,7 +327,7 @@ El sitio dice que las rondas son "cada 6 semanas", pero en la práctica el inter
 - **México primero y con rieles nativos:** CoDi/SPEI vía Pey, que KioPay ya opera, en lugar de solo agregar anchors de terceros. Esto da **cobro QR y push en pesos, liquidado a USDC en Stellar**.
 - **Validaciones en base de datos como producto:** idempotencia, retos firmados, conciliación neta, antifraude y límites por nivel. Es algo que KioPay ya tiene y que se puede presentar como "compliance-by-design".
 - **Pagos agénticos (x402)** para APIs que cobran por petición. Es una tendencia premiada y hay comunidad en México (Código 402).
-- **Una alternativa es proponer *integrar* Pollar** como building block cuando entre a la Integration List, y posicionar a Moni.mou como la capa MXN y comercial.
+- **Una alternativa es proponer *integrar* Pollar** como building block cuando entre a la Integration List, y posicionar a Mongli.mou como la capa MXN y comercial.
 
 ### 8.4 Checklist para la solicitud (lo que revisan los evaluadores)
 - [ ] Una frase de valor en la primera línea. Nada de "transformar el futuro de...".

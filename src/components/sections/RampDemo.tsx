@@ -11,14 +11,14 @@ import { useToast } from "@/components/ui/Toast";
 /* Tipos de cambio FIJOS de ejemplo para la demo. No son cotizaciones reales. */
 const RATE_MXN_PER_USDC = 18.3;
 const RATE_USDC_PER_XLM = 0.26;
-const FEE_PCT = 0.008; // 0.8 % de ejemplo
+const FEE_PCT = 0.007; // 0.5 % Mongli + 0.2 % cambio (Etherfuse), ejemplo
 const MIN = 50;
 const MAX_L1 = 20000;
 
 const NODES = [
   { icon: Building2, title: "Tu banco", sub: "SPEI o CoDi" },
   { icon: ShieldCheck, title: "Mongli", sub: "KYC, límites, ledger" },
-  { icon: Sparkles, title: "Anchor", sub: "SEP-24 / SEP-38" },
+  { icon: Sparkles, title: "Anchor", sub: "Etherfuse · liquidación regulada" },
   { icon: Wallet, title: "Wallet", sub: "Stellar testnet" },
 ];
 
@@ -80,7 +80,7 @@ export function RampDemo() {
             De <span className="text-gold">SPEI</span> a <span className="text-accent">USDC</span> en una sola llamada.
           </>
         }
-        lead="Reutilizamos los cobros CoDi y SPEI que ya validamos en KioPay y los conectamos con anchors de Stellar. Juega con el monto: las reglas son las mismas que aplicará la base de datos."
+        lead="Cobro CoDi con lo que ya validamos en KioPay, SPEI y liquidación con Etherfuse, y acreditación en Stellar. Juega con el monto: las reglas son las mismas que aplicará la base de datos."
       />
 
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
@@ -142,7 +142,7 @@ export function RampDemo() {
               </AnimatePresence>
               <dl className="mt-3 space-y-1 text-sm text-muted">
                 <div className="flex justify-between gap-4">
-                  <dt>Comisión (0.8 %, ejemplo)</dt>
+                  <dt>Comisión (0.5 % + 0.2 % cambio)</dt>
                   <dd className="font-mono">{quote ? `$${fmt(quote.fee)} MXN` : "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
@@ -151,7 +151,7 @@ export function RampDemo() {
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt>Vigencia de la cotización</dt>
-                  <dd className="font-mono">60 s</dd>
+                  <dd className="font-mono">2 min</dd>
                 </div>
               </dl>
             </div>
@@ -218,8 +218,8 @@ export function RampDemo() {
               })}
             </ol>
             <p className="mt-6 text-sm text-muted">
-              Cada paso queda en el ledger con su referencia SPEI, el hash de Stellar y el estado. Si algo falla, el dinero vuelve por
-              el mismo riel y te avisamos por webhook.
+              Cada paso queda en el ledger con su referencia SPEI, el hash de Stellar y el estado. Si algo falla, se reembolsa con el
+              proveedor del riel y te avisamos por webhook.
             </p>
           </div>
         </Reveal>

@@ -13,7 +13,7 @@ const BOXES = [
   { id: "db", x: 250, y: 290, w: 170, h: 64, title: "Ledger + reglas", sub: "Postgres · CHECK · RLS" },
   { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: "Stellar", sub: "Soroban · SEPs · DEX" },
   { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: "Anchors", sub: "Etherfuse · SEP-24" },
-  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: "Bancos MX", sub: "SPEI · CoDi (KioPay)" },
+  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: "Bancos MX", sub: "SPEI · CoDi" },
   { id: "hooks", x: 20, y: 290, w: 150, h: 64, title: "Webhooks", sub: "firmados · reintentos" },
 ];
 

@@ -1,6 +1,6 @@
 # 05 · Etherfuse, rampas MXN/LATAM en Stellar y reutilización de KioPay
 
-> Investigación para **Moni.mou** · 4 de diciembre de 2026
+> Investigación para **Mongli.mou** · 4 de diciembre de 2026
 > Alcance: Etherfuse (Stablebonds, CETES, MXNe/MEXe, API de rampas), otros anchors y rampas de MXN y LATAM en Stellar, cómo reutilizar los cobros CoDi/SPEI de KioPay (vía Pey) y el marco regulatorio mexicano a alto nivel.
 > Método: documentación oficial (docs.etherfuse.com, developers.stellar.org, developer.moneygram.com, apidocs.bridge.xyz, docs.pey.mx), consultas en vivo a la API pública de Etherfuse y a Horizon (red pública de Stellar), repos de GitHub del equipo DevRel de la SDF y lectura del código local de KioPay. Todo lo que no se pudo confirmar se marca como **[sin confirmar]**.
 
@@ -14,10 +14,10 @@
 4. **Stablecoins del peso:** **MXNe** (emitido por Brale con Etherfuse, mayo de 2024) **casi no existe en Stellar**: Horizon muestra 146 unidades en 7 cuentas. Etherfuse lanzó **MEXe**, el *Principal Token* de CETES: separa el principal del rendimiento y funciona como "peso on-chain". El token anterior, **MEX**, dejó de operar (fin de vida el 16-nov-2026). Para un saldo en pesos en Stellar hoy, la opción viable es **MEXe o CETES**, no MXNe.
 5. **API de Etherfuse v2:** REST con API key (sin `Bearer`). Recursos: organizaciones (clientes), cuentas de pago (CLABE o wallet), cotizaciones de 2 minutos, órdenes idempotentes por `quoteId`, webhooks firmados con HMAC-SHA256 sobre JSON canónico (RFC 8785), wallets embebidas firmadas con llaves **P-256** (las mismas de las passkeys) y *claimable balances* para wallets nuevas. **No implementa SEP-6/24/31/38**: solo tiene un endpoint SEP-10 en su toml. La v1 (`/ramp/...`) se apaga el **17-ene-2027**.
 6. **Sandbox real en testnet:** `api.sand.etherfuse.com`, autoservicio (KYB simulado con un botón), entrega tokens reales en Stellar Testnet. Tope de 500 MXN por cotización, depósito SPEI simulado con `fiat_received` y una persona de prueba fija para el KYC de México (CURP/RFC).
-7. **Comisiones:** entrar a un Stablebond cuesta 0 bps y salir 5 bps. FX MXN↔USD cuesta 20 bps por debajo de 5 MDD al mes y baja hasta 5 bps arriba de 100 MDD. Un socio como Moni.mou puede cobrar **hasta 500 bps de partner fee** por cotización, y Etherfuse se lo paga cada mes.
+7. **Comisiones:** entrar a un Stablebond cuesta 0 bps y salir 5 bps. FX MXN↔USD cuesta 20 bps por debajo de 5 MDD al mes y baja hasta 5 bps arriba de 100 MDD. Un socio como Mongli.mou puede cobrar **hasta 500 bps de partner fee** por cotización, y Etherfuse se lo paga cada mes.
 8. **Otras rampas MXN con Stellar:** Koywe (SPEI→USDC, sandbox verificado en on-ramp), Alfred Pay (SPEI, sandbox que simula el lado Stellar), BlindPay (SPEI, USDB), Bitso Business (USDC en Stellar en producción, SPEI con permiso por mercado), Bridge/Stripe (CLABE virtual, MXN solo con aprobación de ventas), MoneyGram Ramps (efectivo vía SEP-24, con allowlist y certificación; no encontré cobertura de efectivo en México). Kado fue adquirida en 2025 y su rampa parece inactiva; Vibrant ahora es Vesseo.
-9. **KioPay/Pey:** sirve para **cobrar** pesos con CoDi, pero no tiene sandbox, payouts, devoluciones ni evento de vencimiento. No sirve como rampa completa. Su valor para Moni.mou está en los **patrones**: validaciones, idempotencia, webhooks firmados, centavos enteros, máquina de estados, restricciones en Postgres y huella WebAuthn amarrada al pago.
-10. **Regulación:** si Moni.mou recibe pesos y entrega cripto, entra en la actividad vulnerable de la LFPIORPI art. 17 fr. XVI (reforma de 16-jul-2025). Eso implica avisos desde 210 UMA (unos 24,635 MXN en 2026) y datos tipo *travel rule* desde el 30-nov-2026. Además, Banxico puede retener 24 h los SPEI a clientes de proveedores de activos virtuales. **Recomendación:** que Etherfuse sea la contraparte regulada y Moni.mou la capa de software.
+9. **KioPay/Pey:** sirve para **cobrar** pesos con CoDi, pero no tiene sandbox, payouts, devoluciones ni evento de vencimiento. No sirve como rampa completa. Su valor para Mongli.mou está en los **patrones**: validaciones, idempotencia, webhooks firmados, centavos enteros, máquina de estados, restricciones en Postgres y huella WebAuthn amarrada al pago.
+10. **Regulación:** si Mongli.mou recibe pesos y entrega cripto, entra en la actividad vulnerable de la LFPIORPI art. 17 fr. XVI (reforma de 16-jul-2025). Eso implica avisos desde 210 UMA (unos 24,635 MXN en 2026) y datos tipo *travel rule* desde el 30-nov-2026. Además, Banxico puede retener 24 h los SPEI a clientes de proveedores de activos virtuales. **Recomendación:** que Etherfuse sea la contraparte regulada y Mongli.mou la capa de software.
 
 ---
 
@@ -81,9 +81,9 @@
 
 ### 2.4 MXNe vs MEXe vs MEX: qué peso on-chain usar
 - **MXNe (Real MXN):** lo emite **Brale** (EE. UU.), respaldado por CETES de Etherfuse y redimible 1:1. Solo empresas de EE. UU. elegibles acuñan y redimen. En Stellar, Horizon muestra **146 MXNe en 7 cuentas** (emisor `GCQCNWT22JDLENQAVIE6DRJGHWAQ6EX2H5ABGPV55EJUPPZM5UA7KHZR`, toml de brale.xyz); el toml actual de Brale ya no lo lista. DefiLlama muestra casi todo su AUM en Solana. **Conclusión: en Stellar es prácticamente legado.** Algunos ejemplos de la SDF (ai-etherfuse-integration, mar-2026) todavía rampan MXN↔MXNe con Etherfuse, pero hay que revisar `supported_assets` antes de usarlo.
-- **MEXe:** el *Principal Token* de CETES. Representa el principal de un CETES al vencimiento, separado del rendimiento, y se puede "desenvolver" en cualquier momento para recuperar CETES a valor presente. En la tabla de comisiones, MXN↔MEXe cuesta **0 bps**, MEXe→CETES 0 bps y CETES→MEXe 5 bps. Es el candidato natural para un **saldo en pesos** dentro de Moni.mou.
+- **MEXe:** el *Principal Token* de CETES. Representa el principal de un CETES al vencimiento, separado del rendimiento, y se puede "desenvolver" en cualquier momento para recuperar CETES a valor presente. En la tabla de comisiones, MXN↔MEXe cuesta **0 bps**, MEXe→CETES 0 bps y CETES→MEXe 5 bps. Es el candidato natural para un **saldo en pesos** dentro de Mongli.mou.
 - **MEX:** token especial a 0 % APY, ya en fin de vida.
-- **Cuidado con activos falsos:** en Horizon hay decenas de activos con código `MXN`/`MEX` de emisores dudosos, por ejemplo tomls en "federalreserve.us.com" o "grupocarso.netlify.app", con supplies de miles de millones. También existe `anchormxn.com` (3,751 trustlines, dominio caído). **Moni.mou necesita una lista blanca de emisores** validada en base de datos.
+- **Cuidado con activos falsos:** en Horizon hay decenas de activos con código `MXN`/`MEX` de emisores dudosos, por ejemplo tomls en "federalreserve.us.com" o "grupocarso.netlify.app", con supplies de miles de millones. También existe `anchormxn.com` (3,751 trustlines, dominio caído). **Mongli.mou necesita una lista blanca de emisores** validada en base de datos.
 
 ---
 
@@ -158,14 +158,14 @@ Estados terminales alternos: `failed` (sigue un reembolso) → `refunded`, y `ca
 - **Claimable balances:** si la wallet destino no existe o no tiene trustline, la cotización incluye un `walletSponsor` y la orden pasa a `claimable`. `POST …/claim` devuelve un `preparedTransaction` que crea la trustline y reclama el saldo; el usuario lo firma. Es ideal para usuarios nuevos sin XLM.
 - Las transacciones preparadas usan el número de secuencia de la wallet: si la wallet envía otra transacción antes, falla con `tx_bad_seq` y hay que pedir *refresh*. Vencen en el `fundingDeadline`.
 - **No hay faucet de USDC en sandbox:** se rampa CETES y luego se hace swap a USDC. Etherfuse también rampa **USDC y EURC** en Stellar (según el starter pack de la SDF).
-- **No ofrece on-ramp directo a XLM.** Para entregar XLM, Moni.mou tendría que hacer un *path payment* o swap (SDEX, Soroswap) después de recibir USDC o CETES.
+- **No ofrece on-ramp directo a XLM.** Para entregar XLM, Mongli.mou tendría que hacer un *path payment* o swap (SDEX, Soroswap) después de recibir USDC o CETES.
 
 ### 3.7 Wallets embebidas (solo Stellar)
 - Se registran con `kind: "embeddedWallet"` y una **llave pública P-256** (SEC1 en hex, comprimida o no). Etherfuse crea y opera la wallet y paga el gas, que factura al costo. Una llave puede controlar muchas wallets.
 - Para mover fondos, la orden trae `authorization.method.message`. Quien tiene la llave firma con **ECDSA P-256/SHA-256** y se envía con `POST …/authorization`. Errores típicos: `409 authorization-expired`, `400 invalid-signature`.
 - Costo: **0.10 USD por firma** más gas al costo, facturados aparte.
 - En sandbox vienen apagadas; hay que pedirle a Etherfuse que las active.
-- **Ojo legal:** según la propia documentación, si Moni.mou guarda la llave, podría considerarse custodio o transmisor de dinero. Si la llave es una **passkey del usuario** (WebAuthn también usa P-256), el usuario firma y Moni.mou no custodia.
+- **Ojo legal:** según la propia documentación, si Mongli.mou guarda la llave, podría considerarse custodio o transmisor de dinero. Si la llave es una **passkey del usuario** (WebAuthn también usa P-256), el usuario firma y Mongli.mou no custodia.
 
 ### 3.8 KYC/KYB
 - Datos: nombre, fecha de nacimiento, identificador fiscal, país, domicilio, identificación oficial con foto, comprobante de domicilio (si la identificación no trae domicilio y con menos de 3 meses), ocupación, selfie con prueba de vida, aceptación de contratos y correo.
@@ -180,8 +180,8 @@ Estados terminales alternos: `failed` (sigue un reembolso) → `refunded`, y `ca
 
 ### 3.9 Webhooks
 - Header `X-Signature: sha256=<hex>`: HMAC-SHA256 sobre el **JSON canonizado RFC 8785 (JCS)**, no sobre el body crudo. El secreto es de 32 bytes en base64 URL-safe y se entrega **una sola vez**.
-- Hasta 3 intentos separados por 5 s. No hay reenvío posterior: para recuperar el estado se lee el recurso con `GET`. No documenta un ID de evento para deduplicar, así que **la deduplicación la pone Moni.mou** (por ejemplo, `orderId + status + updatedAt`).
-- Contraste con Pey/KioPay: allá se usa *Standard Webhooks* sobre el body crudo con `webhook-id`. Moni.mou necesita una capa de verificación **por proveedor**.
+- Hasta 3 intentos separados por 5 s. No hay reenvío posterior: para recuperar el estado se lee el recurso con `GET`. No documenta un ID de evento para deduplicar, así que **la deduplicación la pone Mongli.mou** (por ejemplo, `orderId + status + updatedAt`).
+- Contraste con Pey/KioPay: allá se usa *Standard Webhooks* sobre el body crudo con `webhook-id`. Mongli.mou necesita una capa de verificación **por proveedor**.
 
 ### 3.10 Comisiones
 | Concepto | Valor |
@@ -192,11 +192,11 @@ Estados terminales alternos: `failed` (sigue un reembolso) → `refunded`, y `ca
 | CETES → MEXe | 5 bps |
 | FX México (por volumen de 30 días en USD) | 0–5 M: **20 bps** · 5–10 M: 15 · 10–50 M: 10 · 50–100 M: 8 · 100 M+: 5 (tabla del starter pack de la SDF; el sitio oficial solo confirma los 20 bps del primer tramo) |
 | Entre mercados | se cobra el FX más alto de los dos |
-| **Partner fee** (Moni.mou) | 0–**500 bps** por cotización; prioridad: override por cotización, luego default de la organización, luego 0. Se paga mensualmente, ~2 semanas después del cierre |
+| **Partner fee** (Mongli.mou) | 0–**500 bps** por cotización; prioridad: override por cotización, luego default de la organización, luego 0. Se paga mensualmente, ~2 semanas después del cierre |
 | Wallet sponsor / bridge | cargo fijo, sin monto publicado **[sin confirmar]** |
 | Wallet embebida | 0.10 USD por firma más gas al costo |
 
-Ejemplo: un on-ramp de 1,000 MXN → USDC cuesta 2 MXN de FX. Con un partner fee de 50 bps, Moni.mou gana 5 MXN.
+Ejemplo: un on-ramp de 1,000 MXN → USDC cuesta 2 MXN de FX. Con un partner fee de 50 bps, Mongli.mou gana 5 MXN.
 
 ### 3.11 Fortalezas
 - Es la **única rampa MXN con activo local en Stellar** (CETES/MEXe) que cumple los criterios comerciales y de desarrollador del scorecard de la SDF.
@@ -209,7 +209,7 @@ Ejemplo: un on-ramp de 1,000 MXN → USDC cuesta 2 MXN de FX. Con un partner fee
 - Multicadena (bridge de LayerZero), Brasil (PIX/TESOURO) en camino.
 - Respaldo del ecosistema: inversión de la SDF, custodia de Anchorage, colateral en Templar y Blend.
 
-### 3.12 Debilidades y huecos (oportunidades para Moni.mou)
+### 3.12 Debilidades y huecos (oportunidades para Mongli.mou)
 - **No es un anchor SEP:** no tiene SEP-6, SEP-24, SEP-31 ni SEP-38. Las wallets estándar de Stellar (Freighter, Lobstr, Vesseo, demo wallet) **no pueden usarlo sin código a la medida**. Este es el hueco más claro.
 - **No hay efectivo:** cash-in/cash-out en México figura como "Coming soon".
 - No hay rampa directa a XLM ni faucet de USDC en sandbox.
@@ -234,7 +234,7 @@ Ejemplo: un on-ramp de 1,000 MXN → USDC cuesta 2 MXN de FX. Con un partner fee
 | SEP-31 | Pagos transfronterizos entre anchors (remesas) |
 | SEP-38 | Cotizaciones firmes (RFQ) |
 
-El **Anchor Platform** de la SDF (Java) implementa SEP-1, 6, 10, 12, 24, 31, 38 y 45. Es la vía natural para que Moni.mou **exponga** SEPs sobre proveedores propietarios.
+El **Anchor Platform** de la SDF (Java) implementa SEP-1, 6, 10, 12, 24, 31, 38 y 45. Es la vía natural para que Mongli.mou **exponga** SEPs sobre proveedores propietarios.
 
 ### 4.2 Comparativa (MXN primero)
 | Proveedor | México | Activo en Stellar | Rieles | SEPs / API | Acceso dev | Sandbox en testnet | Notas |
@@ -285,11 +285,11 @@ Otros que aparecen en el Anchor Directory para México (sin verificar a fondo): 
 - No encontré en los términos públicos de Pey si permite usar los cobros para comprar activos virtuales **[sin confirmar]**. Hay que preguntarle a Pey (contacto de la documentación: ramon@pey.mx) antes de cualquier uso real.
 - Un QR de CoDi de Pey **paga a la cuenta del comercio en Pey**, no a una CLABE arbitraria. Por eso **no puede fondear una orden de Etherfuse**, que exige un SPEI desde la CLABE registrada del usuario hacia la CLABE de Etherfuse con su referencia.
 
-### 5.3 Diseño propuesto: tres modos de rampa en Moni.mou
+### 5.3 Diseño propuesto: tres modos de rampa en Mongli.mou
 
 **Modo A · "Etherfuse Sandbox" (recomendado para la beta en testnet)**
 ```
-Usuario ─(passkey)─► Moni.mou API ─► Etherfuse sandbox
+Usuario ─(passkey)─► Mongli.mou API ─► Etherfuse sandbox
   1. POST /organization (cliente) + launch /idv (KYC de prueba)  → kycUpdated
   2. POST payment_account: CLABE (validada con el validateClabe de KioPay) + wallet G… o embeddedWallet P-256
   3. POST quote (MXN → CETES | MEXe | USDC; ≤ 500 MXN)          → se muestran las comisiones de fees[]
@@ -301,15 +301,15 @@ Usuario ─(passkey)─► Moni.mou API ─► Etherfuse sandbox
 - El botón "Simular depósito SPEI" equivale al "Simular pago" de KioPay (`op: 'simular'`): **corre el mismo pipeline** que el webhook real.
 
 **Modo B · "Cobro CoDi real + liquidación testnet" (solo demo controlada)**
-- Reutiliza `api/codi/qr.js` tal cual: QR de $0.01–$10 MXN reales, confirmado por webhook verificado, y luego Moni.mou envía **USDC/XLM de testnet** desde una tesorería de testnet.
+- Reutiliza `api/codi/qr.js` tal cual: QR de $0.01–$10 MXN reales, confirmado por webhook verificado, y luego Mongli.mou envía **USDC/XLM de testnet** desde una tesorería de testnet.
 - Sirve para enseñar el riel mexicano real (CoDi/Banxico) y la latencia de punta a punta.
-- **Riesgos:** se cobra dinero real a cambio de tokens sin valor. Hay que marcarlo como "Prueba", topar montos, tener una política de devolución manual y confirmar los términos de Pey. **No se debe escalar a mainnet** porque convertiría a Moni.mou en receptor de pesos para entregar activos virtuales (ver la sección 6).
+- **Riesgos:** se cobra dinero real a cambio de tokens sin valor. Hay que marcarlo como "Prueba", topar montos, tener una política de devolución manual y confirmar los términos de Pey. **No se debe escalar a mainnet** porque convertiría a Mongli.mou en receptor de pesos para entregar activos virtuales (ver la sección 6).
 
 **Modo C · Producción en mainnet (después del award)**
-- Etherfuse producción recibe el SPEI y es la contraparte con KYC. Moni.mou orquesta y cobra un **partner fee**.
+- Etherfuse producción recibe el SPEI y es la contraparte con KYC. Mongli.mou orquesta y cobra un **partner fee**.
 - CoDi/Pey se queda para lo que ya hace bien: **cobros de comercios en pesos** (pagos, facturas, cuentas divididas) que **no** compran cripto. Opcionalmente, el comercio decide después invertir su saldo vía Etherfuse desde **su propia CLABE**, con su propio KYC.
 
-### 5.4 Qué se porta de KioPay a Moni.mou
+### 5.4 Qué se porta de KioPay a Mongli.mou
 1. **Validaciones** (`peyValidate.js`): CLABE con dígito verificador, montos con 2 decimales, conceptos, metadata. Agregar validación de RFC (12/13), CURP (18), dirección Stellar (`StrKey.isValidEd25519PublicKey` / contratos `C…`), memo y `CODE:ISSUER` contra la **lista blanca** de activos.
 2. **Dinero en centavos** (`parseMoney`, `pesosToCents`) y, para activos Stellar, **enteros de 7 decimales (stroops)**. Las APIs externas usan strings decimales.
 3. **Núcleo idempotente** (`ingestPaymentEvent`): generalizarlo a `ingestProviderEvent(provider, event)`. Guardar antes de actuar, UPDATE condicional por estado y manejo de tardío, duplicado y monto menor.
@@ -322,11 +322,11 @@ Usuario ─(passkey)─► Moni.mou API ─► Etherfuse sandbox
 
 ## 6. Marco regulatorio mexicano (alto nivel; no es asesoría legal)
 
-| Norma / autoridad | Qué implica para Moni.mou |
+| Norma / autoridad | Qué implica para Mongli.mou |
 |---|---|
-| **Ley Fintech** (DOF 9-mar-2018; última reforma 14-nov-2025) · **CNBV** | Las ITF (IFPE = fondos de pago electrónico, IFC = crowdfunding) necesitan autorización. Moni.mou **no debe captar ni guardar saldos en pesos de terceros** sin ser IFPE o banco, o sin un socio regulado |
+| **Ley Fintech** (DOF 9-mar-2018; última reforma 14-nov-2025) · **CNBV** | Las ITF (IFPE = fondos de pago electrónico, IFC = crowdfunding) necesitan autorización. Mongli.mou **no debe captar ni guardar saldos en pesos de terceros** sin ser IFPE o banco, o sin un socio regulado |
 | **Banxico Circular 4/2019** (+ 37/2020) | Bancos e ITF solo pueden hacer operaciones **internas** con activos virtuales, con autorización. No pueden dar intercambio, custodia ni transmisión a clientes. Por eso los socios bancarios y fintech suelen rechazar flujos cripto |
-| **Banxico SPEI (Circular 14/2017 y modificaciones)** | Los SPEI dirigidos a **clientes de participantes que operan activos virtuales** se acreditan **después de 24 h** y con validaciones extra (vigencia actual por confirmar con la Circular 2/2025). Afecta la experiencia "instantánea" si Moni.mou o su socio quedan en esa categoría |
+| **Banxico SPEI (Circular 14/2017 y modificaciones)** | Los SPEI dirigidos a **clientes de participantes que operan activos virtuales** se acreditan **después de 24 h** y con validaciones extra (vigencia actual por confirmar con la Circular 2/2025). Afecta la experiencia "instantánea" si Mongli.mou o su socio quedan en esa categoría |
 | **LFPIORPI art. 17 fr. XVI** (reforma 16-jul-2025) · **SHCP/UIF/SAT** | El intercambio habitual de activos virtuales por no financieros es **actividad vulnerable**. Aviso cuando la operación sea ≥ **210 UMA** (≈ **24,635 MXN** con la UMA 2026 de 117.31) o la comisión ≥ 4 UMA (≈ 469 MXN). Aviso de operación sospechosa en 24 h |
 | **Acuerdo SHCP 7-ago-2026** (en vigor el **30-nov-2026**) | Datos mínimos de originador y beneficiario, incluidos identificadores de wallet (equivalente a *travel rule*). Conservación por **10 años**. Seis meses para que los registrados actualicen datos |
 | **Resolución UIF 24-sep-2026** | Nuevos formatos con campos de compraventa de activos virtuales (vigentes el 1-dic-2026). Desde el 1-jun-2027, avisos electrónicos de los arts. 26 Bis–27 |
@@ -336,35 +336,35 @@ Usuario ─(passkey)─► Moni.mou API ─► Etherfuse sandbox
 
 **Lectura práctica:**
 - **Beta en testnet:** sin valor real, así que el riesgo regulatorio es mínimo (cuidar el Modo B).
-- **Mainnet:** el patrón seguro es **"el proveedor regulado es la contraparte"**. Etherfuse (o Bitso o Koywe) hace el KYC, recibe el SPEI y entrega los tokens. Moni.mou es software y orquestación, comparte el KYC por Sumsub y cobra un partner fee.
-- Aun así, **hay que validar con un abogado fintech** si cobrar un partner fee sobre el intercambio, o guardar llaves de wallets embebidas, convierte a Moni.mou en sujeto obligado (actividad vulnerable) o en custodio.
+- **Mainnet:** el patrón seguro es **"el proveedor regulado es la contraparte"**. Etherfuse (o Bitso o Koywe) hace el KYC, recibe el SPEI y entrega los tokens. Mongli.mou es software y orquestación, comparte el KYC por Sumsub y cobra un partner fee.
+- Aun así, **hay que validar con un abogado fintech** si cobrar un partner fee sobre el intercambio, o guardar llaves de wallets embebidas, convierte a Mongli.mou en sujeto obligado (actividad vulnerable) o en custodio.
 
 ---
 
-## 7. Implicaciones para Moni.mou (ideas accionables)
+## 7. Implicaciones para Mongli.mou (ideas accionables)
 
-1. **"Moni Ramp", una API unificada de rampas:** un solo contrato `quote → order → status → webhook` con adaptadores por proveedor (Etherfuse primero, después Koywe, Bitso Business y MoneyGram). Normaliza estados (`created/funded/claimable/completed/failed/refunded/canceled`), errores RFC 9457 y montos (strings decimales en el borde, enteros por dentro).
-2. **El hueco principal es una fachada SEP sobre Etherfuse.** Montar el **Anchor Platform** (SEP-1/10/45/12/6/24/38) detrás del dominio `moni.mou`. Así **cualquier wallet de Stellar** (Freighter, Lobstr, Vesseo, demo wallet) puede depositar y retirar MXN↔CETES/MEXe/USDC vía SEP-24/6, y Moni.mou crea por debajo las organizaciones cliente de Etherfuse. Hoy nadie ofrece un anchor MXN estándar con sandbox real. Es un argumento fuerte para Instawards. (Hay que confirmar con Etherfuse que su modelo de socio lo permite.)
+1. **"Mongli Ramp", una API unificada de rampas:** un solo contrato `quote → order → status → webhook` con adaptadores por proveedor (Etherfuse primero, después Koywe, Bitso Business y MoneyGram). Normaliza estados (`created/funded/claimable/completed/failed/refunded/canceled`), errores RFC 9457 y montos (strings decimales en el borde, enteros por dentro).
+2. **El hueco principal es una fachada SEP sobre Etherfuse.** Montar el **Anchor Platform** (SEP-1/10/45/12/6/24/38) detrás del dominio `mongli.mou`. Así **cualquier wallet de Stellar** (Freighter, Lobstr, Vesseo, demo wallet) puede depositar y retirar MXN↔CETES/MEXe/USDC vía SEP-24/6, y Mongli.mou crea por debajo las organizaciones cliente de Etherfuse. Hoy nadie ofrece un anchor MXN estándar con sandbox real. Es un argumento fuerte para Instawards. (Hay que confirmar con Etherfuse que su modelo de socio lo permite.)
 3. **Lista blanca de activos verificada en base de datos:** la tabla `asset_allowlist` se llena desde el `stellar.toml` del emisor y desde `lookup/stablebonds`/`supported_assets`, por red (testnet/mainnet). Se rechaza cualquier `CODE:ISSUER` fuera de lista. Protege contra los `MXN` falsos que hay en Horizon y contra el cambio de emisores entre sandbox y producción.
-4. **KYC una vez, reusable:** Moni.mou hace KYC con Sumsub (o lanza el `/idv` de Etherfuse) y lo **comparte por share token** con Etherfuse y otros proveedores. Se valida CURP y RFC en nuestro servidor (formato y dígito) antes de mandarlos, para evitar rechazos `actionRequired`.
-5. **Passkeys como firma universal:** la misma passkey P-256 sirve para (a) aprobar transferencias (patrón de KioPay), (b) firmar autorizaciones de la **wallet embebida de Etherfuse** y (c) controlar una **smart wallet Soroban** (passkey-kit, SEP-45). El usuario nunca ve una seed y Moni.mou no custodia.
+4. **KYC una vez, reusable:** Mongli.mou hace KYC con Sumsub (o lanza el `/idv` de Etherfuse) y lo **comparte por share token** con Etherfuse y otros proveedores. Se valida CURP y RFC en nuestro servidor (formato y dígito) antes de mandarlos, para evitar rechazos `actionRequired`.
+5. **Passkeys como firma universal:** la misma passkey P-256 sirve para (a) aprobar transferencias (patrón de KioPay), (b) firmar autorizaciones de la **wallet embebida de Etherfuse** y (c) controlar una **smart wallet Soroban** (passkey-kit, SEP-45). El usuario nunca ve una seed y Mongli.mou no custodia.
 6. **Onboarding sin XLM:** usar las órdenes `claimable` de Etherfuse (el `walletSponsor` crea la cuenta y la trustline) o patrocinio de reservas con OpenZeppelin Relayer. El usuario recibe sus primeros CETES o USDC sin haber tocado XLM.
-7. **"Tu Moni rinde":** los saldos ociosos de los clientes de la API pueden quedarse en **CETES** (rendimiento de deuda soberana mexicana, ~5.5 % anual según fuentes de terceros **[sin confirmar]**) o en **MEXe** como "peso estable". Entrar cuesta 0 bps y salir 5 bps, así que el producto de tesorería para pymes se vuelve muy competitivo.
+7. **"Tu Mongli rinde":** los saldos ociosos de los clientes de la API pueden quedarse en **CETES** (rendimiento de deuda soberana mexicana, ~5.5 % anual según fuentes de terceros **[sin confirmar]**) o en **MEXe** como "peso estable". Entrar cuesta 0 bps y salir 5 bps, así que el producto de tesorería para pymes se vuelve muy competitivo.
 8. **Modelo de negocio con partner fee:** configurar un default (por ejemplo, 25–75 bps) con override por cliente de la API. Conciliar con los *partner statements* (CSV/PDF) de Etherfuse.
-9. **Webhooks robustos como producto:** como Etherfuse solo reintenta 3 veces y no reenvía, Moni.mou agrega (a) cola con reintentos exponenciales hacia los clientes de la API, (b) un *reconciler* que hace `GET /orders` periódicamente y (c) una firma propia uniforme (Standard Webhooks, como Pey) hacia afuera.
-10. **"Moni Sandbox" para desarrolladores:** el modo mock (patrón `PEY_MOCK` de KioPay) más el puente a Etherfuse sandbox con botones "Simular SPEI", "Simular KYC aprobado" y "Simular rechazo" (`Rechazo Ejemplo`). Incluir un servidor MCP propio (como el de Etherfuse) para que agentes de IA integren Moni.mou.
+9. **Webhooks robustos como producto:** como Etherfuse solo reintenta 3 veces y no reenvía, Mongli.mou agrega (a) cola con reintentos exponenciales hacia los clientes de la API, (b) un *reconciler* que hace `GET /orders` periódicamente y (c) una firma propia uniforme (Standard Webhooks, como Pey) hacia afuera.
+10. **"Mongli Sandbox" para desarrolladores:** el modo mock (patrón `PEY_MOCK` de KioPay) más el puente a Etherfuse sandbox con botones "Simular SPEI", "Simular KYC aprobado" y "Simular rechazo" (`Rechazo Ejemplo`). Incluir un servidor MCP propio (como el de Etherfuse) para que agentes de IA integren Mongli.mou.
 11. **Ruta MXN→XLM:** Etherfuse no rampa XLM. Implementar *path payment strict receive* USDC→XLM (SDEX/Soroswap) con un límite de slippage validado en el servidor. En testnet, mantener un pequeño market maker propio porque la liquidez es pobre.
 12. **Efectivo:** **MoneyGram Ramps** (SEP-24) es la única vía de efectivo madura en Stellar. Pedir allowlist en ramps@moneygram.com, pasar certificación y KYB, y confirmar los países de cash-in (México no está confirmado). Mientras tanto, mostrar el efectivo como "próximamente" con honestidad.
 13. **Expansión LATAM con adaptadores ya mapeados:** Koywe (AR/CO/CL/PE), Manteca (BR/AR/CO), Etherfuse Brasil (PIX/TESOURO). El starter pack de la SDF (`ElliotFriend/regional-starter-pack`, TypeScript portable) sirve como **base de código** y referencia de errores reales. Migrar su cliente de Etherfuse de v1 a **v2** antes del 17-ene-2027.
-14. **Scorecard público de proveedores:** publicar en Moni.mou un estado en vivo por proveedor (latencia, tasa de éxito, comisión efectiva), inspirado en el scorecard de dos lentes de la SDF. Diferencia a Moni.mou como infraestructura "honesta".
+14. **Scorecard público de proveedores:** publicar en Mongli.mou un estado en vivo por proveedor (latencia, tasa de éxito, comisión efectiva), inspirado en el scorecard de dos lentes de la SDF. Diferencia a Mongli.mou como infraestructura "honesta".
 15. **Cumplimiento integrado:** registrar por orden los datos que pide el Acuerdo del 7-ago-2026 (originador, beneficiario, wallet) aunque el proveedor sea la contraparte. Conservar 10 años y marcar en la base las operaciones ≥ 210 UMA. Así queda listo un posible registro como actividad vulnerable.
-16. **Reuso directo de KioPay en la beta:** copiar `peyValidate.js`, el núcleo `ingestPaymentEvent`, el patrón de `CHECK` y RPC transaccional de Supabase, y `transferAuth.js`. Usar CoDi/Pey **solo** para cobros de comercio en pesos (producto "Moni Cobros") y Etherfuse para todo lo que toca tokens.
+16. **Reuso directo de KioPay en la beta:** copiar `peyValidate.js`, el núcleo `ingestPaymentEvent`, el patrón de `CHECK` y RPC transaccional de Supabase, y `transferAuth.js`. Usar CoDi/Pey **solo** para cobros de comercio en pesos (producto "Mongli Cobros") y Etherfuse para todo lo que toca tokens.
 
 ### Roadmap sugerido para esta pieza
 | Fase | Entregable |
 |---|---|
 | Beta testnet (Instawards) | Adaptador Etherfuse v2 sandbox, lista blanca de activos, KYC de prueba, on/off-ramp MXN↔CETES/MEXe/USDC, swap a XLM, webhooks con reconciliación, demo con passkey y "Simular SPEI" |
-| Beta+ | Fachada SEP-24/6/38 + SEP-10/45 con el Anchor Platform sobre Etherfuse; adaptador Koywe (USDC); Moni Sandbox con MCP |
+| Beta+ | Fachada SEP-24/6/38 + SEP-10/45 con el Anchor Platform sobre Etherfuse; adaptador Koywe (USDC); Mongli Sandbox con MCP |
 | Mainnet (tras el award) | Etherfuse producción con KYB real, partner fee, opinión legal sobre la LFPIORPI, efectivo con MoneyGram si México califica, Bitso Business como segunda fuente de liquidez |
 
 ---

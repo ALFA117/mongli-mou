@@ -1,9 +1,9 @@
-# Moni.mou: plan maestro
+# Mongli.mou: plan maestro
 
-> Versión 1 · 4 de diciembre de 2026 · Nombre de trabajo: **Moni.mou** ("ya tienes tu propio Moni").
+> Versión 1 · 4 de diciembre de 2026 · Nombre de trabajo: **Mongli.mou** ("ya tienes tu propio Mongli").
 > Base: los 8 reportes de `docs/investigacion/` (01 a 08). Cada dato importante trae su reporte de origen entre corchetes, por ejemplo **[05]**.
 > Convenciones: **✅ confirmado** en fuente primaria o consulta en vivo · **⚠️ sin confirmar** · **(hipótesis)** = propuesta nuestra que falta validar.
-> Este documento es un plan. **Nada de Moni.mou existe todavía en producción.** Todo lo que se dice de Moni.mou en presente es la meta de diseño.
+> Este documento es un plan. **Nada de Mongli.mou existe todavía en producción.** Todo lo que se dice de Mongli.mou en presente es la meta de diseño.
 
 ---
 
@@ -17,21 +17,21 @@
 | "Instaword Ti" | **Instawards** del Stellar Community Fund (SCF) | Becas de US$1K–5K (tope US$15K) por sprints de 30 días, solo vía un capítulo de Embajadores | [04] ✅ |
 | "Minnette" | **Mainnet** | La red pública de Stellar | — |
 | "Stellar reinbet" | **No existe con ese nombre.** Lo más probable: **Rabet** (wallet, ~55 %) o **Stellar Wave** (programa de Drips, ~25 %) | Ver §4 | [03] ⚠️ |
-| "Moni.mou" | Nombre de trabajo | **Ojo:** `.mou` no es un dominio de nivel superior que exista; hay que elegir un dominio real (por ejemplo `.mx`, `.xyz` o `.dev`) y revisar que la marca y el scope de npm estén libres ⚠️ | — |
+| "Mongli.mou" | Nombre de trabajo | **Ojo:** `.mou` no es un dominio de nivel superior que exista; hay que elegir un dominio real (por ejemplo `.mx`, `.xyz` o `.dev`) y revisar que la marca y el scope de npm estén libres ⚠️ | — |
 
 ---
 
 ## 1. Resumen ejecutivo
 
-**Moni.mou es la infraestructura de dinero en pesos mexicanos sobre Stellar, como API.**
+**Mongli.mou es la infraestructura de dinero en pesos mexicanos sobre Stellar, como API.**
 
-1. Una sola API (estilo Stripe) con la que cualquier app o empresa obtiene su propio "Moni": cobros en pesos (CoDi/SPEI), rampas MXN ↔ USDC/XLM, wallets con passkey sin frase semilla, pagos y dispersiones, verificación (correo, teléfono, CLABE, RFC, CURP) y KYC por niveles.
+1. Una sola API (estilo Stripe) con la que cualquier app o empresa obtiene su propio "Mongli": cobros en pesos (CoDi/SPEI), rampas MXN ↔ USDC/XLM, wallets con passkey sin frase semilla, pagos y dispersiones, verificación (correo, teléfono, CLABE, RFC, CURP) y KYC por niveles.
 2. Debajo usamos piezas oficiales y probadas: la red Stellar, Etherfuse (rampa MXN regulada), OpenZeppelin (smart accounts y relayer), Anchor Platform (estándares SEP) y el núcleo de cobros de **KioPay** (CoDi vía Pey, 60/60 pruebas pasando).
 3. Lo que nos distingue es que **el dinero siempre cuadra y se puede comprobar**: ledger de doble partida en Postgres, idempotencia obligatoria, máquinas de estado y validaciones dentro de la base de datos, conciliación diaria banco ↔ ledger ↔ cadena y webhooks estándar con reintentos.
 4. Somos el **anchor SEP de pesos** que hoy no existe: cualquier wallet de Stellar (Varial/Freighter, LOBSTR, incluso Pollar) podría usar nuestras rampas MXN sin código a la medida.
 5. Ruta: demo y landing ya → beta en testnet → Instawards por el capítulo Stellar México → Build Award del SCF (Integration Track) → mainnet con Etherfuse como contraparte regulada.
 
-**Propuesta de valor "tu propio Moni":** "Conecta una API y tu app ya cobra en pesos, guarda dólares digitales y paga en segundos. Sin bancos que integrar, sin frase semilla, sin XLM y con la garantía de que nunca se cobra dos veces."
+**Propuesta de valor "tu propio Mongli":** "Conecta una API y tu app ya cobra en pesos, guarda dólares digitales y paga en segundos. Sin bancos que integrar, sin frase semilla, sin XLM y con la garantía de que nunca se cobra dos veces."
 
 ---
 
@@ -112,14 +112,14 @@
 
 ### 3.1 Qué falta y cómo lo cubrimos
 
-| # | Hueco | ¿Quién lo tiene hoy? | Cómo lo cubre Moni.mou |
+| # | Hueco | ¿Quién lo tiene hoy? | Cómo lo cubre Mongli.mou |
 |---|---|---|---|
 | 1 | **Rampa MXN estándar (anchor SEP)** que cualquier wallet pueda usar | Nadie: Etherfuse, Pollar y Accesly no exponen SEP-6/24/38 [05][02] | Anchor Platform del SDF delante de Etherfuse + nuestro business server. SEP-1/10/45/12/6/24/38 y **SEP-59 (CLABE por wallet)** |
-| 2 | **CoDi** (cobro QR/push de Banxico) liquidado hacia Stellar | Nadie | Núcleo de cobros de KioPay (Pey) como producto "Moni Cobros" |
+| 2 | **CoDi** (cobro QR/push de Banxico) liquidado hacia Stellar | Nadie | Núcleo de cobros de KioPay (Pey) como producto "Mongli Cobros" |
 | 3 | **Ledger de doble partida expuesto al desarrollador** | Nadie: Accesly usa DynamoDB; Pollar no lo documenta [01][02][08] | Ledger en Postgres que rechaza asientos descuadrados, ediciones y saldos negativos; `GET /v1/ledger/*` |
 | 4 | **Conciliación** fiat ↔ ledger ↔ cadena | Nadie la vende como producto [07] | Conciliación de tres vías diaria y por hora; las cuentas puente deben quedar en cero |
 | 5 | **Webhooks on-chain** firmados con reintentos | Pollar: "próximamente"; Etherfuse: 3 intentos y sin ID [02][05] | Indexador propio sobre eventos CAP-67 + Standard Webhooks, ~3 días de reintentos, replay y `moni listen` |
-| 6 | **Verificación como API suelta** (correo, teléfono, CLABE, RFC, CURP, dirección Stellar) | Nadie: Pollar solo bloquea correos desechables; Accesly usa OTP solo para recuperar [01][02] | "Moni Verify", usable sin wallet |
+| 6 | **Verificación como API suelta** (correo, teléfono, CLABE, RFC, CURP, dirección Stellar) | Nadie: Pollar solo bloquea correos desechables; Accesly usa OTP solo para recuperar [01][02] | "Mongli Verify", usable sin wallet |
 | 7 | **API de servidor completa** | Accesly: 3 endpoints; Pollar: ~70 pero sin cobros (Pollar Pay "próximamente") [01][02] | Pagos, links de pago, cobros, payouts, rampas, ledger y eventos, con OpenAPI pública |
 | 8 | **Precios públicos y SLA** | Ni Accesly ni Pollar publican precios; en el mercado solo thirdweb publica SLA [07] | Tabla de precios en pesos, SLA y página de estado desde la beta |
 | 9 | **Paso a producción sin esperar** | Pollar lo aprueba a mano; Accesly sigue en "beta solo-tester" [01][02] | Mismo código, cambias `mm_test_` por `mm_live_` al cumplir un checklist automático (en mainnet, con revisión de cumplimiento) |
@@ -142,7 +142,7 @@
 
 - **No competimos en "otro SDK de wallets".** El SCF #42 rechazó justo eso a Pollar y el mercado global ya se consolidó [02][04][07]. Integramos wallets (Smart Account Kit, Stellar Wallets Kit) en lugar de inventarlas.
 - **Somos la capa de pesos y de comercios sobre Stellar.** Pollar puede ser **canal**, no rival: le ofrecemos ser su proveedor MXN vía nuestro anchor SEP [02].
-- **Mensaje:** "Accesly es una wallet embebida; Pollar es onboarding y rampas para LATAM; Moni.mou es la infraestructura completa de dinero en pesos, con wallets incluidas y con garantías de que todo cuadra."
+- **Mensaje:** "Accesly es una wallet embebida; Pollar es onboarding y rampas para LATAM; Mongli.mou es la infraestructura completa de dinero en pesos, con wallets incluidas y con garantías de que todo cuadra."
 
 ---
 
@@ -173,21 +173,21 @@ Convenciones de la API (hipótesis de diseño, basadas en Stripe, Bridge y Stand
 
 | # | Producto | Para qué | Endpoints de ejemplo | Fase |
 |---|---|---|---|---|
-| 1 | **Moni Verify** | Verificar correo y teléfono con OTP; validar CLABE (dígito verificador), RFC, CURP y direcciones Stellar (existe, es G/C/M, tiene trustline) | `POST /v1/verifications/email` · `POST /v1/verifications/{id}/confirm` · `POST /v1/lookups/clabe` · `POST /v1/lookups/stellar_address` | Beta |
-| 2 | **Moni Customers + Auth** | Alta de usuarios finales; login con correo OTP, passkey o Google; SEP-10/SEP-45 para wallets externas | `POST /v1/customers` · `GET /v1/customers/{id}` · `POST /v1/auth/sep10/challenge` | Beta |
-| 3 | **Moni Wallets** | Smart account Soroban (OZ) por usuario con firmante passkey; activación diferida; políticas (límite diario, lista de contratos permitidos); dirección muxed `M…`/`W…` para depósitos sin memo | `POST /v1/wallets` · `POST /v1/wallets/{id}/activate` · `GET /v1/wallets/{id}/balances` · `PUT /v1/wallets/{id}/policies` | Beta |
-| 4 | **Moni Gas** | Patrocinio de comisiones y reservas con presupuesto por cliente, alertas y cobro a costo + margen | `GET /v1/gas/budget` · `PUT /v1/gas/budget` | Beta |
-| 5 | **Moni Pagos** | Envíos USDC/XLM entre wallets; pago a un correo con *claimable balance* ("te mandé dinero, reclámalo"); links de pago | `POST /v1/payments` · `GET /v1/payments/{id}` · `POST /v1/payment_links` | Beta (links: Beta+) |
-| 6 | **Moni Cobros (CoDi)** | Cobro en pesos con QR o push CoDi (KioPay/Pey); confirmado solo por webhook firmado o consulta al proveedor | `POST /v1/charges` (`method: "codi_qr"`) · `GET /v1/charges/{id}` | Beta (demo controlada); real en mainnet solo para comercio |
-| 7 | **Moni Ramp** | On/off-ramp MXN ↔ USDC/CETES/MEXe vía Etherfuse; MXN → XLM con *path payment* y tope de slippage; cotización firme con vencimiento y recibo desglosado (red, cambio, desarrollador) | `POST /v1/ramp_quotes` · `POST /v1/onramps` · `POST /v1/offramps` · `GET /v1/onramps/{id}` | Beta (sandbox Etherfuse) |
-| 8 | **Moni Anchor (SEP)** | Nuestras rampas expuestas con estándares para cualquier wallet de Stellar | `/.well-known/stellar.toml` · `POST /sep24/transactions/deposit/interactive` · `POST /sep38/quote` · SEP-59 (CLABE por wallet) | Beta+ |
-| 9 | **Moni Payouts** | Pagos masivos (nómina, incentivos, remesas) desde CSV o API, inspirado en la Stellar Disbursement Platform | `POST /v1/payouts` · `POST /v1/payout_batches` | Build Award |
-| 10 | **Moni Ledger + Conciliación** | Ledger de doble partida y reportes de conciliación consultables; exportación CSV para contadores | `GET /v1/ledger/accounts` · `GET /v1/ledger/transactions` · `GET /v1/reconciliation/reports` | Beta (lectura) |
-| 11 | **Moni Webhooks + Data** | Eventos firmados (Standard Webhooks), reintentos ~3 días, replay, vigilancia de direcciones on-chain | `POST /v1/webhook_endpoints` · `GET /v1/events` · `POST /v1/events/{id}/resend` · `POST /v1/watches` | Beta |
-| 12 | **Moni KYC** | KYC por niveles (0 correo · 1 identidad · 2 comprobante) con límites por nivel; reutiliza el KYC del proveedor (Etherfuse/Sumsub) | `POST /v1/kyc_sessions` · `GET /v1/customers/{id}/kyc` | Beta (sandbox) |
-| 13 | **Moni Agents** | Llaves de agente con aprobación humana para montos altos; servidor MCP; facilitador x402 para cobrar APIs por llamada | `POST /v1/api_keys` (`is_agent: true`) · `POST /v1/approvals/{id}/approve` · MCP `/mcp` | Beta+ |
-| 14 | **Moni Earn** | Saldos ociosos en CETES/MEXe (Etherfuse) | `POST /v1/earn/positions` | Mainnet |
-| 15 | **Dashboard** | Usuarios, wallets, rampas, KYC, entregas de webhooks, llaves, bitácora de auditoría, marca blanca ("tu propio Moni") | — | Beta |
+| 1 | **Mongli Verify** | Verificar correo y teléfono con OTP; validar CLABE (dígito verificador), RFC, CURP y direcciones Stellar (existe, es G/C/M, tiene trustline) | `POST /v1/verifications/email` · `POST /v1/verifications/{id}/confirm` · `POST /v1/lookups/clabe` · `POST /v1/lookups/stellar_address` | Beta |
+| 2 | **Mongli Customers + Auth** | Alta de usuarios finales; login con correo OTP, passkey o Google; SEP-10/SEP-45 para wallets externas | `POST /v1/customers` · `GET /v1/customers/{id}` · `POST /v1/auth/sep10/challenge` | Beta |
+| 3 | **Mongli Wallets** | Smart account Soroban (OZ) por usuario con firmante passkey; activación diferida; políticas (límite diario, lista de contratos permitidos); dirección muxed `M…`/`W…` para depósitos sin memo | `POST /v1/wallets` · `POST /v1/wallets/{id}/activate` · `GET /v1/wallets/{id}/balances` · `PUT /v1/wallets/{id}/policies` | Beta |
+| 4 | **Mongli Gas** | Patrocinio de comisiones y reservas con presupuesto por cliente, alertas y cobro a costo + margen | `GET /v1/gas/budget` · `PUT /v1/gas/budget` | Beta |
+| 5 | **Mongli Pagos** | Envíos USDC/XLM entre wallets; pago a un correo con *claimable balance* ("te mandé dinero, reclámalo"); links de pago | `POST /v1/payments` · `GET /v1/payments/{id}` · `POST /v1/payment_links` | Beta (links: Beta+) |
+| 6 | **Mongli Cobros (CoDi)** | Cobro en pesos con QR o push CoDi (KioPay/Pey); confirmado solo por webhook firmado o consulta al proveedor | `POST /v1/charges` (`method: "codi_qr"`) · `GET /v1/charges/{id}` | Beta (demo controlada); real en mainnet solo para comercio |
+| 7 | **Mongli Ramp** | On/off-ramp MXN ↔ USDC/CETES/MEXe vía Etherfuse; MXN → XLM con *path payment* y tope de slippage; cotización firme con vencimiento y recibo desglosado (red, cambio, desarrollador) | `POST /v1/ramp_quotes` · `POST /v1/onramps` · `POST /v1/offramps` · `GET /v1/onramps/{id}` | Beta (sandbox Etherfuse) |
+| 8 | **Mongli Anchor (SEP)** | Nuestras rampas expuestas con estándares para cualquier wallet de Stellar | `/.well-known/stellar.toml` · `POST /sep24/transactions/deposit/interactive` · `POST /sep38/quote` · SEP-59 (CLABE por wallet) | Beta+ |
+| 9 | **Mongli Payouts** | Pagos masivos (nómina, incentivos, remesas) desde CSV o API, inspirado en la Stellar Disbursement Platform | `POST /v1/payouts` · `POST /v1/payout_batches` | Build Award |
+| 10 | **Mongli Ledger + Conciliación** | Ledger de doble partida y reportes de conciliación consultables; exportación CSV para contadores | `GET /v1/ledger/accounts` · `GET /v1/ledger/transactions` · `GET /v1/reconciliation/reports` | Beta (lectura) |
+| 11 | **Mongli Webhooks + Data** | Eventos firmados (Standard Webhooks), reintentos ~3 días, replay, vigilancia de direcciones on-chain | `POST /v1/webhook_endpoints` · `GET /v1/events` · `POST /v1/events/{id}/resend` · `POST /v1/watches` | Beta |
+| 12 | **Mongli KYC** | KYC por niveles (0 correo · 1 identidad · 2 comprobante) con límites por nivel; reutiliza el KYC del proveedor (Etherfuse/Sumsub) | `POST /v1/kyc_sessions` · `GET /v1/customers/{id}/kyc` | Beta (sandbox) |
+| 13 | **Mongli Agents** | Llaves de agente con aprobación humana para montos altos; servidor MCP; facilitador x402 para cobrar APIs por llamada | `POST /v1/api_keys` (`is_agent: true`) · `POST /v1/approvals/{id}/approve` · MCP `/mcp` | Beta+ |
+| 14 | **Mongli Earn** | Saldos ociosos en CETES/MEXe (Etherfuse) | `POST /v1/earn/positions` | Mainnet |
+| 15 | **Dashboard** | Usuarios, wallets, rampas, KYC, entregas de webhooks, llaves, bitácora de auditoría, marca blanca ("tu propio Mongli") | — | Beta |
 | 16 | **SDKs, CLI y Sandbox** | SDK TS (`@moni/core`, `@moni/react` con widget de rampa; nombre de scope por confirmar), luego Python y Go; CLI `moni listen`; botones "Simular SPEI", "Aprobar KYC", "Simular pago doble"; montos mágicos | `POST /v1/test_helpers/onramps/{id}/simulate_spei` | Beta |
 
 ### 5.1 Ejemplo de flujo (on-ramp en testnet)
@@ -235,7 +235,7 @@ webhook  onramp.funds_received  →  onramp.completed  (con tx hash de Stellar)
 
 | Reutilizamos | Construimos |
 |---|---|
-| Red Stellar, SAC (USDC/XLM/CETES), OZ `stellar-accounts` + Smart Account Kit, OZ Relayer/Channels, Anchor Platform, Stellar Wallets Kit, Etherfuse, x402, Reflector/RedStone | API multi-tenant, ledger y conciliación, indexador + webhooks, business server MXN (CoDi + Etherfuse + SEP-38/59), Moni Verify, KYC por niveles, dashboard, SDKs, presupuesto de gas por cliente |
+| Red Stellar, SAC (USDC/XLM/CETES), OZ `stellar-accounts` + Smart Account Kit, OZ Relayer/Channels, Anchor Platform, Stellar Wallets Kit, Etherfuse, x402, Reflector/RedStone | API multi-tenant, ledger y conciliación, indexador + webhooks, business server MXN (CoDi + Etherfuse + SEP-38/59), Mongli Verify, KYC por niveles, dashboard, SDKs, presupuesto de gas por cliente |
 | **De KioPay:** `peyValidate.js` (CLABE 3-7-1, montos, metadata), núcleo `ingestPaymentEvent` (avisos duplicados, tardíos, dobles pagos), `CHECK` en Supabase, `transferAuth.js` (huella WebAuthn amarrada al pago exacto), modo demo sin llaves | Generalizar `ingestPaymentEvent` a `ingestProviderEvent(provider, event)` |
 
 ### 6.2 Modelo de datos [08]
@@ -303,7 +303,7 @@ Off-ramp: created → awaiting_deposit → deposit_received → payout_pending �
 
 | Modo de custodia | Para quién | Cómo |
 |---|---|---|
-| **No custodial** (por omisión) | Apps de consumo | Smart account OZ por usuario, firmante passkey (secp256r1) + recuperación, políticas en el contrato. Moni.mou nunca tiene la llave |
+| **No custodial** (por omisión) | Apps de consumo | Smart account OZ por usuario, firmante passkey (secp256r1) + recuperación, políticas en el contrato. Mongli.mou nunca tiene la llave |
 | **Co-firmado** (opcional) | Fintechs que quieren recuperación asistida | Turnkey 2-de-2 o 2-de-3; nuestro firmante solo firma si pasan las políticas |
 | **Custodial** | Tesorería propia y B2B | Cuentas G con **AWS KMS Ed25519** (desde nov-2025) en un `signer-service` aislado que vuelve a decodificar el XDR y valida destino, monto, activo y `maxTime` antes de firmar |
 
@@ -327,8 +327,8 @@ Semana 1 = 7 de diciembre de 2026. Las fechas del SCF son estimaciones: **la ron
 | **1 · Beta en testnet** | S3–S10 (21 dic 2026 – 14 feb 2027) | `packages/db` (ledger, idempotencia, estados, RLS, auditoría) con pgTAP; API v1 (~15 endpoints); wallets con passkey (Smart Account Kit); Relayer en testnet; adaptador Etherfuse v2 sandbox (**no v1, que muere el 17-ene-2027**); webhooks salientes; SDK TS; dashboard; sandbox con simuladores | 100 % de invariantes pgTAP en verde · on-ramp MXN→USDC punta a punta en testnet < 2 min · quickstart < 15 min · p95 API < 300 ms · página de estado viva |
 | **2 · Instawards** | Instaward 1: ~S7–S11 (ene–feb 2027). Instaward 2: ~S12–S16 (mar 2027) | Ver §7.1 | Ver §7.1 |
 | **3 · Build Award (SCF, Integration Track)** | Envío en la primera ronda de 2027 que nos inviten (#47 o #48); 5–7 semanas hasta el primer pago | Solicitud completa (§7.2); tranches MVP → testnet → mainnet, máximo 90 días entre cada uno | Award aceptado (10 %) · tranche 1 (20 %) · tranche 2 con STRIDE (30 %) · tranche 3 con métrica on-chain (40 %) |
-| **4 · Mainnet** | ~S20–S32 (abr–jul 2027), después del tranche 2 | Opinión legal; KYB real con Etherfuse producción y partner fee; 2 proveedores RPC; KMS; auditoría (Audit Bank); Moni Anchor SEP-24/38 en mainnet; límites bajos al inicio | Primer on-ramp real en mainnet · métrica comprometida (ejemplo: US$50K de volumen acumulado en 60 días, modesto y sin volumen inflado) · 0 descuadres en conciliación |
-| **5 · Crecimiento** | H2 2027 | Payouts masivos, Moni Earn (CETES/MEXe), Koywe/Bitso como segunda fuente de liquidez, efectivo (MoneyGram si México califica), tarjetas (Rain o Reap), oráculo MXN, SDK Python/Go, integración como proveedor MXN de Pollar | Growth Hack del SCF · clientes de pago · volumen mensual creciente |
+| **4 · Mainnet** | ~S20–S32 (abr–jul 2027), después del tranche 2 | Opinión legal; KYB real con Etherfuse producción y partner fee; 2 proveedores RPC; KMS; auditoría (Audit Bank); Mongli Anchor SEP-24/38 en mainnet; límites bajos al inicio | Primer on-ramp real en mainnet · métrica comprometida (ejemplo: US$50K de volumen acumulado en 60 días, modesto y sin volumen inflado) · 0 descuadres en conciliación |
+| **5 · Crecimiento** | H2 2027 | Payouts masivos, Mongli Earn (CETES/MEXe), Koywe/Bitso como segunda fuente de liquidez, efectivo (MoneyGram si México califica), tarjetas (Rain o Reap), oráculo MXN, SDK Python/Go, integración como proveedor MXN de Pollar | Growth Hack del SCF · clientes de pago · volumen mensual creciente |
 
 ### 7.1 Instawards: cómo pedirlos y qué entregar [04]
 
@@ -336,8 +336,8 @@ Semana 1 = 7 de diciembre de 2026. Las fechas del SCF son estimaciones: **la ron
 
 | | Instaward 1 (US$3–5K) | Instaward 2 (US$5K) |
 |---|---|---|
-| Nombre | "Moni Ramp API en testnet" | "Validaciones, KYC por niveles y conciliación" |
-| Entregables | `POST /v1/ramp_quotes` + `/v1/onramps` (MXN → USDC/CETES vía Etherfuse sandbox) · webhook firmado · SDK TS en npm · ledger con pgTAP · demo pública | Moni Verify (correo, CLABE, RFC, CURP) · KYC niveles 0–2 con límites en la base · conciliación tres vías · **STRIDE + plan de monitoreo** · fachada SEP-24/38 inicial |
+| Nombre | "Mongli Ramp API en testnet" | "Validaciones, KYC por niveles y conciliación" |
+| Entregables | `POST /v1/ramp_quotes` + `/v1/onramps` (MXN → USDC/CETES vía Etherfuse sandbox) · webhook firmado · SDK TS en npm · ledger con pgTAP · demo pública | Mongli Verify (correo, CLABE, RFC, CURP) · KYC niveles 0–2 con límites en la base · conciliación tres vías · **STRIDE + plan de monitoreo** · fachada SEP-24/38 inicial |
 | Criterio de éxito verificable | **3 apps externas** con on-ramp punta a punta en testnet; transacciones visibles en Stellar Expert; 0 asientos descuadrados | Reporte de conciliación diario en cero; una wallet externa deposita vía SEP-24 en testnet |
 | Evidencia | Repo público (SDK, ejemplos), video de 2 min, hashes de testnet | Documento STRIDE, dashboard de conciliación, métricas públicas |
 
@@ -358,7 +358,7 @@ Semana 1 = 7 de diciembre de 2026. Las fechas del SCF son estimaciones: **la ron
 
 | Tipo | Riesgo | Mitigación |
 |---|---|---|
-| Regulatorio | Recibir pesos de terceros y entregar cripto es **actividad vulnerable** (LFPIORPI art. 17 fr. XVI): avisos desde 210 UMA (~24,635 MXN) y datos tipo *travel rule* desde 30-nov-2026, guardados 10 años [05] | Etherfuse como contraparte regulada; Moni.mou como capa de software. Registrar originador/beneficiario por orden desde la beta. **Opinión de abogado fintech antes de mainnet** |
+| Regulatorio | Recibir pesos de terceros y entregar cripto es **actividad vulnerable** (LFPIORPI art. 17 fr. XVI): avisos desde 210 UMA (~24,635 MXN) y datos tipo *travel rule* desde 30-nov-2026, guardados 10 años [05] | Etherfuse como contraparte regulada; Mongli.mou como capa de software. Registrar originador/beneficiario por orden desde la beta. **Opinión de abogado fintech antes de mainnet** |
 | Regulatorio | Ley Fintech / Circular 4/2019: no guardar pesos de terceros sin ser IFPE o banco [05][07] | No custodial por omisión; nunca saldo MXN propio de clientes; socio regulado |
 | Regulatorio | Banxico puede retener 24 h los SPEI a clientes de proveedores de activos virtuales ⚠️ vigencia [05] | Confirmar con abogado y Etherfuse; mostrar tiempos reales en el recibo |
 | Regulatorio | Licencia de Etherfuse en México no verificada ⚠️; términos de Pey para compras de cripto ⚠️ [05] | Preguntar por escrito a ambos antes de mainnet |
@@ -403,7 +403,7 @@ Semana 1 = 7 de diciembre de 2026. Las fechas del SCF son estimaciones: **la ron
 
 Referencias del mercado: Crossmint US$0.01 por wallet activa tras 5,000 gratis; Coinbase US$0.005 por operación tras 5,000; Turnkey US$0.10 por firma; Privy US$299–499 al mes [07]. **Publicar estos precios y el SLA desde la beta** es un diferenciador barato frente a Accesly y Pollar.
 
-**Unidad económica de ejemplo:** on-ramp de 1,000 MXN → USDC: Etherfuse cobra 2 MXN de FX; con 50 bps de partner fee, Moni.mou gana 5 MXN [05].
+**Unidad económica de ejemplo:** on-ramp de 1,000 MXN → USDC: Etherfuse cobra 2 MXN de FX; con 50 bps de partner fee, Mongli.mou gana 5 MXN [05].
 
 ---
 
@@ -416,7 +416,7 @@ Referencias del mercado: Crossmint US$0.01 por wallet activa tras 5,000 gratis; 
 5. Si el SCF limita a testnet los awards para México; fecha de la ronda #47.
 6. Mainnet y precios de Stellar Channels; si Reflector publica MXN; cobertura de efectivo de MoneyGram en México; vigencia de la regla de 24 h de SPEI.
 7. Instawards #1–#3 de Accesly en fuentes oficiales; MXN en Live de Pollar.
-8. Dominio real para Moni.mou y disponibilidad del scope `@moni` en npm.
+8. Dominio real para Mongli.mou y disponibilidad del scope `@moni` en npm.
 9. Cómo vienen el memo y el id muxed en los eventos CAP-67.
 
 ---

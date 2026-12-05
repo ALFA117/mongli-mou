@@ -1,6 +1,6 @@
-# 08 — Arquitectura de backend, datos y seguridad de Moni.mou
+# 08 — Arquitectura de backend, datos y seguridad de Mongli.mou
 
-> Investigación del 4 de diciembre de 2026 para **Moni.mou**: infraestructura de pagos y rampas MXN ↔ Stellar para desarrolladores. La idea es "ya tienes tu propio Moni".
+> Investigación del 4 de diciembre de 2026 para **Mongli.mou**: infraestructura de pagos y rampas MXN ↔ Stellar para desarrolladores. La idea es "ya tienes tu propio Mongli".
 > Tomé como referencia a Stripe, Modern Treasury, Circle, el Anchor Platform, la Stellar Disbursement Platform, el wallet-backend del SDF, OpenZeppelin Relayer, Etherfuse, Pollar, Accesly y nuestro propio KioPay (Pey/CoDi).
 > Las fuentes están al final. Cuando algo no se pudo confirmar, lo digo.
 
@@ -38,7 +38,7 @@
 - **Idempotencia.** Se aplica en todo POST con el encabezado `Idempotency-Key`. Stripe guarda el código de estado y el cuerpo de la **primera** respuesta, sea de éxito o de error. Recomienda UUID v4, acepta hasta 255 caracteres y permite purgar las llaves después de 24 horas.
 - **Implementación de referencia (brandur.org, ex Stripe).** La tabla `idempotency_keys` tiene `(user_id, idempotency_key)` único, `locked_at`, `request_method`, `request_path`, `request_params` (jsonb, para rechazar la misma llave con otros parámetros), `response_code`, `response_body` y `recovery_point`. La petición avanza en **fases atómicas** separadas por cada llamada externa (`started → ride_created → charge_created → finished`). Corre en `SERIALIZABLE` y responde 409 si otra petición tiene la llave tomada. Los trabajos en segundo plano se guardan en `staged_jobs` dentro de la misma transacción (*transactionally-staged job drain*, que es un *outbox*).
 - **Webhooks.** El encabezado `Stripe-Signature` lleva `t=` (timestamp) y `v1=` (HMAC-SHA256). Las librerías toleran 5 minutos y prohíben la tolerancia 0. Stripe reintenta **hasta 3 días** con backoff exponencial en modo *live* y solo 3 veces en *sandbox*. **No garantiza el orden.** Pueden llegar duplicados, que se deduplican por `event.id`. Hay *replay* manual.
-- **Llaves.** `pk_` es publicable, `sk_` es secreta y `rk_` es restringida con permisos por recurso. Cada una tiene variantes `_test_` y `_live_`. La rotación tiene un periodo de gracia de **7 días**. Las **políticas de acceso** filtran por IP, CIDR, ASN, país, VPN o Tor. Stripe ya etiqueta llaves "de agente" con reglas de aprobación para acciones sensibles. **Esta idea la copiamos para agentes de IA que usen Moni.mou.**
+- **Llaves.** `pk_` es publicable, `sk_` es secreta y `rk_` es restringida con permisos por recurso. Cada una tiene variantes `_test_` y `_live_`. La rotación tiene un periodo de gracia de **7 días**. Las **políticas de acceso** filtran por IP, CIDR, ASN, país, VPN o Tor. Stripe ya etiqueta llaves "de agente" con reglas de aprobación para acciones sensibles. **Esta idea la copiamos para agentes de IA que usen Mongli.mou.**
 - **Stripe Ledger** (stripe.dev). Es un log inmutable de eventos con transacciones balanceadas, y cada cuenta es un **estado** de un flujo. Las **cuentas puente (*clearing*) deben quedar en cero**: un saldo distinto de cero significa un evento faltante, tardío o erróneo. Se mide cada flujo por *clearing*, oportunidad (*timeliness*) y completitud. Las correcciones masivas pasan por revisión en dos fases.
 
 ### 2.2 Modern Treasury: el ledger como producto
@@ -80,7 +80,7 @@
 
 ---
 
-## 3. Principios de diseño de Moni.mou
+## 3. Principios de diseño de Mongli.mou
 
 1. **Los montos se guardan en enteros**, siempre en `bigint` y en la unidad mínima del activo. MXN usa escala 2 (centavos). XLM, USDC y CETES en Stellar usan escala 7 (stroops): en Stellar los montos son `int64` con 7 decimales y un máximo de 922,337,203,685.4775807. En la API los montos viajan como **string decimal** (`"125.50"`), nunca como `number` de JS. La conversión vive en una sola función probada. Si se usa CCTP, se convierte de 7 a 6 decimales sin perder el residuo.
 2. **El dinero nunca cambia de lugar sin asiento.** Todo efecto financiero, sea fiat, cadena o comisión, pasa por `post_ledger_transaction()` dentro de la misma transacción SQL que cambia el estado del objeto de negocio.
@@ -329,7 +329,7 @@ Solo el rol `api_service` y los workers pueden ejecutarla. **Nadie inserta asien
 | `customer:<cus>:available` | liability | Lo que le debemos al cliente (modo custodial) |
 | `customer:<cus>:reserved` | liability | Fondos apartados para una orden en curso |
 | `clearing:onramp` / `clearing:offramp` / `clearing:chain_inflight` | clearing | **Deben volver a 0.** Es el detector de errores de Stripe Ledger |
-| `revenue:fees:<tenant>` | revenue | Comisión de Moni.mou |
+| `revenue:fees:<tenant>` | revenue | Comisión de Mongli.mou |
 | `expense:network_fees` | expense | Comisiones XLM que paga el relayer |
 | `suspense:unmatched` | clearing | Depósitos sin dueño (memo equivocado o monto distinto). Requiere revisión humana |
 
@@ -515,7 +515,7 @@ create table api_keys (
 
 ## 12. Webhooks
 
-### 12.1 Salientes (Moni.mou → desarrollador)
+### 12.1 Salientes (Mongli.mou → desarrollador)
 
 - **Estándar:** Standard Webhooks, con los encabezados `webhook-id`, `webhook-timestamp` y `webhook-signature`.
   - Firma `v1,` (HMAC-SHA256 con un secreto `whsec_` de 24 a 64 bytes) **y** `v2a,` (Ed25519; la llave pública se publica en `/.well-known/moni-webhook-keys`). v1a está deprecada.
@@ -536,7 +536,7 @@ create table api_keys (
   - Un CLI `moni listen` para reenviar a `localhost`, como `stripe listen`.
 - **Tablas:** `webhook_endpoints (url, secret_ref → Vault, enabled_events text[], status)` y `webhook_deliveries (event_id, endpoint_id, attempt, status_code, latency_ms, next_attempt_at, UNIQUE(event_id, endpoint_id, attempt))`.
 
-### 12.2 Entrantes (Pey y Etherfuse → Moni.mou)
+### 12.2 Entrantes (Pey y Etherfuse → Mongli.mou)
 
 | Proveedor | Verificación | Deduplicación | Nota |
 |---|---|---|---|
@@ -559,7 +559,7 @@ Regla de oro (ya probada en KioPay):
 | Modo | Para quién | Cómo |
 |---|---|---|
 | **non_custodial** (por omisión) | Apps de consumo | *Smart account* de OpenZeppelin por usuario (dirección C…), firmante **passkey** (secp256r1, WebAuthn) más firmante de recuperación. Políticas en el contrato: límite diario, lista blanca y *timelock*. Se usa `smart-account-kit` (no `passkey-kit`, que no está auditado). **Nosotros nunca tenemos la llave.** |
-| **co_signed** (MPC/TEE) | Fintechs que quieren recuperación asistida | **Turnkey** (como Pollar) o un esquema 2-de-3 (usuario, Moni.mou y respaldo). El firmante de Moni.mou solo firma si pasan las políticas. |
+| **co_signed** (MPC/TEE) | Fintechs que quieren recuperación asistida | **Turnkey** (como Pollar) o un esquema 2-de-3 (usuario, Mongli.mou y respaldo). El firmante de Mongli.mou solo firma si pasan las políticas. |
 | **custodial** | B2B, tesorerías y nuestras propias cuentas | Cuentas G con firmantes en **AWS KMS Ed25519**. Se firma el *hash* de 32 bytes del *signature payload* de Stellar con `ED25519_SHA_512` y `MessageType=RAW`. Multifirma con umbrales: 2 llaves KMS en cuentas AWS distintas más 1 llave fría para recuperación. |
 
 ### 13.2 Servicio de firma aislado (`signer-service`)
@@ -571,7 +571,7 @@ Regla de oro (ya probada en KioPay):
 
 ### 13.3 Comisiones y rendimiento
 
-- Las comisiones de red las paga Moni.mou con **fee-bump** (OpenZeppelin Relayer o el `FeeBumpService` del wallet-backend). Se registran en `expense:network_fees` y se cobran al tenant en la factura mensual.
+- Las comisiones de red las paga Mongli.mou con **fee-bump** (OpenZeppelin Relayer o el `FeeBumpService` del wallet-backend). Se registran en `expense:network_fees` y se cobran al tenant en la factura mensual.
 - **Channel accounts:** un *pool* con su propia tabla (`channel_accounts(address, in_use_until, sequence)`) para enviar en paralelo, como la SDP y OpenZeppelin Channels. Los channel accounts **no guardan fondos**, solo pagan la secuencia.
 - **Comisiones dinámicas:** `getFeeStats` antes de pujar. Soroban cobra *inclusion fee* más *resource fee*, que se estima con `simulateTransaction`. El precio por congestión (*surge pricing*) cobra la mínima del conjunto aceptado, así que poner un tope alto no cuesta de más.
 - **Reservas y *trustlines*:** se patrocinan con *sponsored reserves* al crear cuentas clásicas. Etherfuse crea la *trustline* si se le da `walletAddress`.
@@ -689,7 +689,7 @@ En el **modo test de la API**, los tenants obtienen todo en testnet: USDC de pru
 
 ---
 
-## 20. Implicaciones para Moni.mou (accionables)
+## 20. Implicaciones para Mongli.mou (accionables)
 
 1. **Construir primero `packages/db`** con el ledger, la idempotencia, las máquinas de estado, el RLS y la auditoría, con pruebas pgTAP. Es lo que nos distingue de Pollar y Accesly, y lo que el jurado del SCF puede verificar en el repo.
 2. **Hacer de "test = testnet, live = mainnet"** el centro del mensaje: la beta del Instaward corre en `mm_test_` y pasar a mainnet es solo cambiar de llave.
@@ -704,7 +704,7 @@ En el **modo test de la API**, los tenants obtienen todo en testnet: USDC de pru
 6. **Usar AWS KMS Ed25519 y el signer-service con políticas** para la tesorería. Nunca guardar semillas en variables de entorno, a diferencia de muchos proyectos de hackatón.
 7. **Exponer el ledger al desarrollador** (`GET /v1/ledger/*`) y la conciliación en el dashboard. Es "Modern Treasury para Stellar", algo que no existe hoy en el ecosistema.
 8. **Anclar diariamente el hash del `audit_log` en Stellar**: es transparencia verificable, cuesta muy poco y le da una historia fuerte a la propuesta del SCF.
-9. **Llaves de agente con aprobaciones** (como Stripe), más los pagos x402 que Accesly ya empuja. Esto posiciona a Moni.mou para pagos con agentes de IA, un tema del SCF y del Builder Summit 2026.
+9. **Llaves de agente con aprobaciones** (como Stripe), más los pagos x402 que Accesly ya empuja. Esto posiciona a Mongli.mou para pagos con agentes de IA, un tema del SCF y del Builder Summit 2026.
 10. **Antes de mainnet:**
     - Auditoría de contratos propios (si hay).
     - *Pentest* de la API.

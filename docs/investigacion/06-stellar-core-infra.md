@@ -1,6 +1,6 @@
 # 06 · Mapa técnico de la infraestructura de Stellar para desarrolladores (2025-2026)
 
-> Investigación para Moni.mou. Fecha de corte: **4 de diciembre de 2026**.
+> Investigación para Mongli.mou. Fecha de corte: **4 de diciembre de 2026**.
 > Método: documentación oficial (developers.stellar.org, stellar.org/blog), repos de GitHub leídos con `gh`, y **consultas en vivo** a la red (Horizon de mainnet, RPC público de mainnet y RPC de testnet del SDF) para confirmar versiones, límites y tarifas. Lo que no pude confirmar está marcado como **(sin confirmar)**.
 > Documentos hermanos: `01-accesly.md`, `02-pollar.md`, `03-stellar-reinbet.md` (qué es "Stellar reinbet"), `07-infra-como-servicio.md`.
 
@@ -19,7 +19,7 @@
 9. Stablecoins: **USDC** (nativo; **CCTP V2 en vivo desde el 19-may-2026**), **EURC**, **USDT0**, MGUSD (Bridge/MoneyGram) y CETES tokenizados de **Etherfuse** (MXN por SPEI).
 10. Oráculos: **Reflector** (gratis cada 5 min, SEP-40), RedStone, Band, DIA, Pyth y **Chainlink Data Feeds/Streams** (en mainnet desde oct-2026; **CCIP todavía no**).
 11. **Pagos para agentes de IA:** x402 y MPP ya tienen soporte en Stellar (facilitador por OZ Relayer).
-12. **Para Moni.mou:** reutilizar el protocolo base, los contratos de OZ, el Relayer, Anchor Platform y los oráculos. Construir nuestra capa de **API unificada multi-tenant**: rampas MXN con KioPay/CoDi, ledger con validaciones fuertes en la base de datos, webhooks, KYC, verificación de correo, cuentas de wallet y reportes.
+12. **Para Mongli.mou:** reutilizar el protocolo base, los contratos de OZ, el Relayer, Anchor Platform y los oráculos. Construir nuestra capa de **API unificada multi-tenant**: rampas MXN con KioPay/CoDi, ledger con validaciones fuertes en la base de datos, webhooks, KYC, verificación de correo, cuentas de wallet y reportes.
 
 ---
 
@@ -59,7 +59,7 @@ Dato curioso: en mainnet la lista de **llaves congeladas por la red (CAP-77)** y
 
 **Lecciones prácticas:**
 - Stellar saca un upgrade cada ~2 meses. Cada uno exige **actualizar el SDK antes del voto de testnet y luego de mainnet**. Si decodificamos XDR crudo (indexadores propios), hay que regenerar los tipos (P28 y P30 rompieron decodificadores viejos).
-- Necesitamos un **proceso de upgrades** dentro de Moni.mou: Renovate/Dependabot, CI contra Futurenet/Testnet y un checklist por protocolo.
+- Necesitamos un **proceso de upgrades** dentro de Mongli.mou: Renovate/Dependabot, CI contra Futurenet/Testnet y un checklist por protocolo.
 
 ---
 
@@ -243,7 +243,7 @@ El **SAC** (Stellar Asset Contract) le da a cualquier activo clásico una interf
 
 ## 8. Anchors, rampas y SEPs
 
-### 8.1 SEPs que importan para Moni.mou
+### 8.1 SEPs que importan para Mongli.mou
 | SEP | Para qué | Estado |
 |---|---|---|
 | **1** stellar.toml | Descubrir servicios, llaves y activos del dominio | Active |
@@ -275,7 +275,7 @@ El **SAC** (Stellar Asset Contract) le da a cualquier activo clásico una interf
 - Pagos masivos (nómina, ayudas, remesas): CSV → invitaciones por SMS/correo → el receptor verifica su identidad → recibe en su wallet.
 - Multi-tenant, MFA por OTP y reCAPTCHA. **Varias cuentas de dispersión por tenant** con llaves cifradas en sobre y **tablas de auditoría append-only** (v7.0). Reportes PDF (estado de cuenta por distribución y comprobante por pago, v7.1).
 - **Wallets embebidas con passkeys**, transacciones patrocinadas, SEP-10/45, integración con **Circle** y con **Bridge** (cuentas virtuales). Helm chart, Docker y AWS.
-- Es una referencia de arquitectura muy útil para nuestro "Moni Payouts".
+- Es una referencia de arquitectura muy útil para nuestro "Mongli Payouts".
 
 ### 8.4 Rampas existentes
 - **MoneyGram Ramps:** efectivo↔USDC con SEP-10 + SEP-24, KYC en webview y retiros en ~170+ países. Límites de sandbox de 5-950 USDC (entrada) y 5-2,500 USDC (salida). Partnership extendido en abril de 2026 (anunciado en Stellar House CDMX). Sirve para el "cash" del usuario. Términos específicos de México **sin confirmar**.
@@ -302,7 +302,7 @@ Para el tipo de cambio **MXN/USD** usaríamos nuestro propio feed (Banxico FIX +
 ## 10. Pagos para agentes de IA (nuevo en 2026)
 - **x402** (protocolo de Coinbase: HTTP 402 + pago por petición) **en Stellar** desde marzo de 2026. Usa entradas de autorización Soroban. Paquete cliente `@x402/stellar`. Facilitadores: el de Coinbase (testnet) y el **"Built on Stellar"** sobre OZ Relayer con el plugin facilitador.
 - **MPP** (sesiones con límite de gasto preautorizado) es el complemento: x402 cobra por petición y MPP abre una sesión.
-- Para Moni.mou: un endpoint "cobra por API" listo (por ejemplo, nuestra verificación de correo o KYC cobrada por llamada con x402) es un diferenciador de producto y de pitch.
+- Para Mongli.mou: un endpoint "cobra por API" listo (por ejemplo, nuestra verificación de correo o KYC cobrada por llamada con x402) es un diferenciador de producto y de pitch.
 
 ---
 
@@ -330,7 +330,7 @@ Para el tipo de cambio **MXN/USD** usaríamos nuestro propio feed (Banxico FIX +
 - Soroban con criptografía moderna (passkeys, ZK, poscuántica) y ejecución paralela.
 - OpenZeppelin como socio oficial (contratos, relayer, smart accounts, fee abstraction, tokens confidenciales).
 
-**Debilidades y huecos (oportunidades para Moni.mou)**
+**Debilidades y huecos (oportunidades para Mongli.mou)**
 1. **Fragmentación tras la deprecación de Horizon:** RPC solo guarda 7 días, el SDF no da RPC de mainnet y los indexadores se pagan por separado. → **Una API de datos unificada** (saldos, historial, webhooks) es valiosa.
 2. **Wallets con passkeys sin auditoría de punta a punta** (smart-account-kit y passkey-kit lo advierten). → Ofrecer una capa **gestionada, con límites y monitoreo** encima.
 3. **Fee sponsorship administrado con "fair use" y precios poco claros** (Channels). → Ofrecer patrocinio con cuotas, facturación y límites por cliente.
@@ -342,7 +342,7 @@ Para el tipo de cambio **MXN/USD** usaríamos nuestro propio feed (Banxico FIX +
 
 ---
 
-## 13. Implicaciones para Moni.mou
+## 13. Implicaciones para Mongli.mou
 
 ### 13.1 Construir vs reutilizar
 
@@ -350,11 +350,11 @@ Para el tipo de cambio **MXN/USD** usaríamos nuestro propio feed (Banxico FIX +
 |---|---|---|
 | Ledger, consenso, pagos | Red Stellar (clásico + Soroban) | — |
 | Tokens | SAC para USDC/EURC/XLM. OZ `stellar-tokens` si emitimos algo | Lista blanca de activos y metadatos validados (SEP-62) |
-| Wallets | OZ `stellar-accounts` + Smart Account Kit (passkeys) y Stellar Wallets Kit (Varial, Lobstr, xBull, Rabet…) | **"Moni Wallets API"**: alta con correo y passkey, cuentas G patrocinadas o C, muxed/W por usuario final, políticas por defecto (límite diario y lista de contratos permitidos) y recuperación |
-| Comisiones | OZ Relayer **autohospedado** + plugin Channels + `stellar-fee-abstraction` | **"Moni Gas Tank"**: presupuesto de comisiones por tenant, cuotas, alertas, cobro en USDC y facturación |
-| Datos | Proveedor RPC (2 para redundancia), Galexie + Ingest SDK, Hubble para analítica | **"Moni Data/Webhooks"**: indexador propio de eventos CAP-67 filtrado por cuentas de clientes, saldos, historial y webhooks firmados (Standard Webhooks, como ya hace KioPay con Pey) con reintentos e idempotencia |
+| Wallets | OZ `stellar-accounts` + Smart Account Kit (passkeys) y Stellar Wallets Kit (Varial, Lobstr, xBull, Rabet…) | **"Mongli Wallets API"**: alta con correo y passkey, cuentas G patrocinadas o C, muxed/W por usuario final, políticas por defecto (límite diario y lista de contratos permitidos) y recuperación |
+| Comisiones | OZ Relayer **autohospedado** + plugin Channels + `stellar-fee-abstraction` | **"Mongli Gas Tank"**: presupuesto de comisiones por tenant, cuotas, alertas, cobro en USDC y facturación |
+| Datos | Proveedor RPC (2 para redundancia), Galexie + Ingest SDK, Hubble para analítica | **"Mongli Data/Webhooks"**: indexador propio de eventos CAP-67 filtrado por cuentas de clientes, saldos, historial y webhooks firmados (Standard Webhooks, como ya hace KioPay con Pey) con reintentos e idempotencia |
 | Rampas MXN | Anchor Platform (SEP-1/10/45/12/6/24/38) como motor de protocolo. Etherfuse y MoneyGram como liquidez y efectivo alternos | **Business server MXN**: CoDi/SPEI vía Pey (de KioPay), cotizador MXN↔USDC (SEP-38), **SEP-59 (CLABE por wallet)**, conciliación banco↔cadena y socio regulado para custodiar MXN |
-| KYC / verificación | SEP-9/12 (formato), proveedor KYC externo | **"Moni Verify"**: verificación de correo (OTP/magic link), teléfono y KYC por niveles. Después, atestaciones on-chain (zk-email cuando OZ lo publique) |
+| KYC / verificación | SEP-9/12 (formato), proveedor KYC externo | **"Mongli Verify"**: verificación de correo (OTP/magic link), teléfono y KYC por niveles. Después, atestaciones on-chain (zk-email cuando OZ lo publique) |
 | Oráculos | Reflector, RedStone y Chainlink | Feed MXN propio (SEP-40) con Banxico FIX |
 | Pagos masivos | SDP como referencia (o desplegarlo tal cual por tenant) | API de dispersión integrada a nuestro ledger |
 | Pagos por API (IA) | x402 + facilitador de OZ Relayer | Cobro por llamada de nuestros propios endpoints |
