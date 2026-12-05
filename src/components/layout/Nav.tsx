@@ -1,0 +1,163 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
+import { Menu, Moon, Sun, X } from "lucide-react";
+import { Logo } from "@/components/layout/Logo";
+
+const LINKS = [
+  { href: "/#productos", label: "Productos" },
+  { href: "/#api", label: "API" },
+  { href: "/#rampa", label: "Rampa MXN" },
+  { href: "/#comparativa", label: "Comparativa" },
+  { href: "/#ruta", label: "Ruta" },
+  { href: "/demo", label: "Consola" },
+];
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  useEffect(() => {
+    setTheme((document.documentElement.dataset.theme as "dark" | "light") ?? "dark");
+  }, []);
+  const toggle = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("mongli-theme", next);
+    } catch {}
+  };
+  return (
+    <motion.button
+      type="button"
+      onClick={toggle}
+      aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+      whileTap={{ scale: 0.92 }}
+      transition={{ type: "spring", stiffness: 400, damping: 20 }}
+      className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-muted transition-colors hover:border-accent hover:text-accent"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={theme}
+          initial={{ opacity: 0, rotate: -90, scale: 0.6 }}
+          animate={{ opacity: 1, rotate: 0, scale: 1 }}
+          exit={{ opacity: 0, rotate: 90, scale: 0.6 }}
+          transition={{ type: "spring", stiffness: 300, damping: 20 }}
+        >
+          {theme === "dark" ? <Sun className="size-5" aria-hidden /> : <Moon className="size-5" aria-hidden />}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
+  );
+}
+
+export function Nav() {
+  const pathname = usePathname();
+  const [hash, setHash] = useState("");
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const { scrollY } = useScroll();
+  useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 12));
+
+  useEffect(() => {
+    const ids = LINKS.filter((l) => l.href.startsWith("/#")).map((l) => l.href.slice(2));
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) setHash(e.target.id);
+        });
+      },
+      { rootMargin: "-45% 0px -50% 0px" },
+    );
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) obs.observe(el);
+    });
+    return () => obs.disconnect();
+  }, [pathname]);
+
+  const isActive = (href: string) =>
+    href.startsWith("/#") ? pathname === "/" && hash === href.slice(2) : pathname.startsWith(href);
+
+  return (
+    <header className="sticky top-0 z-50 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+      <nav
+        aria-label="Principal"
+        className={`mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full border px-3 py-2 transition-[background-color,border-color,box-shadow] duration-300 sm:px-4 ${
+          scrolled ? "border-line bg-surface/80 shadow-1 backdrop-blur-xl" : "border-transparent bg-transparent"
+        }`}
+      >
+        <Link href="/" className="flex min-h-11 items-center gap-2 rounded-full pr-2" aria-label="Mongli.mou, inicio">
+          <Logo />
+        </Link>
+
+        <ul className="hidden items-center gap-1 lg:flex">
+          {LINKS.map((l) => (
+            <li key={l.href}>
+              <Link
+                href={l.href}
+                className="relative flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium text-muted transition-colors hover:text-ink"
+              >
+                {isActive(l.href) && (
+                  <motion.span
+                    layoutId="nav-pill"
+                    className="absolute inset-1 rounded-full bg-accent-soft"
+                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                  />
+                )}
+                <span className={`relative ${isActive(l.href) ? "text-accent" : ""}`}>{l.label}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Link
+            href="/#api"
+            className="hidden min-h-11 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong sm:flex"
+          >
+            Probar la API
+          </Link>
+          <button
+            type="button"
+            className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink lg:hidden"
+            aria-label={open ? "Cerrar menú" : "Abrir menú"}
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
+          </button>
+        </div>
+      </nav>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.15 } }}
+            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+            className="mx-auto mt-2 max-w-6xl rounded-3xl border border-line bg-surface/95 p-2 shadow-2 backdrop-blur-xl lg:hidden"
+          >
+            <ul className="grid gap-1">
+              {LINKS.map((l) => (
+                <li key={l.href}>
+                  <Link
+                    href={l.href}
+                    onClick={() => setOpen(false)}
+                    className="flex min-h-12 items-center rounded-2xl px-4 font-medium text-ink hover:bg-surface-2"
+                  >
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  );
+}

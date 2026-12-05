@@ -1,26 +1,254 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ───────────── Tokens Moni.mou ─────────────
+   Base: sistema de UI/UX Pro Max (Swiss + developer, verde "endpoint"),
+   adaptado: menta (dinero que se mueve), oro (el peso) y cian (la red). */
+:root,
+[data-theme="dark"] {
+  --bg: #04060d;
+  --surface: #0a0f1c;
+  --surface-2: #111a2e;
+  --surface-3: #18233b;
+  --border: rgb(148 163 184 / 0.16);
+  --border-strong: rgb(148 163 184 / 0.32);
+  --text: #f3f6fb;
+  --muted: #a3afc4;
+  --subtle: #7d8aa3;
+  --accent: #3df5a6;
+  --accent-strong: #1fdc8a;
+  --accent-ink: #03140c;
+  --accent-soft: rgb(61 245 166 / 0.12);
+  --gold: #ffc94d;
+  --gold-soft: rgb(255 201 77 / 0.14);
+  --info: #5cc8ff;
+  --info-soft: rgb(92 200 255 / 0.13);
+  --danger: #ff7a7a;
+  --danger-soft: rgb(255 122 122 / 0.14);
+  --code-bg: #060a14;
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px rgb(0 0 0 / 0.5);
+  --glow: 0 0 0 1px rgb(61 245 166 / 0.35), 0 10px 40px rgb(61 245 166 / 0.25);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #eef2f8;
+  --surface-3: #e3e9f3;
+  --border: rgb(15 23 42 / 0.1);
+  --border-strong: rgb(15 23 42 / 0.22);
+  --text: #0b1220;
+  --muted: #45526a;
+  --subtle: #5d6a82;
+  --accent: #067a4b;
+  --accent-strong: #05653e;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(6 122 75 / 0.1);
+  --gold: #8a5a00;
+  --gold-soft: rgb(196 134 0 / 0.14);
+  --info: #0a62a0;
+  --info-soft: rgb(10 98 160 / 0.1);
+  --danger: #b42323;
+  --danger-soft: rgb(180 35 35 / 0.1);
+  --code-bg: #0b1220;
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.06);
+  --shadow-2: 0 2px 4px rgb(15 23 42 / 0.06), 0 24px 60px rgb(15 23 42 / 0.12);
+  --glow: 0 0 0 1px rgb(6 122 75 / 0.35), 0 10px 30px rgb(6 122 75 / 0.18);
+  color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-code: var(--code-bg);
+  --font-display: var(--font-bricolage);
+  --font-sans: var(--font-plex);
+  --font-mono: var(--font-jetbrains);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --shadow-1: var(--shadow-1);
+  --shadow-2: var(--shadow-2);
+  --shadow-glow: var(--glow);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  isolation: isolate;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-plex), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+::selection { background: var(--accent); color: var(--accent-ink); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ───────────── Utilidades tipográficas ───────────── */
+@utility text-display {
+  font-family: var(--font-bricolage), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+  font-size: clamp(2.6rem, 7.2vw, 5.6rem);
+}
+@utility text-h2 {
+  font-family: var(--font-bricolage), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-size: clamp(2rem, 4.6vw, 3.4rem);
+}
+@utility text-h3 {
+  font-family: var(--font-bricolage), system-ui, sans-serif;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  font-size: 1.25rem;
+}
+@utility text-eyebrow {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+@utility text-lead {
+  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ───────────── Fondo ambiental ───────────── */
+.amb-root {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--bg);
+}
+.amb-layer { position: absolute; inset: 0; will-change: transform; }
+.amb-calm .amb-layer { opacity: 0.45; }
+.amb-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 120% 90% at 50% 35%, transparent 40%, color-mix(in srgb, var(--bg) 88%, transparent));
+}
+.amb-grid {
+  position: absolute;
+  inset: -2px;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--text) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--text) 5%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%);
+}
+.aurora {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(80px);
+  opacity: 0.5;
+}
+[data-theme="light"] .aurora { opacity: 0.28; }
+@media (max-width: 767px) {
+  .aurora { filter: blur(50px); }
+}
+
+/* Monedas CSS 3D */
+.coin-scene { perspective: 900px; }
+.coin {
+  position: relative;
+  transform-style: preserve-3d;
+  animation: coin-spin var(--spin, 12s) linear infinite;
+}
+.coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  backface-visibility: hidden;
+  font-family: var(--font-jetbrains), monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.coin-edge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-style: preserve-3d;
+}
+@keyframes coin-spin {
+  from { transform: rotateY(0deg) rotateX(12deg); }
+  to { transform: rotateY(360deg) rotateX(12deg); }
+}
+@keyframes float-y {
+  0%, 100% { transform: translateY(-10px); }
+  50% { transform: translateY(10px); }
+}
+.float-y { animation: float-y var(--float, 7s) ease-in-out infinite; }
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee { animation: marquee 38s linear infinite; }
+.marquee:hover { animation-play-state: paused; }
+
+@keyframes dash-flow {
+  to { stroke-dashoffset: -40; }
+}
+.flow-line { stroke-dasharray: 6 14; animation: dash-flow 1.6s linear infinite; }
+
+@keyframes caret { 50% { opacity: 0; } }
+.caret { animation: caret 1s steps(1) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .coin, .float-y, .marquee, .flow-line, .caret { animation: none !important; }
+}
+
+/* Barra de desplazamiento discreta en bloques de código */
+.code-scroll { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+/* Entrada del hero: visible sin JS; con JS se oculta antes de pintar y Motion la revela.
+   Si la hidratación fallara, la animación de respaldo la muestra a los 2.5 s. */
+[data-js] [data-hero-reveal] { opacity: 0; animation: reveal-fallback 0.01s 2.5s forwards; }
+@keyframes reveal-fallback { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-js] [data-hero-reveal] { opacity: 1; animation: none; }
 }
