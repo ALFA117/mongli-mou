@@ -108,7 +108,7 @@ export function DocsNav({ sections }: { sections: NavSection[] }) {
                         setActive(i.id);
                         goTo(i.id);
                       }}
-                      className={`relative flex min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                      className={`relative flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors ${
                         on ? "text-ink" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -127,7 +127,7 @@ export function DocsNav({ sections }: { sections: NavSection[] }) {
                         />
                       )}
                       {i.method && (
-                        <span className={`relative w-9 shrink-0 font-mono text-[10px] font-bold ${METHOD_TONE[i.method] ?? "text-muted"}`}>
+                        <span className={`relative w-10 shrink-0 font-mono text-xs font-bold ${METHOD_TONE[i.method] ?? "text-muted"}`}>
                           {i.method}
                         </span>
                       )}

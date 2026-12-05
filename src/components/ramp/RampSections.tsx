@@ -8,16 +8,17 @@ import { Reveal, StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 /* ─────────── Estados de una orden (clic = descripción) ─────────── */
 
 const STATES = [
-  { id: "requires_action", t: "Requiere acción", who: "Usuario", d: "Falta un dato: KYC nivel 1 (CURP y RFC) o la cuenta bancaria de origen. Se pide solo si hace falta." },
-  { id: "awaiting_funds", t: "Esperando pago", who: "Usuario", d: "La orden tiene CLABE, referencia y monto exacto. El precio quedó fijo; el usuario tiene 25 minutos para transferir." },
-  { id: "funds_received", t: "Pago recibido", who: "Mongli", d: "Llegó el SPEI desde la cuenta registrada y la referencia cuadra con la orden. Si el monto no es exacto, se devuelve." },
-  { id: "processing", t: "Procesando", who: "Proveedor", d: "Etherfuse convierte MXN → USDC y lo envía a la wallet. En XLM hacemos un path payment por el DEX de Stellar." },
-  { id: "completed", t: "Completada", who: "—", d: "El saldo está en la wallet. El recibo trae clave de rastreo SPEI y hash de Stellar." },
+  { id: "quote_created", t: "Cotizada", who: "App", d: "La orden existe con el precio fijado. Si falta un dato (KYC nivel 1 o la cuenta de origen) se pide aquí, solo si hace falta." },
+  { id: "awaiting_deposit", t: "Esperando pago", who: "Usuario", d: "La orden tiene CLABE, referencia y monto exacto. El precio quedó fijo; el usuario tiene 25 minutos para transferir." },
+  { id: "deposit_received", t: "Pago recibido", who: "Mongli", d: "Llegó el SPEI desde la cuenta registrada y la referencia cuadra con la orden. Si el monto no es exacto, se devuelve." },
+  { id: "converting", t: "Convirtiendo", who: "Proveedor", d: "El proveedor (diseñado sobre Etherfuse, aún sin acuerdo) convierte MXN → USDC. En XLM hacemos un path payment por el DEX de Stellar." },
+  { id: "sending", t: "Enviando", who: "Mongli", d: "Se envía el USDC o XLM a la wallet en Stellar y se espera la confirmación del ledger." },
+  { id: "completed", t: "Completada", who: "—", d: "El saldo está en la wallet. El recibo trae clave de rastreo SPEI y hash de Stellar (en la beta, ambos simulados)." },
 ];
 const SIDE = [
   { id: "expired", t: "Vencida", d: "No llegó el pago antes del plazo. No hubo cargo." },
-  { id: "on_hold", t: "En revisión", d: "Una regla de cumplimiento pidió revisión manual. Avisamos con la causa." },
   { id: "failed", t: "Falló", d: "Cada falla dice en qué paso fue, quién la resuelve (usuario, app, Mongli o proveedor) y qué hacer." },
+  { id: "refund_pending", t: "Reembolso pendiente", d: "Se va a devolver el dinero: monto distinto, pago tardío o una falla después de recibirlo." },
   { id: "refunded", t: "Reembolsada", d: "El dinero regresó a la cuenta de origen por SPEI." },
 ];
 
@@ -29,11 +30,11 @@ export function RampStates() {
       <SectionHead
         eyebrow="Estados"
         title="Siempre sabes dónde va el dinero."
-        lead="Cinco estados en el camino feliz y cuatro de salida. Las transiciones viven en una tabla de Postgres: cualquier otra se rechaza."
+        lead="Seis estados en el camino feliz y cuatro de salida, con los mismos nombres que la columna status de ramp_orders en Postgres. Las transiciones permitidas viven en una tabla: cualquier otra se rechaza. El retiro usa los mismos estados (esperar la cripto, convertir y mandar el SPEI). El esquema ya está probado; las órdenes de esta página todavía son simuladas."
       />
       <Reveal>
         <div className="overflow-x-auto pb-2 code-scroll">
-          <ol className="flex min-w-[640px] items-center gap-2">
+          <ol className="flex min-w-[760px] items-center gap-2">
             {STATES.map((st, i) => (
               <li key={st.id} className="flex flex-1 items-center gap-2">
                 <button
@@ -118,6 +119,10 @@ export function RampFees() {
               </tr>
             </tbody>
           </table>
+          <p className="border-t border-line px-5 py-3 text-xs text-subtle">
+            En el retiro es igual: los mismos 70 bps sobre el valor en pesos de tu USDC o XLM. Ejemplo: 25 USDC a 19.76 = $494.00, comisiones $3.46,
+            recibes $490.54.
+          </p>
         </Reveal>
       </div>
     </Section>
@@ -138,14 +143,24 @@ Idempotency-Key: 6d1c…
   "2 · Crear orden": `POST /v1/onramps
 Idempotency-Key: 9a2e…
 { "quote": "rq_01JF…", "customer": "cus_01J…", "source_account": "pa_01J…" }
-→ 201 { "id": "onr_01JF…", "status": "awaiting_funds",
+→ 201 { "id": "onr_01JF…", "status": "awaiting_deposit",
         "next_action": { "type": "fund_spei", "fund_spei": { "ready": false } } }`,
   "3 · Webhook": `POST https://tu-app.mx/webhooks
-webhook-id: evt_01JF…
+webhook-id: msg_01JF…
+webhook-timestamp: 1765000000
 webhook-signature: v1,K5oZ…
-{ "type": "onramp.completed",
+{ "type": "ramp.order.completed",
   "data": { "id": "onr_01JF…", "destination": { "amount": "25.12", "asset": "USDC" },
             "delivery": { "stellar_tx_hash": "a1b2…" } } }`,
+  "Retiro · cotizar (real hoy)": `# Funciona hoy, sin llave: tipo de cambio público + DEX de Stellar.
+GET /api/v1/quote?from=USDC&to=MXN&amount=25
+→ 200 { "direction": "offramp", "amountIn": 25, "assetIn": "USDC",
+        "grossMxn": 494.06, "fees": { "mongliBps": 50, "fxBps": 20, "totalMxn": 3.46 },
+        "amountOutMxn": 490.6, "limits": { "minIn": 2.54, "maxIn": 1012.01 },
+        "expiresAt": "…+120s", "live": true }
+
+# XLM pasa primero por el DEX (strict-send XLM → USDC):
+GET /api/v1/quote?from=XLM&to=MXN&amount=500`,
 };
 
 export function RampDev() {
@@ -185,8 +200,8 @@ export function RampDev() {
 /* ─────────── Cobertura honesta ─────────── */
 
 const COVER = [
-  ["SPEI → USDC", "Sandbox", "Con Etherfuse, contraparte regulada en México."],
-  ["USDC → SPEI", "Sandbox", "Retiro autorizado con passkey."],
+  ["SPEI → USDC", "Simulado (cotización real)", "Diseñado sobre la API de Etherfuse; aún sin acuerdo ni llaves de prueba. El pago y la liquidación se simulan."],
+  ["USDC/XLM → SPEI", "Simulado (cotización real)", "Precio real y CLABE validada. El envío de cripto, el SPEI y la liquidación se simulan."],
   ["MXN → XLM", "Próximamente", "Path payment por el DEX de Stellar."],
   ["CoDi", "En cobros", "Cobro con QR, basado en lo que ya probamos en KioPay."],
   ["Efectivo", "No disponible", "No encontramos un socio con cobertura en México."],
@@ -202,7 +217,11 @@ export function RampCoverage() {
             <p className="font-medium text-ink">{t}</p>
             <p
               className={`mt-2 inline-block rounded-full px-2.5 py-0.5 font-mono text-xs ${
-                s === "Sandbox" ? "bg-banana-soft text-banana-fg" : s === "No disponible" ? "bg-danger-soft text-danger" : "bg-surface-3 text-subtle"
+                s.startsWith("Simulado")
+                  ? "bg-banana-soft text-banana-fg"
+                  : s === "No disponible"
+                    ? "bg-danger-soft text-danger"
+                    : "bg-surface-3 text-subtle"
               }`}
             >
               {s}
@@ -212,7 +231,10 @@ export function RampCoverage() {
         ))}
       </StaggerGroup>
       <p className="mt-4 text-xs text-subtle">
-        «Sandbox» significa: diseñado sobre la API de Etherfuse y pendiente de llaves de prueba. Hoy el widget simula el pago y la liquidación.
+        «Simulado (cotización real)» significa: el precio sale de datos públicos en vivo y la CLABE se valida de verdad, pero no se mueve dinero.{" "}
+        <a href="#retirar" className="inline-flex min-h-11 items-center text-banana-fg underline-offset-4 hover:underline">
+          Prueba el retiro
+        </a>
       </p>
     </Section>
   );

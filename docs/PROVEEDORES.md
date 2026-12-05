@@ -84,5 +84,8 @@ Cuando terminen, contesten "listo + qué cuentas abrieron".
 | `DIDIT_API_KEY` | business.didit.me → API |
 | `SENTRY_DSN` | sentry.io → proyecto |
 | `DATABASE_URL` | Supabase → Project Settings → Database |
+| `MONGLI_KEY_SECRET` | **No es de un proveedor: la genera el equipo** con `openssl rand -base64 32` (mínimo 32 caracteres). Firma las llaves `sk_test`/`pk_test` y deriva los secretos `whsec_` de los webhooks. Sin ella, `/api/v1/keys`, `/me` y `/webhooks/*` responden `503 not_configured` en producción. Si se cambia, todas las llaves y secretos de webhook emitidos dejan de valer |
 
 Se cargan en Vercel (`vercel env add`), nunca en el código ni en el navegador.
+
+La demo de wallets con passkey (`/wallets`) no necesita ninguna variable: usa el RPC público de testnet, los contratos ya desplegados y el indexador Mercury en modo lectura. El relayer de OpenZeppelin (`OZ_CHANNELS_API_KEY`) solo hará falta para patrocinar comisiones desde un servidor propio.

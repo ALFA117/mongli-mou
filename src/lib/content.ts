@@ -1,58 +1,60 @@
+/* Columna Mongli.mou: «si» = ya funciona hoy en la beta (testnet); «parcial» = una parte funciona y el resto está simulado;
+   «no» = todavía no existe (la nota dice «Planeado» y cuándo). Nunca marcar «si» algo que no se puede probar hoy. */
 export type Cell = { v: "si" | "no" | "parcial"; note: string };
 export type Row = { feature: string; mongli: Cell; accesly: Cell; pollar: Cell };
 
 export const COMPARISON: Row[] = [
   {
     feature: "Wallets sin frase semilla",
-    mongli: { v: "si", note: "Passkey nativa (secp256r1) en cuenta de contrato" },
+    mongli: { v: "si", note: "Passkey nativa (secp256r1) en smart account de OpenZeppelin; demo en testnet en /wallets, sin relayer propio aún" },
     accesly: { v: "si", note: "Correo, Google o passkey; Smart Account de OpenZeppelin" },
     pollar: { v: "si", note: "Turnkey en producción; passkey opcional" },
   },
   {
     feature: "Rampa de pesos (MXN)",
-    mongli: { v: "si", note: "Cobro CoDi (base KioPay) + Etherfuse por SPEI, con ruteo a otros anchors" },
+    mongli: { v: "parcial", note: "Cotización real de depósito y retiro; SPEI y liquidación simulados. Planeado: Etherfuse (sin acuerdo firmado) y CoDi" },
     accesly: { v: "parcial", note: "Solo vía Etherfuse" },
     pollar: { v: "parcial", note: "MXN/SPEI en su modelo; activo en Live sin confirmar" },
   },
   {
     feature: "Funciona como anchor (SEP-6/12/24/31/38)",
-    mongli: { v: "si", note: "Lo exponemos para que Lobstr, Beans o Vibrant nos usen" },
+    mongli: { v: "no", note: "Planeado para mainnet (SEP-24/38 propio), para que otras wallets nos usen. Hoy no existe" },
     accesly: { v: "no", note: "Consume Etherfuse" },
     pollar: { v: "no", note: "Orquesta anchors de terceros" },
   },
   {
     feature: "Cobros: links y QR",
-    mongli: { v: "si", note: "Links, QR y checkout con webhook" },
+    mongli: { v: "no", note: "Planeado: links, QR y checkout con webhook. Hoy no existe" },
     accesly: { v: "parcial", note: "Piloto de terminal NFC para transporte" },
     pollar: { v: "no", note: "«Pollar Pay» anunciado como próximo" },
   },
   {
     feature: "Verificación como API (correo, teléfono, CLABE, RFC, CURP)",
-    mongli: { v: "si", note: "Endpoints independientes, sin abrir wallet" },
+    mongli: { v: "si", note: "Endpoints públicos hoy para CLABE, RFC, CURP, correo y direcciones Stellar, sin abrir wallet. Teléfono: planeado" },
     accesly: { v: "parcial", note: "Correo dentro de su login; CLABE al registrar banco" },
     pollar: { v: "parcial", note: "Bloquea correos desechables; KYC con Didit" },
   },
   {
     feature: "Webhooks de eventos on-chain",
-    mongli: { v: "si", note: "Pagos, rampas y contratos, con firma y reintentos" },
+    mongli: { v: "parcial", note: "Webhooks de prueba firmados (Standard Webhooks) con reintentos desde /consola; todavía sin eventos on-chain reales" },
     accesly: { v: "si", note: "wallet, tx y kyc" },
     pollar: { v: "parcial", note: "Solo órdenes de rampa; on-chain «próximamente»" },
   },
   {
     feature: "Ledger de doble partida y validaciones en BD",
-    mongli: { v: "si", note: "Postgres con CHECK, triggers y RLS por app" },
+    mongli: { v: "parcial", note: "Esquema Postgres con CHECK, triggers y RLS por app, con pruebas; aún no está en producción ni conectado a la API" },
     accesly: { v: "no", note: "DynamoDB sin esquema relacional" },
     pollar: { v: "parcial", note: "Postgres con historial de transacciones" },
   },
   {
     feature: "Precios públicos",
-    mongli: { v: "si", note: "Tabla por operación y plan gratis en testnet" },
+    mongli: { v: "si", note: "Tabla propuesta publicada en /precios; nada se cobra en la beta" },
     accesly: { v: "no", note: "Hay que contactarlos" },
     pollar: { v: "no", note: "Solo dentro del dashboard" },
   },
   {
     feature: "Foco México",
-    mongli: { v: "si", note: "CoDi, SPEI, CFDI y reglas PLD desde el día uno" },
+    mongli: { v: "si", note: "Validación de CLABE, RFC y CURP y cotización en pesos hoy; CoDi, SPEI real, CFDI y PLD planeados" },
     accesly: { v: "si", note: "Equipo mexicano; pilotos en Morelos y Edomex" },
     pollar: { v: "parcial", note: "Bolivia, Brasil y Argentina primero" },
   },
@@ -71,7 +73,15 @@ export const ROADMAP = [
     title: "Beta en testnet",
     when: "dic 2026 – feb 2027",
     status: "now" as const,
-    items: ["Wallets de testnet desde el navegador (hecho)", "Esquema Postgres con validaciones probadas (hecho)", "Interest Form del SCF + capítulo Stellar México", "Wallets con passkey y gas patrocinado", "On-ramp MXN→USDC con Etherfuse sandbox"],
+    items: [
+      "Wallets de testnet desde el navegador (hecho)",
+      "Esquema Postgres con validaciones probadas (hecho)",
+      "Wallets con passkey en testnet (hecho; falta un relayer propio que patrocine las comisiones)",
+      "Llaves de prueba y webhooks firmados (hecho, modo prueba)",
+      "Retiro USDC/XLM → pesos con cotización real (hecho; SPEI simulado)",
+      "Interest Form del SCF + capítulo Stellar México",
+      "On-ramp MXN→USDC con Etherfuse sandbox",
+    ],
   },
   {
     phase: "Fase 2",
@@ -104,7 +114,7 @@ export const ROADMAP = [
 ];
 
 export const PRICING = [
-  { name: "Sandbox", price: "$0", unit: "", lines: ["Todo en testnet", "Simuladores de depósitos y fallas", "25 peticiones por segundo"] },
+  { name: "Sandbox", price: "$0", unit: "", lines: ["Todo en testnet", "Simulador de depósitos y retiros", "Hoy: 60 peticiones/min por IP, 300/min con sk_test"] },
   { name: "Inicio", price: "$0", unit: "/mes", lines: ["1,000 wallets activas y 5,000 operaciones gratis", "Luego $0.20 por wallet activa", "y $0.10 por operación"], highlight: true },
   { name: "Rampas", price: "0.50 %", unit: "por operación", lines: ["Más el costo del proveedor, desglosado", "Recibo con red, cambio y nuestra parte", "Sin saldo mínimo"] },
   { name: "Pro", price: "$1,999", unit: "/mes", lines: ["SLA 99.9 % y 100 rps", "Soporte prioritario", "Logs de 90 días"] },
@@ -113,23 +123,23 @@ export const PRICING = [
 export const FAQ = [
   {
     q: "¿Mongli.mou ya mueve dinero real?",
-    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones con datos públicos y las wallets en testnet. Lo que mueve pesos (SPEI y liquidación) está simulado y marcado así. Mainnet llega después de la auditoría y del award del SCF.",
+    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones de depósito y de retiro con datos públicos, las wallets con passkey en testnet, y las llaves de prueba con webhooks firmados de ejemplo. Lo que mueve pesos (SPEI y liquidación) está simulado y marcado así. Mainnet llega después de la auditoría y del award del SCF.",
   },
   {
     q: "¿Quién guarda las llaves de mis usuarios?",
-    a: "Nadie más que ellos. Las wallets son cuentas de contrato en Soroban firmadas con la passkey del dispositivo. Nosotros solo patrocinamos comisiones y reservas, bajo políticas que tú defines.",
+    a: "Nadie más que ellos. Las wallets son cuentas de contrato en Soroban firmadas con la passkey del dispositivo; la llave privada no sale del teléfono. Ya puedes probarlo en la testnet en /wallets. En esa demo las comisiones de red las paga una cuenta de prueba creada en tu navegador, que no puede mover tus fondos; el patrocinio con un relayer propio y las políticas por app vienen después.",
   },
   {
     q: "¿Cómo entran los pesos?",
-    a: "Por SPEI o CoDi. El cobro CoDi parte de lo que ya probamos en KioPay; el SPEI y la liquidación los hace Etherfuse, la rampa MXN de referencia en Stellar y contraparte regulada. Cada depósito se concilia contra su referencia antes de acreditar.",
+    a: "Entrarán por SPEI o CoDi. El cobro CoDi partirá de lo que ya probamos en KioPay. Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar; todavía no hay acuerdo firmado con ellos, así que hoy esa parte está simulada (la cotización sí es real). Cada depósito se conciliará contra su referencia antes de acreditar.",
   },
   {
     q: "¿Qué pasa si algo falla a media rampa?",
-    a: "La operación queda en un estado claro del ledger, se reembolsa con el proveedor del riel y tu servidor recibe un webhook con la causa y quién debe resolverla.",
+    a: "Así lo diseñamos: la operación queda en un estado claro del ledger, se reembolsa con el proveedor del riel y tu servidor recibe un webhook con la causa. Las transiciones ya están validadas en el esquema de la base de datos y la firma de webhooks ya se puede probar en /consola; el flujo completo llega con la rampa real.",
   },
   {
     q: "¿En qué se diferencia de Accesly o Pollar?",
-    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros. Nosotros somos la infraestructura completa: rampa propia en México, anchor con SEPs, cobros, verificación como API y un ledger auditable, con precios públicos.",
+    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros. Nuestro plan es la infraestructura completa: rampa en México, anchor con SEPs, cobros, verificación como API y un ledger auditable, con precios públicos. Hoy, en la beta, ya funcionan la verificación como API, las cotizaciones, las wallets con passkey en testnet y los webhooks de prueba; la rampa real, el anchor y los cobros vienen después.",
   },
   {
     q: "¿Qué es «Stellar reinbet»?",

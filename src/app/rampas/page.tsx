@@ -7,11 +7,11 @@ import { Cta } from "@/components/sections/Closing";
 export const metadata: Metadata = {
   title: "Rampas MXN ↔ USDC",
   description:
-    "Pesos a USDC o XLM sobre Stellar con SPEI: cotización con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet.",
+    "Pesos a USDC o XLM sobre Stellar con SPEI, y de regreso a tu banco: cotización real con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet; el movimiento de dinero es simulado.",
   alternates: { canonical: "/rampas" },
 };
 
-const BADGES = ["SPEI", "Etherfuse", "Stellar", "Passkey"];
+const BADGES = ["SPEI · simulado", "Etherfuse · planeado", "Stellar testnet", "Cotización en vivo"];
 
 export default function RampasPage() {
   return (
@@ -24,8 +24,8 @@ export default function RampasPage() {
           </p>
           <h1 className="text-h2 text-ink md:text-[3.4rem]">Pesos ↔ USDC en minutos, con SPEI y sin sorpresas.</h1>
           <p className="text-lead mt-5 max-w-xl">
-            Cotización con tiempo límite, todas las comisiones a la vista y seguimiento de la orden en cada paso. Sobre Stellar, con Etherfuse como
-            socio regulado.
+            Cotización real con tiempo límite, todas las comisiones a la vista y seguimiento de la orden en cada paso. Sobre Stellar; para el SPEI
+            planeamos usar a Etherfuse como contraparte, todavía sin acuerdo firmado. En esta beta el pago y la liquidación son simulados.
           </p>
           <ul className="mt-6 flex flex-wrap gap-2">
             {BADGES.map((b) => (
@@ -36,9 +36,9 @@ export default function RampasPage() {
           </ul>
           <dl className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-6">
             {[
-              ["2 min", "precio garantizado"],
-              ["25 min", "para transferir"],
-              ["≈5 s", "liquidación en Stellar"],
+              ["2 min", "dura la cotización real"],
+              ["25 min", "para transferir (simulado)"],
+              ["≈5 s", "por ledger en Stellar"],
             ].map(([v, l]) => (
               <div key={l}>
                 <dt className="sr-only">{l}</dt>
@@ -50,7 +50,8 @@ export default function RampasPage() {
             ))}
           </dl>
         </div>
-        <div className="order-1 lg:order-2">
+        {/* id="retirar": los enlaces a /rampas#retirar llegan aquí y abren la pestaña de retiro. */}
+        <div id="retirar" className="order-1 scroll-mt-24 lg:order-2">
           <RampWidget />
         </div>
       </section>

@@ -1,22 +1,66 @@
+import { cached } from "./cache";
 import { getUsdMxn } from "./fx";
-import { ApiError, upstreamMessage } from "./http";
-import { getDexUsdcToXlm } from "./stellar";
+import { ApiError, fetchJson, upstreamMessage, UpstreamError } from "./http";
+import { getDexUsdcToXlm, HORIZON, USDC_ISSUER } from "./stellar";
 
 export const QUOTE_LIMITS = { minMxn: 50, maxMxn: 20_000 } as const;
 export const QUOTE_FEES = { mongliBps: 50, fxBps: 20 } as const;
 export const QUOTE_TTL_MS = 2 * 60_000;
 export type QuoteAsset = "USDC" | "XLM";
+export type QuoteDirection = "onramp" | "offramp";
 
+const DEX_SOURCE = "Horizon mainnet (SDEX)" as const;
+
+/** MXN -> USDC/XLM (depósito). */
 export type Quote = {
   ok: true;
+  direction: "onramp";
   amountMxn: number;
   to: QuoteAsset;
   fx: { usdMxn: number; source: string; at: string };
-  dex: { xlmPerUsdc: number | null; source: "Horizon mainnet (SDEX)"; at: string };
+  dex: { xlmPerUsdc: number | null; source: typeof DEX_SOURCE; at: string };
   fees: { mongliBps: 50; fxBps: 20; totalMxn: number };
   amountOut: number;
   expiresAt: string;
   live: true;
+};
+
+/** USDC/XLM -> MXN (retiro por SPEI). Las comisiones se cobran sobre el valor bruto en pesos. */
+export type OfframpQuote = {
+  ok: true;
+  direction: "offramp";
+  from: QuoteAsset;
+  to: "MXN";
+  amountIn: number;
+  assetIn: QuoteAsset;
+  fx: { usdMxn: number; source: string; at: string };
+  /** Solo con XLM: cuántos XLM hacen falta por 1 USDC vendiendo en el DEX (strict-send XLM -> USDC). */
+  dex: { xlmPerUsdc: number | null; usdcOut: number | null; source: typeof DEX_SOURCE; at: string };
+  /** Valor de la cripto en pesos antes de comisiones. */
+  grossMxn: number;
+  fees: { mongliBps: 50; fxBps: 20; totalMxn: number };
+  amountOutMxn: number;
+  /** Igual a amountOutMxn: mismo campo que en el depósito para clientes genéricos. */
+  amountOut: number;
+  /** Límites de la orden en pesos y su equivalente aproximado en el activo, al precio de esta cotización. */
+  limits: { minMxn: number; maxMxn: number; minIn: number; maxIn: number };
+  expiresAt: string;
+  live: true;
+};
+
+export type QuoteRequest =
+  | { direction: "onramp"; amountMxn: number; to: QuoteAsset }
+  | { direction: "offramp"; amountIn: number; assetIn: QuoteAsset };
+
+type FxLike = { usdMxn: number; source: string; at: string };
+type DexXlmToUsdc = { usdcOut: number; xlmIn: number; at: string };
+type DexUsdcToXlm = { xlmPerUsdc: number; at: string };
+
+/** Fuentes de datos (inyectables para probar sin red). */
+export type QuoteDeps = {
+  getUsdMxn: () => Promise<FxLike>;
+  getDexUsdcToXlm: (usdc: number) => Promise<DexUsdcToXlm>;
+  getDexXlmToUsdc: (xlm: number) => Promise<DexXlmToUsdc>;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -24,9 +68,29 @@ const floorTo = (n: number, decimals: number) => {
   const f = 10 ** decimals;
   return Math.floor(n * f + 1e-9) / f;
 };
+const ceilTo = (n: number, decimals: number) => {
+  const f = 10 ** decimals;
+  return Math.ceil(n * f - 1e-9) / f;
+};
+const ASSET_DECIMALS: Record<QuoteAsset, number> = { USDC: 2, XLM: 7 };
 
-/** Valida los parámetros de la consulta. Lanza ApiError 400. */
+/** Valida los parámetros de la consulta MXN -> USDC/XLM. Lanza ApiError 400. */
 export function parseQuoteParams(params: URLSearchParams): { amountMxn: number; to: QuoteAsset } {
+  // Primero el par: un error de monto («mínimo 50 MXN») confunde si el problema real es el activo.
+  const rawTo = (params.get("to") ?? "USDC").trim().toUpperCase();
+  const from = params.get("from");
+  if (rawTo === "MXN") {
+    if (from !== null && from.trim().toUpperCase() === "MXN") {
+      throw new ApiError(400, "invalid_pair", "El origen y el destino no pueden ser el mismo activo (MXN → MXN).");
+    }
+    throw new ApiError(400, "invalid_asset", "Para retirar a pesos indica el activo de origen: from=USDC o from=XLM, con amount en ese activo.");
+  }
+  if (rawTo !== "USDC" && rawTo !== "XLM") {
+    throw new ApiError(400, "invalid_asset", "El activo destino debe ser USDC o XLM.");
+  }
+  if (from !== null && from.trim().toUpperCase() !== "MXN") {
+    throw new ApiError(400, "invalid_source_asset", "El activo de origen debe ser MXN, USDC o XLM.");
+  }
   const rawAmount = params.get("amount");
   if (rawAmount === null || rawAmount.trim() === "") {
     throw new ApiError(400, "missing_amount", "Falta el parámetro «amount» (monto en pesos).");
@@ -43,15 +107,56 @@ export function parseQuoteParams(params: URLSearchParams): { amountMxn: number; 
   if (amountMxn > QUOTE_LIMITS.maxMxn) {
     throw new ApiError(400, "amount_too_high", `El monto máximo es de ${QUOTE_LIMITS.maxMxn.toLocaleString("es-MX")} MXN.`);
   }
-  const rawTo = (params.get("to") ?? "USDC").trim().toUpperCase();
-  if (rawTo !== "USDC" && rawTo !== "XLM") {
-    throw new ApiError(400, "invalid_asset", "El activo destino debe ser USDC o XLM.");
-  }
-  const from = params.get("from");
-  if (from !== null && from.trim().toUpperCase() !== "MXN") {
-    throw new ApiError(400, "invalid_source_asset", "Por ahora solo cotizamos desde pesos (MXN).");
-  }
   return { amountMxn: round2(amountMxn), to: rawTo };
+}
+
+/**
+ * Valida la consulta en ambas direcciones:
+ *  - Depósito (por defecto): amount en MXN, to=USDC|XLM, from=MXN opcional.
+ *  - Retiro: from=USDC|XLM, to=MXN (opcional), amount en el activo cripto.
+ * Los límites del retiro (equivalente a 50–20,000 MXN) se revisan al cotizar, porque dependen del precio.
+ */
+export function parseQuoteRequest(params: URLSearchParams): QuoteRequest {
+  const from = (params.get("from") ?? "MXN").trim().toUpperCase();
+  if (from !== "USDC" && from !== "XLM") {
+    if (from !== "MXN") {
+      throw new ApiError(400, "invalid_source_asset", "El activo de origen debe ser MXN, USDC o XLM.");
+    }
+    return { direction: "onramp", ...parseQuoteParams(params) };
+  }
+
+  const to = (params.get("to") ?? "MXN").trim().toUpperCase();
+  if (to !== "MXN") {
+    throw new ApiError(400, "invalid_pair", `Para retirar ${from} el destino debe ser MXN (from=${from}&to=MXN).`);
+  }
+  const rawAmount = params.get("amount");
+  if (rawAmount === null || rawAmount.trim() === "") {
+    throw new ApiError(400, "missing_amount", `Falta el parámetro «amount» (monto en ${from}).`);
+  }
+  const trimmed = rawAmount.trim();
+  const decimals = ASSET_DECIMALS[from];
+  const pattern = new RegExp(`^-?\\d{1,9}(\\.\\d{1,${decimals}})?$`);
+  const amountIn = pattern.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isFinite(amountIn)) {
+    throw new ApiError(
+      400,
+      "invalid_amount",
+      `El monto debe ser un número en ${from} con hasta ${decimals} decimales, por ejemplo ${from === "USDC" ? "25.50" : "250"}.`,
+    );
+  }
+  if (amountIn <= 0) {
+    throw new ApiError(400, "amount_too_low", `El monto debe ser mayor que cero. El mínimo equivale a ${QUOTE_LIMITS.minMxn} MXN.`);
+  }
+  // Cotas que ningún precio razonable puede salvar (USD/MXN válido está entre 5 y 100): evita consultar al DEX en balde.
+  const hardMax = from === "USDC" ? QUOTE_LIMITS.maxMxn / 5 : 1_000_000;
+  if (amountIn > hardMax) {
+    throw new ApiError(
+      400,
+      "amount_too_high",
+      `El máximo por retiro equivale a ${QUOTE_LIMITS.maxMxn.toLocaleString("es-MX")} MXN; ${amountIn.toLocaleString("es-MX")} ${from} lo rebasa.`,
+    );
+  }
+  return { direction: "offramp", amountIn, assetIn: from };
 }
 
 /** Comisiones sobre el monto en pesos. */
@@ -60,22 +165,63 @@ export function computeFees(amountMxn: number): { totalMxn: number; netMxn: numb
   return { totalMxn, netMxn: round2(amountMxn - totalMxn) };
 }
 
-export async function buildQuote(amountMxn: number, to: QuoteAsset, now = new Date()): Promise<Quote> {
-  let fx;
+/* ------------------------------------------------------------------ */
+/* DEX: XLM -> USDC (strict-send en mainnet, solo lectura y sin llave)  */
+/* ------------------------------------------------------------------ */
+
+type StrictSendPaths = {
+  _embedded?: { records?: { source_amount: string; destination_amount: string }[] };
+};
+
+/** Cuántos USDC entrega el DEX de mainnet por `xlmAmount` XLM (mejor ruta). Caché de 15 s por monto. */
+export function getDexXlmToUsdc(xlmAmount: number): Promise<DexXlmToUsdc> {
+  const amount = Math.max(0.0000001, floorTo(xlmAmount, 7)).toFixed(7);
+  return cached(`dex:xlm-usdc:${amount}`, 15_000, async () => {
+    const params = new URLSearchParams({
+      source_asset_type: "native",
+      source_amount: amount,
+      destination_assets: `USDC:${USDC_ISSUER}`,
+    });
+    const { data } = await fetchJson<StrictSendPaths>(`${HORIZON.mainnet}/paths/strict-send?${params}`);
+    const records = data._embedded?.records ?? [];
+    if (records.length === 0) throw new UpstreamError("El DEX no encontró ruta XLM→USDC", 200, 0);
+    const best = records.reduce((a, b) => (Number(b.destination_amount) > Number(a.destination_amount) ? b : a));
+    const usdcOut = Number(best.destination_amount);
+    if (!(usdcOut > 0)) throw new UpstreamError("El DEX devolvió 0 USDC", 200, 0);
+    return { usdcOut, xlmIn: Number(best.source_amount), at: new Date().toISOString() };
+  });
+}
+
+const defaultDeps: QuoteDeps = { getUsdMxn, getDexUsdcToXlm, getDexXlmToUsdc };
+
+async function loadFx(deps: QuoteDeps): Promise<FxLike> {
   try {
-    fx = await getUsdMxn();
+    return await deps.getUsdMxn();
   } catch (err) {
     throw new ApiError(503, "fx_unavailable", `No pudimos obtener el tipo de cambio: ${upstreamMessage(err)}.`);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Depósito: MXN -> USDC/XLM                                           */
+/* ------------------------------------------------------------------ */
+
+export async function buildQuote(
+  amountMxn: number,
+  to: QuoteAsset,
+  now = new Date(),
+  deps: QuoteDeps = defaultDeps,
+): Promise<Quote> {
+  const fx = await loadFx(deps);
 
   const { totalMxn, netMxn } = computeFees(amountMxn);
   const usdc = netMxn / fx.usdMxn;
 
-  let dex: Quote["dex"] = { xlmPerUsdc: null, source: "Horizon mainnet (SDEX)", at: now.toISOString() };
+  let dex: Quote["dex"] = { xlmPerUsdc: null, source: DEX_SOURCE, at: now.toISOString() };
   let xlmOut: number | null = null;
   try {
-    const price = await getDexUsdcToXlm(usdc);
-    dex = { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: "Horizon mainnet (SDEX)", at: price.at };
+    const price = await deps.getDexUsdcToXlm(usdc);
+    dex = { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: DEX_SOURCE, at: price.at };
     xlmOut = price.xlmPerUsdc * usdc;
   } catch (err) {
     if (to === "XLM") {
@@ -87,12 +233,93 @@ export async function buildQuote(amountMxn: number, to: QuoteAsset, now = new Da
 
   return {
     ok: true,
+    direction: "onramp",
     amountMxn,
     to,
     fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
     dex,
     fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },
     amountOut,
+    expiresAt: new Date(now.getTime() + QUOTE_TTL_MS).toISOString(),
+    live: true,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Retiro: USDC/XLM -> MXN                                             */
+/* ------------------------------------------------------------------ */
+
+const fmtAsset = (n: number, asset: QuoteAsset) =>
+  n.toLocaleString("es-MX", { maximumFractionDigits: asset === "USDC" ? 2 : 4 });
+
+export async function buildOfframpQuote(
+  amountIn: number,
+  assetIn: QuoteAsset,
+  now = new Date(),
+  deps: QuoteDeps = defaultDeps,
+): Promise<OfframpQuote> {
+  const fx = await loadFx(deps);
+
+  let usdcGross = amountIn;
+  let dex: OfframpQuote["dex"] = { xlmPerUsdc: null, usdcOut: null, source: DEX_SOURCE, at: now.toISOString() };
+  if (assetIn === "XLM") {
+    let price: DexXlmToUsdc;
+    try {
+      price = await deps.getDexXlmToUsdc(amountIn);
+    } catch (err) {
+      throw new ApiError(503, "dex_unavailable", `No pudimos consultar el precio XLM/USDC en Horizon: ${upstreamMessage(err)}.`);
+    }
+    usdcGross = price.usdcOut;
+    dex = {
+      xlmPerUsdc: Number((amountIn / price.usdcOut).toFixed(7)),
+      usdcOut: floorTo(price.usdcOut, 7),
+      source: DEX_SOURCE,
+      at: price.at,
+    };
+  }
+
+  // Valor en pesos de lo que entrega el usuario (precio de esta cotización).
+  const mxnPerUnit = (usdcGross * fx.usdMxn) / amountIn;
+  const decimals = assetIn === "USDC" ? 2 : 4;
+  const limits = {
+    minMxn: QUOTE_LIMITS.minMxn,
+    maxMxn: QUOTE_LIMITS.maxMxn,
+    minIn: ceilTo(QUOTE_LIMITS.minMxn / mxnPerUnit, decimals),
+    maxIn: floorTo(QUOTE_LIMITS.maxMxn / mxnPerUnit, decimals),
+  };
+
+  const grossMxn = floorTo(usdcGross * fx.usdMxn, 2);
+  if (grossMxn < QUOTE_LIMITS.minMxn) {
+    throw new ApiError(
+      400,
+      "amount_too_low",
+      `El mínimo por retiro equivale a ${QUOTE_LIMITS.minMxn} MXN: al precio de ahora son unos ${fmtAsset(limits.minIn, assetIn)} ${assetIn}.`,
+    );
+  }
+  if (grossMxn > QUOTE_LIMITS.maxMxn) {
+    throw new ApiError(
+      400,
+      "amount_too_high",
+      `El máximo por retiro equivale a ${QUOTE_LIMITS.maxMxn.toLocaleString("es-MX")} MXN: al precio de ahora son unos ${fmtAsset(limits.maxIn, assetIn)} ${assetIn}.`,
+    );
+  }
+
+  const { totalMxn, netMxn } = computeFees(grossMxn);
+
+  return {
+    ok: true,
+    direction: "offramp",
+    from: assetIn,
+    to: "MXN",
+    amountIn,
+    assetIn,
+    fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
+    dex,
+    grossMxn,
+    fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },
+    amountOutMxn: netMxn,
+    amountOut: netMxn,
+    limits,
     expiresAt: new Date(now.getTime() + QUOTE_TTL_MS).toISOString(),
     live: true,
   };

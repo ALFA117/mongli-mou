@@ -4,6 +4,7 @@ import { SITE } from "@/lib/site";
 const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][] = [
   ["", 1, "weekly"],
   ["/rampas", 0.9, "weekly"],
+  ["/wallets", 0.8, "weekly"],
   ["/desarrolladores", 0.9, "weekly"],
   ["/precios", 0.7, "monthly"],
   ["/seguridad", 0.7, "monthly"],
@@ -11,7 +12,8 @@ const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][
   ["/hoja-de-ruta", 0.6, "monthly"],
   ["/comparativa", 0.5, "monthly"],
   ["/marca", 0.4, "monthly"],
-  ["/demo", 0.4, "monthly"],
+  ["/recorrido", 0.6, "monthly"],
+  // /consola no va aquí: es noindex. /demo redirige a /consola.
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

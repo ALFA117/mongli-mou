@@ -1,4 +1,5 @@
-import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert, Webhook } from "lucide-react";
 import { IconCode } from "@/components/brand/icons";
 import { MonkeyMark } from "@/components/brand/Logo";
 import { Badge } from "@/components/ui/primitives";
@@ -10,6 +11,7 @@ import { API_BASE, ENDPOINTS, ERROR_CODES, GROUPS } from "./spec";
 const GUIDES = [
   { id: "introduccion", label: "Introducción" },
   { id: "autenticacion", label: "Autenticación" },
+  { id: "webhooks", label: "Webhooks" },
   { id: "errores", label: "Errores" },
   { id: "limites", label: "Límites" },
 ];
@@ -20,13 +22,69 @@ const QUICKSTART = `curl -X POST "${API_BASE}/verify/clabe" \\
   -H "Content-Type: application/json" \\
   -d '{"clabe":"002180012345678906"}'`;
 
-const AUTH_HEADER = `POST /api/v1/payments HTTP/1.1
-Host: ${HOST}
-Authorization: Bearer sk_test_51Mng...
-Idempotency-Key: 4f9c2b1e-8a0d-4c6f-9e3b-2d7a1c5e8f60
-Content-Type: application/json
+const CREATE_KEYS = `# 1. Crea un par de llaves de prueba (5 por hora por IP)
+curl -X POST "${API_BASE}/keys"
 
-{"from":"wal_01JF8Z5QHT","to":"ana@ejemplo.mx","asset":"USDC","amount":"25.00"}`;
+# 2. Guarda la sk_test en tu servidor y úsala como Bearer
+export MONGLI_SECRET_KEY="sk_test_..."
+curl "${API_BASE}/me" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`;
+
+const AUTH_HEADER = `GET /api/v1/me HTTP/1.1
+Host: ${HOST}
+Authorization: Bearer sk_test_eyJ2IjoxLCJhcHAiOi...
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{"ok":true,"app":"app_e8k2QQ6CZBBCTSUY","mode":"test","revocable":false,...}`;
+
+const WEBHOOK_REQUEST = `POST /webhooks/mongli HTTP/1.1
+Content-Type: application/json
+User-Agent: Mongli-Webhooks/0.1 (+modo prueba)
+webhook-id: msg_NPDo2B91xYmf
+webhook-timestamp: 1796450091
+webhook-signature: v1,dOU9BuDA3cDuvWuiIw/1Dq83/DENGnOR/DzzzMuaS3A=
+
+{"type":"ramp.order.completed","timestamp":"2026-12-05T05:54:51.634Z",
+ "data":{"app":"app_e8k2QQ6CZBBCTSUY","livemode":false,"simulated":true,...}}`;
+
+const WEBHOOK_VERIFY = `import { createHmac, timingSafeEqual } from "node:crypto";
+
+// El whsec_… de GET /api/v1/webhooks/secret, guardado en una variable de entorno.
+const SECRET = process.env.MONGLI_WEBHOOK_SECRET!;
+
+export function verificarWebhook(headers: Headers, cuerpoCrudo: string) {
+  const id = headers.get("webhook-id");
+  const ts = headers.get("webhook-timestamp");
+  const firmas = headers.get("webhook-signature");
+  if (!id || !ts || !firmas) throw new Error("Faltan encabezados");
+  // Rechaza envíos de hace más de 5 minutos (o del futuro).
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new Error("Fuera de tiempo");
+
+  const llave = Buffer.from(SECRET.replace(/^whsec_/, ""), "base64");
+  const esperada = createHmac("sha256", llave).update(\`\${id}.\${ts}.\${cuerpoCrudo}\`).digest();
+  const valida = firmas.split(" ").some((f) => {
+    const [version, firma = ""] = f.split(",");
+    const recibida = Buffer.from(firma, "base64");
+    return version === "v1" && recibida.length === esperada.length && timingSafeEqual(recibida, esperada);
+  });
+  if (!valida) throw new Error("Firma inválida");
+  return JSON.parse(cuerpoCrudo) as { type: string; data: Record<string, unknown> };
+}
+
+// Next.js: app/webhooks/mongli/route.ts
+export async function POST(request: Request) {
+  const cuerpo = await request.text(); // crudo: re-serializar el JSON rompe la firma
+  try {
+    const evento = verificarWebhook(request.headers, cuerpo);
+    // Deduplica con webhook-id: es el mismo en cada reintento.
+    console.log(evento.type);
+    return new Response(null, { status: 204 });
+  } catch {
+    return new Response("firma inválida", { status: 400 });
+  }
+}`;
 
 const ERROR_EXAMPLE = `{
   "error": {
@@ -110,7 +168,8 @@ export function DocsBody() {
               La API de Mongli.mou
             </h1>
             <p className="text-lead mt-4 max-w-2xl">
-              Una API REST con JSON para validar datos, leer la red Stellar y cotizar pesos. Lo que dice{" "}
+              Una API REST con JSON para validar datos, leer la red Stellar, cotizar depósitos y retiros en pesos y probar webhooks
+              firmados. Lo que dice{" "}
               <strong className="text-ink">En vivo</strong> responde hoy de verdad; lo que dice{" "}
               <strong className="text-ink">Beta</strong> es el diseño de lo que sigue.
             </p>
@@ -178,42 +237,98 @@ export function DocsBody() {
           <div className="grid gap-8 xl:grid-cols-2">
             <Prose>
               <p>
-                <strong>Hoy:</strong> los endpoints en vivo son públicos y no piden llave; solo los limita la tasa por IP.
+                <strong>Sin llave:</strong> verificación, red, cotización y estado son públicos; solo los limita la tasa por IP.
               </p>
               <p>
-                <strong>En la beta</strong> cada cuenta tendrá dos llaves por entorno, enviadas como{" "}
-                <code>Authorization: Bearer …</code>:
+                <strong>Con llave de prueba:</strong> crea un par en un clic en la{" "}
+                <Link href="/consola" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                  consola
+                </Link>{" "}
+                o con <code>POST /keys</code>, sin cuenta ni correo. Mándala como <code>Authorization: Bearer …</code>:
               </p>
               <ul className="space-y-3">
                 <li className="rounded-xl border border-line bg-surface-2/50 p-4">
                   <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
-                  <p className="mt-1.5">Solo en tu servidor. Crea pagos, wallets y órdenes. Nunca la pongas en el navegador, en una app móvil ni en un repositorio.</p>
+                  <p className="mt-1.5">
+                    Solo en tu servidor. Abre <code>/me</code> y <code>/webhooks/*</code>, y en <code>/verify/*</code> y{" "}
+                    <code>/quote</code> sube tu límite a 300 por minuto. Nunca la pongas en el navegador, en una app móvil ni en
+                    un repositorio.
+                  </p>
                 </li>
                 <li className="rounded-xl border border-line bg-surface-2/50 p-4">
                   <code>pk_test_…</code> <Badge tone="neutral" className="ml-1">publicable</Badge>
-                  <p className="mt-1.5">Puede ir en el frontend. Solo inicia el widget de rampa y verifica datos; no mueve dinero.</p>
+                  <p className="mt-1.5">
+                    Puede ir en el frontend. En <code>/verify/*</code> y <code>/quote</code> identifica tu app pero no sube el
+                    límite; en los endpoints privados responde <code>403</code>.
+                  </p>
                 </li>
               </ul>
               <p>
-                Las llaves <code>_test_</code> operan en Stellar testnet. Las de producción (<code>_live_</code>) llegarán con mainnet.
+                Las llaves de prueba <strong>vencen a los 30 días</strong> y todavía <strong>no se pueden revocar</strong>: no
+                hay base de datos donde anotarlas. Las llaves <code>_live_</code> no existen todavía; llegarán con mainnet.
               </p>
-              <h3 className="pt-2 text-base font-semibold text-ink">Idempotencia</h3>
+              <h3 className="pt-2 text-base font-semibold text-ink">
+                Idempotencia <span className="ml-1 align-middle"><StatusBadge status="beta" /></span>
+              </h3>
               <p>
-                Todo <code>POST</code> que crea un recurso o mueve dinero exige el encabezado <code>Idempotency-Key</code> (un UUID
-                tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma respuesta y{" "}
-                <strong>nunca se cobra dos veces</strong>. La llave se guarda 24 h; reusarla con otro cuerpo da{" "}
-                <code>422 idempotency_mismatch</code> y si la primera sigue en curso da <code>409 idempotency_in_progress</code>.
+                Los <code>POST</code> beta que creen un recurso o muevan dinero exigirán el encabezado{" "}
+                <code>Idempotency-Key</code> (un UUID tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma
+                respuesta y <strong>nunca se cobra dos veces</strong>. La llave se guardará 24 h; reusarla con otro cuerpo dará{" "}
+                <code>422 idempotency_mismatch</code> y si la primera sigue en curso, <code>409 idempotency_in_progress</code>.
               </p>
             </Prose>
             <div className="min-w-0 space-y-4">
-              <CodeBlock code={AUTH_HEADER} lang="http" title="Petición autenticada (beta)" />
+              <CodeBlock code={CREATE_KEYS} lang="bash" title="Crear y usar una llave" />
+              <CodeBlock code={AUTH_HEADER} lang="http" title="Petición autenticada" />
               <div role="note" className="flex gap-3 rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-ink">
                 <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden />
                 <p>
-                  Si una llave secreta se filtra, revócala desde el dashboard y crea otra. Mongli nunca te pedirá tu llave por
-                  correo ni por chat.
+                  Si una llave secreta se filtra, deja de usarla y crea otra: hoy no hay forma de revocarla y vence sola a los 30
+                  días. Las de prueba no tocan dinero. Mongli nunca te pedirá tu llave por correo ni por chat.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Webhooks ───────── */}
+        <section id="webhooks" aria-labelledby="webhooks-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle id="webhooks" eyebrow="Guía · modo prueba" title="Webhooks firmados" icon={<Webhook className="size-4" aria-hidden />} />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                Firmamos con <strong>Standard Webhooks</strong>: cualquier librería de ese estándar los verifica. Cada envío trae
+                tres encabezados: <code>webhook-id</code> (igual en todos los reintentos, para deduplicar),{" "}
+                <code>webhook-timestamp</code> (segundos Unix) y <code>webhook-signature</code> (<code>v1,</code> + HMAC-SHA256
+                en base64 de <code>id.timestamp.cuerpo</code>).
+              </p>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>
+                  Pide tu secreto con <code>GET /webhooks/secret</code> y guárdalo en tu servidor (<code>whsec_…</code>).
+                </li>
+                <li>
+                  Lee el cuerpo <strong>crudo</strong>, calcula la firma y compárala en tiempo constante. Rechaza timestamps con más
+                  de 5 minutos de diferencia.
+                </li>
+                <li>
+                  Responde <code>2xx</code> rápido. Si respondes 5xx, 408 o 429, o no contestas en 5 s, reintentamos: 3 intentos
+                  con espera de 0.8 s y 2 s. No seguimos redirecciones.
+                </li>
+              </ol>
+              <p>
+                <strong>Lo que existe hoy:</strong> <code>POST /webhooks/test</code> manda un evento de ejemplo (
+                <code>ramp.order.created</code>, <code>ramp.order.completed</code> o <code>verification.completed</code>) con{" "}
+                <code>simulated: true</code> y <code>livemode: false</code>, y te devuelve el registro de intentos. Todavía no se
+                registran URLs para eventos reales: eso llega con la base de datos.
+              </p>
+              <p>
+                Solo enviamos a <code>https</code> en el puerto 443, a dominios que resuelven a IPs públicas. Rechazamos IPs
+                escritas a mano, hosts internos, credenciales en la URL y redes privadas, de metadatos o de documentación.
+              </p>
+            </Prose>
+            <div className="min-w-0 space-y-4">
+              <CodeBlock code={WEBHOOK_REQUEST} lang="http" title="Lo que recibe tu servidor" />
+              <CodeBlock code={WEBHOOK_VERIFY} lang="ts" title="Verificar la firma (Node, sin dependencias)" maxHeight="28rem" />
             </div>
           </div>
         </section>
@@ -283,7 +398,9 @@ export function DocsBody() {
           <div className="grid gap-8 xl:grid-cols-2">
             <Prose>
               <p>
-                Cada IP puede hacer <strong>60 peticiones por minuto</strong>. Al pasarte recibes <code>429 rate_limited</code>{" "}
+                Sin llave, cada IP puede hacer <strong>60 peticiones por minuto</strong>; con una <code>sk_test</code> en{" "}
+                <code>/verify/*</code> y <code>/quote</code> el límite sube a <strong>300 por minuto por app</strong>. Al pasarte
+                recibes <code>429 rate_limited</code>{" "}
                 con el formato de error de siempre y el encabezado <code>Retry-After</code> en segundos. Cada respuesta trae{" "}
                 <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix)
                 para que sepas cuánto te queda.
@@ -293,7 +410,12 @@ export function DocsBody() {
                 15 s y <code>/status</code> 20 s. Cada consulta a un servicio externo se corta a los <strong>6 s</strong> y se
                 informa como error (<code>503</code>) en lugar de quedarse colgada.
               </p>
-              <p>En la beta el límite será por llave y por plan en lugar de por IP.</p>
+              <p>
+                Límites propios: <strong>5 pares de llaves por hora</strong> desde una IP y <strong>10 webhooks de prueba por
+                minuto</strong> por llave. Las respuestas con llave llevan <code>X-Mongli-App</code> y{" "}
+                <code>Cache-Control: private, no-store</code>. Los contadores viven en la memoria de cada servidor: son una
+                protección básica, no una cuota exacta.
+              </p>
             </Prose>
             <div className="min-w-0 space-y-4">
               <CodeBlock code={RATE_EXAMPLE} lang="http" title="Respuesta 429" />

@@ -42,13 +42,13 @@ const ICONS: [string, (p: { className?: string }) => React.ReactNode][] = [
 const MASCOT = [
   { src: "/brand/mono-saluda.webp", w: 567, h: 720, t: "Saluda", where: "Bienvenida y CTA" },
   { src: "/brand/mono-dev.webp", w: 506, h: 720, t: "Programa", where: "Docs y estados vacíos" },
-  { src: "/brand/mono-rampa.webp", w: 632, h: 720, t: "Cruza el puente", where: "Rampa completada" },
+  { src: "/brand/mono-rampa.webp", w: 632, h: 720, t: "Cruza el puente", where: "Novedades y anuncios de rampas" },
   { src: "/brand/mono-cohete.webp", w: 566, h: 720, t: "Despega", where: "Novedades y lanzamientos" },
   { src: "/brand/mono-escudo.webp", w: 488, h: 720, t: "Cuida", where: "Redes y eventos (no en seguridad)" },
   { src: "/brand/mono-dormido.webp", w: 675, h: 720, t: "Duerme", where: "Página 404" },
 ];
 
-const YES = ["Bienvenidas, éxito y celebraciones", "Estados vacíos y página 404", "Redes, stickers y eventos del SCF", "Cargadores (la banana, no el mono)"];
+const YES = ["Bienvenidas y celebraciones sin montos", "Estados vacíos y página 404", "Redes, stickers y eventos del SCF", "Cargadores (la banana, no el mono)"];
 const NO = ["Junto a montos, CLABE o precios", "Errores con dinero", "Seguridad, KYC y textos legales", "Como sustituto del logo"];
 
 export default function MarcaPage() {

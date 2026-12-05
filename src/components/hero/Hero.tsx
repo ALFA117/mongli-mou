@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { motion, stagger, useAnimate } from "motion/react";
 import { ArrowRight, Check } from "lucide-react";
@@ -69,14 +70,18 @@ function QuoteCard() {
       </div>
       <p className="mt-3 border-t border-line pt-2.5 text-xs text-subtle">
         {state === "live" && q?.fx?.usdMxn
-          ? `USD/MXN ${q.fx.usdMxn.toFixed(4)} · ${q.fx.source ?? "fuente pública"} · testnet`
+          ? `USD/MXN ${q.fx.usdMxn.toFixed(4)} · ${q.fx.source ?? "fuente pública"} · informativa`
           : "SPEI → USDC en Stellar · liquidación ≈ 5 s"}
       </p>
     </div>
   );
 }
 
-const PROOF = ["Validación de CLABE, RFC, CURP y correo en vivo", "Wallets reales en testnet de Stellar", "Precios públicos en pesos"];
+const PROOF = [
+  "Validación de CLABE, RFC, CURP y correo en vivo",
+  "Wallets con passkey en la testnet de Stellar",
+  "Llaves de prueba y webhooks firmados",
+];
 
 export function Hero() {
   const [scope, animate] = useAnimate();
@@ -111,8 +116,8 @@ export function Hero() {
           </span>
         </h1>
         <p data-hero-reveal className="text-lead mt-6 max-w-[34rem]">
-          Verifica a tus usuarios, ábreles una wallet con passkey y mueve pesos a USDC sobre Stellar. Una API, precios públicos y un
-          ledger que siempre cuadra.
+          Verifica a tus usuarios, ábreles una wallet con passkey y conecta sus pesos con USDC sobre Stellar. Hoy en testnet: lo
+          que ya funciona lo puedes probar y lo simulado lo decimos.
         </p>
         <div data-hero-reveal className="mt-8 flex flex-wrap items-center gap-3">
           <ButtonLink href="/desarrolladores">
@@ -121,6 +126,12 @@ export function Hero() {
           <ButtonLink href="/rampas" variant="secondary">
             Ver las rampas
           </ButtonLink>
+          <Link
+            href="/recorrido"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+          >
+            Ver el recorrido <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
         </div>
         <ul data-hero-reveal className="mt-9 grid gap-2.5 text-sm text-muted">
           {PROOF.map((p) => (

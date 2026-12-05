@@ -4,8 +4,14 @@
  * - Límite de tasa en memoria por IP (60 por minuto).
  * - fetch con timeout de 6 s hacia servicios externos.
  *
+ * - Opcional: en /api/v1/verify/* y /api/v1/quote, una sk_test válida sube el límite a 300/min
+ *   (por app) y agrega X-Mongli-App; una llave inválida responde 401. Sin llave, todo igual.
+ *
  * Solo para el servidor: no importes este archivo desde componentes de cliente.
  */
+
+import { isIP } from "node:net";
+import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
@@ -17,11 +23,14 @@ const MAX_BUCKETS = 20_000;
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** Encabezados extra para la respuesta de error (p. ej. Retry-After). */
+  readonly headers?: Record<string, string>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, headers?: Record<string, string>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.headers = headers;
   }
 }
 
@@ -37,13 +46,32 @@ type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
 let lastSweep = 0;
 
+/**
+ * IP del cliente para los límites.
+ * - Usamos la entrada de la DERECHA de x-forwarded-for: la agrega el último proxy (en Vercel el
+ *   encabezado se reescribe completo); las de la izquierda las puede escribir el propio cliente.
+ * - Solo aceptamos una IP válida: un valor como "webhooks:app_x" no debe convertirse en el nombre
+ *   de otra cubeta. Si no es IP, todas esas peticiones comparten la cubeta "unknown".
+ */
 export function clientIp(request: Request): string {
+  const valid = (v: string | undefined | null) => {
+    const ip = v?.trim();
+    return ip && ip.length <= 45 && isIP(ip) ? ip : null;
+  };
   const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) {
-    const first = fwd.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return request.headers.get("x-real-ip")?.trim() || "local";
+  if (fwd) return valid(fwd.split(",").at(-1)) ?? "unknown";
+  const real = request.headers.get("x-real-ip");
+  if (real) return valid(real) ?? "unknown";
+  return "local";
+}
+
+/**
+ * true si un navegador manda la petición desde OTRO sitio (Sec-Fetch-Site: cross-site).
+ * Sirve para que una página ajena no gaste el límite de llaves de quien la visita.
+ * curl y los servidores no mandan este encabezado: no les afecta.
+ */
+export function isCrossSiteBrowserRequest(request: Request): boolean {
+  return request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site";
 }
 
 export function takeRateLimit(
@@ -78,6 +106,38 @@ export function takeRateLimit(
 /* Envoltorio de rutas                                                 */
 /* ------------------------------------------------------------------ */
 
+/** Rutas públicas donde una llave de prueba es opcional y sube el límite. */
+const OPTIONAL_KEY_PATHS = [/^\/api\/v1\/verify\/[^/]+\/?$/, /^\/api\/v1\/quote\/?$/];
+
+type OptionalKey = {
+  app?: string;
+  /** true si es sk_test (sube a 300/min); una pk_test identifica la app pero no sube el límite. */
+  raised?: boolean;
+  failure?: { status: number; code: string; message: string };
+};
+
+function optionalApiKey(request: Request): OptionalKey {
+  const token = readBearer(request);
+  if (token === null) return {};
+  let path: string;
+  try {
+    path = new URL(request.url).pathname;
+  } catch {
+    return {};
+  }
+  if (!OPTIONAL_KEY_PATHS.some((re) => re.test(path))) return {};
+  const server = getServerSecret();
+  if (!server) return { failure: NOT_CONFIGURED };
+  if (token === "") {
+    return {
+      failure: { status: 401, code: "invalid_api_key", message: "El encabezado Authorization debe tener la forma «Bearer sk_test_…»." },
+    };
+  }
+  const info = verifyApiKey(token, server.value);
+  if (!info.ok) return { failure: info };
+  return { app: info.app, raised: info.kind === "secret" };
+}
+
 type HandlerOptions = {
   /** Segundos de caché compartida (CDN). 0 o ausente = no-store. */
   cacheSeconds?: number;
@@ -88,33 +148,46 @@ export function handle(
   options: HandlerOptions = {},
 ): (request: Request) => Promise<Response> {
   return async (request: Request) => {
-    const ip = clientIp(request);
-    const rl = takeRateLimit(ip);
+    const keyed = optionalApiKey(request);
+    const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
+    // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.
+    const rl = takeRateLimit(keyed.app && keyed.raised ? `app:${keyed.app}` : `ip:${clientIp(request)}`, limit);
     const rlHeaders: Record<string, string> = {
-      "X-RateLimit-Limit": String(RATE_LIMIT_PER_MINUTE),
+      "X-RateLimit-Limit": String(limit),
       "X-RateLimit-Remaining": String(rl.remaining),
       "X-RateLimit-Reset": String(Math.ceil(rl.resetAt / 1000)),
     };
+    if (keyed.app) rlHeaders["X-Mongli-App"] = keyed.app;
     if (!rl.allowed) {
       const retry = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
       return errorResponse(
         429,
         "rate_limited",
-        `Demasiadas solicitudes. El límite es de ${RATE_LIMIT_PER_MINUTE} por minuto; intenta de nuevo en ${retry} s.`,
+        `Demasiadas solicitudes. El límite es de ${limit} por minuto; intenta de nuevo en ${retry} s.`,
         { ...rlHeaders, "Retry-After": String(retry), "Cache-Control": "no-store" },
       );
+    }
+    if (keyed.failure) {
+      const f = keyed.failure;
+      return errorResponse(f.status, f.code, f.message, { ...rlHeaders, "Cache-Control": "no-store" });
     }
 
     try {
       const body = await fn(request);
-      const cache =
-        options.cacheSeconds && options.cacheSeconds > 0
+      // Con llave la respuesta lleva X-Mongli-App: no se guarda en cachés compartidas.
+      const cache = keyed.app
+        ? "private, no-store"
+        : options.cacheSeconds && options.cacheSeconds > 0
           ? `public, max-age=0, s-maxage=${options.cacheSeconds}, stale-while-revalidate=${options.cacheSeconds}`
           : "no-store";
       return Response.json(body, { headers: { ...rlHeaders, "Cache-Control": cache } });
     } catch (err) {
       if (err instanceof ApiError) {
-        return errorResponse(err.status, err.code, err.message, { ...rlHeaders, "Cache-Control": "no-store" });
+        return errorResponse(err.status, err.code, err.message, {
+          ...rlHeaders,
+          "Cache-Control": "no-store",
+          ...(err.headers ?? {}),
+        });
       }
       console.error("[api] error inesperado", err);
       return errorResponse(500, "internal_error", "Ocurrió un error inesperado. Intenta de nuevo.", {

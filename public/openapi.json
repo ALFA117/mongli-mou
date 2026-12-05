@@ -4,7 +4,7 @@
     "title": "API de Mongli.mou",
     "version": "1.0.0-beta",
     "summary": "Infraestructura de dinero en pesos sobre Stellar.",
-    "description": "Endpoints con x-status: live responden hoy y no piden llave (límite 60/min por IP). Endpoints con x-status: beta están planeados para la beta en testnet y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+    "description": "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
     "contact": {
       "name": "Mongli.mou",
       "url": "https://mongli-mou.vercel.app/desarrolladores"
@@ -27,7 +27,11 @@
     },
     {
       "name": "Red, precios y estado",
-      "description": "Lecturas en vivo de Stellar, cotización MXN y estado del servicio."
+      "description": "Lecturas en vivo de Stellar, cotización de depósito y retiro en pesos, y estado del servicio."
+    },
+    {
+      "name": "Llaves de prueba y webhooks",
+      "description": "Llaves sk_test/pk_test sin estado y webhooks de ejemplo firmados con Standard Webhooks."
     },
     {
       "name": "Beta",
@@ -75,7 +79,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -151,7 +155,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -221,7 +225,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -299,7 +303,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -369,7 +373,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -444,7 +448,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -514,7 +518,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -593,7 +597,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -673,7 +677,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -745,7 +749,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -793,7 +797,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -846,7 +850,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -880,50 +884,57 @@
     "/quote": {
       "get": {
         "operationId": "quote",
-        "summary": "Cotizar MXN → USDC o XLM",
-        "description": "Convierte pesos con el tipo de cambio USD/MXN del momento y, para XLM, el precio del libro de órdenes de Stellar (SDEX) en mainnet. Desglosa la comisión de Mongli (50 bps) y la de cambio (20 bps). Es una cotización informativa: todavía no crea una orden.",
+        "summary": "Cotizar depósito o retiro",
+        "description": "Depósito: convierte pesos a USDC o XLM. Retiro: convierte USDC o XLM a pesos. Usa el tipo de cambio USD/MXN del momento y, para XLM, el libro de órdenes de Stellar (SDEX) en mainnet. Desglosa la comisión de Mongli (50 bps) y la de cambio (20 bps), calculadas sobre el valor en pesos. Es una cotización informativa: todavía no crea una orden y el SPEI del retiro está simulado.",
         "tags": [
           "Red, precios y estado"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "amount",
             "in": "query",
             "required": true,
-            "description": "Monto en MXN, de 50 a 20,000.",
+            "description": "Depósito: monto en MXN, de 50 a 20,000. Retiro: monto en el activo de origen; debe equivaler a 50–20,000 MXN al precio del momento (el error te dice cuánto es en USDC o XLM).",
             "schema": {
               "type": "number",
-              "minimum": 50,
-              "maximum": 20000
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "Activo de destino. Por omisión \"USDC\".",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "USDC",
-                "XLM"
-              ],
-              "default": "USDC"
+              "exclusiveMinimum": 0
             }
           },
           {
             "name": "from",
             "in": "query",
             "required": false,
-            "description": "Activo de origen. Hoy solo se acepta MXN; cualquier otro da invalid_source_asset.",
+            "description": "Activo de origen. MXN = depósito; USDC o XLM = retiro a pesos.",
             "schema": {
               "type": "string",
               "enum": [
-                "MXN"
+                "MXN",
+                "USDC",
+                "XLM"
               ],
               "default": "MXN"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Activo de destino. En depósito, USDC o XLM (por omisión \"USDC\"). En retiro solo MXN, y puedes omitirlo.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USDC",
+                "XLM",
+                "MXN"
+              ],
+              "default": "USDC"
             }
           }
         ],
@@ -935,7 +946,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -957,6 +968,7 @@
                 },
                 "example": {
                   "ok": true,
+                  "direction": "onramp",
                   "amountMxn": 500,
                   "to": "USDC",
                   "fx": {
@@ -965,9 +977,9 @@
                     "at": "2026-12-05T00:02:31.000Z"
                   },
                   "dex": {
-                    "xlmPerUsdc": 9.7395015,
+                    "xlmPerUsdc": 9.4539686,
                     "source": "Horizon mainnet (SDEX)",
-                    "at": "2026-12-05T01:02:30.016Z"
+                    "at": "2026-12-05T05:52:16.313Z"
                   },
                   "fees": {
                     "mongliBps": 50,
@@ -975,14 +987,24 @@
                     "totalMxn": 3.5
                   },
                   "amountOut": 25.12,
-                  "expiresAt": "2026-12-05T01:04:29.313Z",
+                  "expiresAt": "2026-12-05T05:54:15.205Z",
                   "live": true
                 }
               }
             }
           },
           "400": {
-            "description": "missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset o invalid_source_asset.",
+            "description": "missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1002,7 +1024,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1061,7 +1083,7 @@
                 "schema": {
                   "type": "integer"
                 },
-                "description": "Peticiones permitidas por minuto (60)."
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
               },
               "X-RateLimit-Remaining": {
                 "schema": {
@@ -1143,7 +1165,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1172,6 +1194,589 @@
           }
         },
         "x-cache-ttl": "20 s"
+      }
+    },
+    "/keys": {
+      "post": {
+        "operationId": "keysCreate",
+        "summary": "Crear llaves de prueba",
+        "description": "Crea un par de llaves para una app nueva: sk_test_ (secreta, solo en tu servidor) y pk_test_ (publicable). No pide cuenta ni correo. Las llaves son firmadas y sin estado: vencen a los 30 días y todavía no se pueden revocar porque no hay base de datos.",
+        "tags": [
+          "Llaves de prueba y webhooks"
+        ],
+        "x-status": "live",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeysResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "mode": "test",
+                  "app": "app_e8k2QQ6CZBBCTSUY",
+                  "secretKey": "sk_test_eyJ2IjoxLCJhcHAiOiJhcHBfZThr…",
+                  "publishableKey": "pk_test_eyJ2IjoxLCJhcHAiOiJhcHBfZThr…",
+                  "createdAt": "2026-12-05T05:52:21.000Z",
+                  "expiresAt": "2027-01-04T05:52:21.000Z",
+                  "limits": {
+                    "requestsPerMinute": 300,
+                    "webhookTestsPerMinute": 10,
+                    "keysPerHourPerIp": 5,
+                    "keyLifetimeDays": 30
+                  },
+                  "devSecret": false,
+                  "warning": "Guarda la sk_test ahora: no la volveremos a mostrar. Úsala solo desde tu servidor; la pk_test sí puede ir en el navegador.",
+                  "note": "Modo prueba: las llaves vencen en 30 días y todavía no se pueden revocar (no hay base de datos). Si se filtra una, deja de usarla y crea otra."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited o key_creation_limited (5 pares por hora por IP).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servidor no tiene configurado el secreto de llaves (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "me",
+        "summary": "Consultar mi llave",
+        "description": "Dice a qué app pertenece la llave secreta, cuándo vence y qué límites tiene. Sirve para comprobar que tu servidor manda bien el encabezado Authorization.",
+        "tags": [
+          "Llaves de prueba y webhooks"
+        ],
+        "x-status": "live",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "app": "app_e8k2QQ6CZBBCTSUY",
+                  "mode": "test",
+                  "createdAt": "2026-12-05T05:52:21.000Z",
+                  "expiresAt": "2027-01-04T05:52:21.000Z",
+                  "revocable": false,
+                  "limits": {
+                    "requestsPerMinute": 300,
+                    "webhookTestsPerMinute": 10,
+                    "keysPerHourPerIp": 5,
+                    "keyLifetimeDays": 30
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servidor no tiene configurado el secreto de llaves (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/secret": {
+      "get": {
+        "operationId": "webhooksSecret",
+        "summary": "Secreto para verificar webhooks",
+        "description": "Devuelve el whsec_ con el que firmamos los webhooks de tu app, el esquema y los tipos de evento. El secreto se deriva de tu app: es el mismo con cualquier llave de esa app y todavía no se puede rotar.",
+        "tags": [
+          "Llaves de prueba y webhooks"
+        ],
+        "x-status": "live",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "app": "app_e8k2QQ6CZBBCTSUY",
+                  "mode": "test",
+                  "secret": "whsec_69Er…",
+                  "scheme": "Standard Webhooks v1 (HMAC-SHA256)",
+                  "headers": [
+                    "webhook-id",
+                    "webhook-timestamp",
+                    "webhook-signature"
+                  ],
+                  "toleranceSeconds": 300,
+                  "eventTypes": [
+                    "ramp.order.created",
+                    "ramp.order.completed",
+                    "verification.completed"
+                  ],
+                  "note": "El secreto se deriva de tu app: es el mismo mientras uses llaves de esta app. Todavía no se puede rotar."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servidor no tiene configurado el secreto de llaves (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/test": {
+      "post": {
+        "operationId": "webhooksTest",
+        "summary": "Enviar un webhook de prueba",
+        "description": "Manda a tu URL un evento de ejemplo firmado con Standard Webhooks y te devuelve el registro de intentos: estado HTTP, latencia y un extracto de lo que respondió tu servidor. Hasta 3 intentos con espera de 0.8 s y 2 s, todo en menos de 14 s.",
+        "tags": [
+          "Llaves de prueba y webhooks"
+        ],
+        "x-status": "live",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "URL https (puerto 443) de tu receptor. No se aceptan IPs, hosts internos ni redirecciones."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "ramp.order.created",
+                      "ramp.order.completed",
+                      "verification.completed"
+                    ],
+                    "default": "ramp.order.created",
+                    "description": "Tipo de evento de ejemplo."
+                  }
+                }
+              },
+              "example": {
+                "url": "https://tuapp.mx/webhooks/mongli",
+                "type": "ramp.order.completed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "mode": "test",
+                  "simulated": true,
+                  "delivered": true,
+                  "url": "https://tuapp.mx/webhooks/mongli",
+                  "event": {
+                    "id": "msg_NPDo2B91xYmf",
+                    "type": "ramp.order.completed"
+                  },
+                  "payload": "{\"type\":\"ramp.order.completed\",\"timestamp\":\"2026-12-05T05:54:51.634Z\",\"data\":{\"app\":\"app_e8k2QQ6CZBBCTSUY\",\"livemode\":false,\"simulated\":true,\"id\":\"ord_test_qxfgoH8W0BbI\",\"direction\":\"onramp\",\"status\":\"completed\",\"source\":{\"amount\":\"500.00\",\"currency\":\"MXN\"},\"destination\":{\"amount\":\"25.12\",\"asset\":\"USDC\",\"network\":\"stellar-testnet\"},\"createdAt\":\"2026-12-05T05:54:51.634Z\",\"completedAt\":\"2026-12-05T05:54:51.634Z\"}}",
+                  "headers": {
+                    "content-type": "application/json",
+                    "user-agent": "Mongli-Webhooks/0.1 (+modo prueba)",
+                    "webhook-id": "msg_NPDo2B91xYmf",
+                    "webhook-timestamp": "1796450091",
+                    "webhook-signature": "v1,dOU9BuDA3cDuvWuiIw/1Dq83/DENGnOR/DzzzMuaS3A="
+                  },
+                  "attempts": [
+                    {
+                      "attempt": 1,
+                      "sentAt": "2026-12-05T05:54:51.634Z",
+                      "status": 200,
+                      "ok": true,
+                      "latencyMs": 4,
+                      "excerpt": "{\"recibido\":true}"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_json, invalid_body, missing_url, invalid_url, invalid_type o URL rechazada: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited o webhook_test_limited (10 envíos por minuto por llave).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servidor no tiene configurado el secreto de llaves (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/customers": {
@@ -1260,7 +1865,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1310,7 +1915,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1344,7 +1949,7 @@
       "post": {
         "operationId": "walletsCreate",
         "summary": "Crear wallet",
-        "description": "Crea una smart account de Soroban con firmante passkey para un cliente. La activación on-chain es diferida: no gasta reserva hasta el primer depósito.",
+        "description": "Crea desde tu servidor una smart account de Soroban con firmante passkey para un cliente. Hoy la wallet con passkey ya funciona en testnet, pero se crea desde el navegador con smart-account-kit (demo en /wallets); este endpoint de servidor todavía no existe.",
         "tags": [
           "Beta"
         ],
@@ -1432,7 +2037,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1482,7 +2087,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1606,7 +2211,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1656,7 +2261,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1759,7 +2364,7 @@
                 },
                 "example": {
                   "id": "onr_01JF8ZD7KS",
-                  "status": "awaiting_funds",
+                  "status": "awaiting_deposit",
                   "funding": {
                     "rail": "spei",
                     "clabe": "646180000000000000",
@@ -1781,7 +2386,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1831,7 +2436,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1951,7 +2556,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2001,7 +2606,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2113,7 +2718,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2163,7 +2768,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2197,7 +2802,7 @@
       "post": {
         "operationId": "webhooksCreate",
         "summary": "Registrar webhook",
-        "description": "Recibe eventos firmados con Standard Webhooks (encabezados webhook-id, webhook-timestamp y webhook-signature). Reintentamos durante ~3 días con espera exponencial.",
+        "description": "Registra una URL para recibir eventos reales de tu app. La firma ya funciona: pruébala hoy con POST /webhooks/test y verifícala con el secreto de GET /webhooks/secret. Lo que falta es el registro persistente y los reintentos de ~3 días con espera exponencial, que necesitan base de datos.",
         "tags": [
           "Beta"
         ],
@@ -2232,15 +2837,15 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Eventos a escuchar, por ejemplo \"payment.completed\" o \"*\"."
+                    "description": "Eventos a escuchar, por ejemplo \"ramp.order.completed\" o \"*\"."
                   }
                 }
               },
               "example": {
                 "url": "https://tuapp.mx/webhooks/mongli",
                 "events": [
-                  "payment.completed",
-                  "onramp.completed"
+                  "ramp.order.completed",
+                  "verification.completed"
                 ]
               }
             }
@@ -2258,10 +2863,9 @@
                   "id": "we_01JF8ZHM4E",
                   "url": "https://tuapp.mx/webhooks/mongli",
                   "events": [
-                    "payment.completed",
-                    "onramp.completed"
+                    "ramp.order.completed",
+                    "verification.completed"
                   ],
-                  "secret": "whsec_…",
                   "status": "enabled"
                 }
               }
@@ -2278,7 +2882,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2328,7 +2932,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2434,7 +3038,7 @@
             }
           },
           "401": {
-            "description": "Llave ausente o inválida (unauthorized).",
+            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2444,7 +3048,7 @@
             }
           },
           "429": {
-            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2875,9 +3479,62 @@
         }
       },
       "QuoteResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/OnrampQuote"
+          },
+          {
+            "$ref": "#/components/schemas/OfframpQuote"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "direction"
+        }
+      },
+      "Fx": {
+        "type": "object",
+        "required": [
+          "usdMxn",
+          "source",
+          "at"
+        ],
+        "properties": {
+          "usdMxn": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Fees": {
+        "type": "object",
+        "required": [
+          "mongliBps",
+          "fxBps",
+          "totalMxn"
+        ],
+        "properties": {
+          "mongliBps": {
+            "const": 50
+          },
+          "fxBps": {
+            "const": 20
+          },
+          "totalMxn": {
+            "type": "number"
+          }
+        }
+      },
+      "OnrampQuote": {
         "type": "object",
         "required": [
           "ok",
+          "direction",
           "amountMxn",
           "to",
           "fx",
@@ -2891,6 +3548,9 @@
           "ok": {
             "type": "boolean"
           },
+          "direction": {
+            "const": "onramp"
+          },
           "amountMxn": {
             "type": "number"
           },
@@ -2901,24 +3561,7 @@
             ]
           },
           "fx": {
-            "type": "object",
-            "required": [
-              "usdMxn",
-              "source",
-              "at"
-            ],
-            "properties": {
-              "usdMxn": {
-                "type": "number"
-              },
-              "source": {
-                "type": "string"
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
+            "$ref": "#/components/schemas/Fx"
           },
           "dex": {
             "type": "object",
@@ -2944,23 +3587,7 @@
             }
           },
           "fees": {
-            "type": "object",
-            "required": [
-              "mongliBps",
-              "fxBps",
-              "totalMxn"
-            ],
-            "properties": {
-              "mongliBps": {
-                "const": 50
-              },
-              "fxBps": {
-                "const": 20
-              },
-              "totalMxn": {
-                "type": "number"
-              }
-            }
+            "$ref": "#/components/schemas/Fees"
           },
           "amountOut": {
             "type": "number"
@@ -2971,6 +3598,402 @@
           },
           "live": {
             "const": true
+          }
+        }
+      },
+      "OfframpQuote": {
+        "type": "object",
+        "required": [
+          "ok",
+          "direction",
+          "from",
+          "to",
+          "amountIn",
+          "assetIn",
+          "fx",
+          "dex",
+          "grossMxn",
+          "fees",
+          "amountOutMxn",
+          "amountOut",
+          "limits",
+          "expiresAt",
+          "live"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "direction": {
+            "const": "offramp"
+          },
+          "from": {
+            "enum": [
+              "USDC",
+              "XLM"
+            ]
+          },
+          "to": {
+            "const": "MXN"
+          },
+          "amountIn": {
+            "type": "number",
+            "description": "Monto en el activo de origen."
+          },
+          "assetIn": {
+            "enum": [
+              "USDC",
+              "XLM"
+            ]
+          },
+          "fx": {
+            "$ref": "#/components/schemas/Fx"
+          },
+          "dex": {
+            "type": "object",
+            "required": [
+              "xlmPerUsdc",
+              "usdcOut",
+              "source",
+              "at"
+            ],
+            "description": "Con USDC, xlmPerUsdc y usdcOut vienen en null.",
+            "properties": {
+              "xlmPerUsdc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "usdcOut": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "source": {
+                "const": "Horizon mainnet (SDEX)"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "grossMxn": {
+            "type": "number",
+            "description": "Valor en pesos antes de comisiones."
+          },
+          "fees": {
+            "$ref": "#/components/schemas/Fees"
+          },
+          "amountOutMxn": {
+            "type": "number",
+            "description": "Pesos que recibirías."
+          },
+          "amountOut": {
+            "type": "number",
+            "description": "Igual a amountOutMxn."
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "minMxn",
+              "maxMxn",
+              "minIn",
+              "maxIn"
+            ],
+            "properties": {
+              "minMxn": {
+                "type": "number"
+              },
+              "maxMxn": {
+                "type": "number"
+              },
+              "minIn": {
+                "type": "number"
+              },
+              "maxIn": {
+                "type": "number"
+              }
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "const": true
+          }
+        }
+      },
+      "TestLimits": {
+        "type": "object",
+        "required": [
+          "requestsPerMinute",
+          "webhookTestsPerMinute",
+          "keysPerHourPerIp",
+          "keyLifetimeDays"
+        ],
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer"
+          },
+          "webhookTestsPerMinute": {
+            "type": "integer"
+          },
+          "keysPerHourPerIp": {
+            "type": "integer"
+          },
+          "keyLifetimeDays": {
+            "type": "integer"
+          }
+        }
+      },
+      "KeysResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "mode",
+          "app",
+          "secretKey",
+          "publishableKey",
+          "createdAt",
+          "expiresAt",
+          "limits",
+          "devSecret",
+          "warning",
+          "note"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "mode": {
+            "const": "test"
+          },
+          "app": {
+            "type": "string",
+            "pattern": "^app_[A-Za-z0-9]{8,40}$"
+          },
+          "secretKey": {
+            "type": "string",
+            "pattern": "^sk_test_"
+          },
+          "publishableKey": {
+            "type": "string",
+            "pattern": "^pk_test_"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TestLimits"
+          },
+          "devSecret": {
+            "type": "boolean",
+            "description": "true solo en un servidor local sin MONGLI_KEY_SECRET."
+          },
+          "warning": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "app",
+          "mode",
+          "createdAt",
+          "expiresAt",
+          "revocable",
+          "limits"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "app": {
+            "type": "string"
+          },
+          "mode": {
+            "const": "test"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revocable": {
+            "const": false
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TestLimits"
+          }
+        }
+      },
+      "WebhookSecretResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "app",
+          "mode",
+          "secret",
+          "scheme",
+          "headers",
+          "toleranceSeconds",
+          "eventTypes",
+          "note"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "app": {
+            "type": "string"
+          },
+          "mode": {
+            "const": "test"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^whsec_"
+          },
+          "scheme": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "toleranceSeconds": {
+            "type": "integer"
+          },
+          "eventTypes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "ramp.order.created",
+                "ramp.order.completed",
+                "verification.completed"
+              ]
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "WebhookTestResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "mode",
+          "simulated",
+          "delivered",
+          "url",
+          "event",
+          "payload",
+          "headers",
+          "attempts"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "mode": {
+            "const": "test"
+          },
+          "simulated": {
+            "const": true
+          },
+          "delivered": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "event": {
+            "type": "object",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            }
+          },
+          "payload": {
+            "type": "string",
+            "description": "Cuerpo exacto que se firmó y envió."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "attempt",
+                "sentAt",
+                "status",
+                "ok",
+                "latencyMs",
+                "excerpt"
+              ],
+              "properties": {
+                "attempt": {
+                  "type": "integer"
+                },
+                "sentAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "status": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "latencyMs": {
+                  "type": "integer"
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "Hasta 300 bytes de lo que respondió tu servidor."
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -3041,7 +4064,7 @@
       "secretKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Llave secreta sk_test_… (solo servidor). Beta."
+        "description": "Llave secreta sk_test_… (solo servidor). Se crea con POST /keys; vence a los 30 días."
       }
     }
   }

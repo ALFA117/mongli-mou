@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Info } from "lucide-react";
 import { Reveal } from "@/components/ui/Reveal";
 import { Button, Input } from "@/components/ui/primitives";
 import { Logo } from "@/components/brand/Logo";
@@ -41,7 +41,8 @@ export function Cta() {
                 Ten tu propio <span className="serif-accent text-banana-fg">Mongli</span>.
               </h2>
               <p className="text-lead mt-4 max-w-lg">
-                Abrimos la beta a pocos equipos en México. Déjanos tu correo y te avisamos cuando tengas llaves de testnet.
+                Abrimos la beta a pocos equipos en México. Aviso honesto: la lista de espera todavía no guarda correos, así que por ahora no
+                podemos escribirte.
               </p>
               <AnimatePresence mode="wait">
                 {state === "done" ? (
@@ -51,13 +52,17 @@ export function Cta() {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ type: "spring", stiffness: 280, damping: 24 }}
                     role="status"
-                    className="mt-7 flex max-w-lg items-start gap-3 rounded-2xl border border-leaf/40 bg-leaf-soft p-5"
+                    className="mt-7 flex max-w-lg items-start gap-3 rounded-2xl border border-line-strong bg-surface-2 p-5"
                   >
-                    <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-leaf-fg" aria-hidden />
+                    <Info className="mt-0.5 size-6 shrink-0 text-subtle" aria-hidden />
                     <div>
-                      <p className="font-semibold text-ink">Listo, te tenemos en la lista.</p>
+                      <p className="font-semibold text-ink">Gracias por tu interés.</p>
                       <p className="text-sm text-muted">
-                        Aviso honesto: la lista de espera todavía no guarda datos. Mientras, escríbenos desde la página de desarrolladores.
+                        Tu correo no se guardó ni se envió: la lista de espera todavía no tiene backend. Mientras, sigue los avances en la{" "}
+                        <Link href="/hoja-de-ruta" className="inline-flex min-h-11 items-center text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana">
+                          hoja de ruta
+                        </Link>
+                        .
                       </p>
                     </div>
                   </motion.div>
@@ -115,9 +120,9 @@ const COLS: { title: string; links: { href: string; label: string; ext?: boolean
     title: "Productos",
     links: [
       { href: "/rampas", label: "Rampas MXN ↔ USDC" },
-      { href: "/#productos", label: "Wallets con passkey" },
+      { href: "/wallets", label: "Wallets con passkey" },
       { href: "/desarrolladores#verificacion", label: "Verificación" },
-      { href: "/#productos", label: "Webhooks y ledger" },
+      { href: "/desarrolladores#webhooks", label: "Webhooks firmados" },
       { href: "/precios", label: "Precios" },
     ],
   },
@@ -126,7 +131,7 @@ const COLS: { title: string; links: { href: string; label: string; ext?: boolean
     links: [
       { href: "/desarrolladores", label: "Documentación" },
       { href: "/openapi.json", label: "OpenAPI 3.1" },
-      { href: "/demo", label: "Consola demo" },
+      { href: "/consola", label: "Consola (modo prueba)" },
       { href: "/estado", label: "Estado del sistema" },
       { href: "/hoja-de-ruta", label: "Hoja de ruta" },
     ],
@@ -170,11 +175,11 @@ export function Footer() {
                 {c.links.map((l) => (
                   <li key={l.label}>
                     {l.ext ? (
-                      <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-9 items-center text-sm text-muted transition-colors hover:text-ink">
+                      <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
                         {l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
                       </a>
                     ) : (
-                      <Link href={l.href} className="flex min-h-9 items-center text-sm text-muted transition-colors hover:text-ink">
+                      <Link href={l.href} className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
                         {l.label}
                       </Link>
                     )}

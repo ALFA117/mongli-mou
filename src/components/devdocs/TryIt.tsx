@@ -1,12 +1,113 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Play, RotateCcw, TriangleAlert } from "lucide-react";
+import { KeyRound, Play, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { CodeBlock } from "./CodeBlock";
-import type { Method, TryField } from "./spec";
+import type { Auth, Method, TryField } from "./spec";
+
+/* Llave de prueba compartida por todos los paneles «Probar» de la página.
+   Vive solo en memoria: no se guarda en localStorage y se pierde al recargar. */
+let sharedKey = "";
+const keyListeners = new Set<() => void>();
+function setSharedKey(v: string) {
+  sharedKey = v;
+  keyListeners.forEach((l) => l());
+}
+function subscribeKey(l: () => void) {
+  keyListeners.add(l);
+  return () => {
+    keyListeners.delete(l);
+  };
+}
+function useSharedKey() {
+  return useSyncExternalStore(
+    subscribeKey,
+    () => sharedKey,
+    () => "",
+  );
+}
+
+function maskKey(k: string) {
+  return k.length > 24 ? `${k.slice(0, 14)}…${k.slice(-4)}` : k;
+}
+
+/** Panel para poner o crear la sk_test que usan los endpoints privados. */
+function KeyPanel() {
+  const key = useSharedKey();
+  const [editing, setEditing] = useState(false);
+  const [state, setState] = useState<{ kind: "idle" | "loading" } | { kind: "error"; message: string }>({ kind: "idle" });
+
+  const create = async () => {
+    setState({ kind: "loading" });
+    try {
+      const res = await fetch("/api/v1/keys", { method: "POST", cache: "no-store" });
+      const data = (await res.json().catch(() => null)) as { secretKey?: string; error?: { message?: string } } | null;
+      if (!res.ok || !data?.secretKey) {
+        setState({ kind: "error", message: data?.error?.message ?? `La API respondió ${res.status}.` });
+        return;
+      }
+      setSharedKey(data.secretKey);
+      setEditing(false);
+      setState({ kind: "idle" });
+    } catch {
+      setState({ kind: "error", message: "No pudimos conectar con la API. Revisa tu conexión y reintenta." });
+    }
+  };
+
+  if (key && !editing) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface/70 px-3 py-2">
+        <p className="flex min-w-0 items-center gap-2 text-sm text-muted">
+          <KeyRound className="size-4 shrink-0 text-banana-fg" aria-hidden />
+          <span className="min-w-0 break-all font-mono text-[13px] text-ink">{maskKey(key)}</span>
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          className="px-3"
+          onClick={() => {
+            setSharedKey("");
+            setEditing(true);
+          }}
+        >
+          <X className="size-4" aria-hidden /> Cambiar llave
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <Input
+          label="Llave secreta de prueba"
+          value={key}
+          placeholder="sk_test_…"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className="min-w-0"
+          onChange={(e) => setSharedKey(e.target.value.trim())}
+        />
+        <Button type="button" variant="secondary" loading={state.kind === "loading"} onClick={create}>
+          {state.kind === "loading" ? "Creando…" : "Crear llave de prueba"}
+        </Button>
+      </div>
+      {state.kind === "error" ? (
+        <p role="alert" className="text-sm text-danger">
+          {state.message}
+        </p>
+      ) : (
+        <p className="text-sm text-subtle">
+          Solo vive en esta pestaña: no la guardamos y se borra al recargar. Fuera de esta página, la sk_test va solo en tu servidor.
+        </p>
+      )}
+    </div>
+  );
+}
 
 type Result =
   | { kind: "idle" }
@@ -72,7 +173,8 @@ function statusTone(http: number) {
   return "bg-danger-soft text-danger";
 }
 
-export function TryIt({ method, path, fields }: { method: Method; path: string; fields: TryField[] }) {
+export function TryIt({ method, path, fields, auth }: { method: Method; path: string; fields: TryField[]; auth?: Auth }) {
+  const key = useSharedKey();
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.defaultValue])),
   );
@@ -91,9 +193,12 @@ export function TryIt({ method, path, fields }: { method: Method; path: string; 
     setResult({ kind: "loading" });
     const t0 = performance.now();
     try {
+      const headers: Record<string, string> = {};
+      if (preview.body) headers["Content-Type"] = "application/json";
+      if (auth === "secret" && key) headers.Authorization = `Bearer ${key}`;
       const res = await fetch(preview.url, {
         method,
-        headers: preview.body ? { "Content-Type": "application/json" } : undefined,
+        headers,
         body: preview.body,
         signal: ctrl.signal,
         cache: "no-store",
@@ -103,7 +208,10 @@ export function TryIt({ method, path, fields }: { method: Method; path: string; 
       let body = text;
       let isJson = false;
       try {
-        body = JSON.stringify(JSON.parse(text), null, 2);
+        const parsed = JSON.parse(text) as { secretKey?: unknown };
+        // Al crear llaves desde «Probar», la sk_test queda lista para los endpoints privados.
+        if (path === "/keys" && res.ok && typeof parsed?.secretKey === "string") setSharedKey(parsed.secretKey);
+        body = JSON.stringify(parsed, null, 2);
         isJson = true;
       } catch {
         /* respuesta no JSON: se muestra tal cual */
@@ -143,7 +251,9 @@ export function TryIt({ method, path, fields }: { method: Method; path: string; 
           </span>
           Probar en vivo
         </p>
-        <span className="text-xs text-subtle">Petición real desde tu navegador, sin llave.</span>
+        <span className="text-xs text-subtle">
+          {auth === "secret" ? "Petición real desde tu navegador, con tu llave de prueba." : "Petición real desde tu navegador, sin llave."}
+        </span>
       </div>
 
       <form
@@ -153,8 +263,13 @@ export function TryIt({ method, path, fields }: { method: Method; path: string; 
         }}
         className="space-y-3"
       >
+        {auth === "secret" && <KeyPanel />}
         {fields.length > 0 && (
-          <div className={`grid gap-3 ${fields.length > 1 ? "sm:grid-cols-[minmax(0,1fr)_10rem]" : ""}`}>
+          <div
+            className={`grid gap-3 ${
+              fields.length > 2 ? "sm:grid-cols-3" : fields.length > 1 ? "sm:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]" : ""
+            }`}
+          >
             {fields.map((f) =>
               f.kind === "select" ? (
                 <Select
@@ -238,8 +353,10 @@ export function TryIt({ method, path, fields }: { method: Method; path: string; 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
                   <span>
                     {result.http === 429
-                      ? "Llegaste al límite de 60 peticiones por minuto. Espera un momento."
-                      : "La API respondió con error; el cuerpo trae el código y el motivo."}
+                      ? "Llegaste a un límite de la API. Espera lo que dice el mensaje y reintenta."
+                      : result.http === 401 && auth === "secret"
+                        ? "Falta la llave o no es válida: crea una llave de prueba arriba y reintenta."
+                        : "La API respondió con error; el cuerpo trae el código y el motivo."}
                   </span>
                   <Button variant="secondary" onClick={run} type="button">
                     <RotateCcw className="size-4" aria-hidden /> Reintentar

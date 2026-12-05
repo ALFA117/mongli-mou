@@ -7,6 +7,27 @@ import { StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 
 export const CHANGELOG = [
   {
+    date: "5 dic 2026",
+    tag: "Testnet",
+    t: "Wallets con passkey",
+    d: "Crea una smart account con tu huella o rostro, fondéala con XLM de prueba y firma un pago en la testnet de Stellar.",
+    href: "/wallets",
+  },
+  {
+    date: "5 dic 2026",
+    tag: "API",
+    t: "Llaves de prueba y webhooks firmados",
+    d: "Crea sk_test y pk_test en un clic y manda a tu servidor un evento de ejemplo firmado con Standard Webhooks.",
+    href: "/consola",
+  },
+  {
+    date: "5 dic 2026",
+    tag: "Rampas",
+    t: "Retiro a pesos, con cotización real",
+    d: "USDC o XLM a pesos con precio en vivo y CLABE validada. El envío, el SPEI y la liquidación están simulados.",
+    href: "/rampas#retirar",
+  },
+  {
     date: "4 dic 2026",
     tag: "API",
     t: "Verificación pública",
@@ -18,7 +39,7 @@ export const CHANGELOG = [
     tag: "Testnet",
     t: "Wallets reales en testnet",
     d: "Crea una cuenta con Friendbot y envía un pago firmado desde tu navegador.",
-    href: "/desarrolladores#testnet",
+    href: "/estado#testnet",
   },
   {
     date: "4 dic 2026",

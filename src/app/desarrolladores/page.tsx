@@ -4,7 +4,7 @@ import { Footer } from "@/components/sections/Closing";
 import { DocsBody } from "@/components/devdocs/DocsBody";
 
 const DESCRIPTION =
-  "Documentación de la API de Mongli.mou: verificación de correo, CLABE, RFC, CURP y direcciones Stellar, cotización MXN → USDC/XLM y estado de la red, en vivo. Más la referencia beta de wallets, pagos, rampas, webhooks y ledger.";
+  "Documentación de la API de Mongli.mou: verificación de correo, CLABE, RFC, CURP y direcciones Stellar, cotización de depósito y retiro en pesos, estado de la red, llaves de prueba y webhooks firmados, en vivo. Más la referencia beta de pagos, rampas, dispersiones y ledger.";
 
 export const metadata: Metadata = {
   title: "Documentación de la API para desarrolladores",

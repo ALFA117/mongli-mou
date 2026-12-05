@@ -13,19 +13,19 @@ const GUARANTEES = [
   {
     icon: KeyRound,
     t: "Idempotencia obligatoria",
-    d: "Cada POST que mueve dinero exige Idempotency-Key. Si tu servidor reintenta, la operación se procesa una sola vez.",
+    d: "En el esquema, cada operación que mueve dinero exige Idempotency-Key y guarda la respuesta: si tu servidor reintenta, se procesa una sola vez. La API de hoy todavía no mueve dinero.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
     icon: Scale,
     t: "Ledger de doble partida",
-    d: "Montos en enteros (centavos y stroops) y un trigger que rechaza cualquier asiento que no sume cero.",
+    d: "Montos en enteros (centavos y stroops) y un trigger que rechaza cualquier asiento que no sume cero. Ya está en el esquema y tiene pruebas.",
     code: "CHECK (sum(debit) = sum(credit))",
   },
   {
     icon: RefreshCcw,
-    t: "Conciliación diaria",
-    d: "Banco ↔ ledger ↔ cadena. Una diferencia de un centavo abre un incidente antes de liquidar.",
+    t: "Conciliación diaria (planeada)",
+    d: "Banco ↔ ledger ↔ cadena: una diferencia de un centavo abrirá un incidente antes de liquidar. Llega con la rampa real; hoy no hay dinero que conciliar.",
     code: "spei.ref = ledger.ref = tx.memo",
   },
 ];
@@ -111,7 +111,7 @@ export function WhyStellar() {
           <SectionHead
             eyebrow="Por qué Stellar"
             title="Una red hecha para pagos."
-            lead="Elegimos Stellar porque es rápida, barata y tiene rampas reguladas en México. Estas cifras salen de su documentación oficial."
+            lead="Elegimos Stellar porque es rápida, barata y ya tiene rampas de pesos mexicanos. Estas cifras salen de su documentación oficial."
           />
           <StaggerGroup className="grid gap-6 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
             {FACTS.map((f) => (
@@ -119,7 +119,7 @@ export function WhyStellar() {
                 <p className="tabular font-mono text-2xl font-medium text-ink">{f.v}</p>
                 <p className="text-sm text-banana-fg">{f.l}</p>
                 <p className="mt-1.5 text-sm text-muted">{f.d}</p>
-                <a href={f.src} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs text-subtle hover:text-ink">
+                <a href={f.src} target="_blank" rel="noreferrer" className="-ml-1 inline-flex min-h-11 min-w-11 items-center gap-1 px-1 text-xs text-subtle hover:text-ink">
                   Fuente <ExternalLink className="size-3" aria-hidden />
                 </a>
               </StaggerItem>

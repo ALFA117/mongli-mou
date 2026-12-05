@@ -2,28 +2,37 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 
-const LINKS = [
+/* wide: en la barra de escritorio solo caben desde xl (1280 px); en el menú móvil siempre aparecen. */
+const LINKS: { href: string; label: string; wide?: boolean }[] = [
   { href: "/#productos", label: "Productos" },
   { href: "/rampas", label: "Rampas" },
+  { href: "/wallets", label: "Wallets" },
   { href: "/desarrolladores", label: "Desarrolladores" },
+  { href: "/consola", label: "Consola", wide: true },
   { href: "/precios", label: "Precios" },
   { href: "/seguridad", label: "Seguridad" },
-  { href: "/estado", label: "Estado" },
+  { href: "/estado", label: "Estado", wide: true },
 ];
 
+/* El tema vive en <html data-theme>: lo leemos de ahí (y lo seguimos con un MutationObserver)
+   en lugar de copiarlo a un estado dentro de un efecto. En el servidor se asume "dark". */
+function subscribeTheme(onChange: () => void) {
+  const obs = new MutationObserver(onChange);
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => obs.disconnect();
+}
+const readTheme = (): "dark" | "light" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const serverTheme = (): "dark" | "light" => "dark";
+
 function ThemeToggle() {
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  useEffect(() => {
-    setTheme((document.documentElement.dataset.theme as "dark" | "light") ?? "dark");
-  }, []);
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
     document.documentElement.dataset.theme = next;
     try {
       localStorage.setItem("mongli-theme", next);
@@ -95,7 +104,7 @@ export function Nav() {
 
         <ul className="hidden items-center gap-1 lg:flex">
           {LINKS.map((l) => (
-            <li key={l.href}>
+            <li key={l.href} className={l.wide ? "hidden xl:block" : undefined}>
               <Link
                 href={l.href}
                 className="relative flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted transition-colors hover:text-ink"
@@ -123,7 +132,7 @@ export function Nav() {
           </Link>
           <button
             type="button"
-            className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink lg:hidden"
+            className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink xl:hidden"
             aria-label={open ? "Cerrar menú" : "Abrir menú"}
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
@@ -140,7 +149,7 @@ export function Nav() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.15 } }}
             transition={{ type: "spring", stiffness: 320, damping: 26 }}
-            className="mx-auto mt-2 max-w-6xl rounded-3xl border border-line bg-surface/95 p-2 shadow-2 backdrop-blur-xl lg:hidden"
+            className="mx-auto mt-2 max-w-6xl rounded-3xl border border-line bg-surface/95 p-2 shadow-2 backdrop-blur-xl xl:hidden"
           >
             <ul className="grid gap-1">
               {LINKS.map((l) => (

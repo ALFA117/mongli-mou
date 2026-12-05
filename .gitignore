@@ -42,3 +42,6 @@ next-env.d.ts
 arte/raw/log.txt
 arte/raw/*.png
 arte/cut/
+arte/cine/raw/
+arte/cine/previews/
+arte/cine/log.txt

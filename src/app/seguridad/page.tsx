@@ -8,23 +8,39 @@ import { Guarantees } from "@/components/sections/Trust";
 export const metadata: Metadata = {
   title: "Seguridad y regulación",
   description:
-    "Cómo cuida Mongli.mou el dinero y los datos: llaves en el dispositivo, validaciones en la base de datos, idempotencia, webhooks firmados y contrapartes reguladas.",
+    "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, validaciones en la base de datos, idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
   alternates: { canonical: "/seguridad" },
 };
 
 const PRACTICES = [
-  { icon: Fingerprint, t: "Las llaves no salen del teléfono", d: "Las wallets se firman con la passkey del dispositivo (secp256r1). No guardamos llaves privadas de tus usuarios." },
+  {
+    icon: Fingerprint,
+    t: "No vemos llaves privadas",
+    d: "Las wallets con passkey (demo en /wallets, testnet) se firman con la passkey de tu dispositivo (secp256r1) y el contrato verifica la firma. Nosotros solo vemos la llave pública; si tu passkey se sincroniza, la guarda tu sistema (iCloud o Google), no Mongli.",
+  },
   { icon: Database, t: "Reglas en la base de datos", d: "CLABE, RFC, CURP, montos y transiciones de estado se validan con CHECK y triggers en Postgres, además del código." },
-  { icon: KeyRound, t: "Idempotencia obligatoria", d: "Todo POST que mueve dinero exige Idempotency-Key; un reintento nunca cobra dos veces." },
-  { icon: Webhook, t: "Webhooks firmados", d: "Firma HMAC con marca de tiempo (Standard Webhooks), reintentos con espera creciente y registro para reenviar." },
-  { icon: Gauge, t: "Límites por IP y por llave", d: "La API pública responde 429 después de 60 peticiones por minuto; en la beta privada habrá límites por llave." },
-  { icon: Lock, t: "Datos mínimos", d: "Los documentos de identidad los procesa el proveedor de KYC; nosotros guardamos el resultado y el nivel, no las fotos." },
+  {
+    icon: KeyRound,
+    t: "Idempotencia en el esquema",
+    d: "Cada operación que mueva dinero exigirá Idempotency-Key, y la base ya guarda la respuesta para que un reintento no cobre dos veces. La API pública de hoy todavía no mueve dinero.",
+  },
+  {
+    icon: Webhook,
+    t: "Webhooks firmados (modo prueba)",
+    d: "Desde /consola mandas eventos de ejemplo a tu URL, firmados con HMAC-SHA256 y marca de tiempo (Standard Webhooks), con hasta 3 intentos y espera creciente. Aún no hay eventos reales ni historial para reenviar.",
+  },
+  {
+    icon: Gauge,
+    t: "Límites por IP y por llave",
+    d: "Sin llave, la API responde 429 después de 60 peticiones por minuto por IP. Con una llave sk_test, verificación y cotización suben a 300 por minuto por app. El contador vive en la memoria de cada instancia del servidor; las llaves de prueba no guardan estado y vencen a los 30 días.",
+  },
+  { icon: Lock, t: "Datos mínimos", d: "Hoy no pedimos documentos de identidad. Cuando haya KYC, los procesará el proveedor y nosotros guardaremos el resultado y el nivel, no las fotos." },
 ];
 
 const REG = [
   {
-    t: "Contraparte regulada para pesos",
-    d: "La conversión MXN ↔ USDC y los SPEI los hace Etherfuse, nuestra contraparte de rampa en México. Mongli.mou no es banco ni institución de fondos de pago electrónico.",
+    t: "Contraparte para pesos (planeada)",
+    d: "Planeamos que la conversión MXN ↔ USDC y los SPEI los haga Etherfuse. Todavía no hay acuerdo firmado y antes de mainnet revisaremos su licencia en México; hoy esa parte está simulada. Mongli.mou no es banco ni institución de fondos de pago electrónico.",
   },
   {
     t: "Prevención de lavado (PLD)",
@@ -91,7 +107,16 @@ export default function SeguridadPage() {
             <ul className="mt-5 grid gap-2 text-[15px] text-muted">
               <li>· Incluye pasos para reproducir y el endpoint afectado.</li>
               <li>· No hagas pruebas de carga ni de denegación de servicio.</li>
-              <li>· Publicaremos un archivo security.txt con el correo de reporte al abrir la beta privada.</li>
+              <li>
+                · Nuestro archivo{" "}
+                <a
+                  href="/.well-known/security.txt"
+                  className="font-mono text-[14px] text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana"
+                >
+                  security.txt
+                </a>{" "}
+                (RFC 9116) ya está publicado. Todavía no hay correo del equipo: lo agregaremos ahí y aquí al abrir la beta privada.
+              </li>
             </ul>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { Clock, KeyRound } from "lucide-react";
+import { Clock, KeyRound, LockKeyhole } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
 import { CodeBlock, CodeTabs } from "./CodeBlock";
 import { TryIt } from "./TryIt";
@@ -54,7 +54,7 @@ function ParamsTable({ params }: { params: Param[] }) {
             <tr key={`${p.in}-${p.name}`} className="border-t border-line align-top">
               <td className="px-4 py-3">
                 <code className="font-mono text-[13px] font-semibold text-ink">{p.name}</code>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-xs">
                   <span className="text-info">{p.type}</span>
                   <span className="text-subtle">· {where[p.in]}</span>
                   {p.required ? (
@@ -90,6 +90,16 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
             {ep.cache && (
               <Badge tone="neutral">
                 <Clock className="size-3" aria-hidden /> caché {ep.cache}
+              </Badge>
+            )}
+            {ep.auth === "secret" && (
+              <Badge tone="neutral">
+                <LockKeyhole className="size-3" aria-hidden /> Requiere sk_test
+              </Badge>
+            )}
+            {ep.auth === "optional" && (
+              <Badge tone="neutral">
+                <LockKeyhole className="size-3" aria-hidden /> Llave opcional
               </Badge>
             )}
             {ep.idempotent && (
@@ -128,7 +138,7 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
 
           {ep.status === "live" && ep.tryFields && (
             <div className="mt-8">
-              <TryIt method={ep.method} path={ep.path} fields={ep.tryFields} />
+              <TryIt method={ep.method} path={ep.path} fields={ep.tryFields} auth={ep.auth} />
             </div>
           )}
         </div>
@@ -144,6 +154,18 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
               </span>
             }
           />
+          {ep.extraResponses?.map((r) => (
+            <CodeBlock
+              key={r.title}
+              code={JSON.stringify(r.body, null, 2)}
+              lang="json"
+              title={
+                <span>
+                  {r.title} · <span className="text-[#5fd39b]">{r.status}</span>
+                </span>
+              }
+            />
+          ))}
         </div>
       </div>
     </section>
