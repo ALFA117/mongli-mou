@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Types, lint, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      # Actions are pinned to full commit SHAs (tag in the comment); Dependabot keeps them current.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The job never pushes: do not leave the token in .git/config.
+          persist-credentials: false
+
+      # Installs the pnpm version pinned in package.json ("packageManager": "pnpm@12.x").
+      # pnpm 12 needs pnpm/action-setup v6.1.0 or newer (earlier majors do not install it).
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # next-env.d.ts and .next/types are git-ignored: generate them before type-checking.
+      - name: Generate route types
+        run: pnpm exec next typegen
+
+      - name: Type-check
+        run: pnpm exec tsc --noEmit -p .
+
+      - name: Lint
+        run: pnpm exec eslint .
+
+      - name: Unit and API tests
+        run: pnpm exec tsx --test tests/*.test.ts
+
+      - name: Database tests (PGlite, in memory)
+        run: node scripts/test-db.mjs
+
+      # No secrets needed: without MONGLI_KEY_SECRET the key and webhook routes answer
+      # 503 not_configured at runtime, which does not affect the build.
+      - name: Build
+        run: pnpm build

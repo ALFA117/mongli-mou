@@ -13,6 +13,8 @@ const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][
   ["/comparativa", 0.5, "monthly"],
   ["/marca", 0.4, "monthly"],
   ["/recorrido", 0.6, "monthly"],
+  ["/en", 0.6, "monthly"],
+  ["/evidencia", 0.7, "daily"],
   // /consola no va aquí: es noindex. /demo redirige a /consola.
 ];
 

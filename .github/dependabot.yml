@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    groups:
+      next-react:
+        patterns: ["next", "eslint-config-next", "react", "react-dom", "@types/react", "@types/react-dom"]
+      stellar:
+        patterns: ["@stellar/*", "smart-account-kit"]
+      tooling:
+        dependency-type: development
+    ignore:
+      # Pinned on purpose (exact versions in package.json); upgrade by hand after checking the release notes.
+      - dependency-name: "motion"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "smart-account-kit"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies, ci]

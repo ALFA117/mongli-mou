@@ -97,7 +97,7 @@ export function Hero() {
   return (
     <section
       ref={scope}
-      className="relative mx-auto grid max-w-6xl items-center gap-4 px-5 pb-16 pt-12 sm:px-6 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-28"
+      className="relative mx-auto grid max-w-6xl items-center gap-2 px-5 pb-16 pt-4 sm:gap-4 sm:px-6 sm:pt-12 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-28"
     >
       <div className="relative z-10 min-w-0">
         <p data-hero-reveal className="mb-6 inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1.5 font-mono text-xs text-muted backdrop-blur">
@@ -143,21 +143,23 @@ export function Hero() {
             </li>
           ))}
         </ul>
-      </div>
-
-      <div data-hero-reveal className="relative mx-auto w-full max-w-[32rem]">
-        <div className="relative aspect-square w-full">
-          <div aria-hidden className="absolute inset-[10%] rounded-full bg-[radial-gradient(circle,var(--banana-soft),transparent_68%)]" />
-          <MonkeyScene />
-        </div>
         <motion.div
-          className="relative z-10 -mt-6 flex justify-center sm:absolute sm:-bottom-4 sm:right-0 sm:mt-0 lg:-bottom-10 lg:-left-10 lg:right-auto"
+          className="mt-8"
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.7, type: "spring", stiffness: 200, damping: 24 }}
         >
           <QuoteCard />
         </motion.div>
+      </div>
+
+      {/* Mascota 3D: en celular va arriba del título (compacta) para que se vea en la primera pantalla.
+          Sin montos cerca: la cotización vive en la columna del texto (regla de marca). */}
+      <div data-hero-reveal className="relative order-first mx-auto w-full max-w-[26rem] sm:max-w-[30rem] lg:order-none lg:max-w-[32rem]">
+        <div className="relative aspect-[3/2] w-full lg:aspect-[6/5]">
+          <div aria-hidden className="absolute inset-[8%_22%] rounded-full lg:inset-[10%] bg-[radial-gradient(circle,var(--banana-soft),transparent_68%)]" />
+          <MonkeyScene />
+        </div>
       </div>
     </section>
   );

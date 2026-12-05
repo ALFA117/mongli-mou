@@ -195,9 +195,9 @@ export function Products() {
           <Card
             icon={IconBridge}
             name="Rampas MXN ↔ USDC"
-            line="Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. La cotización de depósito y de retiro ya es real; el SPEI y la liquidación están simulados mientras llega el sandbox del proveedor."
-            endpoint="GET /api/v1/quote · depósito y retiro"
-            status="simulado"
+            line="Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. La cotización es real y el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. El SPEI y el retiro siguen simulados mientras llega el sandbox del proveedor."
+            endpoint="GET /api/v1/quote · POST /api/v1/ramp/orders"
+            status="testnet"
             cta={{ href: "/rampas", label: "Probar la rampa" }}
           >
             <RampMini />

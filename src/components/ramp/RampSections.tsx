@@ -13,7 +13,7 @@ const STATES = [
   { id: "deposit_received", t: "Pago recibido", who: "Mongli", d: "Llegó el SPEI desde la cuenta registrada y la referencia cuadra con la orden. Si el monto no es exacto, se devuelve." },
   { id: "converting", t: "Convirtiendo", who: "Proveedor", d: "El proveedor (diseñado sobre Etherfuse, aún sin acuerdo) convierte MXN → USDC. En XLM hacemos un path payment por el DEX de Stellar." },
   { id: "sending", t: "Enviando", who: "Mongli", d: "Se envía el USDC o XLM a la wallet en Stellar y se espera la confirmación del ledger." },
-  { id: "completed", t: "Completada", who: "—", d: "El saldo está en la wallet. El recibo trae clave de rastreo SPEI y hash de Stellar (en la beta, ambos simulados)." },
+  { id: "completed", t: "Completada", who: "—", d: "El saldo está en la wallet. El recibo trae clave de rastreo SPEI y hash de Stellar. En la beta el SPEI es simulado y el hash es real, de la testnet de Stellar." },
 ];
 const SIDE = [
   { id: "expired", t: "Vencida", d: "No llegó el pago antes del plazo. No hubo cargo." },
@@ -30,7 +30,7 @@ export function RampStates() {
       <SectionHead
         eyebrow="Estados"
         title="Siempre sabes dónde va el dinero."
-        lead="Seis estados en el camino feliz y cuatro de salida, con los mismos nombres que la columna status de ramp_orders en Postgres. Las transiciones permitidas viven en una tabla: cualquier otra se rechaza. El retiro usa los mismos estados (esperar la cripto, convertir y mandar el SPEI). El esquema ya está probado; las órdenes de esta página todavía son simuladas."
+        lead="Seis estados en el camino feliz y cuatro de salida, con los mismos nombres que la columna status de ramp_orders en Postgres. Las transiciones permitidas viven en una tabla: cualquier otra se rechaza. El retiro usa los mismos estados (esperar la cripto, convertir y mandar el SPEI). El esquema ya está probado. En la beta el depósito usa awaiting_deposit, sending, completed y expired: el SPEI es simulado y el pago en la testnet de Stellar es real; el retiro todavía es simulado."
       />
       <Reveal>
         <div className="overflow-x-auto pb-2 code-scroll">
@@ -170,7 +170,7 @@ export function RampDev() {
       <SectionHead
         eyebrow="Para desarrolladores"
         title="Tres llamadas y un webhook."
-        lead="Diseño de la API v1 de rampas (beta, aún no pública). Estilo Stripe: Idempotency-Key obligatorio, montos como texto decimal y prefijos en cada ID."
+        lead="Diseño de la API v1 definitiva de rampas (aún no pública). La rampa de prueba que ya funciona es otra: POST /api/v1/ramp/orders, documentada en /desarrolladores. Estilo Stripe: Idempotency-Key obligatorio, montos como texto decimal y prefijos en cada ID."
       />
       <Reveal className="overflow-hidden rounded-2xl border border-line-strong bg-code shadow-2">
         <div role="tablist" aria-label="Llamada" className="flex overflow-x-auto border-b border-white/10 px-2 pt-2">
@@ -200,9 +200,9 @@ export function RampDev() {
 /* ─────────── Cobertura honesta ─────────── */
 
 const COVER = [
-  ["SPEI → USDC", "Simulado (cotización real)", "Diseñado sobre la API de Etherfuse; aún sin acuerdo ni llaves de prueba. El pago y la liquidación se simulan."],
+  ["SPEI → USDC", "Testnet (SPEI simulado)", "Diseñado sobre la API de Etherfuse; aún sin acuerdo ni llaves de prueba. El SPEI se simula; la liquidación es un pago real en la testnet de Stellar (USDC de prueba con trustline; si no, XLM de prueba)."],
   ["USDC/XLM → SPEI", "Simulado (cotización real)", "Precio real y CLABE validada. El envío de cripto, el SPEI y la liquidación se simulan."],
-  ["MXN → XLM", "Próximamente", "Path payment por el DEX de Stellar."],
+  ["MXN → XLM", "Testnet (SPEI simulado)", "En la beta llega XLM de prueba real en testnet, con equivalencia simbólica. En producción: path payment por el DEX de Stellar."],
   ["CoDi", "En cobros", "Cobro con QR, basado en lo que ya probamos en KioPay."],
   ["Efectivo", "No disponible", "No encontramos un socio con cobertura en México."],
 ];
@@ -217,7 +217,7 @@ export function RampCoverage() {
             <p className="font-medium text-ink">{t}</p>
             <p
               className={`mt-2 inline-block rounded-full px-2.5 py-0.5 font-mono text-xs ${
-                s.startsWith("Simulado")
+                s.startsWith("Simulado") || s.startsWith("Testnet")
                   ? "bg-banana-soft text-banana-fg"
                   : s === "No disponible"
                     ? "bg-danger-soft text-danger"

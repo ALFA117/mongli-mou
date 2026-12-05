@@ -32,28 +32,25 @@
 | Enviar el Interest Form del SCF desde https://communityfund.stellar.org/ marcando Integration Track | Correo de confirmación del SCF |
 | Preguntar al SCF si México tiene condición de jurisdicción | Respuesta escrita |
 
-## 3. Instaward 1 · «Rampa MXN → USDC con el sandbox de Etherfuse» (30 días)
+## 3. Instaward 1 · «Rampa MXN → Stellar con el sandbox de Etherfuse, wallets con passkey y evidencia pública» (30 días)
 
-**Fechas tentativas:** 4 de enero al 2 de febrero de 2027. **Monto estimado: US$4,000** (100 h × US$40).
+**Fechas tentativas:** 4 de enero al 2 de febrero de 2027. **Monto pedido: US$5,000** (125 h × US$40). Es el mismo número de la solicitud en inglés: el desglose por tarea y por semana está en [`docs/instawards/BUDGET.md`](../instawards/BUDGET.md) y los criterios completos en [`docs/instawards/APPLICATION.md`](../instawards/APPLICATION.md) y [`SOW.md`](../instawards/SOW.md). Si el Chapter Lead pide un primer sprint más chico, la opción reducida acordada es D1 + D3 = 90 h = US$3,600 (`BUDGET.md` §6).
 
-| # | Entregable | Criterio de aceptación (verificable por un revisor) | Horas |
-|---|---|---|---|
-| 1 | Repositorio público con licencia (Apache-2.0 o MIT) y CI | GitHub Actions corre `pnpm exec tsx --test tests/*.test.ts` y `node scripts/test-db.mjs` en cada push; insignia en verde en el README | 6 |
-| 2 | Base de datos desplegada | `0001_mongli_core.sql` aplicada en un proyecto de Supabase; la API se conecta con el rol `mongli_api` (sin `service_role`); las 40 pruebas pasan también contra ese Postgres | 14 |
-| 3 | Llaves de API de prueba | `mm_test_…` se guardan solo como prefijo + sha256; sin llave la API responde 401 con `{error:{code,message}}` | 10 |
-| 4 | `POST /api/v1/ramps/orders` y `GET /api/v1/ramps/orders/{id}` sobre Etherfuse API v2 en sandbox | Una orden de 100–500 MXN (tope del sandbox: 500 MXN por cotización) llega a `completed` con un hash visible en `stellar.expert/explorer/testnet`; repetir con la misma `Idempotency-Key` devuelve la misma orden; otra llave con otro cuerpo devuelve 422 | 32 |
-| 5 | Webhook entrante de Etherfuse | Firma HMAC verificada; firma inválida → 401; el mismo aviso dos veces no crea un segundo asiento; antes de cambiar de estado se confirma con un GET a Etherfuse | 12 |
-| 6 | Webhook saliente firmado (Standard Webhooks) | Evento `ramp_order.completed` con encabezados `webhook-id`, `webhook-timestamp` y `webhook-signature`; ejemplo de verificación en Node en la documentación | 12 |
-| 7 | Ledger de cada orden | Cada orden completada deja asientos que suman cero por activo; consulta `GET /api/v1/ledger/entries?order={id}`; 0 descuadres en todas las órdenes del sprint | 8 |
-| 8 | Widget `/rampas` conectado al sandbox y video | La etiqueta cambia de «Simulado» a «Sandbox de Etherfuse · testnet»; video de 2 min con el flujo completo (guion en `05-guion-video-demo.md`) | 6 |
+| # | Entregable | Criterio de aceptación (verificable por un revisor) | Horas | USD |
+|---|---|---|---|---|
+| D1 | Rampa MXN → Stellar por la API de Mongli.mou sobre Etherfuse API v2 en sandbox | `POST /api/v1/ramp/orders` y `GET /api/v1/ramp/orders/{id}` pasan de nuestra liquidación de prueba al sandbox de Etherfuse, con órdenes guardadas e `Idempotency-Key` obligatoria; al menos **20 órdenes** de 100–500 MXN (tope del sandbox) llegan a `completed` con hash en `stellar.expert/explorer/testnet`; la misma `Idempotency-Key` devuelve la misma orden; webhooks entrantes de Etherfuse con firma HMAC verificada (firma inválida → 401, sin duplicados, confirmación con un GET antes de cambiar de estado); eventos `ramp.order.*` salientes firmados con Standard Webhooks; el widget de `/rampas` cambia de «SPEI simulado» a «Sandbox de Etherfuse · testnet»; al menos **2 desarrolladores externos** completan una orden con el quickstart; video de 2 min | 55 | 2,200 |
+| D2 | Wallets con passkey y comisiones patrocinadas como SDK de código abierto | `src/lib/passkey` sale como paquete de TypeScript con versión etiquetada; patrocinador de comisiones en el servidor (testnet) con límites por wallet, llamadas permitidas y comisión máxima; app de ejemplo que corre en < 15 min; al menos **30 wallets** creadas (5 o más por personas fuera del equipo) y 30 transacciones patrocinadas, visibles en el historial de la cuenta patrocinadora | 35 | 1,400 |
+| D3 | Persistencia, evidencia pública y piloto | `0001_mongli_core.sql` aplicada en Supabase con el rol `mongli_api` (sin `service_role`) y las 40 pruebas también contra ese Postgres; llaves de prueba persistentes (prefijo + SHA-256, revocables); cada orden deja asientos que suman cero por activo (0 descuadres, consulta SQL publicada); `/evidencia` ampliada con las órdenes de Etherfuse, las wallets patrocinadas y la revisión del ledger; sondas de disponibilidad cada 5 min con historial en `/estado`; 5 sesiones de piloto con resumen anónimo | 35 | 1,400 |
+| | **Total** | | **125** | **5,000** |
 
-**Criterio de éxito del sprint:** al menos **2 desarrolladores externos del capítulo** completan una orden en testnet siguiendo el quickstart, y los hashes quedan listados en el reporte de cierre.
+**Criterio de éxito del sprint:** los de la tabla; en corto, 20+ órdenes completadas en el sandbox, 30+ wallets patrocinadas, 2+ desarrolladores externos, 5 sesiones de piloto y 0 descuadres, todo con hashes y enlaces en el reporte de cierre.
 
-**Avance ya hecho (5-dic-2026, en código y sin desplegar; el SCF no paga trabajo ya hecho, así que hay que revisar las horas de los entregables 3 y 6 antes de enviar):**
+**Avance ya hecho antes del sprint (5-dic-2026, en el repositorio y sin desplegar todavía; el SCF no paga trabajo ya hecho y no está en el presupuesto):**
 
-- **Entregable 3:** ya existen llaves de prueba `sk_test_…`/`pk_test_…` **sin estado** (firmadas con HMAC, vencen a los 30 días) y `GET /api/v1/me` responde 401 con `{error:{code,message}}` sin llave. Falta lo que pide el criterio: guardarlas en la base como prefijo + sha256 (con revocación) y decidir el prefijo final (`mm_test_` en este plan, `sk_test_` en el código).
-- **Entregable 6:** ya se firman eventos **de ejemplo** con Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`, hasta 3 intentos y protección SSRF) desde `/consola`. Falta mandarlos con órdenes reales y unificar el nombre del evento (`ramp_order.completed` en este plan, `ramp.order.completed` en el código).
-- **Fuera del sprint, pero ya hecho:** retiro USDC/XLM → MXN con cotización real y pago simulado, y wallets con passkey en testnet (smart account de OpenZeppelin, comisión pagada por una cuenta de prueba del navegador). Pruebas: 94/94 en `tests/` y 40/40 en la base.
+- **Rampa de prueba con liquidación real en testnet:** `POST /api/v1/ramp/orders` crea una orden firmada (sin base de datos) a partir de una cotización real, y `POST /api/v1/ramp/orders/{id}/simulate-deposit` marca el SPEI como recibido (**el SPEI y los pesos siguen simulados**) y manda un **pago real en la testnet de Stellar** desde nuestra cuenta: USDC de prueba si la wallet tiene trustline y hay liquidez en el DEX de testnet, si no XLM de prueba; memo `mongli:<id>`, idempotente por memo, con topes de 25 USDC o 50 XLM por orden.
+- **Evidencia pública:** `/evidencia` y `GET /api/v1/ramp/evidence` listan esos pagos en vivo desde Horizon, con hash y enlace a stellar.expert. `/.well-known/stellar.toml` (SEP-1) declara la red de testnet y la cuenta que liquida.
+- **Llaves y webhooks de prueba:** llaves `sk_test_…`/`pk_test_…` **sin estado** (HMAC, vencen a los 30 días) y eventos **de ejemplo** firmados con Standard Webhooks desde `/consola`. D3 las vuelve persistentes y D1 manda eventos de órdenes reales.
+- **Otros:** retiro USDC/XLM → MXN con cotización real y pago simulado; wallets con passkey en testnet (smart account de OpenZeppelin, comisión pagada por una cuenta de prueba del navegador); licencia Apache-2.0 y flujo de CI preparados. Pruebas: 170+ en `tests/` y 40/40 en la base.
 
 ## 4. Instaward 2 · «KYC por niveles, conciliación y modelo de amenazas» (30 días, follow-on)
 
@@ -87,9 +84,9 @@
 
 | Concepto | Cálculo | Monto (USD) |
 |---|---|---|
-| Instaward 1 | 100 h × 40 | 4,000 |
+| Instaward 1 | 125 h × 40 (detalle en `docs/instawards/BUDGET.md`) | 5,000 |
 | Instaward 2 | 110 h × 40 | 4,400 |
-| **Total Instawards** | (tope del programa: 15,000) | **8,400** |
+| **Total Instawards** | (tope del programa: 15,000) | **9,400** |
 | Build · tramo 1 (MVP) | 300 h × 45 | 13,500 |
 | Build · tramo 2 (testnet) | 380 h × 45 | 17,100 |
 | Build · tramo 3 (mainnet) | 300 h × 45 | 13,500 |
@@ -103,7 +100,7 @@ Por qué es conservador: el promedio de los Build Awards de 2025 fue de unos US$
 
 | Riesgo | Qué hacemos |
 |---|---|
-| El sandbox de Etherfuse cambia o cae | Mantener el modo simulado como respaldo, con su etiqueta; avisar en el reporte del sprint |
+| El sandbox de Etherfuse cambia o cae | Mantener como respaldo la rampa de prueba actual (SPEI simulado y liquidación propia en testnet), con su etiqueta; avisar en el reporte del sprint |
 | La API v1 de Etherfuse se apaga el 17-ene-2027 | Integrar solo la v2 |
 | Los Instawards no se aprueban o tardan | El Instaward 1 se puede hacer sin fondos; el Build Award no depende de ellos |
 | El SCF limita México a testnet | Redefinir el tramo 3 con el SCF antes de enviar |

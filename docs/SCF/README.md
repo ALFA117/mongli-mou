@@ -1,6 +1,6 @@
 # Solicitud al Stellar Community Fund · índice
 
-> Borradores del 4 de diciembre de 2026 para pedir **Instawards** por medio del capítulo Stellar México y, después, un **Build Award** en el Integration Track del SCF. Todo lo que se presenta como funcionando se comprobó ese día; lo demás dice «Simulado», «Planeado» o «(sin verificar)». Actualizados el 5-dic-2026 con el trabajo nuevo que está en el código pero **todavía no en producción** (wallets con passkey en testnet, llaves `sk_test` sin estado, webhooks de prueba firmados y retiro con cotización real y pago simulado) y con el conteo de pruebas de ese día (94/94 y 40/40).
+> Borradores del 4 de diciembre de 2026 para pedir **Instawards** por medio del capítulo Stellar México y, después, un **Build Award** en el Integration Track del SCF. Todo lo que se presenta como funcionando se comprobó ese día; lo demás dice «Simulado», «Planeado» o «(sin verificar)». Actualizados el 5-dic-2026 con el trabajo nuevo que está en el código pero **todavía no en producción** (wallets con passkey en testnet, llaves `sk_test` sin estado, webhooks de prueba firmados y retiro con cotización real y pago simulado) y con el conteo de pruebas de ese día (127/127 en el último commit, 174/174 con la rampa de prueba, y 40/40).
 >
 > **Antes de enviar cualquier documento:** una persona del equipo lo lee, lo corrige y llena los `[CAMPOS]`. La declaración de uso de IA (`04`) explica por qué.
 

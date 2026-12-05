@@ -139,6 +139,8 @@ const COLS: { title: string; links: { href: string; label: string; ext?: boolean
   {
     title: "Empresa",
     links: [
+      { href: "/en", label: "For reviewers (English)" },
+      { href: "/recorrido", label: "Recorrido" },
       { href: "/comparativa", label: "Comparativa" },
       { href: "/marca", label: "Marca y mascota" },
       { href: "https://communityfund.stellar.org", label: "Stellar Community Fund", ext: true },
@@ -147,6 +149,7 @@ const COLS: { title: string; links: { href: string; label: string; ext?: boolean
   {
     title: "Confianza",
     links: [
+      { href: "/evidencia", label: "Evidencia en testnet" },
       { href: "/seguridad", label: "Seguridad" },
       { href: "/seguridad#divulgacion", label: "Divulgación responsable" },
       { href: "/seguridad#regulacion", label: "Regulación" },

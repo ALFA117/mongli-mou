@@ -1,13 +1,13 @@
 # 02 · Arquitectura técnica
 
-> 4 de diciembre de 2026. Cada componente dice si **existe** (código en este repo, desplegado o probado) o si está **planeado**. Las rutas de archivo son relativas a la raíz del repo.
+> 4 de diciembre de 2026 (rampa de prueba con liquidación en testnet agregada el 5-dic-2026). Cada componente dice si **existe** (código en este repo, desplegado o probado) o si está **planeado**. Las rutas de archivo son relativas a la raíz del repo.
 
 ## 1. Componentes
 
 | Componente | Estado | Dónde | Notas |
 |---|---|---|---|
-| Sitio y documentación (Next.js 16.5, App Router, Cache Components) | Existe, desplegado en Vercel | `src/app/*` | Landing, `/rampas`, `/desarrolladores`, `/estado`, `/seguridad`, `/precios`, `/comparativa`, `/hoja-de-ruta`, `/marca`. En código, sin desplegar al 5-dic-2026: `/wallets` y `/consola` |
-| API pública `/api/v1` (route handlers de Next.js) | Existe, desplegada | `src/app/api/v1/**` | 8 rutas desplegadas: `verify/{email,clabe,rfc,curp,stellar}`, `network`, `quote`, `status`. En código, sin desplegar: `keys`, `me`, `webhooks/{secret,test}` y el retiro en `quote?from=USDC|XLM&to=MXN` |
+| Sitio y documentación (Next.js 16.5, App Router, Cache Components) | Existe, desplegado en Vercel | `src/app/*` | Landing, `/rampas`, `/desarrolladores`, `/estado`, `/seguridad`, `/precios`, `/comparativa`, `/hoja-de-ruta`, `/marca`. En código, sin desplegar al 5-dic-2026: `/wallets`, `/consola`, `/evidencia` y `/en` |
+| API pública `/api/v1` (route handlers de Next.js) | Existe, desplegada | `src/app/api/v1/**` | 8 rutas desplegadas: `verify/{email,clabe,rfc,curp,stellar}`, `network`, `quote`, `status`. En código, sin desplegar: `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence` y el retiro en `quote?from=USDC|XLM&to=MXN` |
 | Utilidades HTTP | Existe | `src/lib/server/http.ts` | Envoltorio `handle()`: formato de error único, límite por IP, 413/415/405, `fetch` con timeout |
 | Validadores | Existe, con pruebas (61 el 4-dic-2026 en toda la suite) | `src/lib/server/validators/*` | CLABE (pesos 3-7-1 y catálogo de bancos), RFC y CURP (formato, fecha real y dígito verificador), correo (sintaxis, MX por DNS, desechables, buzón de rol, typos), Stellar (StrKey con CRC16; G/M/C; existencia en Horizon o RPC) |
 | Tipo de cambio y DEX | Existe | `src/lib/server/fx.ts`, `quote.ts`, `stellar.ts` | USD/MXN de ExchangeRate-API con respaldo Frankfurter (BCE); `paths/strict-send` en Horizon mainnet; caché de 15 s |
@@ -20,7 +20,9 @@
 | Webhooks con eventos reales, historial y reenvío | Planeado | Tablas `webhook_endpoints` y `webhook_deliveries` ya existen | Ver §5.3 |
 | Smart accounts con passkey en testnet | En código, sin desplegar | `src/lib/passkey/*`, `src/components/live/PasskeyWallet.tsx`, `/wallets` | smart-account-kit 0.11 + OpenZeppelin `stellar-accounts`; la comisión la paga una cuenta G de prueba del navegador; sin relayer propio ni contratos propios |
 | Retiro USDC/XLM → MXN | En código, sin desplegar | `src/lib/server/quote.ts`, `src/components/ramp/RampWidget.tsx` | Cotización inversa real (DEX + tipo de cambio) y CLABE validada; envío, SPEI y rastreo simulados. 13 pruebas |
-| Anchor SEP (SEP-1/10/12/24/38) | Planeado (Build Award) | — | Anchor Platform del SDF delante del adaptador Etherfuse |
+| Rampa de prueba: órdenes firmadas y liquidación real en testnet | En código, sin desplegar | `src/lib/server/orders.ts`, `settlement.ts`, `src/app/api/v1/ramp/**` | Orden desde una cotización real en un token HMAC (sin base). La CLABE, la referencia y el SPEI son **simulados**; al simular el SPEI el servidor manda un **pago real en testnet** desde su cuenta (`MONGLI_TESTNET_SECRET`, solo testnet): USDC de prueba con `pathPaymentStrictReceive` si hay trustline y liquidez, si no XLM de prueba; memo `mongli:<id>`, idempotente por memo, topes de 25 USDC / 50 XLM |
+| Evidencia pública y `stellar.toml` (SEP-1) | En código, sin desplegar | `src/app/evidencia`, `src/app/.well-known/stellar.toml/route.ts` | `/evidencia` lee de Horizon testnet los pagos de la cuenta que liquida (hash, monto, memo, enlace a stellar.expert); `stellar.toml` declara la red de testnet y esa cuenta |
+| Anchor SEP (SEP-10/12/24/38; el SEP-1 ya existe, arriba) | Planeado (Build Award) | — | Anchor Platform del SDF delante del adaptador Etherfuse |
 | Patrocinio de comisiones | Planeado | — | OpenZeppelin Relayer / Channels (Launchtube se retiró en mar-2026) |
 
 ## 2. Diagrama general
@@ -35,7 +37,7 @@ flowchart LR
   end
 
   subgraph Vercel["Vercel · Next.js 16.5"]
-    API["/api/v1<br/>verify · quote · network · status"]
+    API["/api/v1<br/>verify · quote · network · status<br/>ramp (prueba, sin desplegar)"]
     VAL[Validadores<br/>CLABE · RFC · CURP · correo · Stellar]
   end
 
@@ -59,6 +61,7 @@ flowchart LR
   API --> VAL
   API --> HZM
   API --> HZT
+  API -- pago de liquidación de prueba --> HZT
   API --> RPC
   API --> FB
   API --> FX
@@ -74,7 +77,7 @@ flowchart LR
 
 ## 3. Flujo de la rampa MXN → USDC (on-ramp)
 
-**Hoy** el widget de `/rampas` hace de verdad los pasos 1 y 2 (cotización y verificación de la wallet en testnet). Del paso 3 en adelante todo es simulado en el navegador. **El diagrama describe el flujo meta del Instaward 1** con el sandbox de Etherfuse (SPEI simulado por Etherfuse, tokens reales de testnet).
+**Hoy, en producción,** el widget de `/rampas` hace de verdad los pasos 1 y 2 (cotización y verificación de la wallet en testnet) y simula el resto en el navegador. **En el código (sin desplegar al 5-dic-2026)** ya existe una rampa de prueba: `POST /api/v1/ramp/orders` crea la orden, `POST /api/v1/ramp/orders/{id}/simulate-deposit` simula el SPEI y el servidor liquida con un **pago real en testnet** desde su propia cuenta (memo `mongli:<id>`), visible en `/evidencia`. Solo el SPEI y los pesos siguen simulados. **El diagrama describe el flujo meta del Instaward 1** con el sandbox de Etherfuse (SPEI simulado por Etherfuse, tokens reales de testnet).
 
 ```mermaid
 sequenceDiagram
@@ -91,8 +94,8 @@ sequenceDiagram
   A->>M: POST /api/v1/verify/stellar {address, network: testnet}
   M->>S: Horizon /accounts/{G...}
   M-->>A: válida y existe
-  Note over A,M: Desde aquí: planeado (Instaward 1)
-  A->>M: POST /v1/ramps/orders + Idempotency-Key
+  Note over A,M: Desde aquí: planeado (Instaward 1); hoy lo cubre la rampa de prueba con SPEI simulado y liquidación propia
+  A->>M: POST /api/v1/ramp/orders + Idempotency-Key
   M->>DB: insertar ramp_order (quote_created) y validar topes KYC
   M->>E: crear cotización y orden (idempotente)
   E-->>M: CLABE y referencia de depósito
@@ -122,6 +125,7 @@ Máquina de estados de `ramp_orders` (ya impuesta por la base, tabla `status_tra
 | Stellar RPC testnet (`soroban-testnet.stellar.org`) | `getHealth`, `getLedgerEntries` | `src/lib/server/stellar.ts` |
 | Friendbot | Fondear cuentas de testnet (solo desde el navegador, con la llave pública) y sondeo de salud sin fondear | `src/components/live/TestnetWallet.tsx`, `src/lib/server/stellar.ts` |
 | `Keypair`, `TransactionBuilder`, `Operation.payment`, `Memo` | Pago de 25 XLM firmado en el navegador en la demo de testnet | `src/components/live/TestnetWallet.tsx` |
+| `Operation.payment`, `Operation.pathPaymentStrictReceive`, `Memo.text`, envío a Horizon testnet | Liquidación real de la rampa de prueba desde la cuenta del servidor (XLM de prueba o USDC de prueba de Circle comprado en el DEX de testnet), recargada con Friendbot | `src/lib/server/settlement.ts` (en código, sin desplegar) |
 | USDC de Circle en mainnet (`GA5ZSEJY…KZVN`) | Activo origen de la consulta al DEX | `src/lib/server/stellar.ts` |
 
 No hay contratos Soroban propios ni transacciones en mainnet. La API solo **lee** mainnet.
@@ -182,7 +186,7 @@ Dominios y CHECK: CLABE con dígito verificador (`mongli_is_valid_clabe`), direc
 
 ```bash
 pnpm install
-pnpm exec tsx --test tests/*.test.ts   # 94 pruebas (5-dic-2026): validadores y API, llaves y webhooks, retiro
+pnpm exec tsx --test tests/*.test.ts   # 174 pruebas (5-dic-2026): validadores y API, llaves y webhooks, retiro, rampa de prueba y liquidación (Horizon simulado en las pruebas)
 node scripts/test-db.mjs                # 40 pruebas de la migración en Postgres en memoria
 curl -s https://mongli-mou.vercel.app/api/v1/status
 curl -s "https://mongli-mou.vercel.app/api/v1/quote?amount=500&to=USDC"

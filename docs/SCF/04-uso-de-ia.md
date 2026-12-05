@@ -13,7 +13,7 @@ Mongli.mou se construyó con ayuda intensiva de IA. Lo decimos sin rodeos porque
 | Área | Herramienta | Qué produjo | Qué hace la persona |
 |---|---|---|---|
 | **Código de la app y la API** (`src/`) | Claude (Anthropic) vía Claude Code | La mayor parte del código: rutas `/api/v1`, validadores, widget de rampa (depósito y retiro), wallet de testnet, wallets con passkey, llaves de prueba, webhooks firmados de prueba, páginas y componentes | Define el alcance, prueba en el navegador y en el celular, decide qué se publica y hace los commits |
-| **Esquema de base de datos y pruebas** (`supabase/migrations/`, `scripts/test-db.mjs`, `tests/`) | Claude | Migración SQL, 40 pruebas de base y 94 pruebas de validadores, API, llaves de prueba, webhooks y retiro (5-dic-2026), incluida una ronda de QA adversarial | Corre las pruebas; revisa las reglas de negocio (topes KYC, estados) |
+| **Esquema de base de datos y pruebas** (`supabase/migrations/`, `scripts/test-db.mjs`, `tests/`) | Claude | Migración SQL, 40 pruebas de base y 127 pruebas de validadores, API, llaves de prueba, webhooks y retiro (5-dic-2026; 174 con la rampa de prueba), incluida una ronda de QA adversarial | Corre las pruebas; revisa las reglas de negocio (topes KYC, estados) |
 | **Investigación** (`docs/investigacion/01–12`, `docs/PLAN.md`) | Claude con búsqueda web y consultas en vivo a APIs públicas | Reportes con fuentes, fechas y marcas de «sin confirmar» | Corrige nombres dictados, valida conclusiones y decide la ruta |
 | **Diseño y marca** | Claude | Sistema visual, isotipo de mono en SVG, cabeza 3D en Three.js hecha con primitivas | Elige la dirección (mono y banana), aprueba o rechaza cada propuesta |
 | **Imágenes de la mascota** (`public/brand/*.webp`) | **FLUX.2 [klein] 4B** de Black Forest Labs, corrido **en local** en una Mac con `mflux` (cuantizado a 4 bits, 4 pasos). Script: `arte/gen_monos.sh` | 6 poses de la mascota; el recorte del fondo lo hizo un script | Descartó dos imágenes (una tenía un logo ajeno en una laptop y otra no se pudo recortar limpio) |
@@ -26,7 +26,7 @@ Mongli.mou se construyó con ayuda intensiva de IA. Lo decimos sin rodeos porque
 | Revisión | Cómo se comprueba |
 |---|---|
 | Que todo lo que se dice «en vivo» funcione | Llamadas reales a https://mongli-mou.vercel.app/api/v1/* antes de cada entrega (evidencia en `01-resumen.md`) |
-| Que las pruebas pasen | `pnpm exec tsx --test tests/*.test.ts` (61/61 el 4-dic-2026; 94/94 el 5-dic-2026) y `node scripts/test-db.mjs` (40/40); en CI desde el Instaward 1 |
+| Que las pruebas pasen | `pnpm exec tsx --test tests/*.test.ts` (61/61 el 4-dic-2026; 127/127 y después 174/174 el 5-dic-2026, con la rampa de prueba) y `node scripts/test-db.mjs` (40/40); en CI desde el Instaward 1 |
 | Que lo simulado diga «Simulado», «Testnet» o «En construcción» | Recorrido manual del sitio en celular y escritorio |
 | Que la mascota no aparezca junto a montos, CLABE, llaves, seguridad o errores con dinero | Regla de marca; revisión visual en cada página |
 | Que no se filtren secretos | Ningún archivo versionado contiene llaves secretas de Stellar, tokens JWT ni archivos `.env` (búsqueda con `git grep` el 4-dic-2026); las variables van en Vercel o Supabase |

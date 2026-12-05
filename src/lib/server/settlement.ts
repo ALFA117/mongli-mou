@@ -1,0 +1,854 @@
+/**
+ * Liquidación REAL en la TESTNET de Stellar para la rampa de prueba.
+ *
+ * - El SPEI es simulado; lo que sale de aquí es un pago real en testnet desde la «cuenta caliente» del servidor
+ *   (MONGLI_TESTNET_SECRET), con memo de texto «mongli:<id de la orden>».
+ * - Solo testnet: cualquier passphrase u Horizon distintos de los de testnet se rechazan, y también una llave
+ *   cuya cuenta exista en mainnet (señal de que alguien pegó una llave real).
+ * - Activo: USDC de prueba de Circle si el destino tiene trustline y el DEX de testnet tiene liquidez
+ *   (path payment strict-receive pagando con XLM); si no, XLM de prueba con equivalencia simbólica.
+ * - Topes por orden: 25 USDC o 50 XLM de prueba.
+ * - Idempotencia sin base: antes de pagar buscamos en Horizon un pago de la cuenta caliente con ese memo;
+ *   si existe devolvemos ese hash. Además: candado en memoria por orden y cola única de envíos.
+ * - Una respuesta ambigua de Horizon (timeout, 5xx) no se reintenta a ciegas: consultamos el hash hasta que
+ *   Horizon ya ingirió un ledger cerrado DESPUÉS de la ventana de la transacción (30 s); entonces ya no puede entrar.
+ * - La búsqueda del memo falla CERRADA: si Horizon va atrasado, si la historia no alcanza a cubrir la orden
+ *   (p. ej. spam de pagos entrantes a la cuenta caliente) o si otra instancia gastó la secuencia, no pagamos.
+ *
+ * Solo para el servidor. Todas las llamadas de red pasan por `deps.fetch` (las pruebas simulan Horizon).
+ */
+
+import { appendFile, readFile } from "node:fs/promises";
+import path from "node:path";
+import { Account, Asset, Keypair, Memo, Networks, Operation, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
+import { isProduction } from "./apikeys";
+import { cached } from "./cache";
+import { ApiError } from "./http";
+import { orderIdFromMemo, orderMemo, type OrderPayload } from "./orders";
+import { FRIENDBOT, HORIZON } from "./stellar";
+
+export const TESTNET_PASSPHRASE = Networks.TESTNET; // "Test SDF Network ; September 2015"
+export const TESTNET_HORIZON = HORIZON.testnet;
+/** USDC de prueba de Circle en testnet (developers.circle.com/stablecoins/usdc-contract-addresses). */
+export const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+export const SETTLEMENT_CAPS = { XLM: 50, USDC: 25 } as const;
+/** Debajo de este saldo recargamos la cuenta caliente (Friendbot + merge de una cuenta temporal). */
+export const REFILL_BELOW_XLM = 1_000;
+export const TX_WINDOW_SEC = 30;
+const BASE_FEE_STROOPS = "10000";
+const HORIZON_TIMEOUT_MS = 8_000;
+const FRIENDBOT_TIMEOUT_MS = 25_000;
+/** Páginas de 200 registros que revisamos para idempotencia y evidencia. */
+const MAX_PAGES = 10;
+/** Antes de pagar, la historia de Horizon no puede ir más atrasada que esto (testnet cierra un ledger cada ~5 s). */
+export const HISTORY_MAX_LAG_MS = 45_000;
+/** Tras una respuesta ambigua, cuánto más allá de la ventana esperamos a que Horizon se ponga al día. */
+const AMBIGUOUS_GRACE_MS = 90_000;
+
+export const explorerTx = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+export const explorerAccount = (id: string) => `https://stellar.expert/explorer/testnet/account/${id}`;
+
+/* ------------------------------------------------------------------ */
+/* Dependencias                                                        */
+/* ------------------------------------------------------------------ */
+
+export type SettlementDeps = {
+  fetch: typeof fetch;
+  env: NodeJS.ProcessEnv;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  /** Guarda una llave generada en desarrollo (por omisión, en .env.local). */
+  persistSecret: (secret: string) => Promise<void>;
+};
+
+async function appendToEnvLocal(secret: string): Promise<void> {
+  const file = path.join(process.cwd(), ".env.local");
+  let current = "";
+  try {
+    current = await readFile(file, "utf8");
+  } catch {
+    /* no existe todavía */
+  }
+  if (/^MONGLI_TESTNET_SECRET=/m.test(current)) return;
+  const sep = current && !current.endsWith("\n") ? "\n" : "";
+  await appendFile(
+    file,
+    `${sep}# Cuenta caliente de TESTNET de Stellar (generada en desarrollo; nunca uses una llave de mainnet)\nMONGLI_TESTNET_SECRET=${secret}\n`,
+    { mode: 0o600 },
+  );
+}
+
+export const defaultSettlementDeps: SettlementDeps = {
+  fetch: (...args) => fetch(...args),
+  env: process.env,
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  persistSecret: appendToEnvLocal,
+};
+
+/* ------------------------------------------------------------------ */
+/* Configuración                                                       */
+/* ------------------------------------------------------------------ */
+
+export type SettlementConfig = { secret: string; publicKey: string; horizon: string; passphrase: string };
+export type ConfigFailure = { ok: false; status: number; code: string; message: string };
+
+const notConfigured = (message: string): ConfigFailure => ({ ok: false, status: 503, code: "not_configured", message });
+
+/**
+ * Lee y valida la configuración sin tocar la red. `missing` = no hay llave (en desarrollo se genera una).
+ * MONGLI_STELLAR_NETWORK_PASSPHRASE y MONGLI_STELLAR_HORIZON_URL son opcionales y, si vienen, deben ser los de testnet.
+ */
+export function readSettlementConfig(env: Record<string, string | undefined>): ({ ok: true } & SettlementConfig) | (ConfigFailure & { missing?: true }) {
+  const passphrase = env.MONGLI_STELLAR_NETWORK_PASSPHRASE?.trim() || TESTNET_PASSPHRASE;
+  if (passphrase !== TESTNET_PASSPHRASE) {
+    return notConfigured("La liquidación de prueba solo funciona en la testnet de Stellar: la passphrase configurada no es la de testnet.");
+  }
+  const horizon = (env.MONGLI_STELLAR_HORIZON_URL?.trim() || TESTNET_HORIZON).replace(/\/+$/, "");
+  if (horizon !== TESTNET_HORIZON) {
+    return notConfigured("La liquidación de prueba solo usa el Horizon de testnet (horizon-testnet.stellar.org).");
+  }
+  const secret = env.MONGLI_TESTNET_SECRET?.trim();
+  if (!secret) {
+    return { ...notConfigured("La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."), missing: true };
+  }
+  if (!StrKey.isValidEd25519SecretSeed(secret)) {
+    return notConfigured("MONGLI_TESTNET_SECRET no es una llave secreta de Stellar válida (S…).");
+  }
+  return { ok: true, secret, publicKey: Keypair.fromSecret(secret).publicKey(), horizon, passphrase };
+}
+
+/* ------------------------------------------------------------------ */
+/* Horizon                                                             */
+/* ------------------------------------------------------------------ */
+
+async function hget<T>(deps: SettlementDeps, url: string, timeoutMs = HORIZON_TIMEOUT_MS): Promise<{ status: number; data: T | null }> {
+  let response: Response;
+  try {
+    response = await deps.fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Accept: "application/json", "User-Agent": "mongli-mou-api/0.1" },
+    });
+  } catch {
+    throw new ApiError(503, "horizon_unavailable", "Horizon de testnet no respondió. Intenta de nuevo en unos segundos.");
+  }
+  if (response.status === 404) return { status: 404, data: null };
+  if (!response.ok) {
+    throw new ApiError(503, "horizon_unavailable", `Horizon de testnet respondió HTTP ${response.status}. Intenta de nuevo en unos segundos.`);
+  }
+  try {
+    return { status: response.status, data: (await response.json()) as T };
+  } catch {
+    throw new ApiError(503, "horizon_unavailable", "Horizon de testnet devolvió una respuesta que no es JSON.");
+  }
+}
+
+type HorizonBalance = {
+  asset_type: string;
+  asset_code?: string;
+  asset_issuer?: string;
+  balance: string;
+  limit?: string;
+  is_authorized?: boolean;
+};
+type HorizonAccount = { id: string; sequence: string; balances: HorizonBalance[] };
+
+export async function loadAccount(deps: SettlementDeps, horizon: string, id: string): Promise<HorizonAccount | null> {
+  const { data } = await hget<HorizonAccount>(deps, `${horizon}/accounts/${encodeURIComponent(id)}`);
+  return data;
+}
+
+const xlmBalance = (a: HorizonAccount) => Number(a.balances.find((b) => b.asset_type === "native")?.balance ?? 0);
+
+/** Espacio que le queda a la trustline de USDC de prueba; null = no tiene trustline (o no está autorizada). */
+export function usdcRoom(a: HorizonAccount): number | null {
+  const line = a.balances.find(
+    (b) => b.asset_type === "credit_alphanum4" && b.asset_code === "USDC" && b.asset_issuer === TESTNET_USDC_ISSUER,
+  );
+  if (!line || line.is_authorized === false) return null;
+  return Number(line.limit ?? 0) - Number(line.balance);
+}
+
+async function friendbot(deps: SettlementDeps, address: string): Promise<boolean> {
+  try {
+    const r = await deps.fetch(`${FRIENDBOT}/?addr=${encodeURIComponent(address)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(FRIENDBOT_TIMEOUT_MS),
+    });
+    await r.body?.cancel().catch(() => {});
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+type SubmitResult =
+  | { kind: "ok"; hash: string; ledger: number }
+  | { kind: "rejected"; tx: string | null; ops: string[] }
+  | { kind: "unknown"; detail: string };
+
+async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string): Promise<SubmitResult> {
+  let response: Response;
+  try {
+    response = await deps.fetch(`${horizon}/transactions`, {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(TX_WINDOW_SEC * 1000),
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: `tx=${encodeURIComponent(xdrB64)}`,
+    });
+  } catch (err) {
+    return { kind: "unknown", detail: err instanceof Error ? err.name : "network" };
+  }
+  let body: { hash?: string; ledger?: number; successful?: boolean; extras?: { result_codes?: { transaction?: string; operations?: string[] } } } = {};
+  try {
+    body = await response.json();
+  } catch {
+    /* cuerpo vacío o no JSON */
+  }
+  if (response.ok && typeof body.hash === "string") return { kind: "ok", hash: body.hash, ledger: Number(body.ledger ?? 0) };
+  if (response.status === 400 && body.extras?.result_codes) {
+    return { kind: "rejected", tx: body.extras.result_codes.transaction ?? null, ops: body.extras.result_codes.operations ?? [] };
+  }
+  return { kind: "unknown", detail: `HTTP ${response.status}` };
+}
+
+/** Instante (ms) de cierre del último ledger que Horizon ya ingirió. Verifica también que sea la red de testnet. */
+export async function historyClosedAt(deps: SettlementDeps, horizon: string): Promise<number> {
+  const { data } = await hget<{ network_passphrase?: string; history_latest_ledger_closed_at?: string }>(deps, `${horizon}/`);
+  if (data?.network_passphrase !== undefined && data.network_passphrase !== TESTNET_PASSPHRASE) {
+    throw new ApiError(503, "not_configured", "El Horizon configurado no es de la testnet de Stellar.");
+  }
+  const at = Date.parse(data?.history_latest_ledger_closed_at ?? "");
+  if (!Number.isFinite(at)) throw new ApiError(503, "horizon_unavailable", "Horizon de testnet no informó su último ledger. Intenta de nuevo en unos segundos.");
+  return at;
+}
+
+/** Falla si la historia de Horizon no llega hasta `minMs`: buscar el memo ahí no sería confiable. */
+async function requireHistory(deps: SettlementDeps, horizon: string, minMs: number, code: "horizon_lagging" | "settlement_pending"): Promise<void> {
+  const at = await historyClosedAt(deps, horizon);
+  if (at >= minMs) return;
+  throw new ApiError(
+    503,
+    code,
+    code === "settlement_pending"
+      ? "El envío anterior de esta orden todavía no se confirma en Horizon de testnet. Consulta el estado en un minuto: no se pagará dos veces."
+      : "Horizon de testnet va atrasado y no podemos confirmar que esta orden no se haya pagado ya. Intenta en un minuto.",
+    { "Retry-After": "30" },
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Cuenta caliente                                                     */
+/* ------------------------------------------------------------------ */
+
+export type HotAccount = SettlementConfig & { generated: boolean };
+
+let hotPromise: Promise<HotAccount> | null = null;
+
+async function resolveHotAccount(deps: SettlementDeps): Promise<HotAccount> {
+  const cfg = readSettlementConfig(deps.env);
+  let hot: HotAccount;
+  if (cfg.ok) {
+    hot = { secret: cfg.secret, publicKey: cfg.publicKey, horizon: cfg.horizon, passphrase: cfg.passphrase, generated: false };
+  } else if ("missing" in cfg && cfg.missing && !isProduction(deps.env)) {
+    // Desarrollo: generamos una cuenta de testnet, la fondeamos y la guardamos en .env.local (sin imprimirla).
+    const kp = Keypair.random();
+    if (!(await friendbot(deps, kp.publicKey()))) {
+      throw new ApiError(503, "friendbot_unavailable", "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto.");
+    }
+    await deps.persistSecret(kp.secret());
+    deps.env.MONGLI_TESTNET_SECRET = kp.secret();
+    hot = { secret: kp.secret(), publicKey: kp.publicKey(), horizon: TESTNET_HORIZON, passphrase: TESTNET_PASSPHRASE, generated: true };
+  } else {
+    throw new ApiError(cfg.status, cfg.code, cfg.message);
+  }
+
+  // Una llave cuya cuenta existe en MAINNET no se usa: es la señal de que alguien pegó una llave real.
+  try {
+    const r = await deps.fetch(`${HORIZON.mainnet}/accounts/${hot.publicKey}`, { cache: "no-store", signal: AbortSignal.timeout(HORIZON_TIMEOUT_MS) });
+    await r.body?.cancel().catch(() => {});
+    if (r.status === 200) {
+      throw new ApiError(
+        503,
+        "mainnet_account_rejected",
+        "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet.",
+      );
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    /* mainnet no respondió: no bloquea (la firma con la passphrase de testnet no sirve en mainnet). */
+  }
+  return hot;
+}
+
+/** Cuenta caliente validada (una vez por proceso; si falla, el siguiente intento vuelve a probar). */
+export function getHotAccount(deps: SettlementDeps = defaultSettlementDeps): Promise<HotAccount> {
+  const current = readSettlementConfig(deps.env);
+  const p = hotPromise;
+  // Configuración inválida (p. ej. alguien cambió la passphrase a mainnet con el servidor corriendo): no usamos la
+  // cuenta en caché, validamos de nuevo (y falla). «Falta la llave» sí reutiliza la que se está generando en desarrollo.
+  if (p && !current.ok && !("missing" in current && current.missing)) return fresh();
+  if (p) return p.then((h) => (current.ok && current.publicKey !== h.publicKey ? fresh() : h));
+  return fresh();
+  function fresh() {
+    const next = resolveHotAccount(deps);
+    hotPromise = next;
+    next.catch(() => {
+      if (hotPromise === next) hotPromise = null;
+    });
+    return next;
+  }
+}
+
+/** Recarga con Friendbot: fondea una cuenta temporal y la fusiona (account merge) con la caliente (~10,000 XLM). */
+async function refill(deps: SettlementDeps, hot: HotAccount): Promise<boolean> {
+  const exists = await loadAccount(deps, hot.horizon, hot.publicKey);
+  if (!exists) return friendbot(deps, hot.publicKey); // testnet se reinició: Friendbot crea la cuenta de nuevo.
+  const tmp = Keypair.random();
+  if (!(await friendbot(deps, tmp.publicKey()))) return false;
+  const tmpAcc = await loadAccount(deps, hot.horizon, tmp.publicKey());
+  if (!tmpAcc) return false;
+  const tx = new TransactionBuilder(new Account(tmp.publicKey(), tmpAcc.sequence), {
+    fee: BASE_FEE_STROOPS,
+    networkPassphrase: TESTNET_PASSPHRASE,
+    timebounds: { minTime: 0, maxTime: Math.floor(deps.now() / 1000) + TX_WINDOW_SEC },
+  })
+    .addOperation(Operation.accountMerge({ destination: hot.publicKey }))
+    .addMemo(Memo.text("mongli:refill"))
+    .build();
+  tx.sign(tmp);
+  const r = await submitTx(deps, hot.horizon, tx.toXDR());
+  return r.kind === "ok";
+}
+
+/* ------------------------------------------------------------------ */
+/* Liquidaciones registradas en Horizon                                */
+/* ------------------------------------------------------------------ */
+
+export type Settlement = {
+  orderId: string;
+  memo: string;
+  hash: string;
+  ledger: number | null;
+  createdAt: string;
+  to: string;
+  asset: "XLM" | "USDC";
+  amount: string;
+  /** XLM gastados en el DEX cuando se entregó USDC. */
+  sourceAmountXlm: string | null;
+  explorerUrl: string;
+};
+
+type HorizonPayment = {
+  type: string;
+  created_at: string;
+  transaction_hash: string;
+  transaction_successful?: boolean;
+  from?: string;
+  to?: string;
+  amount?: string;
+  asset_type?: string;
+  asset_code?: string;
+  asset_issuer?: string;
+  source_amount?: string;
+  transaction?: { memo?: string; memo_type?: string; ledger?: number; successful?: boolean };
+};
+type PaymentsPage = { _links?: { next?: { href?: string } }; _embedded?: { records?: HorizonPayment[] } };
+
+/** Convierte un registro de /payments en liquidación nuestra; null si no lo es. */
+export function toSettlement(r: HorizonPayment, hot: string): Settlement | null {
+  if (r.from !== hot || !r.to || !r.amount) return null;
+  if (r.type !== "payment" && r.type !== "path_payment_strict_receive" && r.type !== "path_payment_strict_send") return null;
+  if (r.transaction_successful === false || r.transaction?.successful === false) return null;
+  if (r.transaction?.memo_type !== "text") return null;
+  const orderId = orderIdFromMemo(r.transaction.memo);
+  if (!orderId) return null;
+  let asset: "XLM" | "USDC";
+  if (r.asset_type === "native") asset = "XLM";
+  else if (r.asset_code === "USDC" && r.asset_issuer === TESTNET_USDC_ISSUER) asset = "USDC";
+  else return null;
+  return {
+    orderId,
+    memo: r.transaction.memo as string,
+    hash: r.transaction_hash,
+    ledger: r.transaction.ledger ?? null,
+    createdAt: r.created_at,
+    to: r.to,
+    asset,
+    amount: r.amount,
+    sourceAmountXlm: r.type === "payment" ? null : (r.source_amount ?? null),
+    explorerUrl: explorerTx(r.transaction_hash),
+  };
+}
+
+/**
+ * Recorre los pagos de la cuenta caliente (más nuevos primero) con su transacción.
+ * `stop` corta el recorrido (por ejemplo, al encontrar el memo o al pasar la fecha de la orden).
+ */
+async function walkPayments(
+  deps: SettlementDeps,
+  hot: HotAccount,
+  visit: (r: HorizonPayment) => "continue" | "stop",
+  maxPages = MAX_PAGES,
+): Promise<{ scanned: number; complete: boolean }> {
+  let url: string | null = `${hot.horizon}/accounts/${hot.publicKey}/payments?order=desc&limit=200&join=transactions`;
+  let scanned = 0;
+  for (let page = 0; page < maxPages && url; page++) {
+    const { data }: { data: PaymentsPage | null } = await hget<PaymentsPage>(deps, url);
+    const records = data?._embedded?.records ?? [];
+    for (const r of records) {
+      scanned++;
+      if (visit(r) === "stop") return { scanned, complete: true };
+    }
+    if (records.length < 200) return { scanned, complete: true };
+    const next: string | undefined = data?._links?.next?.href;
+    // Solo seguimos enlaces del mismo Horizon de testnet. Si el enlace es ajeno o falta, la historia NO está completa.
+    if (typeof next !== "string" || !next.startsWith(`${hot.horizon}/`)) return { scanned, complete: false };
+    url = next;
+  }
+  return { scanned, complete: false };
+}
+
+type HorizonTx = { hash: string; source_account?: string; memo?: string; memo_type?: string; successful?: boolean; created_at: string };
+type TxPage = { _links?: { next?: { href?: string } }; _embedded?: { records?: HorizonTx[] } };
+
+/**
+ * Busca la liquidación de una orden por su memo.
+ * - Recorre las TRANSACCIONES de la cuenta caliente (no los pagos): un atacante que manda spam de pagos a la cuenta
+ *   mete hasta 100 operaciones por transacción, así que esconder el pago le cuesta 100 veces más.
+ * - Deja de buscar al llegar a transacciones anteriores a la orden.
+ * - Falla CERRADA: si revisamos el máximo de páginas sin llegar a la fecha de la orden, lanza 503 en vez de
+ *   responder «no se ha pagado» (eso permitiría pagar dos veces).
+ */
+export async function findSettlement(
+  order: Pick<OrderPayload, "id" | "iat">,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+): Promise<Settlement | null> {
+  const memo = orderMemo(order.id);
+  const since = (order.iat - 5 * 60) * 1000;
+  let hash: string | null = null;
+  let url: string | null = `${hot.horizon}/accounts/${hot.publicKey}/transactions?order=desc&limit=200`;
+  let complete = false;
+  for (let page = 0; page < MAX_PAGES && url && !complete; page++) {
+    const { data }: { data: TxPage | null } = await hget<TxPage>(deps, url);
+    const records = data?._embedded?.records ?? [];
+    for (const r of records) {
+      if (Date.parse(r.created_at) < since) {
+        complete = true;
+        break;
+      }
+      if (r.source_account === hot.publicKey && r.successful !== false && r.memo_type === "text" && r.memo === memo && /^[0-9a-f]{64}$/.test(r.hash)) {
+        hash = r.hash;
+        complete = true;
+        break;
+      }
+    }
+    if (complete) break;
+    if (records.length < 200) {
+      complete = true;
+      break;
+    }
+    const next: string | undefined = data?._links?.next?.href;
+    url = typeof next === "string" && next.startsWith(`${hot.horizon}/`) ? next : null;
+  }
+  if (!complete) {
+    throw new ApiError(
+      503,
+      "settlement_lookup_incomplete",
+      "La cuenta de liquidación tiene demasiados movimientos recientes y no pudimos confirmar en Horizon que esta orden no se haya pagado. Por seguridad no enviamos nada; intenta más tarde.",
+      { "Retry-After": "60" },
+    );
+  }
+  if (!hash) return null;
+  const { data } = await hget<PaymentsPage>(deps, `${hot.horizon}/transactions/${hash}/operations?limit=10&join=transactions`);
+  for (const r of data?._embedded?.records ?? []) {
+    const s = toSettlement(r, hot.publicKey);
+    if (s && s.memo === memo) return s;
+  }
+  // La transacción con nuestro memo existe pero no reconocemos su operación: nunca la tratamos como «no pagada».
+  throw new ApiError(503, "settlement_lookup_incomplete", "Encontramos la transacción de esta orden en Horizon pero no pudimos leer su pago. Intenta más tarde.");
+}
+
+export type Evidence = {
+  account: string;
+  network: "testnet";
+  horizon: string;
+  explorerAccountUrl: string;
+  total: number;
+  /** false = hay más historia de la que revisamos (el total es un mínimo). */
+  complete: boolean;
+  scanned: number;
+  totals: { XLM: string; USDC: string };
+  items: Settlement[];
+  updatedAt: string;
+};
+
+/** Últimas liquidaciones de la cuenta caliente (caché de 15 s). */
+export function getEvidence(limit = 25, deps: SettlementDeps = defaultSettlementDeps): Promise<Evidence> {
+  return cached(`evidence:${limit}`, 15_000, async () => {
+    const hot = await getHotAccount(deps);
+    const items: Settlement[] = [];
+    let total = 0;
+    const sums = { XLM: 0, USDC: 0 };
+    const { scanned, complete } = await walkPayments(deps, hot, (r) => {
+      const s = toSettlement(r, hot.publicKey);
+      if (s) {
+        total++;
+        sums[s.asset] += Number(s.amount);
+        if (items.length < limit) items.push(s);
+      }
+      return "continue";
+    });
+    return {
+      account: hot.publicKey,
+      network: "testnet",
+      horizon: hot.horizon,
+      explorerAccountUrl: explorerAccount(hot.publicKey),
+      total,
+      complete,
+      scanned,
+      totals: { XLM: sums.XLM.toFixed(7), USDC: sums.USDC.toFixed(7) },
+      items,
+      updatedAt: new Date(deps.now()).toISOString(),
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Plan de liquidación                                                 */
+/* ------------------------------------------------------------------ */
+
+export type FallbackReason = "asset_xlm" | "no_trustline" | "no_liquidity" | "usdc_rejected";
+
+export type SettlementPlan =
+  | { asset: "USDC"; amount: string; sendMax: string; path: Asset[]; capped: boolean; fallback: null }
+  | { asset: "XLM"; amount: string; capped: boolean; fallback: FallbackReason };
+
+const floor7 = (n: number) => (Math.floor(n * 1e7 + 1e-6) / 1e7).toFixed(7);
+const ceil7 = (n: number) => (Math.ceil(n * 1e7 - 1e-6) / 1e7).toFixed(7);
+
+/** Monto simbólico en XLM de prueba: lo que dijo la cotización (o su equivalente al precio del DEX de mainnet), con tope. */
+export function xlmPlan(order: Pick<OrderPayload, "asset" | "amountOut" | "xlmPerUsdc">, fallback: FallbackReason): SettlementPlan {
+  const wanted = order.asset === "XLM" ? order.amountOut : order.amountOut * (order.xlmPerUsdc ?? 0);
+  const base = wanted > 0 ? wanted : SETTLEMENT_CAPS.XLM;
+  const amount = Math.max(0.0000001, Math.min(SETTLEMENT_CAPS.XLM, base));
+  return { asset: "XLM", amount: floor7(amount), capped: base > SETTLEMENT_CAPS.XLM, fallback };
+}
+
+type PathsPage = {
+  _embedded?: { records?: { source_asset_type: string; source_amount: string; path: { asset_type: string; asset_code?: string; asset_issuer?: string }[] }[] };
+};
+
+export async function planSettlement(
+  order: Pick<OrderPayload, "asset" | "amountOut" | "xlmPerUsdc">,
+  dest: HorizonAccount,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+): Promise<SettlementPlan> {
+  if (order.asset === "XLM") return xlmPlan(order, "asset_xlm");
+  const usdc = Math.min(SETTLEMENT_CAPS.USDC, order.amountOut);
+  const destAmount = (Math.floor(usdc * 100) / 100).toFixed(2);
+  const room = usdcRoom(dest);
+  if (room === null || room < Number(destAmount)) return xlmPlan(order, "no_trustline");
+
+  const params = new URLSearchParams({
+    source_assets: "native",
+    destination_asset_type: "credit_alphanum4",
+    destination_asset_code: "USDC",
+    destination_asset_issuer: TESTNET_USDC_ISSUER,
+    destination_amount: destAmount,
+  });
+  let best: { source_amount: string; path: Asset[] } | null = null;
+  try {
+    const { data } = await hget<PathsPage>(deps, `${hot.horizon}/paths/strict-receive?${params}`);
+    for (const r of data?._embedded?.records ?? []) {
+      if (r.source_asset_type !== "native") continue;
+      if (!best || Number(r.source_amount) < Number(best.source_amount)) {
+        best = {
+          source_amount: r.source_amount,
+          path: r.path.map((a) => (a.asset_type === "native" ? Asset.native() : new Asset(a.asset_code as string, a.asset_issuer as string))),
+        };
+      }
+    }
+  } catch {
+    best = null;
+  }
+  if (!best) return xlmPlan(order, "no_liquidity");
+  const sendMax = Number(best.source_amount) * 1.05;
+  if (!(sendMax > 0) || sendMax > SETTLEMENT_CAPS.XLM) return xlmPlan(order, "no_liquidity");
+  return { asset: "USDC", amount: destAmount, sendMax: ceil7(sendMax), path: best.path, capped: order.amountOut > SETTLEMENT_CAPS.USDC, fallback: null };
+}
+
+/* ------------------------------------------------------------------ */
+/* Liquidar                                                            */
+/* ------------------------------------------------------------------ */
+
+export type SettleResult = { settlement: Settlement; reused: boolean; plan: SettlementPlan | null };
+
+const inflight = new Map<string, Promise<SettleResult>>();
+/** Órdenes cuyo último envío quedó sin confirmar: id → maxTime (s) de esa transacción. */
+const pending = new Map<string, number>();
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Un envío a la vez por proceso: evita choques de número de secuencia y dobles pagos. */
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
+export function isSettling(orderId: string): boolean {
+  return inflight.has(orderId);
+}
+
+/** Solo para pruebas. */
+export function resetSettlementState(): void {
+  inflight.clear();
+  pending.clear();
+  hotPromise = null;
+  queue = Promise.resolve();
+}
+
+function buildTx(hot: HotAccount, sequence: string, order: OrderPayload, plan: SettlementPlan, nowMs: number) {
+  const maxTime = Math.floor(nowMs / 1000) + TX_WINDOW_SEC;
+  const builder = new TransactionBuilder(new Account(hot.publicKey, sequence), {
+    fee: BASE_FEE_STROOPS,
+    networkPassphrase: TESTNET_PASSPHRASE,
+    timebounds: { minTime: 0, maxTime },
+  });
+  if (plan.asset === "USDC") {
+    builder.addOperation(
+      Operation.pathPaymentStrictReceive({
+        sendAsset: Asset.native(),
+        sendMax: plan.sendMax,
+        destination: order.dest,
+        destAsset: new Asset("USDC", TESTNET_USDC_ISSUER),
+        destAmount: plan.amount,
+        path: plan.path,
+      }),
+    );
+  } else {
+    builder.addOperation(Operation.payment({ destination: order.dest, asset: Asset.native(), amount: plan.amount }));
+  }
+  const tx = builder.addMemo(Memo.text(orderMemo(order.id))).build();
+  tx.sign(Keypair.fromSecret(hot.secret));
+  return { xdr: tx.toXDR(), hash: Buffer.from(tx.hash()).toString("hex"), maxTime };
+}
+
+function settlementFromPlan(order: OrderPayload, plan: SettlementPlan, hash: string, ledger: number | null, nowMs: number): Settlement {
+  return {
+    orderId: order.id,
+    memo: orderMemo(order.id),
+    hash,
+    ledger,
+    createdAt: new Date(nowMs).toISOString(),
+    to: order.dest,
+    asset: plan.asset,
+    amount: plan.amount,
+    sourceAmountXlm: null,
+    explorerUrl: explorerTx(hash),
+  };
+}
+
+const USDC_OP_FAILURES = new Set([
+  "op_no_trust",
+  "op_not_authorized",
+  "op_line_full",
+  "op_too_few_offers",
+  "op_over_source_max",
+  "op_offer_cross_self",
+  "op_no_issuer",
+]);
+
+/** Espera (hasta ~20 s) a que Horizon muestre la cuenta caliente con secuencia >= `seq`. */
+async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq: bigint): Promise<void> {
+  const until = deps.now() + 20_000;
+  for (;;) {
+    const acc = await loadAccount(deps, hot.horizon, hot.publicKey);
+    if (acc && BigInt(acc.sequence) >= seq) return;
+    if (deps.now() > until) {
+      throw new ApiError(503, "horizon_lagging", "Horizon de testnet va atrasado y no podemos confirmar el estado de la cuenta de liquidación. Intenta en un minuto.", {
+        "Retry-After": "30",
+      });
+    }
+    await deps.sleep(1_500);
+  }
+}
+
+async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<SettleResult> {
+  const hot = await getHotAccount(deps);
+  if (order.dest === hot.publicKey) {
+    throw new ApiError(400, "invalid_destination", "El destino no puede ser la cuenta de liquidación de Mongli.mou.");
+  }
+
+  // 1) Idempotencia: si Horizon ya tiene un pago con este memo, no pagamos otra vez. Solo confiamos en esa búsqueda
+  //    si la historia de Horizon está al día y, si hubo un envío ambiguo, si ya pasó la ventana de ese envío.
+  //    La secuencia de la cuenta caliente se lee ANTES de buscar: si cambia antes de firmar (otra instancia pagó
+  //    algo, quizá esta orden), buscamos el memo otra vez en vez de pagar con la secuencia nueva.
+  let checkedSeq: string | null = (await loadAccount(deps, hot.horizon, hot.publicKey))?.sequence ?? null;
+  const pendingMaxTime = pending.get(order.id);
+  if (pendingMaxTime !== undefined) {
+    await requireHistory(deps, hot.horizon, (pendingMaxTime + 1) * 1000, "settlement_pending");
+  }
+  await requireHistory(deps, hot.horizon, deps.now() - HISTORY_MAX_LAG_MS, "horizon_lagging");
+  const existing = await findSettlement(order, hot, deps);
+  pending.delete(order.id);
+  if (existing) return { settlement: existing, reused: true, plan: null };
+
+  // 2) El destino debe existir en testnet.
+  const dest = await loadAccount(deps, hot.horizon, order.dest);
+  if (!dest) {
+    throw new ApiError(
+      409,
+      "destination_not_found",
+      "La cuenta destino ya no existe en testnet (la testnet se reinicia cada cierto tiempo). Fondéala con Friendbot y crea otra orden.",
+    );
+  }
+
+  let plan = await planSettlement(order, dest, hot, deps);
+  let retriedSeq = false;
+  let refilled = false;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    // 3) Saldo de la cuenta caliente: recarga si está baja.
+    const acc = await loadAccount(deps, hot.horizon, hot.publicKey);
+    const balance = acc ? xlmBalance(acc) : 0;
+    if (!acc || balance < REFILL_BELOW_XLM) {
+      const ok = await refill(deps, hot);
+      const after = ok ? await loadAccount(deps, hot.horizon, hot.publicKey) : acc;
+      if (!after || xlmBalance(after) < SETTLEMENT_CAPS.XLM + 5) {
+        throw new ApiError(503, "hot_account_empty", "La cuenta de liquidación de testnet no tiene saldo y Friendbot no respondió. Intenta en un minuto.");
+      }
+    }
+    const fresh = acc && balance >= REFILL_BELOW_XLM ? acc : await loadAccount(deps, hot.horizon, hot.publicKey);
+    if (!fresh) throw new ApiError(503, "hot_account_empty", "La cuenta de liquidación de testnet no existe todavía. Intenta en un minuto.");
+    if (fresh.sequence !== checkedSeq) {
+      await requireHistory(deps, hot.horizon, deps.now() - HISTORY_MAX_LAG_MS, "horizon_lagging");
+      const other = await findSettlement(order, hot, deps);
+      if (other) return { settlement: other, reused: true, plan: null };
+      checkedSeq = fresh.sequence;
+    }
+
+    const nowMs = deps.now();
+    const { xdr, hash, maxTime } = buildTx(hot, fresh.sequence, order, plan, nowMs);
+    const result = await submitTx(deps, hot.horizon, xdr);
+
+    if (result.kind === "ok") {
+      return { settlement: settlementFromPlan(order, plan, result.hash, result.ledger, deps.now()), reused: false, plan };
+    }
+
+    if (result.kind === "unknown") {
+      // 4) Respuesta ambigua: la transacción pudo entrar. Consultamos su hash hasta que Horizon haya ingerido un
+      //    ledger cerrado después de maxTime (desde ahí ya no puede entrar). Primero leemos hasta dónde llega la
+      //    historia y DESPUÉS el hash, para que «no está» sea definitivo.
+      pending.set(order.id, maxTime);
+      const deadline = maxTime * 1000 + AMBIGUOUS_GRACE_MS;
+      for (;;) {
+        const closed = await historyClosedAt(deps, hot.horizon).catch(() => null);
+        const { status, data } = await hget<{ hash: string; ledger: number; successful: boolean }>(
+          deps,
+          `${hot.horizon}/transactions/${hash}`,
+        ).catch(() => ({ status: 0, data: null }));
+        if (status === 200 && data?.successful) {
+          pending.delete(order.id);
+          return { settlement: settlementFromPlan(order, plan, hash, data.ledger ?? null, deps.now()), reused: false, plan };
+        }
+        if (closed !== null && closed > maxTime * 1000 && (status === 404 || status === 200)) {
+          pending.delete(order.id);
+          const late = await findSettlement(order, hot, deps);
+          if (late) return { settlement: late, reused: true, plan };
+          throw new ApiError(502, "settlement_failed", "Horizon no confirmó el envío y la transacción ya no puede entrar. Puedes reintentar: no se pagará dos veces.");
+        }
+        if (deps.now() > deadline) {
+          throw new ApiError(
+            503,
+            "settlement_pending",
+            "Enviamos el pago pero Horizon de testnet todavía no lo confirma. Consulta el estado en un minuto: no se pagará dos veces.",
+            { "Retry-After": "30" },
+          );
+        }
+        await deps.sleep(2_500);
+      }
+    }
+
+    // 5) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
+    const ops = result.ops;
+    if (result.tx === "tx_bad_seq" && !retriedSeq) {
+      // Otra transacción de la cuenta caliente gastó esta secuencia (otra instancia, quizá con ESTA orden).
+      // Esperamos a que Horizon la ingiera y volvemos a buscar el memo antes de construir otra.
+      retriedSeq = true;
+      await waitForSequence(deps, hot, BigInt(fresh.sequence) + BigInt(1));
+      const other = await findSettlement(order, hot, deps);
+      if (other) return { settlement: other, reused: true, plan: null };
+      continue;
+    }
+    if (plan.asset === "USDC" && ops.some((c) => USDC_OP_FAILURES.has(c))) {
+      plan = xlmPlan(order, "usdc_rejected");
+      continue;
+    }
+    if (ops.includes("op_underfunded") && !refilled) {
+      refilled = true;
+      await refill(deps, hot);
+      continue;
+    }
+    if (ops.includes("op_no_destination")) {
+      throw new ApiError(409, "destination_not_found", "La cuenta destino no existe en testnet. Fondéala con Friendbot y crea otra orden.");
+    }
+    throw new ApiError(
+      502,
+      "settlement_failed",
+      `La red de testnet rechazó el envío (${[result.tx, ...ops].filter(Boolean).join(", ") || "sin código"}). Puedes reintentar.`,
+    );
+  }
+  throw new ApiError(502, "settlement_failed", "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces.");
+}
+
+/**
+ * Liquida una orden en testnet (idempotente por memo). Dos clics seguidos comparten el mismo envío.
+ */
+export function settleOrder(order: OrderPayload, deps: SettlementDeps = defaultSettlementDeps): Promise<SettleResult> {
+  const running = inflight.get(order.id);
+  if (running) return running.then((r) => ({ ...r, reused: true }));
+  const p = serial(() => settleOnce(order, deps)).finally(() => {
+    inflight.delete(order.id);
+  });
+  inflight.set(order.id, p);
+  return p;
+}
+
+/* ------------------------------------------------------------------ */
+/* Estado y textos                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Mismos nombres que ramp_orders.status (supabase/migrations/0001_mongli_core.sql). */
+export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
+
+export function deriveOrderStatus(order: Pick<OrderPayload, "exp">, settlement: Settlement | null, settling: boolean, nowMs: number): OrderStatus {
+  if (settlement) return "completed";
+  if (settling) return "sending";
+  if (Math.floor(nowMs / 1000) >= order.exp) return "expired";
+  return "awaiting_deposit";
+}
+
+const FALLBACK_TEXT: Record<FallbackReason, string> = {
+  asset_xlm: "Pediste XLM.",
+  no_trustline: "Tu cuenta no tiene trustline al USDC de prueba de Circle, así que enviamos XLM de prueba.",
+  no_liquidity: "El DEX de testnet no tenía liquidez suficiente de USDC de prueba, así que enviamos XLM de prueba.",
+  usdc_rejected: "La red rechazó el envío de USDC de prueba, así que enviamos XLM de prueba.",
+};
+
+/** Texto honesto de lo que se envió. */
+export function settlementNote(order: Pick<OrderPayload, "asset" | "amountOut">, s: Pick<Settlement, "asset" | "amount">, plan: SettlementPlan | null): string {
+  const capNote =
+    (s.asset === "USDC" && order.amountOut > SETTLEMENT_CAPS.USDC) || (plan?.capped ?? false)
+      ? ` Tope de la beta: ${SETTLEMENT_CAPS.USDC} USDC o ${SETTLEMENT_CAPS.XLM} XLM de prueba por orden.`
+      : "";
+  if (s.asset === "USDC") {
+    return `Liquidación real en testnet: ${s.amount} USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real.${capNote}`;
+  }
+  const why = plan?.fallback ? ` ${FALLBACK_TEXT[plan.fallback]}` : order.asset === "USDC" ? " Enviamos XLM de prueba en lugar de USDC." : "";
+  return `Liquidación en testnet con XLM de prueba (equivalencia simbólica, sin valor real).${why}${capNote}`;
+}

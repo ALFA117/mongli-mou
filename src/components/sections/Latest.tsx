@@ -9,6 +9,20 @@ export const CHANGELOG = [
   {
     date: "5 dic 2026",
     tag: "Testnet",
+    t: "Depósito con liquidación real en testnet",
+    d: "Al simular el SPEI, el servidor manda un pago real en la testnet de Stellar (USDC de prueba si tu wallet tiene trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba) con memo mongli:<orden>. Cada pago queda público en /evidencia. El SPEI y los pesos siguen simulados.",
+    href: "/evidencia",
+  },
+  {
+    date: "5 dic 2026",
+    tag: "Marca",
+    t: "Recorrido cinematográfico nuevo",
+    d: "Un paseo por la selva que avanza con el scroll: escenas con profundidad, qué funciona hoy en cada producto y Mongli en 3D al final.",
+    href: "/recorrido",
+  },
+  {
+    date: "5 dic 2026",
+    tag: "Testnet",
     t: "Wallets con passkey",
     d: "Crea una smart account con tu huella o rostro, fondéala con XLM de prueba y firma un pago en la testnet de Stellar.",
     href: "/wallets",

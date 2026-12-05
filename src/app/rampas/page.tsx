@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageShell } from "@/components/layout/PageShell";
 import { RampWidget } from "@/components/ramp/RampWidget";
 import { RampCoverage, RampDev, RampFees, RampStates } from "@/components/ramp/RampSections";
@@ -7,11 +8,11 @@ import { Cta } from "@/components/sections/Closing";
 export const metadata: Metadata = {
   title: "Rampas MXN ↔ USDC",
   description:
-    "Pesos a USDC o XLM sobre Stellar con SPEI, y de regreso a tu banco: cotización real con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet; el movimiento de dinero es simulado.",
+    "Pesos a USDC o XLM sobre Stellar con SPEI, y de regreso a tu banco: cotización real con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet: el SPEI es simulado y el depósito se liquida de verdad en la testnet de Stellar, con activos de prueba sin valor.",
   alternates: { canonical: "/rampas" },
 };
 
-const BADGES = ["SPEI · simulado", "Etherfuse · planeado", "Stellar testnet", "Cotización en vivo"];
+const BADGES = ["SPEI · simulado", "Liquidación · testnet real", "Etherfuse · planeado", "Cotización en vivo"];
 
 export default function RampasPage() {
   return (
@@ -25,7 +26,12 @@ export default function RampasPage() {
           <h1 className="text-h2 text-ink md:text-[3.4rem]">Pesos ↔ USDC en minutos, con SPEI y sin sorpresas.</h1>
           <p className="text-lead mt-5 max-w-xl">
             Cotización real con tiempo límite, todas las comisiones a la vista y seguimiento de la orden en cada paso. Sobre Stellar; para el SPEI
-            planeamos usar a Etherfuse como contraparte, todavía sin acuerdo firmado. En esta beta el pago y la liquidación son simulados.
+            planeamos usar a Etherfuse como contraparte, todavía sin acuerdo firmado. En esta beta el SPEI es simulado, pero el depósito se liquida
+            de verdad en la testnet de Stellar con activos de prueba sin valor; el retiro todavía es simulado.{" "}
+            <Link href="/evidencia" className="text-banana-fg underline-offset-4 hover:underline">
+              Ver cada pago en la evidencia pública
+            </Link>
+            .
           </p>
           <ul className="mt-6 flex flex-wrap gap-2">
             {BADGES.map((b) => (

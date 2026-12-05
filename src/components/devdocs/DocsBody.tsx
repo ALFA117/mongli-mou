@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert, Webhook } from "lucide-react";
+import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert, Webhook, ArrowLeftRight } from "lucide-react";
 import { IconCode } from "@/components/brand/icons";
 import { MonkeyMark } from "@/components/brand/Logo";
 import { Badge } from "@/components/ui/primitives";
@@ -12,6 +12,7 @@ const GUIDES = [
   { id: "introduccion", label: "Introducción" },
   { id: "autenticacion", label: "Autenticación" },
   { id: "webhooks", label: "Webhooks" },
+  { id: "rampa-testnet-guia", label: "Rampa en testnet" },
   { id: "errores", label: "Errores" },
   { id: "limites", label: "Límites" },
 ];
@@ -29,6 +30,62 @@ curl -X POST "${API_BASE}/keys"
 export MONGLI_SECRET_KEY="sk_test_..."
 curl "${API_BASE}/me" \\
   -H "Authorization: Bearer $MONGLI_SECRET_KEY"`;
+
+const RAMP_FLOW = `# 0. Una cuenta de testnet con XLM de prueba (Friendbot)
+curl "https://friendbot.stellar.org/?addr=$MI_CUENTA_G"
+
+# 1. Orden de prueba: cotización real, SPEI simulado
+curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Content-Type: application/json" \\
+  -d '{"amountMxn":200,"asset":"USDC","destination":"'$MI_CUENTA_G'"}'
+# → 200 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
+#        "token":"ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…","payment":{"simulated":true,…}}
+
+# 2. Simula el SPEI: sale un pago REAL en la testnet de Stellar
+curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
+  -H "Content-Type: application/json" \\
+  -d '{"token":"ord_…"}'
+# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.03",
+#        "hash":"5ac9daa1…a0310","ledger":6093144,"memo":"mongli:onr_test_aqgdrf2b7zqf"},"reused":false}
+# Sin trustline a USDC llegan XLM de prueba (tope 50): settlement.note dice por qué.
+
+# 3. Consulta el estado (no gasta el límite de liquidaciones).
+#    Repetir el paso 2 también devuelve el mismo hash, con "reused": true.
+curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
+# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`;
+
+const RAMP_CONFIRM = `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
+const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "horizon_unavailable"]);
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function liquidar(id: string, token: string) {
+  const orden = \`${API_BASE}/ramp/orders/\${id}\`;
+  const simular = () =>
+    fetch(\`\${orden}/simulate-deposit\`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+
+  let res = await simular();
+  let pausa = 2_000;
+  for (let intento = 0; intento < 8; intento++) {
+    const data = await res.json();
+    if (res.ok && data.status === "completed") return data; // data.settlement.hash
+    if (res.ok && data.status === "expired") throw new Error("La orden venció sin pago");
+    if (!res.ok && !REINTENTABLES.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
+    if (res.ok && data.status === "awaiting_deposit") {
+      res = await simular(); // nada salió: volver a simular es seguro (idempotente por memo)
+      continue;
+    }
+    // 503 o «sending»: espera lo que pida Retry-After, nunca menos que la pausa creciente
+    const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
+    await espera(Math.max(retryAfter, pausa));
+    pausa = Math.min(pausa * 2, 30_000);
+    res = await fetch(orden, { headers: { "X-Order-Token": token } });
+  }
+  throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
+}`;
 
 const AUTH_HEADER = `GET /api/v1/me HTTP/1.1
 Host: ${HOST}
@@ -329,6 +386,72 @@ export function DocsBody() {
             <div className="min-w-0 space-y-4">
               <CodeBlock code={WEBHOOK_REQUEST} lang="http" title="Lo que recibe tu servidor" />
               <CodeBlock code={WEBHOOK_VERIFY} lang="ts" title="Verificar la firma (Node, sin dependencias)" maxHeight="28rem" />
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Rampa en testnet ───────── */}
+        <section id="rampa-testnet-guia" aria-labelledby="rampa-testnet-guia-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle
+            id="rampa-testnet-guia"
+            eyebrow="Guía · testnet"
+            title="Rampa de prueba con liquidación real"
+            icon={<ArrowLeftRight className="size-4" aria-hidden />}
+          />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                El SPEI es <strong>simulado</strong> (la CLABE y la referencia son de demostración); la liquidación es{" "}
+                <strong>real en la testnet de Stellar</strong>: un pago firmado desde nuestra cuenta pública, con memo de texto{" "}
+                <code>mongli:onr_test_…</code>, hash y ledger que puedes abrir en stellar.expert.
+              </p>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>
+                  <code>POST /ramp/orders</code> cotiza en vivo y te devuelve un <code>token</code> firmado. No hay base de datos:
+                  guárdalo, es la única forma de consultar o liquidar la orden. Vence a los 25 minutos.
+                </li>
+                <li>
+                  <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> envía USDC de prueba de Circle si tu cuenta tiene
+                  trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: 25 USDC o
+                  50 XLM por orden.
+                </li>
+                <li>
+                  <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
+                  <code>sending</code>, <code>completed</code> o <code>expired</code> (los mismos nombres que la base).
+                </li>
+              </ol>
+              <p>
+                <strong>Idempotencia sin base:</strong> antes de pagar buscamos en Horizon un pago de nuestra cuenta con el memo de la
+                orden. Si ya existe, devolvemos ese hash. Reintentar después de un error o de un corte de red es seguro.
+              </p>
+              <p>
+                <strong>Si la red tarda:</strong> <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
+                <code>503 horizon_lagging</code> (Horizon va atrasado y no podemos descartar que ya se haya pagado) traen{" "}
+                <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> trae <code>Retry-After: 60</code> y no envió
+                nada. No son fallas del pago: espera lo que pide el encabezado, consulta <code>GET /ramp/orders/{"{id}"}</code> con espera
+                creciente y, si sigue en <code>awaiting_deposit</code>, vuelve a simular. El widget de{" "}
+                <Link href="/rampas" className="font-semibold text-ink underline underline-offset-4">
+                  /rampas
+                </Link>{" "}
+                hace exactamente eso.
+              </p>
+              <p>
+                Todas las liquidaciones están en{" "}
+                <Link href="/evidencia" className="font-semibold text-ink underline underline-offset-4">
+                  /evidencia
+                </Link>{" "}
+                y la cuenta aparece en <code>ACCOUNTS</code> de nuestro{" "}
+                <a href="/.well-known/stellar.toml" className="font-semibold text-ink underline underline-offset-4">
+                  stellar.toml
+                </a>{" "}
+                (SEP-1, red de testnet).
+              </p>
+            </Prose>
+            <div className="min-w-0">
+              <CodeBlock code={RAMP_FLOW} lang="bash" title="Del pedido al hash, con curl (respuestas reales, abreviadas)" maxHeight="28rem" />
+              <div className="mt-4">
+                <CodeBlock code={RAMP_CONFIRM} lang="ts" title="Esperar la confirmación respetando Retry-After" maxHeight="28rem" />
+              </div>
             </div>
           </div>
         </section>

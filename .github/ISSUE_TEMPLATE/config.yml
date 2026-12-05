@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://mongli-mou.vercel.app/seguridad#divulgacion
+    about: Please do not open public issues for security problems. See SECURITY.md.
+  - name: API documentation
+    url: https://mongli-mou.vercel.app/desarrolladores
+    about: Endpoints, examples and the OpenAPI 3.1 file.

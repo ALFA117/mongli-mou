@@ -1,0 +1,220 @@
+# Architecture
+
+> Last reviewed against the code on 2026-12-05. Every component says whether it **exists** in this repository or is **planned**. Paths are relative to the repository root. A longer Spanish version with the SCF deliverables is in [docs/SCF/02-arquitectura-tecnica.md](SCF/02-arquitectura-tecnica.md).
+
+Mongli.mou is a single Next.js 16.5 application deployed on Vercel. It serves the marketing and product pages, the developer documentation and a public JSON API under `/api/v1`. There is no database in the running system yet and no custom Soroban contract: the server talks to public Stellar infrastructure and public FX sources, the wallet demos talk to Stellar testnet directly from the browser, and the server signs one kind of transaction itself: the **real testnet payment** that settles a test deposit order (the SPEI before it is simulated).
+
+## 1. Components
+
+| Component | Status | Where | Notes |
+|:--|:--|:--|:--|
+| Web app (App Router, Cache Components, Turbopack) | Exists, deployed | `src/app/*`, `src/components/*` | Spanish product pages plus `/en` for reviewers |
+| Public API `/api/v1` | Exists, deployed | `src/app/api/v1/**/route.ts` | Route handlers wrapped by `handle()` |
+| HTTP layer | Exists | `src/lib/server/http.ts` | Single error shape `{error:{code,message}}`, rate limits, body limit, `fetch` with timeout, cache headers |
+| Validators | Exists, tested | `src/lib/server/validators/*` | CLABE (weights 3-7-1 and bank catalog), RFC and CURP (format, real date, check digit), email (syntax, MX lookup, disposable and role mailboxes, typo suggestions), Stellar (StrKey checksum for G/M/C, secret-seed detection) |
+| FX and quotes | Exists, tested | `src/lib/server/fx.ts`, `quote.ts` | USD/MXN from open.er-api.com with Frankfurter (ECB) as fallback; Horizon mainnet `paths/strict-send` for XLM ↔ USDC; fees of 50 + 20 bps; 2-minute quote expiry |
+| Stellar helpers | Exists | `src/lib/server/stellar.ts` | Horizon mainnet/testnet, RPC testnet (`getHealth`, `getLedgerEntries`), Friendbot probe, account and contract existence |
+| Status | Exists | `src/lib/server/status.ts` | Parallel probes with latency for 6 upstreams |
+| Stateless test API keys | Exists, tested | `src/lib/server/apikeys.ts`, `api/v1/{keys,me}` | `sk_test_`/`pk_test_` = base64url payload + truncated HMAC-SHA256; 30-day expiry; no revocation |
+| Signed webhooks (sample events) | Exists, tested | `src/lib/server/webhooks.ts`, `ssrf.ts`, `api/v1/webhooks/{secret,test}` | Standard Webhooks signatures, 3 attempts within ~14 s, SSRF guard |
+| In-memory cache | Exists | `src/lib/server/cache.ts` | Per-instance TTL cache (FX, DEX, ledgers) |
+| Browser testnet wallet | Exists | `src/components/live/TestnetWallet.tsx` | Keypair in browser memory, Friendbot, client-signed payment |
+| Passkey smart-account wallet | Exists, testnet | `src/lib/passkey/*`, `src/components/live/PasskeyWallet.tsx` | `smart-account-kit` 0.11.0 + OpenZeppelin `stellar-accounts` contracts already deployed on testnet |
+| Test on-ramp orders | Exists, tested, **not deployed yet** | `src/lib/server/orders.ts`, `api/v1/ramp/orders`, `api/v1/ramp/orders/{id}` | Order from a real quote, signed into an `ord_…` token with HMAC (no database); 25-minute deposit window; payment CLABE and reference are **simulated**; 20 orders per hour per IP |
+| Testnet settlement | Exists, tested, **not deployed yet** | `src/lib/server/settlement.ts`, `api/v1/ramp/orders/{id}/simulate-deposit` | Marks the SPEI as received (simulated) and sends a **real Stellar testnet payment** from the server's hot account: test USDC via `pathPaymentStrictReceive` when the destination has a trustline and the testnet DEX has liquidity, otherwise test XLM; caps of 25 USDC / 50 XLM per order; text memo `mongli:<order id>`; idempotent by memo, fails closed when Horizon history is behind |
+| Evidence page and endpoint | Exists, **not deployed yet** | `src/app/evidencia`, `api/v1/ramp/evidence` | Lists the hot account's settlement payments live from Horizon testnet, with hash, amount, memo and stellar.expert link |
+| `stellar.toml` (SEP-1) | Exists, **not deployed yet** | `src/app/.well-known/stellar.toml/route.ts` | Testnet passphrase, Horizon URL, `ACCOUNTS` = the settlement account, organization details |
+| Postgres schema (ledger, orders, keys, webhooks, audit) | Exists, **not deployed** | `supabase/migrations/0001_mongli_core.sql` | 40 tests on PGlite (`scripts/test-db.mjs`); see [BASE-DE-DATOS.md](BASE-DE-DATOS.md) |
+| Etherfuse API v2 adapter (sandbox) | Planned | — | Instaward 1 |
+| Persistent API keys, real webhook events, delivery history | Planned | Tables already in the schema | Instaward 1 |
+| Anchor Platform (SEP-10/12/24/38; SEP-1 above already exists), fee sponsoring | Planned | — | Build Award |
+
+## 2. System overview
+
+Solid lines exist today; dotted lines are planned.
+
+```mermaid
+flowchart LR
+  subgraph Client
+    DEV[Developer app or curl]
+    WEB[Browser<br/>mongli-mou.vercel.app]
+  end
+
+  subgraph Vercel["Vercel · Next.js 16.5"]
+    PAGES[Pages and docs<br/>App Router]
+    API["/api/v1<br/>verify · quote · network · status<br/>keys · me · webhooks · ramp"]
+    LIB[src/lib/server<br/>validators · fx · quote · stellar<br/>apikeys · webhooks · ssrf<br/>orders · settlement]
+  end
+
+  subgraph Public["Public services, no API keys"]
+    HZM[Horizon mainnet<br/>read-only]
+    HZT[Horizon testnet]
+    RPC[Stellar RPC testnet]
+    FB[Friendbot]
+    FX[open.er-api.com<br/>Frankfurter fallback]
+    DNS[DNS MX lookup]
+    IDX[Mercury indexer<br/>testnet, read-only]
+  end
+
+  RECV[Developer webhook receiver]
+
+  subgraph Planned
+    DB[(Postgres / Supabase<br/>ledger · orders · keys)]
+    EF[Etherfuse API v2 sandbox]
+    AP[Anchor Platform<br/>SEP-10/12/24/38]
+  end
+
+  DEV --> API
+  WEB --> PAGES
+  WEB --> API
+  API --> LIB
+  LIB --> HZM
+  LIB --> HZT
+  LIB -- signed test-ramp payments --> HZT
+  LIB --> RPC
+  LIB --> FB
+  LIB --> FX
+  LIB --> DNS
+  LIB -- signed sample events --> RECV
+  WEB -- passkey wallet and testnet wallet --> RPC
+  WEB --> HZT
+  WEB --> FB
+  WEB --> IDX
+
+  API -.-> DB
+  API -.-> EF
+  AP -.-> EF
+```
+
+## 3. Request lifecycle
+
+Every route handler is wrapped by `handle()` in `src/lib/server/http.ts`:
+
+1. **Optional key.** On `verify/*` and `quote`, a `Bearer sk_test_…` header is verified; a valid secret key raises the limit from 60 per IP to 300 per app per minute. An invalid key fails closed with `401`.
+2. **Rate limit.** Fixed one-minute window, in memory per server instance (`ip:` and `app:` buckets never mix). Responses carry `X-RateLimit-*` headers; `429 rate_limited` includes `Retry-After`.
+3. **Handler.** Route handlers call `await connection()` before reading request-time data, as Cache Components requires. JSON bodies are capped at 8 KB (`413`), must be JSON (`415`), and unsupported methods answer `405`.
+4. **Upstreams.** Outbound calls use `fetchTimed()` with a 6 s timeout. FX, DEX and ledger snapshots are cached in memory for a few seconds.
+5. **Response.** `ApiError` becomes `{error:{code,message}}` with its HTTP status; anything else becomes `500 internal_error` without internal details. Public GETs get `s-maxage` CDN caching; keyed responses are `private, no-store`.
+
+## 4. Ramp flow
+
+**Today (test on-ramp, in the repository, not deployed yet).** `/rampas` and the API run this flow. Only the SPEI is simulated; the Stellar payment is real on testnet, and every settlement appears on `/evidencia`.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Developer app or /rampas
+  participant M as Mongli.mou API
+  participant H as Horizon testnet
+
+  A->>M: POST /api/v1/ramp/orders {amountMxn, asset, destination}
+  M->>H: destination account exists?
+  M-->>A: order + signed token (ord_…), simulated CLABE and reference
+  A->>M: POST /api/v1/ramp/orders/{id}/simulate-deposit {token}
+  Note over A,M: The SPEI is simulated: this call marks it as received.
+  M->>H: payment with memo mongli:{id} already there? (fail closed if history is behind)
+  M->>H: payment or pathPaymentStrictReceive from the hot account, memo mongli:{id}
+  H-->>M: transaction hash
+  M-->>A: completed + hash + stellar.expert link
+```
+
+**Target (Instaward 1).** The diagram below is the flow with the Etherfuse sandbox, persisted orders and the ledger.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as End user
+  participant A as Developer app
+  participant M as Mongli.mou API
+  participant DB as Postgres ledger (planned)
+  participant E as Etherfuse v2 sandbox (planned)
+  participant S as Stellar testnet
+
+  A->>M: GET /api/v1/quote?amount=500&to=USDC
+  M-->>A: quote (FX source, DEX price, fees, expiresAt +2 min)
+  A->>M: POST /api/v1/verify/stellar {address, network: testnet}
+  M->>S: Horizon /accounts/{G…}
+  M-->>A: valid, exists
+  Note over A,M: From here on: planned (Instaward 1). Today the test flow above covers it with a simulated SPEI and our own settlement.
+  A->>M: POST /api/v1/ramp/orders + Idempotency-Key
+  M->>DB: insert ramp_order (quote_created), enforce KYC limits
+  M->>E: create quote and order (idempotent)
+  E-->>M: deposit CLABE and reference
+  M->>DB: awaiting_deposit
+  M-->>A: 201 {id, status: awaiting_deposit, funding}
+  U->>E: SPEI transfer (simulated by the sandbox)
+  E-->>M: HMAC-signed webhook
+  M->>E: GET order (confirm before moving anything)
+  M->>DB: deposit_received → converting → sending
+  E->>S: deliver USDC to the user's wallet
+  M->>S: confirm transaction hash
+  M->>DB: completed (hash required) + balanced ledger postings
+  M-->>A: Standard Webhooks event ramp.order.completed
+```
+
+The order state machine is already enforced by the database (`status_transitions` table): `quote_created → awaiting_deposit → deposit_received → converting → sending → completed`, with `expired`, `failed` and `refund_pending → refunded` branches. Illegal jumps fail with `illegal_transition`.
+
+The off-ramp (`/rampas#retirar`, USDC/XLM → MXN) mirrors it, but stays fully simulated after the quote: the quote and the payout CLABE validation are real; the crypto receipt, SPEI payout and tracking are simulated.
+
+## 5. Passkey wallet flow (testnet)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant K as smart-account-kit 0.11.0
+  participant FP as Fee-payer G account (browser memory)
+  participant R as Stellar RPC testnet
+  participant F as Friendbot
+
+  B->>F: fund a fresh fee-payer G account
+  B->>K: createWallet()
+  K->>B: WebAuthn create (secp256r1 passkey)
+  K->>R: deploy OpenZeppelin smart account (C…), signer = passkey
+  FP->>R: pays the network fee
+  FP->>R: sends 100 test XLM to the C account
+  B->>K: transfer(XLM SAC, destination, amount)
+  K->>B: WebAuthn get (sign the auth entry)
+  K->>R: simulate, then submit (fee paid by FP)
+  R-->>B: transaction hash (linked to stellar.expert)
+```
+
+- The passkey private key never leaves the device or its passkey manager; the app stores only public data in `localStorage`.
+- The fee-payer secret lives only in memory and disappears on reload. It cannot move wallet funds: only the passkey signs for the smart account.
+- Reconnecting from another browser uses the public Mercury indexer on testnet; if the indexer cannot confirm how the wallet was created, the kit refuses to connect it.
+- `smart-account-kit` has no independent audit yet, which is one more reason this stays on testnet.
+
+## 6. Security
+
+| Topic | What the code does |
+|:--|:--|
+| Secrets | One server secret, `MONGLI_KEY_SECRET`, with purpose-specific subkeys derived by HMAC (`apikey:v1`, `whsec:v1`). In production a missing, short (< 32 chars), low-entropy or development value is refused and the routes answer `503 not_configured`. A public development secret is used only outside production. Order tokens use their own subkey (`ramp-order:v1`). The test-ramp hot account uses `MONGLI_TESTNET_SECRET`: only the testnet passphrase and Horizon are accepted, and a key whose account exists on mainnet is refused. In development a missing key is generated, funded with Friendbot and saved to `.env.local`; in production the ramp routes answer `503 not_configured`. |
+| API keys | Stateless, HMAC-SHA256 signature truncated to 128 bits, constant-time comparison, 30-day expiry, small clock-skew tolerance. Key creation: 5 per hour per IP and blocked for cross-site browser requests (`Sec-Fetch-Site: cross-site`). |
+| Webhooks | Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,…`), per-app `whsec_` derived from the server secret, 3 attempts with backoff inside a 14 s budget, 10 test sends per minute per key, responses truncated to 300 bytes. |
+| SSRF | Webhook URLs must be `https` on port 443, with no credentials, no IP literals or encoded hosts, no internal suffixes (`.local`, `.internal`, …). DNS answers are checked against blocked IPv4/IPv6 ranges, and the socket connects only to the vetted address (no DNS rebinding). |
+| Input | 8 KB JSON body limit, strict content type, length-checked fields. The Stellar verifier detects pasted `S…` secret seeds and never echoes them back. |
+| Abuse | Per-IP and per-app rate limits (in memory per instance today; a shared store is planned with the database). Test ramp: 20 orders per hour per IP, 6 settlements per hour per IP in production (30 in development) and 120 per hour overall, and caps of 25 USDC / 50 XLM of test assets per order. |
+| Client keys | Testnet keypairs and the fee-payer account exist only in the browser; they are never sent to the server. |
+| Database (planned deployment) | Defensive schema: balanced double-entry enforced at commit, immutable postings, legal state transitions only, idempotency keys, KYC limits, hash-chained append-only `audit_log`, RLS per app and a least-privilege `mongli_api` role. |
+| Disclosure | [SECURITY.md](../SECURITY.md), `/.well-known/security.txt` (RFC 9116) and `/seguridad#divulgacion`. |
+
+Known limitations: in-memory rate limits and caches are per serverless instance; test keys cannot be revoked early; there are no custom security headers (CSP) yet.
+
+## 7. Testing
+
+- `pnpm exec tsx --test tests/*.test.ts`: 170+ tests (Node test runner) for validators, quotes and off-ramp, the HTTP wrapper, keys, webhook signing (including the Standard Webhooks test vector), SSRF, the test on-ramp (order tokens, settlement caps, memo idempotency, double-pay attacks against a mocked Horizon) and QA regressions. External calls are injected or stubbed.
+- `node scripts/test-db.mjs`: 40 tests that apply the migration to PGlite (Postgres in WebAssembly, in memory) and attack its invariants.
+- CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs type-checking, lint, both suites and a production build on every pull request and every push to `main`, with read-only permissions and no secrets.
+
+## 8. Stellar pieces used
+
+| Piece | Use | File |
+|:--|:--|:--|
+| `@stellar/stellar-sdk` 17 (`StrKey`, `MuxedAccount`, `Address`, `xdr`) | Address validation, contract existence via `getLedgerEntries` | `src/lib/server/validators/stellar.ts`, `src/lib/server/stellar.ts` |
+| Horizon mainnet (read-only) | Ledger snapshot, `paths/strict-send` DEX prices for XLM ↔ USDC (Circle USDC issuer) | `src/lib/server/stellar.ts`, `quote.ts` |
+| Horizon testnet, RPC testnet, Friendbot | Account existence, health, funding test accounts | `src/lib/server/stellar.ts`, `src/components/live/*` |
+| `smart-account-kit` + OpenZeppelin `stellar-accounts` | Passkey smart accounts on Soroban testnet | `src/lib/passkey/*` |
+| Stellar Asset Contract for native XLM | Passkey-signed payments | `src/lib/passkey/config.ts` |
+| Horizon testnet transaction submission (`payment`, `pathPaymentStrictReceive`, text memo; Circle test USDC issuer) | Real settlement of test deposit orders from the server's hot account, refilled with Friendbot | `src/lib/server/settlement.ts` |
+
+No custom Soroban contracts are deployed and no mainnet transactions are sent.

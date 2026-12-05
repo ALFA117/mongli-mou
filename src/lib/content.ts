@@ -12,7 +12,7 @@ export const COMPARISON: Row[] = [
   },
   {
     feature: "Rampa de pesos (MXN)",
-    mongli: { v: "parcial", note: "Cotización real de depósito y retiro; SPEI y liquidación simulados. Planeado: Etherfuse (sin acuerdo firmado) y CoDi" },
+    mongli: { v: "parcial", note: "Cotización real de depósito y retiro. Depósito: SPEI simulado y liquidación real en testnet (USDC o XLM de prueba, hash en /evidencia). Retiro: simulado. Planeado: Etherfuse (sin acuerdo firmado) y CoDi" },
     accesly: { v: "parcial", note: "Solo vía Etherfuse" },
     pollar: { v: "parcial", note: "MXN/SPEI en su modelo; activo en Live sin confirmar" },
   },
@@ -79,6 +79,7 @@ export const ROADMAP = [
       "Wallets con passkey en testnet (hecho; falta un relayer propio que patrocine las comisiones)",
       "Llaves de prueba y webhooks firmados (hecho, modo prueba)",
       "Retiro USDC/XLM → pesos con cotización real (hecho; SPEI simulado)",
+      "Depósito con liquidación real en testnet: SPEI simulado, pago de prueba en Stellar con memo y hash públicos en /evidencia (hecho)",
       "Interest Form del SCF + capítulo Stellar México",
       "On-ramp MXN→USDC con Etherfuse sandbox",
     ],
@@ -123,7 +124,7 @@ export const PRICING = [
 export const FAQ = [
   {
     q: "¿Mongli.mou ya mueve dinero real?",
-    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones de depósito y de retiro con datos públicos, las wallets con passkey en testnet, y las llaves de prueba con webhooks firmados de ejemplo. Lo que mueve pesos (SPEI y liquidación) está simulado y marcado así. Mainnet llega después de la auditoría y del award del SCF.",
+    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones de depósito y de retiro con datos públicos, las wallets con passkey en testnet, y las llaves de prueba con webhooks firmados de ejemplo. Lo que mueve pesos (el SPEI) está simulado y marcado así. En el depósito, la liquidación sí sale de verdad en la testnet de Stellar, con USDC o XLM de prueba sin valor, y cada pago queda listado con su hash en /evidencia. Mainnet llega después de la auditoría y del award del SCF.",
   },
   {
     q: "¿Quién guarda las llaves de mis usuarios?",
@@ -131,7 +132,7 @@ export const FAQ = [
   },
   {
     q: "¿Cómo entran los pesos?",
-    a: "Entrarán por SPEI o CoDi. El cobro CoDi partirá de lo que ya probamos en KioPay. Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar; todavía no hay acuerdo firmado con ellos, así que hoy esa parte está simulada (la cotización sí es real). Cada depósito se conciliará contra su referencia antes de acreditar.",
+    a: "Entrarán por SPEI o CoDi. El cobro CoDi partirá de lo que ya probamos en KioPay. Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar; todavía no hay acuerdo firmado con ellos, así que hoy el SPEI está simulado. La cotización sí es real, y en la beta el pago en Stellar sale de verdad en testnet con activos de prueba. Cada depósito se conciliará contra su referencia antes de acreditar.",
   },
   {
     q: "¿Qué pasa si algo falla a media rampa?",
@@ -139,7 +140,7 @@ export const FAQ = [
   },
   {
     q: "¿En qué se diferencia de Accesly o Pollar?",
-    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros. Nuestro plan es la infraestructura completa: rampa en México, anchor con SEPs, cobros, verificación como API y un ledger auditable, con precios públicos. Hoy, en la beta, ya funcionan la verificación como API, las cotizaciones, las wallets con passkey en testnet y los webhooks de prueba; la rampa real, el anchor y los cobros vienen después.",
+    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros. Nuestro plan es la infraestructura completa: rampa en México, anchor con SEPs, cobros, verificación como API y un ledger auditable, con precios públicos. Hoy, en la beta, ya funcionan la verificación como API, las cotizaciones, las wallets con passkey en testnet, los webhooks de prueba y la liquidación de depósitos en testnet (con SPEI simulado); la rampa con pesos reales, el anchor y los cobros vienen después.",
   },
   {
     q: "¿Qué es «Stellar reinbet»?",

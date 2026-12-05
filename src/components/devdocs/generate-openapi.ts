@@ -2,7 +2,7 @@
    Uso (desde la raíz): pnpm exec tsx src/components/devdocs/generate-openapi.ts */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ENDPOINTS, API_BASE } from "./spec";
+import { ENDPOINTS, API_BASE, GROUPS, type ErrorSpec } from "./spec";
 
 const ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
 const nullable = (s: object) => ({ oneOf: [s, { type: "null" }] });
@@ -302,6 +302,124 @@ const schemas: Record<string, object> = {
       },
     },
   },
+  RampOrderResponse: {
+    type: "object",
+    description: "Orden de prueba. Mismo cuerpo en POST /ramp/orders, GET /ramp/orders/{id} y POST …/simulate-deposit (cada uno agrega sus campos).",
+    required: ["ok", "mode", "id", "status", "statusText", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
+    properties: {
+      ok: { const: true },
+      mode: { const: "test" },
+      id: ref("OrderId"),
+      status: { enum: ["awaiting_deposit", "sending", "completed", "expired"], description: "Mismos nombres que ramp_orders.status." },
+      statusText: { type: "string" },
+      createdAt: { type: "string", format: "date-time" },
+      expiresAt: { type: "string", format: "date-time", description: "25 minutos después de crearla: hasta entonces se puede simular el depósito." },
+      amountMxn: { type: "number" },
+      feesMxn: { type: "number" },
+      asset: { enum: ["USDC", "XLM"], description: "Activo que pediste (puede llegar XLM de prueba si no hay trustline a USDC)." },
+      amountOut: { type: "number", description: "Lo que dijo la cotización real." },
+      destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      memo: { type: "string", pattern: "^mongli:onr_test_[a-z2-9]{12}$" },
+      payment: {
+        type: "object",
+        description: "Datos de pago SPEI SIMULADOS: la CLABE no existe.",
+        required: ["simulated", "rail", "clabe", "reference", "beneficiary", "amountMxn", "note"],
+        properties: {
+          simulated: { const: true },
+          rail: { const: "spei" },
+          clabe: { type: "string", pattern: "^[0-9]{18}$" },
+          reference: { type: "string", pattern: "^[0-9]{7}$" },
+          beneficiary: { type: "string" },
+          amountMxn: { type: "number" },
+          note: { type: "string" },
+        },
+      },
+      settlement: { oneOf: [ref("RampSettlement"), ref("RampSettlementPlan")] },
+      token: { type: "string", pattern: "^ord_", description: "Solo en POST /ramp/orders. Guárdalo: es la única forma de consultar o liquidar la orden." },
+      quote: { type: "object", description: "Solo en POST /ramp/orders: fx, dex, fees y amountOut de la cotización usada." },
+      links: {
+        type: "object",
+        description: "Solo en POST /ramp/orders.",
+        required: ["status", "simulateDeposit"],
+        properties: { status: { type: "string" }, simulateDeposit: { type: "string" } },
+      },
+      warning: { type: "string" },
+      spei: {
+        type: "object",
+        description: "Solo en POST …/simulate-deposit.",
+        required: ["simulated"],
+        properties: { simulated: { const: true }, receivedAt: { type: "string", format: "date-time", description: "Falta cuando reused es true." } },
+      },
+      reused: { type: "boolean", description: "Solo en POST …/simulate-deposit: true si devolvimos un pago que ya existía (no se pagó dos veces)." },
+    },
+  },
+  OrderId: { type: "string", pattern: "^onr_test_[a-z2-9]{12}$", examples: ["onr_test_aqgdrf2b7zqf"] },
+  RampSettlement: {
+    type: "object",
+    description: "Pago real en la testnet de Stellar (status completed).",
+    required: ["network", "real", "asset", "amount", "hash", "ledger", "createdAt", "memo", "from", "to", "explorerUrl", "note"],
+    properties: {
+      network: { const: "testnet" },
+      real: { const: true },
+      asset: { enum: ["USDC", "XLM"] },
+      amount: { type: "string", description: "Decimal en texto (hasta 7 decimales)." },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      createdAt: { type: "string", format: "date-time" },
+      memo: { type: "string" },
+      from: { type: "string", description: "Cuenta de liquidación de Mongli.mou (está en ACCOUNTS de /.well-known/stellar.toml)." },
+      to: { type: "string" },
+      explorerUrl: { type: "string", format: "uri" },
+      note: { type: "string", description: "Qué se envió y por qué (por ejemplo, XLM de prueba por falta de trustline)." },
+    },
+  },
+  RampSettlementPlan: {
+    type: "object",
+    description: "Todavía no hay pago: de dónde saldrá y con qué topes.",
+    required: ["network", "real", "from", "fromExplorerUrl", "caps", "usdcIssuer", "note"],
+    properties: {
+      network: { const: "testnet" },
+      real: { const: true },
+      from: { type: "string" },
+      fromExplorerUrl: { type: "string", format: "uri" },
+      caps: { type: "object", required: ["XLM", "USDC"], properties: { XLM: { type: "number" }, USDC: { type: "number" } } },
+      usdcIssuer: { type: "string", description: "Emisor del USDC de prueba de Circle en testnet." },
+      note: { type: "string" },
+    },
+  },
+  RampEvidenceResponse: {
+    type: "object",
+    required: ["ok", "account", "network", "horizon", "explorerAccountUrl", "total", "complete", "scanned", "totals", "items", "updatedAt"],
+    properties: {
+      ok: { const: true },
+      account: { type: "string" },
+      network: { const: "testnet" },
+      horizon: { type: "string", format: "uri" },
+      explorerAccountUrl: { type: "string", format: "uri" },
+      total: { type: "integer" },
+      complete: { type: "boolean", description: "false = hay más historia de la revisada y total es un mínimo." },
+      scanned: { type: "integer" },
+      totals: { type: "object", required: ["XLM", "USDC"], properties: { XLM: { type: "string" }, USDC: { type: "string" } } },
+      items: { type: "array", maxItems: 25, items: ref("RampEvidenceItem") },
+      updatedAt: { type: "string", format: "date-time" },
+    },
+  },
+  RampEvidenceItem: {
+    type: "object",
+    required: ["orderId", "memo", "hash", "ledger", "createdAt", "to", "asset", "amount", "sourceAmountXlm", "explorerUrl"],
+    properties: {
+      orderId: ref("OrderId"),
+      memo: { type: "string" },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      createdAt: { type: "string", format: "date-time" },
+      to: { type: "string" },
+      asset: { enum: ["USDC", "XLM"] },
+      amount: { type: "string" },
+      sourceAmountXlm: { type: ["string", "null"], description: "XLM de prueba gastados en el DEX cuando se entregó USDC." },
+      explorerUrl: { type: "string", format: "uri" },
+    },
+  },
 };
 
 const RESPONSE_SCHEMA: Record<string, string> = {
@@ -317,14 +435,71 @@ const RESPONSE_SCHEMA: Record<string, string> = {
   me: "MeResponse",
   "webhooks-secret": "WebhookSecretResponse",
   "webhooks-test": "WebhookTestResponse",
+  "ramp-orders-create-test": "RampOrderResponse",
+  "ramp-orders-simulate-deposit": "RampOrderResponse",
+  "ramp-orders-get": "RampOrderResponse",
+  "ramp-evidence": "RampEvidenceResponse",
 };
 
 const TAGS: Record<string, string> = {
   verificacion: "Verificación",
   "red-y-precios": "Red, precios y estado",
   "llaves-y-webhooks": "Llaves de prueba y webhooks",
+  "rampa-testnet": "Rampa de prueba (testnet)",
   beta: "Beta",
 };
+
+const TAG_DESCRIPTIONS: Record<string, string> = {
+  Verificación: "Validación de correo, CLABE, RFC, CURP y direcciones Stellar.",
+  "Red, precios y estado": "Lecturas en vivo de Stellar, cotización de depósito y retiro en pesos, y estado del servicio.",
+  "Llaves de prueba y webhooks": "Llaves sk_test/pk_test sin estado y webhooks de ejemplo firmados con Standard Webhooks.",
+  "Rampa de prueba (testnet)":
+    "Órdenes de depósito sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago real en la testnet de Stellar con memo «mongli:<id>», idempotente por memo.",
+  Beta: "Dinero en movimiento: planeado, todavía no responde.",
+};
+
+// Cada grupo de spec.ts necesita su etiqueta: sin esto saldría «tags: [null]».
+for (const g of GROUPS) {
+  const tag = TAGS[g.id];
+  if (!tag) throw new Error(`Falta la etiqueta OpenAPI del grupo «${g.id}» en TAGS.`);
+  if (!TAG_DESCRIPTIONS[tag]) throw new Error(`Falta la descripción de la etiqueta «${tag}».`);
+}
+
+const PATH_PARAM_SCHEMA: Record<string, object> = { id: ref("OrderId") };
+
+/** Respuestas de error reales agrupadas por código HTTP, con un ejemplo por cada mensaje. */
+function errorResponses(errors: ErrorSpec[]): Record<string, object> {
+  const byStatus = new Map<number, ErrorSpec[]>();
+  for (const e of errors) byStatus.set(e.http, [...(byStatus.get(e.http) ?? []), e]);
+  const out: Record<string, object> = {};
+  for (const [status, list] of [...byStatus].sort((a, b) => a[0] - b[0])) {
+    const codes = [...new Set(list.map((e) => e.code))];
+    const examples: Record<string, object> = {};
+    for (const e of list) {
+      let key = e.code;
+      for (let n = 2; key in examples; n++) key = `${e.code}_${n}`;
+      const wait = e.retryAfter === undefined ? "" : e.retryAfter === "variable" ? " · Retry-After: segundos que faltan" : ` · Retry-After: ${e.retryAfter}`;
+      examples[key] = { summary: `${e.code}${wait}`, value: { error: { code: e.code, message: e.message } } };
+    }
+    const retry = list.filter((e) => e.retryAfter !== undefined);
+    const fixed = [...new Set(retry.filter((e) => typeof e.retryAfter === "number").map((e) => `${e.code}: ${e.retryAfter} s`))];
+    const variable = [...new Set(retry.filter((e) => e.retryAfter === "variable").map((e) => e.code))];
+    const retryText = [
+      fixed.length ? fixed.join(", ") : "",
+      variable.length ? `${variable.join(", ")}: lo que falta para que se reinicie la ventana` : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    out[String(status)] = {
+      description: codes.join(", ") + (retryText ? `. Retry-After (${retryText}).` : "."),
+      ...(retry.length
+        ? { headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: `Segundos a esperar antes de reintentar (${retryText}).` } } }
+        : {}),
+      content: { "application/json": { schema: ref("Error"), examples } },
+    };
+  }
+  return out;
+}
 
 function typeToSchema(t: string): object {
   if (t.includes("|") || /^".+"$/.test(t)) {
@@ -356,8 +531,18 @@ for (const ep of ENDPOINTS) {
   else if (ep.auth === "optional") op.security = [{}, { secretKey: [] }];
   else op.security = [];
   const params: object[] = ep.params
-    .filter((p) => p.in === "query")
-    .map((p) => ({ name: p.name, in: "query", required: p.required, description: p.description, schema: withDefault(typeToSchema(p.type), p.default) }));
+    .filter((p) => p.in === "path" || p.in === "query" || p.in === "header")
+    .map((p) => ({
+      name: p.name,
+      in: p.in,
+      // OpenAPI exige required: true en los parámetros de ruta.
+      required: p.in === "path" ? true : p.required,
+      description: p.description,
+      schema: p.in === "path" && PATH_PARAM_SCHEMA[p.name] ? PATH_PARAM_SCHEMA[p.name] : withDefault(typeToSchema(p.type), p.default),
+    }));
+  for (const name of ep.path.match(/\{([^}]+)\}/g)?.map((m) => m.slice(1, -1)) ?? []) {
+    if (!ep.params.some((p) => p.in === "path" && p.name === name)) throw new Error(`${ep.id}: falta declarar el parámetro de ruta «${name}».`);
+  }
   if (ep.idempotent)
     params.push({ $ref: "#/components/parameters/IdempotencyKey" });
   if (ep.id === "quote") {
@@ -377,7 +562,7 @@ for (const ep of ENDPOINTS) {
       } else props[root] = { ...withDefault(typeToSchema(p.type), p.default), description: p.description };
     }
     op.requestBody = {
-      required: true,
+      required: !ep.bodyOptional,
       content: {
         "application/json": {
           schema: { type: "object", required: bodyParams.filter((p) => p.required && !p.name.includes(".")).map((p) => p.name), properties: props },
@@ -399,7 +584,9 @@ for (const ep of ENDPOINTS) {
       content: { "application/json": { schema: okSchema, example: ep.response } },
     },
   };
-  if (ep.method === "POST" && bodyParams.length) {
+  if (ep.errors) {
+    Object.assign(responses, errorResponses(ep.errors));
+  } else if (ep.method === "POST" && bodyParams.length) {
     responses["400"] = errorResp("Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.");
     responses["413"] = errorResp("El cuerpo pasa de 8 KB (payload_too_large).");
     responses["415"] = errorResp("Content-Type distinto de application/json (unsupported_media_type).");
@@ -420,16 +607,19 @@ for (const ep of ENDPOINTS) {
     responses["409"] = errorResp("Otra petición con la misma Idempotency-Key sigue en curso.");
     responses["422"] = errorResp("Idempotency-Key reutilizada con otro cuerpo.");
   }
-  responses["429"] = {
-    ...errorResp(
-      ep.id === "keys-create"
-        ? "rate_limited o key_creation_limited (5 pares por hora por IP)."
-        : ep.id === "webhooks-test"
-          ? "rate_limited o webhook_test_limited (10 envíos por minuto por llave)."
-          : "Límite de peticiones por minuto (rate_limited).",
-    ),
-    headers: { "Retry-After": { schema: { type: "integer" }, description: "Segundos a esperar." } },
-  };
+  // Con errores declarados, el 429 ya viene en ep.errors (rate_limited y los límites propios).
+  if (!ep.errors?.some((e) => e.http === 429)) {
+    responses["429"] = {
+      ...errorResp(
+        ep.id === "keys-create"
+          ? "rate_limited o key_creation_limited (5 pares por hora por IP)."
+          : ep.id === "webhooks-test"
+            ? "rate_limited o webhook_test_limited (10 envíos por minuto por llave)."
+            : "Límite de peticiones por minuto (rate_limited).",
+      ),
+      headers: { "Retry-After": { schema: { type: "integer" }, description: "Segundos a esperar." } },
+    };
+  }
   responses["500"] = errorResp("Error inesperado (internal_error).");
   if (ep.id === "quote") responses["503"] = errorResp("Tipo de cambio u Horizon sin respuesta en 6 s (fx_unavailable, dex_unavailable).");
   if (ep.group === "llaves-y-webhooks") responses["503"] = errorResp("El servidor no tiene configurado el secreto de llaves (not_configured).");
@@ -445,16 +635,11 @@ const doc = {
     version: "1.0.0-beta",
     summary: "Infraestructura de dinero en pesos sobre Stellar.",
     description:
-      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
     contact: { name: "Mongli.mou", url: API_BASE.replace(/\/api\/v1$/, "/desarrolladores") },
   },
   servers: [{ url: API_BASE, description: "Producción (demo pública)" }, { url: "/api/v1", description: "Mismo origen (local o vista previa)" }],
-  tags: [
-    { name: "Verificación", description: "Validación de correo, CLABE, RFC, CURP y direcciones Stellar." },
-    { name: "Red, precios y estado", description: "Lecturas en vivo de Stellar, cotización de depósito y retiro en pesos, y estado del servicio." },
-    { name: "Llaves de prueba y webhooks", description: "Llaves sk_test/pk_test sin estado y webhooks de ejemplo firmados con Standard Webhooks." },
-    { name: "Beta", description: "Dinero en movimiento: planeado, todavía no responde." },
-  ],
+  tags: [...new Set(GROUPS.map((g) => TAGS[g.id]))].map((name) => ({ name, description: TAG_DESCRIPTIONS[name] })),
   paths,
   components: {
     schemas,
@@ -474,4 +659,4 @@ const doc = {
 };
 
 writeFileSync(join(process.cwd(), "public/openapi.json"), JSON.stringify(doc, null, 2) + "\n");
-console.log("paths", Object.keys(paths).length, "ops", ENDPOINTS.length);
+console.log("paths", Object.keys(paths).length, "ops", ENDPOINTS.length, "tags", doc.tags.length);
