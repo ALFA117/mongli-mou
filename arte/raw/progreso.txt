@@ -1,0 +1,10 @@
+18:50:58 listo mascota-11
+18:52:23 listo mascota-23
+18:54:23 listo dev-7
+18:55:46 listo rampa-5
+18:56:47 listo escudo-3
+18:57:58 listo dormido-9
+18:58:52 listo bananas-4
+19:00:26 listo cohete-12
+19:02:11 listo dev-31
+FIN

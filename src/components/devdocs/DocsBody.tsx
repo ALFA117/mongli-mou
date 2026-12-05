@@ -1,0 +1,332 @@
+import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert } from "lucide-react";
+import { IconCode } from "@/components/brand/icons";
+import { MonkeyMark } from "@/components/brand/Logo";
+import { Badge } from "@/components/ui/primitives";
+import { CodeBlock } from "./CodeBlock";
+import { DocsNav, type NavSection } from "./DocsNav";
+import { EndpointSection, StatusBadge } from "./EndpointSection";
+import { API_BASE, ENDPOINTS, ERROR_CODES, GROUPS } from "./spec";
+
+const GUIDES = [
+  { id: "introduccion", label: "Introducción" },
+  { id: "autenticacion", label: "Autenticación" },
+  { id: "errores", label: "Errores" },
+  { id: "limites", label: "Límites" },
+];
+
+const HOST = API_BASE.replace(/^https?:\/\//, "").replace(/\/api\/v1$/, "");
+
+const QUICKSTART = `curl -X POST "${API_BASE}/verify/clabe" \\
+  -H "Content-Type: application/json" \\
+  -d '{"clabe":"002180012345678906"}'`;
+
+const AUTH_HEADER = `POST /api/v1/payments HTTP/1.1
+Host: ${HOST}
+Authorization: Bearer sk_test_51Mng...
+Idempotency-Key: 4f9c2b1e-8a0d-4c6f-9e3b-2d7a1c5e8f60
+Content-Type: application/json
+
+{"from":"wal_01JF8Z5QHT","to":"ana@ejemplo.mx","asset":"USDC","amount":"25.00"}`;
+
+const ERROR_EXAMPLE = `{
+  "error": {
+    "code": "missing_clabe",
+    "message": "Falta el campo «clabe» (CLABE de 18 dígitos)."
+  }
+}`;
+
+const RATE_EXAMPLE = `HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 42
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1796433790
+
+{"error":{"code":"rate_limited","message":"Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 42 s."}}`;
+
+const BACKOFF = `// Reintenta 429 y 5xx con espera exponencial (0.5 s, 1 s, 2 s, 4 s).
+async function conReintentos(url: string, init?: RequestInit, intentos = 4) {
+  for (let i = 0; ; i++) {
+    const res = await fetch(url, init);
+    const reintentable = res.status === 429 || res.status >= 500;
+    if (!reintentable || i >= intentos) return res;
+    const espera = Number(res.headers.get("Retry-After")) * 1000 || 500 * 2 ** i;
+    await new Promise((r) => setTimeout(r, espera));
+  }
+}`;
+
+function SectionTitle({ id, eyebrow, title, icon }: { id: string; eyebrow: string; title: string; icon: React.ReactNode }) {
+  return (
+    <header className="mb-6">
+      <p className="text-eyebrow mb-2 flex items-center gap-2 text-banana-fg">
+        {icon}
+        {eyebrow}
+      </p>
+      <h2 id={`${id}-title`} className="text-[clamp(1.6rem,3vw,2.2rem)] font-bold leading-tight tracking-tight text-ink [font-family:var(--ff-display)]">
+        {title}
+      </h2>
+    </header>
+  );
+}
+
+function Prose({ children }: { children: React.ReactNode }) {
+  return <div className="max-w-2xl space-y-4 text-[15px] leading-relaxed text-muted [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink [&_strong]:text-ink">{children}</div>;
+}
+
+export function DocsBody() {
+  const live = ENDPOINTS.filter((e) => e.status === "live");
+  const beta = ENDPOINTS.filter((e) => e.status === "beta");
+
+  const nav: NavSection[] = [
+    { title: "Guías", items: GUIDES },
+    ...GROUPS.map((g) => ({
+      title: g.title,
+      items: ENDPOINTS.filter((e) => e.group === g.id).map((e) => ({
+        id: e.id,
+        label: e.title,
+        method: e.method,
+        badge: e.status,
+      })),
+    })),
+  ];
+
+  return (
+    <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10">
+      <aside className="contents lg:block lg:pt-2">
+        <DocsNav sections={nav} />
+      </aside>
+
+      <div className="min-w-0">
+        {/* ───────── Introducción ───────── */}
+        <section id="introduccion" aria-labelledby="introduccion-title" className="scroll-mt-36 pb-12 lg:scroll-mt-24">
+          <div className="relative overflow-hidden rounded-2xl border border-line bg-surface/75 p-6 shadow-1 backdrop-blur-md sm:p-8">
+            <div className="pointer-events-none absolute right-6 top-6 hidden rotate-6 sm:block" aria-hidden>
+              <MonkeyMark className="size-20 drop-shadow-xl md:size-24" />
+            </div>
+            <p className="text-eyebrow mb-3 flex items-center gap-2 text-banana-fg">
+              <IconCode className="size-4" /> Documentación · v1
+            </p>
+            <h1 id="introduccion-title" className="max-w-xl text-h2 text-ink">
+              La API de Mongli.mou
+            </h1>
+            <p className="text-lead mt-4 max-w-2xl">
+              Una API REST con JSON para validar datos, leer la red Stellar y cotizar pesos. Lo que dice{" "}
+              <strong className="text-ink">En vivo</strong> responde hoy de verdad; lo que dice{" "}
+              <strong className="text-ink">Beta</strong> es el diseño de lo que sigue.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a
+                href="/openapi.json"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-banana px-5 text-[15px] font-semibold text-banana-ink shadow-glow transition-colors hover:bg-banana-strong"
+              >
+                <FileJson className="size-4" aria-hidden /> OpenAPI 3.1
+              </a>
+              <a
+                href="#status"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface/70 px-5 text-[15px] font-semibold text-ink transition-colors hover:border-accent hover:text-accent-fg"
+              >
+                <Gauge className="size-4" aria-hidden /> Estado del servicio
+              </a>
+            </div>
+            <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { k: "En vivo", v: String(live.length), d: "endpoints" },
+                { k: "Beta", v: String(beta.length), d: "endpoints" },
+                { k: "Límite", v: "60", d: "peticiones/min" },
+                { k: "Formato", v: "JSON", d: "UTF-8" },
+              ].map((s) => (
+                <div key={s.k} className="rounded-xl border border-line bg-surface-2/60 px-4 py-3">
+                  <dt className="text-xs text-subtle">{s.k}</dt>
+                  <dd className="mt-1 font-mono text-xl font-bold text-ink">
+                    {s.v} <span className="text-xs font-medium text-muted">{s.d}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="mt-10 grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                Todas las rutas viven bajo <code>{API_BASE}</code>. Envía y recibe JSON. Las fechas van en ISO 8601 (UTC).
+                En los endpoints beta los montos irán como decimal en texto (<code>&quot;25.00&quot;</code>) para no perder
+                centavos.
+              </p>
+              <p>
+                Los endpoints en vivo consultan servicios reales: <strong>Horizon</strong> de Stellar (mainnet y testnet), el
+                libro de órdenes de Stellar (SDEX), un proveedor público de tipo de cambio y DNS para los registros MX. Si uno
+                falla, la respuesta lo dice; nunca inventamos el dato.
+              </p>
+              <p>
+                ¿Prefieres tu propio cliente? Importa la especificación{" "}
+                <a href="/openapi.json" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                  OpenAPI 3.1
+                </a>{" "}
+                en Postman, Insomnia o tu generador de SDK favorito.
+              </p>
+            </Prose>
+            <div className="min-w-0">
+              <p className="mb-2 text-sm font-semibold text-ink">Tu primera petición</p>
+              <CodeBlock code={QUICKSTART} lang="bash" title="Validar una CLABE" />
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Autenticación ───────── */}
+        <section id="autenticacion" aria-labelledby="autenticacion-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle id="autenticacion" eyebrow="Guía" title="Autenticación" icon={<KeyRound className="size-4" aria-hidden />} />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                <strong>Hoy:</strong> los endpoints en vivo son públicos y no piden llave; solo los limita la tasa por IP.
+              </p>
+              <p>
+                <strong>En la beta</strong> cada cuenta tendrá dos llaves por entorno, enviadas como{" "}
+                <code>Authorization: Bearer …</code>:
+              </p>
+              <ul className="space-y-3">
+                <li className="rounded-xl border border-line bg-surface-2/50 p-4">
+                  <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
+                  <p className="mt-1.5">Solo en tu servidor. Crea pagos, wallets y órdenes. Nunca la pongas en el navegador, en una app móvil ni en un repositorio.</p>
+                </li>
+                <li className="rounded-xl border border-line bg-surface-2/50 p-4">
+                  <code>pk_test_…</code> <Badge tone="neutral" className="ml-1">publicable</Badge>
+                  <p className="mt-1.5">Puede ir en el frontend. Solo inicia el widget de rampa y verifica datos; no mueve dinero.</p>
+                </li>
+              </ul>
+              <p>
+                Las llaves <code>_test_</code> operan en Stellar testnet. Las de producción (<code>_live_</code>) llegarán con mainnet.
+              </p>
+              <h3 className="pt-2 text-base font-semibold text-ink">Idempotencia</h3>
+              <p>
+                Todo <code>POST</code> que crea un recurso o mueve dinero exige el encabezado <code>Idempotency-Key</code> (un UUID
+                tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma respuesta y{" "}
+                <strong>nunca se cobra dos veces</strong>. La llave se guarda 24 h; reusarla con otro cuerpo da{" "}
+                <code>422 idempotency_mismatch</code> y si la primera sigue en curso da <code>409 idempotency_in_progress</code>.
+              </p>
+            </Prose>
+            <div className="min-w-0 space-y-4">
+              <CodeBlock code={AUTH_HEADER} lang="http" title="Petición autenticada (beta)" />
+              <div role="note" className="flex gap-3 rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-ink">
+                <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden />
+                <p>
+                  Si una llave secreta se filtra, revócala desde el dashboard y crea otra. Mongli nunca te pedirá tu llave por
+                  correo ni por chat.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Errores ───────── */}
+        <section id="errores" aria-labelledby="errores-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle id="errores" eyebrow="Guía" title="Errores" icon={<TriangleAlert className="size-4" aria-hidden />} />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                Usamos los códigos HTTP de siempre: <code>2xx</code> salió bien, <code>4xx</code> hay algo que corregir en la
+                petición y <code>5xx</code> es falla nuestra o de un servicio externo.
+              </p>
+              <p>
+                Todo error trae el mismo cuerpo: un <code>code</code> estable en <code>snake_case</code> para tu lógica y un{" "}
+                <code>message</code> en español para mostrar o registrar. Decide con el <code>code</code>, no con el texto: el
+                texto puede mejorar con el tiempo.
+              </p>
+              <p>
+                Ojo: una verificación que no pasa (por ejemplo, una CLABE con dígito incorrecto) <strong>no es un error</strong>:
+                responde <code>200</code> con <code>ok: false</code> y el detalle en <code>checks</code>.
+              </p>
+            </Prose>
+            <div className="min-w-0">
+              <CodeBlock code={ERROR_EXAMPLE} lang="json" title="Cuerpo de error · 400" />
+            </div>
+          </div>
+          <div className="mt-8 overflow-x-auto rounded-xl border border-line">
+            <table className="w-full border-collapse text-left text-sm">
+              <caption className="sr-only">Códigos de error</caption>
+              <thead className="bg-surface-2 text-xs text-subtle">
+                <tr>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">
+                    HTTP<span className="sm:hidden"> · code</span>
+                  </th>
+                  <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">code</th>
+                  <th scope="col" className="hidden px-4 py-2.5 font-semibold md:table-cell">Cuándo pasa</th>
+                  <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">Disponible</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ERROR_CODES.map((e) => (
+                  <tr key={e.code} className="border-t border-line">
+                    <td className="px-4 py-3 align-top font-mono font-semibold text-ink">
+                      {e.http}
+                      <div className="mt-1 break-words text-[13px] font-normal text-banana-fg sm:hidden">{e.code}</div>
+                      <p className="mt-1.5 font-sans font-normal text-muted md:hidden">{e.when}</p>
+                      <div className="mt-2 sm:hidden">
+                        <StatusBadge status={e.live ? "live" : "beta"} />
+                      </div>
+                    </td>
+                    <td className="hidden break-words px-4 py-3 align-top font-mono text-[13px] text-banana-fg sm:table-cell">{e.code}</td>
+                    <td className="hidden px-4 py-3 align-top text-muted md:table-cell">{e.when}</td>
+                    <td className="hidden px-4 py-3 align-top sm:table-cell">
+                      <StatusBadge status={e.live ? "live" : "beta"} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* ───────── Límites ───────── */}
+        <section id="limites" aria-labelledby="limites-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle id="limites" eyebrow="Guía" title="Límites y caché" icon={<Gauge className="size-4" aria-hidden />} />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                Cada IP puede hacer <strong>60 peticiones por minuto</strong>. Al pasarte recibes <code>429 rate_limited</code>{" "}
+                con el formato de error de siempre y el encabezado <code>Retry-After</code> en segundos. Cada respuesta trae{" "}
+                <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix)
+                para que sepas cuánto te queda.
+              </p>
+              <p>
+                Las lecturas de red tienen caché corta para cuidar a Horizon: <code>/network</code> 10 s, <code>/quote</code>{" "}
+                15 s y <code>/status</code> 20 s. Cada consulta a un servicio externo se corta a los <strong>6 s</strong> y se
+                informa como error (<code>503</code>) en lugar de quedarse colgada.
+              </p>
+              <p>En la beta el límite será por llave y por plan en lugar de por IP.</p>
+            </Prose>
+            <div className="min-w-0 space-y-4">
+              <CodeBlock code={RATE_EXAMPLE} lang="http" title="Respuesta 429" />
+              <CodeBlock code={BACKOFF} lang="ts" title="Reintentos con backoff" />
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Referencia ───────── */}
+        {GROUPS.map((g) => (
+          <div key={g.id} className="pt-8">
+            <div className="rounded-2xl border border-line bg-surface/60 p-6 backdrop-blur-md">
+              <div className="flex flex-wrap items-center gap-3">
+                <BookOpen className="size-5 text-banana-fg" aria-hidden />
+                <h2 className="text-h3 text-ink">{g.title}</h2>
+                <StatusBadge status={g.status} />
+              </div>
+              <p className="mt-2 max-w-3xl text-[15px] text-muted">{g.description}</p>
+            </div>
+            {ENDPOINTS.filter((e) => e.group === g.id).map((ep) => (
+              <EndpointSection key={ep.id} ep={ep} />
+            ))}
+          </div>
+        ))}
+
+        <p className="mt-6 border-t border-line pt-8 text-sm text-subtle">
+          ¿Falta algo o encontraste un error en la documentación? La especificación completa vive en{" "}
+          <a href="/openapi.json" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+            /openapi.json
+          </a>
+          .
+        </p>
+      </div>
+    </div>
+  );
+}

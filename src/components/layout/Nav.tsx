@@ -5,15 +5,15 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import { Menu, Moon, Sun, X } from "lucide-react";
-import { Logo } from "@/components/layout/Logo";
+import { Logo } from "@/components/brand/Logo";
 
 const LINKS = [
   { href: "/#productos", label: "Productos" },
-  { href: "/#api", label: "API" },
-  { href: "/#rampa", label: "Rampa MXN" },
-  { href: "/#comparativa", label: "Comparativa" },
-  { href: "/#ruta", label: "Ruta" },
-  { href: "/demo", label: "Consola" },
+  { href: "/rampas", label: "Rampas" },
+  { href: "/desarrolladores", label: "Desarrolladores" },
+  { href: "/precios", label: "Precios" },
+  { href: "/seguridad", label: "Seguridad" },
+  { href: "/estado", label: "Estado" },
 ];
 
 function ThemeToggle() {
@@ -36,7 +36,7 @@ function ThemeToggle() {
       aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
       whileTap={{ scale: 0.92 }}
       transition={{ type: "spring", stiffness: 400, damping: 20 }}
-      className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-muted transition-colors hover:border-accent hover:text-accent"
+      className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-muted transition-colors hover:border-banana hover:text-banana-fg"
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
@@ -62,7 +62,7 @@ export function Nav() {
   useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 12));
 
   useEffect(() => {
-    const ids = LINKS.filter((l) => l.href.startsWith("/#")).map((l) => l.href.slice(2));
+    const ids = [...LINKS.filter((l) => l.href.startsWith("/#")).map((l) => l.href.slice(2)), "api", "garantias", "stellar", "novedades"];
     const obs = new IntersectionObserver(
       (entries) => {
         entries.forEach((e) => {
@@ -98,16 +98,16 @@ export function Nav() {
             <li key={l.href}>
               <Link
                 href={l.href}
-                className="relative flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium text-muted transition-colors hover:text-ink"
+                className="relative flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted transition-colors hover:text-ink"
               >
                 {isActive(l.href) && (
                   <motion.span
                     layoutId="nav-pill"
-                    className="absolute inset-1 rounded-full bg-accent-soft"
+                    className="absolute inset-1 rounded-full bg-surface-3"
                     transition={{ type: "spring", stiffness: 380, damping: 30 }}
                   />
                 )}
-                <span className={`relative ${isActive(l.href) ? "text-accent" : ""}`}>{l.label}</span>
+                <span className={`relative ${isActive(l.href) ? "text-ink" : ""}`}>{l.label}</span>
               </Link>
             </li>
           ))}
@@ -116,8 +116,8 @@ export function Nav() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <Link
-            href="/#api"
-            className="hidden min-h-11 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong sm:flex"
+            href="/desarrolladores"
+            className="hidden min-h-11 items-center gap-1.5 rounded-full bg-banana px-4 text-sm font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong active:translate-y-0 sm:flex"
           >
             Probar la API
           </Link>

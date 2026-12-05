@@ -1,159 +1,3 @@
-import type { LucideIcon } from "lucide-react";
-import {
-  ArrowLeftRight,
-  BadgeCheck,
-  BookOpenCheck,
-  Coins,
-  Fingerprint,
-  Landmark,
-  Link2,
-  MailCheck,
-  Send,
-  Webhook,
-  Fuel,
-  Users,
-} from "lucide-react";
-
-export type Product = {
-  id: string;
-  name: string;
-  line: string;
-  endpoint: string;
-  method: "GET" | "POST";
-  icon: LucideIcon;
-  tone: "accent" | "info" | "gold";
-  tags: string[];
-  size?: "wide" | "tall";
-};
-
-export const PRODUCTS: Product[] = [
-  {
-    id: "ramps",
-    name: "Rampa MXN",
-    line: "Pesos por SPEI o CoDi entran y salen como USDC o XLM. Cotización con tiempo límite, conciliación automática y validaciones en base de datos.",
-    endpoint: "/v1/ramps/quotes",
-    method: "POST",
-    icon: ArrowLeftRight,
-    tone: "gold",
-    tags: ["SEP-24", "SEP-38", "SPEI", "CoDi"],
-    size: "wide",
-  },
-  {
-    id: "wallets",
-    name: "Smart wallets",
-    line: "Cuentas de contrato en Soroban que se abren con huella o Face ID. Sin frase semilla.",
-    endpoint: "/v1/wallets",
-    method: "POST",
-    icon: Fingerprint,
-    tone: "accent",
-    tags: ["passkeys", "Soroban"],
-  },
-  {
-    id: "auth",
-    name: "Auth y correo",
-    line: "Registro con correo y código, verificación de dominio y entregabilidad, sesión con passkey.",
-    endpoint: "/v1/auth/email/otp",
-    method: "POST",
-    icon: MailCheck,
-    tone: "info",
-    tags: ["OTP", "SEP-10"],
-  },
-  {
-    id: "payments",
-    name: "Pagos",
-    line: "Envía y recibe XLM o USDC, con conversión en ruta por el DEX de Stellar.",
-    endpoint: "/v1/payments",
-    method: "POST",
-    icon: Send,
-    tone: "accent",
-    tags: ["path payments", "≈5 s"],
-  },
-  {
-    id: "sponsor",
-    name: "Gas patrocinado",
-    line: "Tus usuarios no necesitan XLM: pagamos comisión y reservas con fee-bump y cuentas patrocinadas.",
-    endpoint: "/v1/sponsor/transactions",
-    method: "POST",
-    icon: Fuel,
-    tone: "info",
-    tags: ["fee-bump", "reserves"],
-  },
-  {
-    id: "kyc",
-    name: "KYC / KYB",
-    line: "Niveles de verificación por usuario, reutilizables entre apps y compatibles con anchors.",
-    endpoint: "/v1/customers",
-    method: "POST",
-    icon: BadgeCheck,
-    tone: "gold",
-    tags: ["SEP-12", "PLD"],
-  },
-  {
-    id: "payouts",
-    name: "Dispersión",
-    line: "Paga a cientos de personas en una llamada: nómina, remesas, premios o reembolsos.",
-    endpoint: "/v1/payouts/batch",
-    method: "POST",
-    icon: Users,
-    tone: "accent",
-    tags: ["batch", "SEP-31"],
-  },
-  {
-    id: "links",
-    name: "Links de cobro",
-    line: "Un enlace o QR que cobra en pesos o en USDC y avisa a tu servidor cuando se paga.",
-    endpoint: "/v1/payment-links",
-    method: "POST",
-    icon: Link2,
-    tone: "info",
-    tags: ["QR", "checkout"],
-  },
-  {
-    id: "webhooks",
-    name: "Webhooks firmados",
-    line: "Eventos con firma HMAC, reintentos con espera creciente y registro para reenviar.",
-    endpoint: "/v1/webhooks",
-    method: "POST",
-    icon: Webhook,
-    tone: "gold",
-    tags: ["HMAC", "reintentos"],
-  },
-  {
-    id: "ledger",
-    name: "Ledger y conciliación",
-    line: "Libro de doble partida en enteros: cada movimiento cuadra contra la red y contra el banco.",
-    endpoint: "/v1/ledger/entries",
-    method: "GET",
-    icon: BookOpenCheck,
-    tone: "accent",
-    tags: ["doble partida", "auditoría"],
-    size: "wide",
-  },
-];
-
-export const MARQUEE = [
-  "Soroban",
-  "Passkeys",
-  "SEP-10",
-  "SEP-12",
-  "SEP-24",
-  "SEP-31",
-  "SEP-38",
-  "USDC",
-  "XLM",
-  "SPEI",
-  "CoDi",
-  "Webhooks",
-  "Fee-bump",
-  "Idempotencia",
-  "Doble partida",
-  "Testnet → Mainnet",
-];
-
-export const ICONS = { Coins, Landmark };
-
-/* ───────────── Comparativa (fuente: docs/investigacion/01-accesly.md y 02-pollar.md, dic-2026) ─────────────
-   Mongli.mou describe lo PLANEADO para la beta; Accesly y Pollar, lo que su código y docs muestran hoy. */
 export type Cell = { v: "si" | "no" | "parcial"; note: string };
 export type Row = { feature: string; mongli: Cell; accesly: Cell; pollar: Cell };
 
@@ -217,17 +61,17 @@ export const COMPARISON: Row[] = [
 export const ROADMAP = [
   {
     phase: "Fase 0",
-    title: "Demo, plan y capítulo",
-    when: "7–20 dic 2026",
-    status: "now" as const,
-    items: ["Investigación y plan maestro", "Landing y consola demo", "Interest Form del SCF + capítulo Stellar México"],
+    title: "Plan, marca y demo",
+    when: "1–4 dic 2026",
+    status: "done" as const,
+    items: ["Investigación y plan maestro", "Marca, landing y consola demo", "API pública de verificación y cotización"],
   },
   {
     phase: "Fase 1",
     title: "Beta en testnet",
-    when: "21 dic – 14 feb",
-    status: "next" as const,
-    items: ["Ledger con invariantes probadas (pgTAP)", "API v1 + SDK TypeScript", "Wallets con passkey y gas patrocinado", "On-ramp MXN→USDC con Etherfuse sandbox en < 2 min"],
+    when: "dic 2026 – feb 2027",
+    status: "now" as const,
+    items: ["Wallets de testnet desde el navegador (hecho)", "Esquema Postgres con validaciones probadas (hecho)", "Interest Form del SCF + capítulo Stellar México", "Wallets con passkey y gas patrocinado", "On-ramp MXN→USDC con Etherfuse sandbox"],
   },
   {
     phase: "Fase 2",
@@ -269,7 +113,7 @@ export const PRICING = [
 export const FAQ = [
   {
     q: "¿Mongli.mou ya mueve dinero real?",
-    a: "Todavía no. Hoy es una demo: lo que ves en esta página está simulado. La beta corre en testnet de Stellar y pasa a mainnet después de la auditoría y del award del SCF.",
+    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones con datos públicos y las wallets en testnet. Lo que mueve pesos (SPEI y liquidación) está simulado y marcado así. Mainnet llega después de la auditoría y del award del SCF.",
   },
   {
     q: "¿Quién guarda las llaves de mis usuarios?",

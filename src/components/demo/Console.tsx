@@ -76,7 +76,7 @@ export function Console() {
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-eyebrow mb-2 text-accent">Consola · testnet</p>
+          <p className="text-eyebrow mb-2 text-accent-fg">Consola · testnet</p>
           <h1 className="text-h2 text-ink">Tu Mongli, por dentro.</h1>
           <p className="mt-2 max-w-xl text-muted">Así verá un equipo su operación. Todo lo de esta pantalla son datos de ejemplo.</p>
         </div>

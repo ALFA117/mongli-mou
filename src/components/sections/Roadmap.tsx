@@ -8,9 +8,9 @@ import { Section, SectionHead } from "./Section";
 import { Reveal } from "@/components/ui/Reveal";
 
 const STATUS = {
-  done: { Icon: CheckCircle2, cls: "text-accent border-accent bg-accent-soft", label: "Hecho" },
-  now: { Icon: CircleDot, cls: "text-accent border-accent bg-accent-soft", label: "En curso" },
-  next: { Icon: CircleDot, cls: "text-info border-info bg-info-soft", label: "Sigue" },
+  done: { Icon: CheckCircle2, cls: "text-leaf-fg border-leaf bg-leaf-soft", label: "Hecho" },
+  now: { Icon: CircleDot, cls: "text-banana-fg border-banana bg-banana-soft", label: "En curso" },
+  next: { Icon: CircleDot, cls: "text-muted border-line-strong bg-surface-3", label: "Sigue" },
   later: { Icon: Circle, cls: "text-subtle border-line-strong bg-surface-2", label: "Después" },
 };
 
@@ -29,7 +29,7 @@ export function Roadmap() {
       <ol ref={ref} className="relative ml-3 space-y-6 border-l border-line-strong pl-8 sm:ml-6 sm:pl-12">
         <motion.span
           aria-hidden
-          className="absolute -left-px top-0 h-full w-0.5 origin-top bg-gradient-to-b from-accent via-info to-gold"
+          className="absolute -left-px top-0 h-full w-0.5 origin-top bg-banana"
           style={{ scaleY }}
         />
         {ROADMAP.map((r, i) => {
@@ -42,7 +42,7 @@ export function Roadmap() {
               <motion.div
                 whileHover={{ x: 4 }}
                 transition={{ type: "spring", stiffness: 300, damping: 24 }}
-                className="rounded-3xl border border-line bg-surface/80 p-6 shadow-1 backdrop-blur-md"
+                className="rounded-2xl border border-line bg-surface/80 p-6 backdrop-blur-md"
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-mono text-xs font-semibold text-subtle">{r.phase}</span>

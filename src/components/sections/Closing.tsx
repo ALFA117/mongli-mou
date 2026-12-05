@@ -1,31 +1,14 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
-import { MARQUEE } from "@/lib/content";
 import { Reveal } from "@/components/ui/Reveal";
 import { Button, Input } from "@/components/ui/primitives";
-import { Logo } from "@/components/layout/Logo";
-
-export function Marquee() {
-  const items = [...MARQUEE, ...MARQUEE];
-  return (
-    <div className="relative overflow-hidden border-y border-line bg-surface/40 py-4 backdrop-blur-sm [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
-      <ul className="marquee flex w-max gap-3" aria-label="Tecnologías que usa Mongli.mou">
-        {items.map((m, i) => (
-          <li
-            key={i}
-            aria-hidden={i >= MARQUEE.length || undefined}
-            className="rounded-full border border-line bg-surface/70 px-4 py-1.5 font-mono text-sm text-muted"
-          >
-            {m}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
+import { Logo } from "@/components/brand/Logo";
+import { BananaArt } from "@/components/brand/BananaArt";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
@@ -42,55 +25,84 @@ export function Cta() {
     }
     setError("");
     setState("loading");
-    // Demo: aún no hay backend de lista de espera; no se guarda ni se envía nada.
+    // Lista de espera aún sin backend: no se guarda ni se envía nada (lo decimos en pantalla).
     setTimeout(() => setState("done"), 900);
   };
 
   return (
-    <section className="mx-auto max-w-6xl px-5 pb-20 sm:px-6">
+    <section className="mx-auto max-w-6xl px-5 pb-24 sm:px-6">
       <Reveal>
-        <div className="relative overflow-hidden rounded-[2rem] border border-line-strong bg-surface/85 p-8 shadow-2 backdrop-blur-xl sm:p-12">
-          <div aria-hidden className="absolute -right-24 -top-24 size-72 rounded-full bg-accent opacity-20 blur-3xl" />
-          <div aria-hidden className="absolute -bottom-24 -left-16 size-64 rounded-full bg-info opacity-15 blur-3xl" />
-          <div className="relative grid items-center gap-8 lg:grid-cols-2">
+        <div className="relative overflow-hidden rounded-[1.75rem] border border-line-strong bg-surface p-7 shadow-2 sm:p-12">
+          <BananaArt id="cta-bg" className="pointer-events-none absolute -bottom-24 -left-20 size-[26rem] rotate-[-18deg] opacity-[0.07]" />
+          <div className="relative grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
             <div>
-              <p className="text-eyebrow mb-3 text-accent">Beta en testnet</p>
-              <h2 className="text-h2 text-ink">Conecta tu app y ten tu propio Mongli.</h2>
-              <p className="text-lead mt-4">Abrimos la beta a pocos equipos. Déjanos tu correo y te avisamos cuando tengas llaves de testnet.</p>
+              <p className="text-eyebrow mb-3 text-subtle">Beta en testnet · cupo limitado</p>
+              <h2 className="text-h2 text-ink">
+                Ten tu propio <span className="serif-accent text-banana-fg">Mongli</span>.
+              </h2>
+              <p className="text-lead mt-4 max-w-lg">
+                Abrimos la beta a pocos equipos en México. Déjanos tu correo y te avisamos cuando tengas llaves de testnet.
+              </p>
+              <AnimatePresence mode="wait">
+                {state === "done" ? (
+                  <motion.div
+                    key="ok"
+                    initial={{ opacity: 0, scale: 0.97 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ type: "spring", stiffness: 280, damping: 24 }}
+                    role="status"
+                    className="mt-7 flex max-w-lg items-start gap-3 rounded-2xl border border-leaf/40 bg-leaf-soft p-5"
+                  >
+                    <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-leaf-fg" aria-hidden />
+                    <div>
+                      <p className="font-semibold text-ink">Listo, te tenemos en la lista.</p>
+                      <p className="text-sm text-muted">
+                        Aviso honesto: la lista de espera todavía no guarda datos. Mientras, escríbenos desde la página de desarrolladores.
+                      </p>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.form
+                    key="form"
+                    onSubmit={submit}
+                    noValidate
+                    exit={{ opacity: 0, y: -8 }}
+                    className="mt-7 grid max-w-lg gap-3 sm:grid-cols-[1fr_auto] sm:items-start"
+                  >
+                    <Input
+                      label="Correo de trabajo"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="tu@empresa.mx"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      error={error}
+                    />
+                    <Button type="submit" loading={state === "loading"} className="sm:mt-7">
+                      Quiero acceso <ArrowRight className="size-4" aria-hidden />
+                    </Button>
+                  </motion.form>
+                )}
+              </AnimatePresence>
             </div>
-            <AnimatePresence mode="wait">
-              {state === "done" ? (
-                <motion.div
-                  key="ok"
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ type: "spring", stiffness: 280, damping: 24 }}
-                  role="status"
-                  className="flex items-start gap-3 rounded-2xl border border-accent bg-accent-soft p-5"
-                >
-                  <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-accent" aria-hidden />
-                  <div>
-                    <p className="font-semibold text-ink">Listo, te tenemos en la mira.</p>
-                    <p className="text-sm text-muted">Demo: este formulario todavía no guarda datos. En la beta llegará a tu correo.</p>
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.form key="form" onSubmit={submit} noValidate exit={{ opacity: 0, y: -8 }} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
-                  <Input
-                    label="Correo de trabajo"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="tu@empresa.mx"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    error={error}
-                  />
-                  <Button type="submit" loading={state === "loading"} className="sm:mt-7">
-                    Quiero acceso <ArrowRight className="size-4" aria-hidden />
-                  </Button>
-                </motion.form>
-              )}
-            </AnimatePresence>
+            <div className="relative mx-auto w-56 sm:w-64 lg:w-72">
+              <div aria-hidden className="absolute inset-x-6 bottom-2 h-10 rounded-[50%] bg-black/30 blur-xl" />
+              <motion.div
+                initial={{ rotate: -2 }}
+                whileInView={{ rotate: [-2, 3, -2] }}
+                viewport={{ once: true }}
+                transition={{ duration: 1.6, ease: "easeInOut" }}
+              >
+                <Image
+                  src="/brand/mono-saluda.webp"
+                  alt="Mongli, el mono de la marca, saluda con una banana en la mano"
+                  width={567}
+                  height={720}
+                  sizes="(min-width: 1024px) 18rem, 16rem"
+                  className="relative h-auto w-full drop-shadow-[0_20px_30px_rgb(0_0_0/0.35)]"
+                />
+              </motion.div>
+            </div>
           </div>
         </div>
       </Reveal>
@@ -98,18 +110,88 @@ export function Cta() {
   );
 }
 
+const COLS: { title: string; links: { href: string; label: string; ext?: boolean }[] }[] = [
+  {
+    title: "Productos",
+    links: [
+      { href: "/rampas", label: "Rampas MXN ↔ USDC" },
+      { href: "/#productos", label: "Wallets con passkey" },
+      { href: "/desarrolladores#verificacion", label: "Verificación" },
+      { href: "/#productos", label: "Webhooks y ledger" },
+      { href: "/precios", label: "Precios" },
+    ],
+  },
+  {
+    title: "Desarrolladores",
+    links: [
+      { href: "/desarrolladores", label: "Documentación" },
+      { href: "/openapi.json", label: "OpenAPI 3.1" },
+      { href: "/demo", label: "Consola demo" },
+      { href: "/estado", label: "Estado del sistema" },
+      { href: "/hoja-de-ruta", label: "Hoja de ruta" },
+    ],
+  },
+  {
+    title: "Empresa",
+    links: [
+      { href: "/comparativa", label: "Comparativa" },
+      { href: "/marca", label: "Marca y mascota" },
+      { href: "https://communityfund.stellar.org", label: "Stellar Community Fund", ext: true },
+    ],
+  },
+  {
+    title: "Confianza",
+    links: [
+      { href: "/seguridad", label: "Seguridad" },
+      { href: "/seguridad#divulgacion", label: "Divulgación responsable" },
+      { href: "/seguridad#regulacion", label: "Regulación" },
+    ],
+  },
+];
+
 export function Footer() {
   return (
-    <footer className="border-t border-line bg-surface/50 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div>
-          <Logo />
-          <p className="mt-2 max-w-sm text-sm text-muted">Infraestructura de dinero sobre Stellar. Hecho en México.</p>
+    <footer className="border-t border-line bg-surface/60 backdrop-blur-md">
+      <div className="mx-auto max-w-6xl px-5 pt-14 sm:px-6">
+        <div className="grid gap-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
+          <div className="max-w-xs">
+            <Logo />
+            <p className="mt-4 text-sm text-muted">
+              Infraestructura de dinero sobre Stellar: verificación, wallets, pagos y rampas de pesos en una sola API.
+            </p>
+            <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 font-mono text-xs text-subtle">
+              <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> Hecho en México
+            </p>
+          </div>
+          {COLS.map((c) => (
+            <nav key={c.title} aria-label={c.title}>
+              <p className="text-eyebrow mb-4 text-subtle">{c.title}</p>
+              <ul className="grid gap-1">
+                {c.links.map((l) => (
+                  <li key={l.label}>
+                    {l.ext ? (
+                      <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-9 items-center text-sm text-muted transition-colors hover:text-ink">
+                        {l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
+                      </a>
+                    ) : (
+                      <Link href={l.href} className="flex min-h-9 items-center text-sm text-muted transition-colors hover:text-ink">
+                        {l.label}
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
         </div>
-        <p className="max-w-md text-xs text-subtle">
-          Demo de presentación. Los montos, tipos de cambio, eventos y respuestas de la API son simulados. Stellar, USDC y los demás nombres
-          pertenecen a sus dueños; Mongli.mou no está afiliado a ellos.
-        </p>
+        <div className="rule-fade mt-12" />
+        <div className="flex flex-col gap-3 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs text-subtle sm:flex-row sm:items-start sm:justify-between">
+          <p>© 2026 Mongli.mou · Beta en testnet de Stellar: no opera dinero real.</p>
+          <p className="max-w-xl sm:text-right">
+            Stellar, USDC, Etherfuse y los demás nombres pertenecen a sus dueños; Mongli.mou no está afiliado a ellos. Las cotizaciones usan
+            datos públicos en vivo y son informativas.
+          </p>
+        </div>
       </div>
     </footer>
   );

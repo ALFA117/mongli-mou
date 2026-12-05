@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Infraestructura de dinero sobre Stellar",
     start_url: "/",
     display: "standalone",
-    background_color: "#04060d",
-    theme_color: "#04060d",
+    background_color: "#0b0e0a",
+    theme_color: "#0b0e0a",
     icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
   };
 }

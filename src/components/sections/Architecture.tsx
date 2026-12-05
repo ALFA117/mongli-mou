@@ -18,12 +18,12 @@ const BOXES = [
 ];
 
 const PATHS = [
-  { d: "M170 182 H250", tone: "var(--accent)" },
-  { d: "M420 182 C460 182 460 92 500 92", tone: "var(--accent)" },
-  { d: "M420 182 H500", tone: "var(--info)" },
-  { d: "M420 182 C460 182 460 272 500 272", tone: "var(--gold)" },
-  { d: "M335 214 V290", tone: "var(--info)" },
-  { d: "M250 322 H170", tone: "var(--gold)" },
+  { d: "M170 182 H250", tone: "var(--banana)" },
+  { d: "M420 182 C460 182 460 92 500 92", tone: "var(--banana)" },
+  { d: "M420 182 H500", tone: "var(--leaf)" },
+  { d: "M420 182 C460 182 460 272 500 272", tone: "var(--banana-strong)" },
+  { d: "M335 214 V290", tone: "var(--leaf)" },
+  { d: "M250 322 H170", tone: "var(--banana-strong)" },
 ];
 
 export function Architecture() {
@@ -67,13 +67,13 @@ export function Architecture() {
                     width={b.w}
                     height={b.h}
                     rx="14"
-                    fill={b.id === "api" ? "var(--accent-soft)" : "var(--surface-2)"}
-                    stroke={b.id === "api" ? "var(--accent)" : "var(--border-strong)"}
+                    fill={b.id === "api" ? "var(--banana-soft)" : "var(--surface-2)"}
+                    stroke={b.id === "api" ? "var(--banana)" : "var(--border-strong)"}
                   />
-                  <text x={b.x + 16} y={b.y + 28} fill="var(--text)" fontSize="15" fontWeight="700" fontFamily="var(--font-bricolage)">
+                  <text x={b.x + 16} y={b.y + 28} fill="var(--text)" fontSize="15" fontWeight="700" fontFamily="var(--ff-display)">
                     {b.title}
                   </text>
-                  <text x={b.x + 16} y={b.y + 48} fill="var(--muted)" fontSize="12" fontFamily="var(--font-jetbrains)">
+                  <text x={b.x + 16} y={b.y + 48} fill="var(--muted)" fontSize="12" fontFamily="var(--ff-mono)">
                     {b.sub}
                   </text>
                 </g>

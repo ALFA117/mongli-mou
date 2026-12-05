@@ -6,7 +6,7 @@ import { Section, SectionHead } from "./Section";
 import { Reveal, StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 
 const ICON = {
-  si: { Icon: Check, cls: "bg-accent-soft text-accent", label: "Sí" },
+  si: { Icon: Check, cls: "bg-accent-soft text-accent-fg", label: "Sí" },
   parcial: { Icon: Minus, cls: "bg-gold-soft text-gold", label: "Parcial" },
   no: { Icon: X, cls: "bg-danger-soft text-danger", label: "No" },
 };
@@ -41,7 +41,7 @@ export function Comparison() {
             <tr className="border-b border-line">
               <th scope="col" className="w-[24%] p-5 text-sm font-semibold text-subtle">Función</th>
               <th scope="col" className="relative w-[26%] bg-accent-soft p-5">
-                <span className="font-display text-lg font-bold text-ink">Mongli<span className="text-accent">.mou</span></span>
+                <span className="font-display text-lg font-bold text-ink">Mongli<span className="text-accent-fg">.mou</span></span>
                 <span className="ml-2 rounded-full bg-accent px-2 py-0.5 font-mono text-xs font-semibold text-accent-ink">beta</span>
               </th>
               <th scope="col" className="w-[25%] p-5 font-display text-lg font-bold text-ink">Accesly</th>
@@ -73,7 +73,7 @@ export function Comparison() {
                 ["Pollar", r.pollar],
               ] as const).map(([name, c]) => (
                 <div key={name}>
-                  <dt className={`text-eyebrow mb-1 ${name === "Mongli.mou" ? "text-accent" : "text-subtle"}`}>{name}</dt>
+                  <dt className={`text-eyebrow mb-1 ${name === "Mongli.mou" ? "text-accent-fg" : "text-subtle"}`}>{name}</dt>
                   <dd><CellView c={c} strong={name === "Mongli.mou"} /></dd>
                 </div>
               ))}

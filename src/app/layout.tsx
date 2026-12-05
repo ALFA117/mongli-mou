@@ -1,24 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
+import { Geist_Mono, Instrument_Sans, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import { AmbientBackground } from "@/components/ambient/AmbientBackground";
 import { Providers } from "@/components/Providers";
 import { SITE } from "@/lib/site";
 
-const display = Bricolage_Grotesque({
-  variable: "--font-bricolage",
+const display = Instrument_Sans({
+  variable: "--ff-display",
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+  axes: ["wdth"],
 });
-const body = IBM_Plex_Sans({
-  variable: "--font-plex",
+const body = Instrument_Sans({
+  variable: "--ff-body",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
 });
-const mono = JetBrains_Mono({
-  variable: "--font-jetbrains",
+const serif = Instrument_Serif({
+  variable: "--ff-serif",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "400",
+  style: "italic",
+});
+const mono = Geist_Mono({
+  variable: "--ff-mono",
+  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
@@ -49,8 +53,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#04060d" },
-    { media: "(prefers-color-scheme: light)", color: "#f4f6fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0e0a" },
+    { media: "(prefers-color-scheme: light)", color: "#faf7ee" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -65,7 +69,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="es-MX"
       data-theme="dark"
       suppressHydrationWarning
-      className={`${display.variable} ${body.variable} ${mono.variable} antialiased`}
+      className={`${display.variable} ${body.variable} ${serif.variable} ${mono.variable} antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
@@ -73,7 +77,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh">
         <a
           href="#contenido"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-accent focus:px-4 focus:py-3 focus:font-semibold focus:text-accent-ink"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-banana focus:px-4 focus:py-3 focus:font-semibold focus:text-banana-ink"
         >
           Saltar al contenido
         </a>

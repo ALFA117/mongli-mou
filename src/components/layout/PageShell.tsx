@@ -1,0 +1,48 @@
+import Image from "next/image";
+import { Nav } from "@/components/layout/Nav";
+import { Footer } from "@/components/sections/Closing";
+
+export function PageShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <Nav />
+      <main id="contenido">{children}</main>
+      <Footer />
+    </>
+  );
+}
+
+/* Encabezado de página interior: eyebrow, título, entrada y, si aplica, una ilustración del mono. */
+export function PageHero({
+  eyebrow,
+  title,
+  lead,
+  image,
+  children,
+}: {
+  eyebrow: string;
+  title: React.ReactNode;
+  lead?: React.ReactNode;
+  image?: { src: string; alt: string; w: number; h: number };
+  children?: React.ReactNode;
+}) {
+  return (
+    <header className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-10 pt-14 sm:px-6 md:pt-20 lg:grid-cols-[1.3fr_0.7fr]">
+      <div className="min-w-0">
+        <p className="text-eyebrow mb-4 flex items-center gap-2.5 text-subtle">
+          <span aria-hidden className="h-0.5 w-5 rounded-full bg-banana" />
+          {eyebrow}
+        </p>
+        <h1 className="text-h2 max-w-3xl text-ink md:text-[3.4rem]">{title}</h1>
+        {lead && <p className="text-lead mt-5 max-w-2xl">{lead}</p>}
+        {children && <div className="mt-7">{children}</div>}
+      </div>
+      {image && (
+        <div className="relative mx-auto hidden w-52 lg:block xl:w-60">
+          <div aria-hidden className="absolute inset-x-6 bottom-1 h-8 rounded-[50%] bg-black/30 blur-xl" />
+          <Image src={image.src} alt={image.alt} width={image.w} height={image.h} priority className="relative h-auto w-full" />
+        </div>
+      )}
+    </header>
+  );
+}

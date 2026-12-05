@@ -29,7 +29,7 @@ export function Faq() {
                   <motion.span
                     animate={{ rotate: isOpen ? 45 : 0 }}
                     transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                    className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-accent"
+                    className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-accent-fg"
                   >
                     <Plus className="size-4" aria-hidden />
                   </motion.span>

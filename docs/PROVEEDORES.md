@@ -1,0 +1,88 @@
+# Proveedores: dónde registrarnos
+
+> 4-dic-2026. Versión corta. El detalle con costos, requisitos y fuentes está en [investigacion/11-proveedores-registro.md](investigacion/11-proveedores-registro.md).
+> Todo lo de **Ahora** es gratis y no pide empresa constituida. Usen el correo del equipo, activen 2FA y no pasen llaves por chat.
+
+## Ahora (esta semana)
+
+| # | Para qué | Enlace | Quién |
+|---|---|---|---|
+| 1 | Soporte técnico de Stellar (#mexico, #latam) | https://discord.com/invite/stellardev | Todos |
+| 2 | **Capítulo Stellar México**: única vía a los Instawards | https://forms.clickup.com/90131604307/f/2ky468uk-22693/GDSBIVKQ86I7ERFBNT · Telegram https://t.me/StarMakerAmbassadorss · Eventos https://luma.com/StarMakerLATAM | Todos |
+| 3 | **SCF Interest Form** (botón "Indicate Your Interest") | https://communityfund.stellar.org/ | Fundador |
+| 4 | **Etherfuse sandbox**: rampa MXN ↔ USDC (crear organización de negocio → "Approve KYB" → API key) | https://sandbox.etherfuse.com/sign-up | Dev líder |
+| 5 | Patrocinar comisiones en testnet (OpenZeppelin Channels). Abrir **una sola vez**: cada visita crea una llave | https://channels.openzeppelin.com/testnet/gen | Dev líder |
+| 6 | USDC de prueba y laboratorio de Stellar | https://faucet.circle.com/ · https://lab.stellar.org/ | Dev |
+| 7 | Organización de GitHub (el repo aún no tiene remoto) | https://github.com/organizations/plan | Dev líder |
+| 8 | Correo transaccional (códigos, recibos) | https://resend.com/signup | Dev |
+| 9 | KYC México en una API (CURP vs RENAPO, INE, AML), sandbox gratis | https://business.didit.me/ | Dev |
+| 10 | Errores de la API | https://sentry.io/signup/ | Dev |
+| 11 | Monitoreo y página de estado pública | https://betterstack.com/ | Dev |
+| 12 | Cobro CoDi (ya lo usamos en KioPay; sin sandbox) | https://portal.pey.mx | Dev líder |
+| 13 | Base de datos (aplicar `supabase/migrations/0001_mongli_core.sql`) | https://supabase.com/dashboard/sign-up | Dev líder |
+| 14 | Apartar dominio .mx | https://www.akky.mx/ | Fundador |
+
+**No registrarse** en Launchtube ni en OpenZeppelin Defender: ya no existen.
+
+## Beta en testnet (dic – feb)
+
+| Para qué | Enlace |
+|---|---|
+| Rampa alterna con Stellar testnet (instancia `development`) | https://app.blindpay.com/sign-up/ |
+| Rampa alterna (escribir a support@bridge.xyz; MXN a sales@bridge.xyz) | https://dashboard.bridge.xyz/ |
+| Anchor LatAm (pedir demo y sandbox) | https://alfredpay.io/schedule-demo |
+| Validar RFC con el SAT y CLABE con prueba del centavo (100 tokens gratis) | https://verificamex.com/ |
+| Códigos por WhatsApp/SMS | https://www.twilio.com/try-twilio |
+| RPC de Stellar (50M unidades gratis al mes) | https://app.validationcloud.io/auth/login?screen_hint=signup |
+| RPC de respaldo | https://www.ankr.com/rpc/stellar/ |
+| Indexador de Soroban | https://mercurydata.app/get-started |
+| Límites de tasa e idempotencia | https://console.upstash.com/ |
+| Trabajos con reintentos (webhooks, conciliación) | https://app.inngest.com/sign-up |
+| Listas de sanciones | https://sanctionssearch.ofac.treas.gov/ · https://www.opensanctions.org/ |
+| Opinión legal fintech (antes de mainnet) | https://legalparadox.com/ |
+
+## Mainnet (cuando exista la persona moral)
+
+Etherfuse producción (https://etherfuse.com/start) · alta en el SPPLD (https://sppld.sat.gob.mx/pld/index.html) · e.firma de la empresa (https://citas.sat.gob.mx/) · KYC del SDF para cobrar awards (https://stellar.org/bd-kyc, el enlace lo manda el SDF) · Vercel Pro · Supabase Pro · STP o Bitso Business si hacen falta.
+
+## Mensaje para el equipo
+
+```
+Equipo, para arrancar Mongli.mou en testnet necesitamos abrir estas cuentas ESTA SEMANA (antes del viernes 11 de diciembre).
+Reglas: correo del equipo (no el personal), 2FA activado y NADA de llaves por chat: van al gestor de contraseñas.
+Ninguna cuesta dinero ni pide empresa constituida.
+
+STELLAR (todos):
+1) Discord de Stellar Developers (#mexico y #latam): https://discord.com/invite/stellardev
+2) Capítulo Stellar México (por aquí salen los Instawards): https://forms.clickup.com/90131604307/f/2ky468uk-22693/GDSBIVKQ86I7ERFBNT
+   Telegram: https://t.me/StarMakerAmbassadorss · Eventos: https://luma.com/StarMakerLATAM
+3) SCF Interest Form (lo llena el fundador): https://communityfund.stellar.org/ -> botón "Indicate Your Interest"
+
+TÉCNICO (dev líder):
+4) Etherfuse sandbox: https://sandbox.etherfuse.com/sign-up -> crear ORGANIZACIÓN de negocio -> "Approve KYB" -> crear API key
+5) Comisiones patrocinadas en testnet: https://channels.openzeppelin.com/testnet/gen (ábranla UNA vez y guarden la llave)
+6) USDC de prueba: https://faucet.circle.com/ · Laboratorio: https://lab.stellar.org/
+7) GitHub (organización): https://github.com/organizations/plan
+8) Correos: https://resend.com/signup
+9) KYC sandbox: https://business.didit.me/
+10) Errores: https://sentry.io/signup/ · Estado: https://betterstack.com/
+11) Base de datos: https://supabase.com/dashboard/sign-up
+12) CoDi: https://portal.pey.mx
+
+NO se registren en Launchtube ni en OpenZeppelin Defender: ya no existen.
+La demo está en https://mongli-mou.vercel.app (la API de verificación ya funciona en /desarrolladores).
+Cuando terminen, contesten "listo + qué cuentas abrieron".
+```
+
+## Variables de entorno cuando lleguen las llaves
+
+| Variable | De dónde |
+|---|---|
+| `ETHERFUSE_API_KEY` | Etherfuse sandbox → organización → API keys (`api_sand_…`) |
+| `OZ_CHANNELS_API_KEY` | channels.openzeppelin.com/testnet/gen |
+| `RESEND_API_KEY` | resend.com → API Keys |
+| `DIDIT_API_KEY` | business.didit.me → API |
+| `SENTRY_DSN` | sentry.io → proyecto |
+| `DATABASE_URL` | Supabase → Project Settings → Database |
+
+Se cargan en Vercel (`vercel env add`), nunca en el código ni en el navegador.

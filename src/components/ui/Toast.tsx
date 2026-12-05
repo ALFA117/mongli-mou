@@ -12,7 +12,7 @@ export const useToast = () => useContext(Ctx);
 
 const ICON = { success: CheckCircle2, info: Info, error: TriangleAlert };
 const TONE = {
-  success: "text-accent",
+  success: "text-accent-fg",
   info: "text-info",
   error: "text-danger",
 };

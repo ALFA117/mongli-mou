@@ -1,15 +1,11 @@
 import { Nav } from "@/components/layout/Nav";
 import { Hero } from "@/components/hero/Hero";
+import { BuiltOn } from "@/components/sections/BuiltOn";
 import { Products } from "@/components/sections/Products";
-import { Playground } from "@/components/sections/Playground";
-import { RampDemo } from "@/components/sections/RampDemo";
-import { Architecture } from "@/components/sections/Architecture";
-import { Comparison } from "@/components/sections/Comparison";
-import { Facts } from "@/components/sections/Facts";
-import { Roadmap } from "@/components/sections/Roadmap";
-import { Pricing } from "@/components/sections/Pricing";
-import { Faq } from "@/components/sections/Faq";
-import { Cta, Footer, Marquee } from "@/components/sections/Closing";
+import { HowItWorks } from "@/components/sections/HowItWorks";
+import { Guarantees, WhyStellar } from "@/components/sections/Trust";
+import { Latest } from "@/components/sections/Latest";
+import { Cta, Footer } from "@/components/sections/Closing";
 
 export default function Home() {
   return (
@@ -17,16 +13,12 @@ export default function Home() {
       <Nav />
       <main id="contenido">
         <Hero />
-        <Marquee />
+        <BuiltOn />
         <Products />
-        <Playground />
-        <RampDemo />
-        <Architecture />
-        <Facts />
-        <Comparison />
-        <Pricing />
-        <Roadmap />
-        <Faq />
+        <HowItWorks />
+        <Guarantees />
+        <WhyStellar />
+        <Latest />
         <Cta />
       </main>
       <Footer />

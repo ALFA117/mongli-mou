@@ -12,7 +12,7 @@ const VARIANTS: Record<Variant, string> = {
   primary:
     "bg-accent text-accent-ink shadow-glow hover:bg-accent-strong",
   secondary:
-    "border border-line-strong bg-surface/70 text-ink backdrop-blur hover:border-accent hover:text-accent",
+    "border border-line-strong bg-surface/70 text-ink backdrop-blur hover:border-accent hover:text-accent-fg",
   ghost: "text-muted hover:text-ink hover:bg-surface-2",
 };
 const BASE =
@@ -96,7 +96,7 @@ export function Badge({
   className?: string;
 }) {
   const t = {
-    accent: "bg-accent-soft text-accent",
+    accent: "bg-accent-soft text-accent-fg",
     gold: "bg-gold-soft text-gold",
     info: "bg-info-soft text-info",
     danger: "bg-danger-soft text-danger",

@@ -1,0 +1,3048 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API de Mongli.mou",
+    "version": "1.0.0-beta",
+    "summary": "Infraestructura de dinero en pesos sobre Stellar.",
+    "description": "Endpoints con x-status: live responden hoy y no piden llave (límite 60/min por IP). Endpoints con x-status: beta están planeados para la beta en testnet y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+    "contact": {
+      "name": "Mongli.mou",
+      "url": "https://mongli-mou.vercel.app/desarrolladores"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://mongli-mou.vercel.app/api/v1",
+      "description": "Producción (demo pública)"
+    },
+    {
+      "url": "/api/v1",
+      "description": "Mismo origen (local o vista previa)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Verificación",
+      "description": "Validación de correo, CLABE, RFC, CURP y direcciones Stellar."
+    },
+    {
+      "name": "Red, precios y estado",
+      "description": "Lecturas en vivo de Stellar, cotización MXN y estado del servicio."
+    },
+    {
+      "name": "Beta",
+      "description": "Dinero en movimiento: planeado, todavía no responde."
+    }
+  ],
+  "paths": {
+    "/verify/email": {
+      "post": {
+        "operationId": "verifyEmail",
+        "summary": "Verificar correo",
+        "description": "Revisa la sintaxis, consulta los registros MX del dominio, detecta correos desechables y de rol (ventas@, soporte@) y sugiere la corrección de dominios mal escritos (outlok.com → outlook.com). No envía ningún correo.",
+        "tags": [
+          "Verificación"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "Correo a revisar. Máximo 254 caracteres."
+                  }
+                }
+              },
+              "example": {
+                "email": "ana@outlok.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyEmailResponse"
+                },
+                "example": {
+                  "ok": false,
+                  "email": "ana@outlok.com",
+                  "checks": {
+                    "syntax": true,
+                    "mx": false,
+                    "disposable": false,
+                    "role": false
+                  },
+                  "mx": [],
+                  "suggestion": "ana@outlook.com"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verify/clabe": {
+      "post": {
+        "operationId": "verifyClabe",
+        "summary": "Validar CLABE",
+        "description": "Valida los 18 dígitos de una CLABE interbancaria: dígito verificador (pesos 3-7-1), banco emisor según el catálogo de Banxico, plaza y número de cuenta. Es una validación de formato; no confirma que la cuenta esté abierta.",
+        "tags": [
+          "Verificación"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clabe"
+                ],
+                "properties": {
+                  "clabe": {
+                    "type": "string",
+                    "description": "18 dígitos. Se ignoran espacios y guiones."
+                  }
+                }
+              },
+              "example": {
+                "clabe": "002180012345678906"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyClabeResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "clabe": "002180012345678906",
+                  "bank": {
+                    "code": "002",
+                    "name": "Banamex"
+                  },
+                  "plaza": "180",
+                  "account": "01234567890",
+                  "checkDigit": {
+                    "expected": 6,
+                    "got": 6
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verify/rfc": {
+      "post": {
+        "operationId": "verifyRfc",
+        "summary": "Validar RFC",
+        "description": "Valida el formato del RFC de persona física (13 caracteres) o moral (12), la fecha de nacimiento o constitución y el dígito verificador de la homoclave. No consulta al SAT.",
+        "tags": [
+          "Verificación"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rfc"
+                ],
+                "properties": {
+                  "rfc": {
+                    "type": "string",
+                    "description": "RFC con homoclave. Se normaliza a mayúsculas."
+                  }
+                }
+              },
+              "example": {
+                "rfc": "GODE561231GR8"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyRfcResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "rfc": "GODE561231GR8",
+                  "type": "fisica",
+                  "checks": {
+                    "format": true,
+                    "date": true,
+                    "checkDigit": true
+                  },
+                  "birthOrIncorporation": "1956-12-31"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verify/curp": {
+      "post": {
+        "operationId": "verifyCurp",
+        "summary": "Validar CURP",
+        "description": "Valida los 18 caracteres de la CURP: formato oficial, fecha real, clave de entidad y dígito verificador. Devuelve fecha de nacimiento, sexo y entidad. No consulta a RENAPO.",
+        "tags": [
+          "Verificación"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "curp"
+                ],
+                "properties": {
+                  "curp": {
+                    "type": "string",
+                    "description": "CURP de 18 caracteres."
+                  }
+                }
+              },
+              "example": {
+                "curp": "GODE561231MDFMZM01"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyCurpResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "curp": "GODE561231MDFMZM01",
+                  "checks": {
+                    "format": true,
+                    "date": true,
+                    "state": true,
+                    "checkDigit": true
+                  },
+                  "data": {
+                    "birthdate": "1956-12-31",
+                    "sex": "M",
+                    "state": "Ciudad de México"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verify/stellar": {
+      "post": {
+        "operationId": "verifyStellar",
+        "summary": "Verificar dirección Stellar",
+        "description": "Valida el checksum de una dirección G (cuenta), C (contrato) o M (muxed) y consulta la red elegida para saber si ya existe: Horizon para cuentas G y M (en M se revisa su cuenta G base) y Stellar RPC para contratos C.",
+        "tags": [
+          "Verificación"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "description": "Dirección G…, C… o M…"
+                  },
+                  "network": {
+                    "type": "string",
+                    "enum": [
+                      "testnet",
+                      "mainnet"
+                    ],
+                    "default": "testnet",
+                    "description": "Red a consultar. Por omisión \"testnet\"."
+                  }
+                }
+              },
+              "example": {
+                "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+                "network": "mainnet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyStellarResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+                  "kind": "G",
+                  "valid": true,
+                  "exists": true,
+                  "network": "mainnet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/network": {
+      "get": {
+        "operationId": "network",
+        "summary": "Estado de la red Stellar",
+        "description": "Último ledger cerrado, versión de protocolo, comisión base y reserva base de mainnet y testnet, leídos de Horizon en el momento. Si una red falla, esa llave trae ok:false con el motivo.",
+        "tags": [
+          "Red, precios y estado"
+        ],
+        "x-status": "live",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkResponse"
+                },
+                "example": {
+                  "mainnet": {
+                    "ok": true,
+                    "ledger": 65829281,
+                    "closedAt": "2026-12-05T01:02:22Z",
+                    "protocol": 30,
+                    "baseFeeStroops": 100,
+                    "baseReserveXlm": 0.5
+                  },
+                  "testnet": {
+                    "ok": true,
+                    "ledger": 6081780,
+                    "closedAt": "2026-12-05T01:02:28Z",
+                    "protocol": 30,
+                    "baseFeeStroops": 100,
+                    "baseReserveXlm": 0.5
+                  },
+                  "fetchedAt": "2026-12-05T01:02:29.281Z"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cache-ttl": "10 s"
+      }
+    },
+    "/quote": {
+      "get": {
+        "operationId": "quote",
+        "summary": "Cotizar MXN → USDC o XLM",
+        "description": "Convierte pesos con el tipo de cambio USD/MXN del momento y, para XLM, el precio del libro de órdenes de Stellar (SDEX) en mainnet. Desglosa la comisión de Mongli (50 bps) y la de cambio (20 bps). Es una cotización informativa: todavía no crea una orden.",
+        "tags": [
+          "Red, precios y estado"
+        ],
+        "x-status": "live",
+        "security": [],
+        "parameters": [
+          {
+            "name": "amount",
+            "in": "query",
+            "required": true,
+            "description": "Monto en MXN, de 50 a 20,000.",
+            "schema": {
+              "type": "number",
+              "minimum": 50,
+              "maximum": 20000
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Activo de destino. Por omisión \"USDC\".",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USDC",
+                "XLM"
+              ],
+              "default": "USDC"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Activo de origen. Hoy solo se acepta MXN; cualquier otro da invalid_source_asset.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MXN"
+              ],
+              "default": "MXN"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "amountMxn": 500,
+                  "to": "USDC",
+                  "fx": {
+                    "usdMxn": 19.7626,
+                    "source": "ExchangeRate-API (open.er-api.com)",
+                    "at": "2026-12-05T00:02:31.000Z"
+                  },
+                  "dex": {
+                    "xlmPerUsdc": 9.7395015,
+                    "source": "Horizon mainnet (SDEX)",
+                    "at": "2026-12-05T01:02:30.016Z"
+                  },
+                  "fees": {
+                    "mongliBps": 50,
+                    "fxBps": 20,
+                    "totalMxn": 3.5
+                  },
+                  "amountOut": 25.12,
+                  "expiresAt": "2026-12-05T01:04:29.313Z",
+                  "live": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset o invalid_source_asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Tipo de cambio u Horizon sin respuesta en 6 s (fx_unavailable, dex_unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cache-ttl": "15 s"
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "status",
+        "summary": "Estado del servicio",
+        "description": "Revisa en el momento cada dependencia (Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio) y devuelve su latencia. ok es true si todo Stellar responde y al menos una fuente de tipo de cambio también.",
+        "tags": [
+          "Red, precios y estado"
+        ],
+        "x-status": "live",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "checkedAt": "2026-12-05T01:02:16.600Z",
+                  "components": [
+                    {
+                      "id": "horizon_mainnet",
+                      "name": "Horizon mainnet",
+                      "ok": true,
+                      "latencyMs": 451,
+                      "detail": "Ledger 65,829,278 · protocolo 30 · cerró hace 9 s"
+                    },
+                    {
+                      "id": "horizon_testnet",
+                      "name": "Horizon testnet",
+                      "ok": true,
+                      "latencyMs": 507,
+                      "detail": "Ledger 6,081,777 · protocolo 30 · cerró hace 4 s"
+                    },
+                    {
+                      "id": "rpc_testnet",
+                      "name": "Stellar RPC testnet",
+                      "ok": true,
+                      "latencyMs": 137,
+                      "detail": "Saludable · ledger 6081777"
+                    },
+                    {
+                      "id": "friendbot",
+                      "name": "Friendbot (testnet)",
+                      "ok": true,
+                      "latencyMs": 146,
+                      "detail": "Responde (HTTP 400, sin fondear)"
+                    },
+                    {
+                      "id": "fx_primary",
+                      "name": "Tipo de cambio (open.er-api.com)",
+                      "ok": true,
+                      "latencyMs": 581,
+                      "detail": "USD/MXN 19.7626"
+                    },
+                    {
+                      "id": "fx_fallback",
+                      "name": "Tipo de cambio de respaldo (Frankfurter)",
+                      "ok": true,
+                      "latencyMs": 197,
+                      "detail": "USD/MXN 19.8037"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cache-ttl": "20 s"
+      }
+    },
+    "/customers": {
+      "post": {
+        "operationId": "customersCreate",
+        "summary": "Crear cliente",
+        "description": "Da de alta a un usuario final de tu app. El nivel de KYC arranca en 0 (solo correo) y sube con /kyc_sessions.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "Correo del cliente."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Nombre para mostrar."
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Hasta 20 pares llave-valor tuyos."
+                  }
+                }
+              },
+              "example": {
+                "email": "ana@ejemplo.mx",
+                "name": "Ana López",
+                "metadata": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "cus_01JF8Z3K2M",
+                  "email": "ana@ejemplo.mx",
+                  "name": "Ana López",
+                  "kycLevel": 0,
+                  "createdAt": "2026-12-04T18:22:45Z",
+                  "livemode": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wallets": {
+      "post": {
+        "operationId": "walletsCreate",
+        "summary": "Crear wallet",
+        "description": "Crea una smart account de Soroban con firmante passkey para un cliente. La activación on-chain es diferida: no gasta reserva hasta el primer depósito.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "customer"
+                ],
+                "properties": {
+                  "customer": {
+                    "type": "string",
+                    "description": "ID del cliente (cus_…)."
+                  },
+                  "network": {
+                    "type": "string",
+                    "enum": [
+                      "testnet",
+                      "mainnet"
+                    ],
+                    "description": "Por omisión \"testnet\" con llaves sk_test."
+                  },
+                  "policies": {
+                    "type": "object",
+                    "properties": {
+                      "dailyLimit": {
+                        "type": "string",
+                        "description": "Límite diario en USDC como decimal en texto, por ejemplo \"500.00\"."
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {
+                "customer": "cus_01JF8Z3K2M",
+                "network": "testnet",
+                "policies": {
+                  "dailyLimit": "500.00"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "wal_01JF8Z5QHT",
+                  "customer": "cus_01JF8Z3K2M",
+                  "network": "testnet",
+                  "address": "CCJZ5DGASBWQXR5MPFCJXMBI333XE5U3FSJTNQU7RIKE3P5GN2K2WYD5",
+                  "status": "pending_activation",
+                  "createdAt": "2026-12-04T18:22:45Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments": {
+      "post": {
+        "operationId": "paymentsCreate",
+        "summary": "Enviar pago",
+        "description": "Envía USDC o XLM de una wallet a otra dirección o a un correo (saldo reclamable). Los montos siempre van como decimal en texto.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to",
+                  "asset",
+                  "amount"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Wallet de origen (wal_…)."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Dirección G/C/M, wal_… o correo."
+                  },
+                  "asset": {
+                    "type": "string",
+                    "enum": [
+                      "USDC",
+                      "XLM"
+                    ],
+                    "description": "Activo a enviar."
+                  },
+                  "amount": {
+                    "type": "string",
+                    "description": "Monto como decimal en texto, por ejemplo \"25.00\"."
+                  }
+                }
+              },
+              "example": {
+                "from": "wal_01JF8Z5QHT",
+                "to": "ana@ejemplo.mx",
+                "asset": "USDC",
+                "amount": "25.00"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "pay_01JF8ZA1XC",
+                  "status": "pending",
+                  "asset": "USDC",
+                  "amount": "25.00",
+                  "fee": "0.00",
+                  "txHash": null,
+                  "createdAt": "2026-12-04T18:22:45Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ramps/orders": {
+      "post": {
+        "operationId": "rampOrdersCreate",
+        "summary": "Crear orden de rampa",
+        "description": "Abre una orden MXN → USDC (on) o USDC → MXN (off) a partir de una cotización vigente. Para on-ramp devuelve la CLABE y la referencia SPEI a la que se deposita.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "direction",
+                  "quote",
+                  "customer",
+                  "wallet"
+                ],
+                "properties": {
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "off"
+                    ],
+                    "description": "Entrada o salida de pesos."
+                  },
+                  "quote": {
+                    "type": "string",
+                    "description": "ID de una cotización vigente (rq_…)."
+                  },
+                  "customer": {
+                    "type": "string",
+                    "description": "ID del cliente (cus_…) con KYC nivel 1 o más."
+                  },
+                  "wallet": {
+                    "type": "string",
+                    "description": "Wallet que recibe o envía (wal_…)."
+                  }
+                }
+              },
+              "example": {
+                "direction": "on",
+                "quote": "rq_01JF8ZC4P0",
+                "customer": "cus_01JF8Z3K2M",
+                "wallet": "wal_01JF8Z5QHT"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "onr_01JF8ZD7KS",
+                  "status": "awaiting_funds",
+                  "funding": {
+                    "rail": "spei",
+                    "clabe": "646180000000000000",
+                    "reference": "MONGLI7KS"
+                  },
+                  "expiresAt": "2026-12-04T18:52:45Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payouts": {
+      "post": {
+        "operationId": "payoutsCreate",
+        "summary": "Crear dispersión",
+        "description": "Paga a muchas personas en una sola llamada (nómina, incentivos, remesas). Cada renglón se valida antes de mover un centavo.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "items"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Wallet que fondea (wal_…)."
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Hasta 1,000 renglones con to, asset y amount."
+                  }
+                }
+              },
+              "example": {
+                "from": "wal_01JF8Z5QHT",
+                "items": [
+                  {
+                    "to": "ana@ejemplo.mx",
+                    "asset": "USDC",
+                    "amount": "40.00"
+                  },
+                  {
+                    "to": "GBX7…Q2LM",
+                    "asset": "USDC",
+                    "amount": "15.50"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "po_01JF8ZF2WB",
+                  "status": "validating",
+                  "items": 2,
+                  "total": "55.50",
+                  "asset": "USDC"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-links": {
+      "post": {
+        "operationId": "paymentLinksCreate",
+        "summary": "Crear link de pago",
+        "description": "Genera una URL que tu cliente abre para pagar en pesos (SPEI o CoDi) o en USDC. El dinero llega a la wallet que indiques.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "description",
+                  "wallet"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "description": "Monto en MXN como decimal en texto."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Concepto visible para quien paga."
+                  },
+                  "wallet": {
+                    "type": "string",
+                    "description": "Wallet que recibe (wal_…)."
+                  }
+                }
+              },
+              "example": {
+                "amount": "349.00",
+                "description": "Suscripción mensual",
+                "wallet": "wal_01JF8Z5QHT"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "plink_01JF8ZG9RA",
+                  "url": "https://pay.mongli.mx/plink_01JF8ZG9RA",
+                  "status": "active",
+                  "amount": "349.00",
+                  "currency": "MXN"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks": {
+      "post": {
+        "operationId": "webhooksCreate",
+        "summary": "Registrar webhook",
+        "description": "Recibe eventos firmados con Standard Webhooks (encabezados webhook-id, webhook-timestamp y webhook-signature). Reintentamos durante ~3 días con espera exponencial.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "URL https que recibe los eventos."
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Eventos a escuchar, por ejemplo \"payment.completed\" o \"*\"."
+                  }
+                }
+              },
+              "example": {
+                "url": "https://tuapp.mx/webhooks/mongli",
+                "events": [
+                  "payment.completed",
+                  "onramp.completed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "we_01JF8ZHM4E",
+                  "url": "https://tuapp.mx/webhooks/mongli",
+                  "events": [
+                    "payment.completed",
+                    "onramp.completed"
+                  ],
+                  "secret": "whsec_…",
+                  "status": "enabled"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 KB (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency-Key reutilizada con otro cuerpo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ledger/entries": {
+      "get": {
+        "operationId": "ledgerEntriesList",
+        "summary": "Listar asientos del ledger",
+        "description": "Consulta los asientos de doble partida: cada movimiento tiene un cargo y un abono que suman cero. Paginación por cursor.",
+        "tags": [
+          "Beta"
+        ],
+        "x-status": "beta",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "description": "Filtra por cuenta, por ejemplo customer:cus_…:available.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "De 1 a 100. Por omisión 25.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "required": false,
+            "description": "Cursor: ID del último asiento de la página anterior.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "le_01JF8ZJ1",
+                      "transaction": "ltx_01JF8ZJ0",
+                      "account": "clearing:onramp",
+                      "direction": "debit",
+                      "amount": "25.12",
+                      "asset": "USDC"
+                    },
+                    {
+                      "id": "le_01JF8ZJ2",
+                      "transaction": "ltx_01JF8ZJ0",
+                      "account": "customer:cus_01JF8Z3K2M:available",
+                      "direction": "credit",
+                      "amount": "25.12",
+                      "asset": "USDC"
+                    }
+                  ],
+                  "hasMore": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Llave ausente o inválida (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de 60 peticiones por minuto (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos a esperar."
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+$",
+                "examples": [
+                  "invalid_json",
+                  "missing_clabe",
+                  "rate_limited",
+                  "fx_unavailable"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Texto en español para mostrar o registrar."
+              }
+            }
+          }
+        }
+      },
+      "VerifyEmailResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "email",
+          "checks",
+          "mx",
+          "suggestion"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "object",
+            "required": [
+              "syntax",
+              "mx",
+              "disposable",
+              "role"
+            ],
+            "properties": {
+              "syntax": {
+                "type": "boolean"
+              },
+              "mx": {
+                "type": "boolean"
+              },
+              "disposable": {
+                "type": "boolean"
+              },
+              "role": {
+                "type": "boolean"
+              }
+            }
+          },
+          "mx": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VerifyClabeResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "clabe",
+          "bank",
+          "plaza",
+          "account",
+          "checkDigit"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "clabe": {
+            "type": "string"
+          },
+          "bank": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "code",
+                  "name"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plaza": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "checkDigit": {
+            "type": "object",
+            "required": [
+              "expected",
+              "got"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer"
+              },
+              "got": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "VerifyRfcResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "rfc",
+          "type",
+          "checks",
+          "birthOrIncorporation"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "rfc": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "fisica",
+              "moral",
+              null
+            ]
+          },
+          "checks": {
+            "type": "object",
+            "required": [
+              "format",
+              "date",
+              "checkDigit"
+            ],
+            "properties": {
+              "format": {
+                "type": "boolean"
+              },
+              "date": {
+                "type": "boolean"
+              },
+              "checkDigit": {
+                "type": "boolean"
+              }
+            }
+          },
+          "birthOrIncorporation": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VerifyCurpResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "curp",
+          "checks",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "curp": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "object",
+            "required": [
+              "format",
+              "date",
+              "state",
+              "checkDigit"
+            ],
+            "properties": {
+              "format": {
+                "type": "boolean"
+              },
+              "date": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "boolean"
+              },
+              "checkDigit": {
+                "type": "boolean"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "birthdate",
+              "sex",
+              "state"
+            ],
+            "properties": {
+              "birthdate": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sex": {
+                "enum": [
+                  "H",
+                  "M",
+                  "X",
+                  null
+                ]
+              },
+              "state": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "VerifyStellarResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "address",
+          "kind",
+          "valid",
+          "exists",
+          "network"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "G",
+              "C",
+              "M",
+              null
+            ]
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "exists": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "network": {
+            "enum": [
+              "testnet",
+              "mainnet"
+            ]
+          }
+        }
+      },
+      "NetworkSide": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "ledger",
+              "closedAt",
+              "protocol",
+              "baseFeeStroops",
+              "baseReserveXlm"
+            ],
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "ledger": {
+                "type": "integer"
+              },
+              "closedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "protocol": {
+                "type": "integer"
+              },
+              "baseFeeStroops": {
+                "type": "integer"
+              },
+              "baseReserveXlm": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "error"
+            ],
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "error": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "NetworkResponse": {
+        "type": "object",
+        "required": [
+          "mainnet",
+          "testnet",
+          "fetchedAt"
+        ],
+        "properties": {
+          "mainnet": {
+            "$ref": "#/components/schemas/NetworkSide"
+          },
+          "testnet": {
+            "$ref": "#/components/schemas/NetworkSide"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "QuoteResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "amountMxn",
+          "to",
+          "fx",
+          "dex",
+          "fees",
+          "amountOut",
+          "expiresAt",
+          "live"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "amountMxn": {
+            "type": "number"
+          },
+          "to": {
+            "enum": [
+              "USDC",
+              "XLM"
+            ]
+          },
+          "fx": {
+            "type": "object",
+            "required": [
+              "usdMxn",
+              "source",
+              "at"
+            ],
+            "properties": {
+              "usdMxn": {
+                "type": "number"
+              },
+              "source": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "dex": {
+            "type": "object",
+            "required": [
+              "xlmPerUsdc",
+              "source",
+              "at"
+            ],
+            "properties": {
+              "xlmPerUsdc": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "source": {
+                "const": "Horizon mainnet (SDEX)"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "fees": {
+            "type": "object",
+            "required": [
+              "mongliBps",
+              "fxBps",
+              "totalMxn"
+            ],
+            "properties": {
+              "mongliBps": {
+                "const": 50
+              },
+              "fxBps": {
+                "const": 20
+              },
+              "totalMxn": {
+                "type": "number"
+              }
+            }
+          },
+          "amountOut": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "const": true
+          }
+        }
+      },
+      "StatusResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "checkedAt",
+          "components"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "ok",
+                "latencyMs",
+                "detail"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "latencyMs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "UUID tuyo. Se guarda 24 h; reintentar con la misma llave devuelve la misma respuesta.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "securitySchemes": {
+      "secretKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Llave secreta sk_test_… (solo servidor). Beta."
+      }
+    }
+  }
+}

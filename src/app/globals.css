@@ -1,60 +1,76 @@
 @import "tailwindcss";
 
-/* ───────────── Tokens Moni.mou ─────────────
-   Base: sistema de UI/UX Pro Max (Swiss + developer, verde "endpoint"),
-   adaptado: menta (dinero que se mueve), oro (el peso) y cian (la red). */
+/* ───────────── Tokens Mongli (selva de noche / papel crema) ─────────────
+   Marca: mono de vinil (pelaje cacao, cara crema), sudadera verde selva y banana.
+   Las "fills" (banana, leaf) son iguales en ambos temas; los "-fg" son para texto e íconos
+   y se oscurecen en claro para pasar 4.5:1. */
 :root,
 [data-theme="dark"] {
-  --bg: #04060d;
-  --surface: #0a0f1c;
-  --surface-2: #111a2e;
-  --surface-3: #18233b;
-  --border: rgb(148 163 184 / 0.16);
-  --border-strong: rgb(148 163 184 / 0.32);
-  --text: #f3f6fb;
-  --muted: #a3afc4;
-  --subtle: #7d8aa3;
-  --accent: #3df5a6;
-  --accent-strong: #1fdc8a;
-  --accent-ink: #03140c;
-  --accent-soft: rgb(61 245 166 / 0.12);
-  --gold: #ffc94d;
-  --gold-soft: rgb(255 201 77 / 0.14);
-  --info: #5cc8ff;
-  --info-soft: rgb(92 200 255 / 0.13);
-  --danger: #ff7a7a;
-  --danger-soft: rgb(255 122 122 / 0.14);
-  --code-bg: #060a14;
-  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.35);
-  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px rgb(0 0 0 / 0.5);
-  --glow: 0 0 0 1px rgb(61 245 166 / 0.35), 0 10px 40px rgb(61 245 166 / 0.25);
+  --bg: #0b0e0a;
+  --surface: #121611;
+  --surface-2: #181e16;
+  --surface-3: #20281d;
+  --border: rgb(236 232 210 / 0.09);
+  --border-strong: rgb(236 232 210 / 0.18);
+  --text: #f6f3e7;
+  --muted: #b4b8a7;
+  --subtle: #8e9483;
+  --banana: #ffd23f;
+  --banana-strong: #ffc414;
+  --banana-ink: #1d1600;
+  --banana-fg: #ffd23f;
+  --banana-soft: rgb(255 210 63 / 0.12);
+  --leaf: #4cc38a;
+  --leaf-fg: #5fd39b;
+  --leaf-soft: rgb(76 195 138 / 0.13);
+  --fur: #7a4a2a;
+  --fur-dark: #4a2b17;
+  --skin: #f4dcc0;
+  --ink-dark: #1b120c;
+  --info: #7cc4ff;
+  --info-soft: rgb(124 196 255 / 0.12);
+  --danger: #ff7b72;
+  --danger-soft: rgb(255 123 114 / 0.13);
+  --code-bg: #090c08;
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 6px 20px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 60px rgb(0 0 0 / 0.5);
+  --glow: 0 10px 30px -8px rgb(255 210 63 / 0.45);
+  /* compatibilidad con componentes previos */
+  --accent: var(--banana);
+  --accent-strong: var(--banana-strong);
+  --accent-ink: var(--banana-ink);
+  --accent-soft: var(--banana-soft);
+  --accent-fg: var(--banana-fg);
+  --gold: var(--banana-fg);
+  --gold-soft: var(--banana-soft);
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg: #f4f6fb;
+  --bg: #faf7ee;
   --surface: #ffffff;
-  --surface-2: #eef2f8;
-  --surface-3: #e3e9f3;
-  --border: rgb(15 23 42 / 0.1);
-  --border-strong: rgb(15 23 42 / 0.22);
-  --text: #0b1220;
-  --muted: #45526a;
-  --subtle: #5d6a82;
-  --accent: #067a4b;
-  --accent-strong: #05653e;
-  --accent-ink: #ffffff;
-  --accent-soft: rgb(6 122 75 / 0.1);
-  --gold: #8a5a00;
-  --gold-soft: rgb(196 134 0 / 0.14);
-  --info: #0a62a0;
-  --info-soft: rgb(10 98 160 / 0.1);
-  --danger: #b42323;
-  --danger-soft: rgb(180 35 35 / 0.1);
-  --code-bg: #0b1220;
-  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.06);
-  --shadow-2: 0 2px 4px rgb(15 23 42 / 0.06), 0 24px 60px rgb(15 23 42 / 0.12);
-  --glow: 0 0 0 1px rgb(6 122 75 / 0.35), 0 10px 30px rgb(6 122 75 / 0.18);
+  --surface-2: #f3efe2;
+  --surface-3: #e8e2d0;
+  --border: rgb(40 35 20 / 0.1);
+  --border-strong: rgb(40 35 20 / 0.2);
+  --text: #17150f;
+  --muted: #4d493d;
+  --subtle: #625e51;
+  --banana-fg: #7a5800;
+  --banana-soft: rgb(255 196 20 / 0.18);
+  --leaf: #2f9e6a;
+  --leaf-fg: #136640;
+  --leaf-soft: rgb(23 122 77 / 0.1);
+  --info: #0b5d9c;
+  --info-soft: rgb(11 93 156 / 0.09);
+  --danger: #b4232c;
+  --danger-soft: rgb(180 35 44 / 0.09);
+  --code-bg: #12150f;
+  --shadow-1: 0 1px 2px rgb(40 35 20 / 0.06), 0 8px 24px rgb(40 35 20 / 0.06);
+  --shadow-2: 0 2px 4px rgb(40 35 20 / 0.06), 0 24px 60px rgb(40 35 20 / 0.12);
+  --glow: 0 10px 26px -10px rgb(201 150 0 / 0.55);
+  --accent-fg: var(--banana-fg);
+  --gold: var(--banana-fg);
   color-scheme: light;
 }
 
@@ -68,10 +84,21 @@
   --color-ink: var(--text);
   --color-muted: var(--muted);
   --color-subtle: var(--subtle);
+  --color-banana: var(--banana);
+  --color-banana-strong: var(--banana-strong);
+  --color-banana-ink: var(--banana-ink);
+  --color-banana-fg: var(--banana-fg);
+  --color-banana-soft: var(--banana-soft);
+  --color-leaf: var(--leaf);
+  --color-leaf-fg: var(--leaf-fg);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-fur: var(--fur);
+  --color-skin: var(--skin);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
   --color-gold: var(--gold);
   --color-gold-soft: var(--gold-soft);
   --color-info: var(--info);
@@ -79,14 +106,15 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-code: var(--code-bg);
-  --font-display: var(--font-bricolage);
-  --font-sans: var(--font-plex);
-  --font-mono: var(--font-jetbrains);
+  --font-display: var(--ff-display);
+  --font-sans: var(--ff-body);
+  --font-mono: var(--ff-mono);
+  --font-serif: var(--ff-serif);
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --radius-xl: 24px;
-  --radius-2xl: 32px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
   --shadow-1: var(--shadow-1);
   --shadow-2: var(--shadow-2);
   --shadow-glow: var(--glow);
@@ -104,53 +132,68 @@ body {
   isolation: isolate;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-plex), system-ui, sans-serif;
+  font-family: var(--ff-body), system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.6;
   overflow-x: hidden;
 }
 
-::selection { background: var(--accent); color: var(--accent-ink); }
+::selection { background: var(--banana); color: var(--banana-ink); }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--banana-fg);
   outline-offset: 3px;
   border-radius: 6px;
 }
 
-/* ───────────── Utilidades tipográficas ───────────── */
+/* ───────────── Utilidades tipográficas ─────────────
+   Grotesca neutra (Instrument Sans) en 600, tracking negativo moderado: sobria, de infraestructura. */
 @utility text-display {
-  font-family: var(--font-bricolage), system-ui, sans-serif;
-  font-weight: 700;
+  font-family: var(--ff-display), system-ui, sans-serif;
+  font-weight: 600;
+  font-stretch: 92%;
   letter-spacing: -0.035em;
-  line-height: 0.98;
-  font-size: clamp(2.6rem, 7.2vw, 5.6rem);
+  line-height: 1.02;
+  font-size: clamp(2.5rem, 6.2vw, 4.75rem);
+  text-wrap: balance;
 }
 @utility text-h2 {
-  font-family: var(--font-bricolage), system-ui, sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-  font-size: clamp(2rem, 4.6vw, 3.4rem);
+  font-family: var(--ff-display), system-ui, sans-serif;
+  font-weight: 600;
+  font-stretch: 95%;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  font-size: clamp(2rem, 4vw, 2.85rem);
+  text-wrap: balance;
 }
 @utility text-h3 {
-  font-family: var(--font-bricolage), system-ui, sans-serif;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
-  font-size: 1.25rem;
+  font-family: var(--ff-display), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  font-size: clamp(1.15rem, 1.6vw, 1.35rem);
 }
 @utility text-eyebrow {
-  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-family: var(--ff-mono), ui-monospace, monospace;
   font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 @utility text-lead {
-  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  font-size: clamp(1.06rem, 1.5vw, 1.2rem);
   line-height: 1.6;
   color: var(--muted);
+  text-wrap: pretty;
+}
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+@utility serif-accent {
+  font-family: var(--ff-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
 }
 
 /* ───────────── Fondo ambiental ───────────── */
@@ -172,11 +215,9 @@ body {
 .amb-grid {
   position: absolute;
   inset: -2px;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--text) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--text) 5%, transparent) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%);
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 13%, transparent) 1px, transparent 1.4px);
+  background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse 75% 55% at 50% 0%, #000 25%, transparent 78%);
 }
 .aurora {
   position: absolute;
@@ -203,7 +244,7 @@ body {
   display: grid;
   place-items: center;
   backface-visibility: hidden;
-  font-family: var(--font-jetbrains), monospace;
+  font-family: var(--ff-mono), monospace;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -252,3 +293,33 @@ body {
 @media (prefers-reduced-motion: reduce) {
   [data-js] [data-hero-reveal] { opacity: 1; animation: none; }
 }
+
+/* Loader de banana */
+@keyframes banana-spin { to { transform: rotate(360deg); } }
+@keyframes banana-dash { 0% { stroke-dasharray: 1 100; stroke-dashoffset: 0; } 50% { stroke-dasharray: 60 100; stroke-dashoffset: -15; } 100% { stroke-dasharray: 1 100; stroke-dashoffset: -99; } }
+@keyframes banana-bounce { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(-6px) rotate(8deg); } }
+.banana-spin { animation: banana-spin 1.1s cubic-bezier(.5,.1,.5,.9) infinite; }
+.banana-dash { animation: banana-dash 1.4s ease-in-out infinite; }
+.banana-bounce { animation: banana-bounce .9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .banana-spin, .banana-dash, .banana-bounce { animation: none !important; }
+}
+
+/* Bananas 3D flotantes del fondo (CSS 3D, sin WebGL) */
+.banana-3d { transform-style: preserve-3d; animation: banana-tumble var(--spin, 18s) linear infinite; }
+.banana-3d > * { position: absolute; inset: 0; backface-visibility: visible; }
+@keyframes banana-tumble {
+  from { transform: rotateX(18deg) rotateY(0deg) rotateZ(var(--tilt, -20deg)); }
+  to { transform: rotateX(18deg) rotateY(360deg) rotateZ(var(--tilt, -20deg)); }
+}
+@keyframes drift {
+  0%, 100% { translate: 0 -14px; }
+  50% { translate: 0 14px; }
+}
+.drift { animation: drift var(--float, 9s) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .banana-3d, .drift { animation: none !important; }
+}
+
+/* Separador de sección: línea con degradado tenue */
+.rule-fade { height: 1px; background: linear-gradient(90deg, transparent, var(--border-strong), transparent); }
