@@ -7,7 +7,9 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { MonkeyMark } from "@/components/brand/Logo";
 
 /* Cierre del recorrido: Mongli en 3D (segundo y último contexto WebGL de la página).
-   El escenario fijo ya se desvaneció cuando esta sección llega al centro. */
+   El escenario se apaga en el último tramo de la escena 6 (u 0.80–0.98); con el margen de arriba
+   (45svh) el mono asoma por abajo justo cuando la tarjeta de esa escena ya casi se fue (u ≈ 0.8) y
+   llega al centro poco después de que el escenario se apaga: sin un tramo largo a oscuras. */
 
 const MonkeyScene = dynamic(() => import("@/components/hero/MonkeyScene"), {
   ssr: false,
@@ -38,8 +40,8 @@ export function CineFinal({ ref }: { ref?: Ref<HTMLElement> }) {
   }, []);
 
   return (
-    <section ref={ref} className="cine-final relative overflow-hidden pb-24 pt-[18vh] text-center">
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[18vh] h-[70vh] bg-[radial-gradient(50%_45%_at_50%_38%,rgba(255,210,63,.16),transparent_70%)]" />
+    <section ref={ref} className="cine-final relative overflow-hidden pb-24 pt-[45svh] text-center">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[35svh] h-[70vh] bg-[radial-gradient(50%_45%_at_50%_38%,rgba(255,210,63,.16),transparent_70%)]" />
       <div ref={box} className="relative mx-auto aspect-[5/4] w-full max-w-3xl sm:aspect-auto sm:h-[min(62vh,560px)]">
         {show && <MonkeyScene bananas={5} />}
       </div>

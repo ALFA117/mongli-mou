@@ -2,15 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import { iniciar } from "./controlador";
-import { DIR, SCENES, SLIDES } from "./escenas";
+import { CARDS, DIR, SCENES } from "./escenas";
 import { CineFinal } from "./Final";
 
 /* Recorrido cinematográfico: un SOLO canvas WebGL fijo detrás del contenido dibuja la escena activa
    (imagen + mapa de profundidad) con avance de cámara guiado por el scroll y disolvencia guiada por
-   profundidad entre escenas. Los textos van en el flujo normal (una diapositiva por tarjeta) y
-   aparecen con el mismo valor suavizado del scroll que mueve la cámara. En el mismo shader van los
-   títulos grandes (pasan por detrás de lo cercano) y Mongli de plastilina en la portada, en «Mongli
-   corta camino» y en Desarrolladores. Al final, Mongli en 3D. */
+   profundidad entre escenas. Cada escena mide lo mismo en el scroll (bloques .cine-escena vacíos);
+   los textos viven en una capa sticky y aparecen con el mismo valor suavizado del scroll que mueve
+   la cámara. En el mismo shader van los títulos grandes (pasan por detrás de lo cercano) y Mongli de
+   plastilina en la portada, en «Mongli corta camino» y en Desarrolladores. Al final, Mongli en 3D. */
 
 export function Recorrido() {
   const root = useRef<HTMLDivElement>(null);
@@ -21,7 +21,8 @@ export function Recorrido() {
   const dust = useRef<HTMLCanvasElement>(null);
   const fx = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const slides = useRef<HTMLElement[]>([]);
+  const escenas = useRef<HTMLElement[]>([]);
+  const hero = useRef<HTMLDivElement>(null);
   const cards = useRef<HTMLElement[]>([]);
   const finale = useRef<HTMLElement>(null);
   const decoT = useRef<HTMLElement[]>([]);
@@ -35,8 +36,9 @@ export function Recorrido() {
     const du = dust.current;
     const f = fx.current;
     const b = bar.current;
+    const h = hero.current;
     const fi = finale.current;
-    if (!r || !st || !cv || !ly || !du || !f || !b || !fi) return;
+    if (!r || !st || !cv || !ly || !du || !f || !b || !h || !fi) return;
     return iniciar({
       root: r,
       stage: st,
@@ -46,7 +48,8 @@ export function Recorrido() {
       dust: du,
       fx: f,
       bar: b,
-      slides: slides.current,
+      escenas: escenas.current,
+      hero: h,
       cards: cards.current,
       finale: fi,
       decoT: decoT.current,
@@ -90,8 +93,8 @@ export function Recorrido() {
             ),
           )}
         </div>
-        {/* Respaldo de las capas 3D (sin WebGL o con el contexto perdido): título como texto y Mongli
-            como <img>, estáticos. Con WebGL se ocultan: el shader los dibuja con oclusión. */}
+        {/* Respaldo de las capas 3D (sin WebGL o con el contexto perdido): título como texto (entra letra
+            por letra) y Mongli como <img>. Con WebGL se ocultan: el shader los dibuja con oclusión. */}
         <div className="cine-deco">
           {SCENES.map((s, j) => (
             <div key={s.id}>
@@ -101,7 +104,15 @@ export function Recorrido() {
                 }}
                 className="cine-deco-title"
               >
-                {s.rotulo.palabra}
+                {[...s.rotulo.palabra].map((ch, k) =>
+                  ch === " " ? (
+                    <span key={k}>{" "}</span>
+                  ) : (
+                    <span key={k} data-letra="" className="cine-letra">
+                      {ch}
+                    </span>
+                  ),
+                )}
               </p>
               {s.mongli && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -121,7 +132,7 @@ export function Recorrido() {
         <div className="cine-shade" />
       </div>
 
-      {/* Efectos: barra de progreso, polvo de luciérnagas, viñeta y grano */}
+      {/* Efectos: barra de progreso, polvo de luciérnagas (con bokeh cercano), viñeta y grano */}
       <div ref={bar} aria-hidden className="fixed left-0 top-0 z-[100] h-[3px] w-full origin-left scale-x-0 bg-banana" />
       <div ref={fx} aria-hidden>
         <canvas ref={dust} className="cine-dust" />
@@ -134,54 +145,69 @@ export function Recorrido() {
         </svg>
       </div>
 
-      {/* Diapositivas en el flujo normal del documento */}
-      <div className="relative z-[1]">
-        {SLIDES.map((sl, i) => {
-          const scene = SCENES[sl.scene];
-          const setSlide = (n: HTMLElement | null) => {
-            if (n) slides.current[i] = n;
-          };
-          const setCard = (n: HTMLElement | null) => {
-            if (n) cards.current[i] = n;
-          };
-          if (!sl.card) {
-            return (
-              <section key="hero" ref={setSlide} className="cine-slide cine-slide-hero" aria-labelledby="cine-titulo">
-                <div ref={setCard} className="cine-hero-copy mx-auto w-full max-w-6xl">
-                  <p className="cine-kicker">Mongli.mou · Un recorrido</p>
-                  <h1 id="cine-titulo" className="cine-title mt-4 max-w-[15ch]">
-                    {"Del peso a la red, sin trepar".split(" ").map((w, k) => (
-                      <span key={k} className="cine-word" style={{ animationDelay: `${0.25 + k * 0.07}s` }}>
-                        {w}
-                      </span>
-                    ))}
-                    <span className="cine-word serif-accent text-banana" style={{ animationDelay: "0.75s" }}>
-                      lianas.
+      {/* Pista: una capa sticky con los textos (portada + tarjetas de cada escena) y, debajo, un bloque
+          vacío por escena que da el largo del scroll. Todas las escenas miden lo mismo (--cine-L). */}
+      <div className="cine-pista relative z-[1]">
+        <div className="cine-fija">
+          <section className="cine-capa cine-capa-hero" aria-labelledby="cine-titulo">
+            <div ref={hero} className="cine-hero">
+              <div className="cine-hero-copy mx-auto w-full max-w-6xl">
+                <p className="cine-kicker">Mongli.mou · Un recorrido</p>
+                <h1 id="cine-titulo" className="cine-title mt-4 max-w-[15ch]">
+                  {"Del peso a la red, sin trepar".split(" ").map((w, k) => (
+                    <span key={k} className="cine-word" style={{ animationDelay: `${0.25 + k * 0.07}s` }}>
+                      {w}
                     </span>
-                  </h1>
-                  <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-[#d9d4c4]">
-                    Seis escenas de la selva para contar qué hace Mongli.mou. Al final te espera el mono.
-                  </p>
-                  <p className="sr-only">Escena: {scene.alt}.</p>
-                </div>
-                <p aria-hidden className="cine-hint absolute bottom-6 left-1/2 font-mono text-[12px] tracking-[0.25em] text-[#bdb7a6]">
-                  DESLIZA
+                  ))}
+                  <span className="cine-word serif-accent text-banana" style={{ animationDelay: "0.75s" }}>
+                    lianas.
+                  </span>
+                </h1>
+                <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-[#d9d4c4]">
+                  Seis escenas de la selva para contar qué hace Mongli.mou. Al final te espera el mono.
                 </p>
-              </section>
-            );
-          }
-          const c = sl.card;
-          return (
-            <section key={`${scene.id}-${i}`} ref={setSlide} className={`cine-slide cine-slide-${c.pos}`} aria-label={c.titulo}>
-              <div ref={setCard} className="cine-card">
-                {sl.first && <p className="sr-only">Escena: {scene.alt}.</p>}
-                <p className="cine-kicker">{c.kicker}</p>
-                <h2 className="cine-card-title">{c.titulo}</h2>
-                <p className="text-[16px] leading-relaxed text-[#d9d4c4]">{c.texto}</p>
+                <p className="sr-only">Escena: {SCENES[0].alt}.</p>
               </div>
+              <p aria-hidden className="cine-hint absolute bottom-6 left-1/2 font-mono text-[12px] tracking-[0.25em] text-[#bdb7a6]">
+                DESLIZA
+              </p>
+            </div>
+          </section>
+          {SCENES.slice(1).map((scene) => (
+            <section key={scene.id} className="cine-capa" aria-label={scene.alt}>
+              {CARDS.map((c, i) =>
+                SCENES[c.scene] !== scene ? null : (
+                  <div
+                    key={i}
+                    ref={(n) => {
+                      if (n) cards.current[i] = n;
+                    }}
+                    className="cine-card"
+                    data-pos={c.card.pos}
+                  >
+                    {c.k === 0 && <p className="sr-only">Escena: {scene.alt}.</p>}
+                    <p className="cine-kicker">{c.card.kicker}</p>
+                    <h2 className="cine-card-title">{c.card.titulo}</h2>
+                    <p className="text-[16px] leading-relaxed text-[#d9d4c4]">{c.card.texto}</p>
+                  </div>
+                ),
+              )}
             </section>
-          );
-        })}
+          ))}
+        </div>
+        {SCENES.map((s, j) => (
+          <div
+            key={s.id}
+            ref={(n) => {
+              if (n) escenas.current[j] = n;
+            }}
+            aria-hidden
+            className="cine-escena"
+            data-escena={j}
+          />
+        ))}
+        {/* El final va dentro de la pista: la capa sticky (ya vacía) no sube encima del escenario
+            mientras el final entra. */}
         <CineFinal ref={finale} />
       </div>
     </div>

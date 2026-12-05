@@ -326,7 +326,8 @@ body {
 
 /* ===== Recorrido cinematográfico (/recorrido) ===== */
 /* Alto estable del escenario: lvh (no cambia con la barra de direcciones); el JS fija --cine-h. */
-.cine { --cine-h0: 100vh; }
+/* Largo de cada escena en el scroll (en svh; la única perilla del ritmo, de 240 a 280) y de la portada. */
+.cine { --cine-h0: 100vh; --cine-L: 260; --cine-L0: 160; }
 @supports (height: 100lvh) { .cine { --cine-h0: 100lvh; } }
 .cine-stage {
   position: fixed;
@@ -375,12 +376,17 @@ body {
   line-height: 1;
   white-space: nowrap;
   color: #f4efe2;
+  filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.35));
+  opacity: 0;
+}
+/* Cada letra lleva su degradado (con transformaciones propias el recorte del padre no las alcanza). */
+.cine-letra {
+  display: inline-block;
+  transform-origin: 50% 85%;
   background: linear-gradient(180deg, #fffaf0, #f4efe2 55%, #ffe08a);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.35));
-  opacity: 0;
 }
 .cine-deco-mono {
   position: absolute;
@@ -395,11 +401,13 @@ body {
     linear-gradient(180deg, rgba(0, 0, 0, 0.42), transparent 26%, transparent 58%, rgba(6, 8, 5, 0.6)),
     radial-gradient(120% 80% at 50% 55%, transparent 60%, rgba(0, 0, 0, 0.25));
 }
+/* Polvo y bokeh: encima del escenario pero DEBAJO de la capa de textos (z-index 1), así los discos
+   de bokeh nunca pasan sobre el texto de una tarjeta. */
 .cine-dust {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 70;
+  z-index: 0;
   width: 100%;
   height: var(--cine-h, var(--cine-h0));
   pointer-events: none;
@@ -444,29 +452,41 @@ body {
   0%, 100% { opacity: 0.45; transform: translate(-50%, 0); }
   50% { opacity: 1; transform: translate(-50%, 6px); }
 }
-/* Una diapositiva por tarjeta: alto de pantalla, contenido centrado. */
-/* Tarjetas en el tercio de abajo: el centro queda libre para los títulos grandes de la escena. */
-.cine-slide {
-  position: relative;
+/* Pista: la capa sticky con los textos no ocupa lugar (margen negativo) y los bloques .cine-escena dan
+   el largo del scroll: todas las escenas miden lo mismo, tengan 1 o 2 tarjetas. */
+.cine-pista { margin-top: -76px; }
+.cine-fija {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 100vh;
+  height: 100svh;
+  margin-bottom: -100vh;
+  margin-bottom: -100svh;
+  pointer-events: none;
+}
+.cine-escena { height: calc(var(--cine-L) * 1vh); height: calc(var(--cine-L) * 1svh); }
+.cine-escena[data-escena="0"] { height: calc(var(--cine-L0) * 1vh); height: calc(var(--cine-L0) * 1svh); }
+.cine-capa { position: absolute; inset: 0; }
+.cine-hero {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: flex-end;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: 6rem 6vw 10vh;
-}
-.cine-slide-izq { justify-content: flex-start; }
-.cine-slide-der { justify-content: flex-end; }
-.cine-slide-centro { justify-content: center; }
-.cine-slide-hero {
-  align-items: flex-end;
-  margin-top: -76px;
   padding: 0 1.25rem 12vh;
+  pointer-events: auto;
+  will-change: opacity, transform;
 }
-.cine-hero-copy { will-change: opacity, transform; }
+/* Tarjetas en el tercio de abajo (el centro queda libre para los títulos grandes de la escena).
+   Ocultas hasta que el bucle las enciende: su opacidad sale del scroll. */
 .cine-card {
   --luz: 50%;
-  position: relative;
-  max-width: min(30rem, 100%);
+  position: absolute;
+  bottom: 10vh;
+  left: 6vw;
+  opacity: 0;
+  pointer-events: auto;
+  max-width: min(30rem, 88vw);
   padding: 1.5rem 1.7rem;
   border-radius: 22px;
   background: rgba(14, 18, 12, 0.58);
@@ -475,6 +495,8 @@ body {
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
   will-change: opacity, transform;
 }
+.cine-card[data-pos="der"] { left: auto; right: 6vw; }
+.cine-card[data-pos="centro"] { right: 6vw; margin-inline: auto; }
 /* Luz que barre el borde de la tarjeta (la posición --luz la fija el mismo bucle del scroll). */
 .cine-card::before {
   content: "";
@@ -506,11 +528,17 @@ body {
   100% { transform: translate(1%, 3%); }
 }
 @media (min-width: 640px) {
-  .cine-slide-hero { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .cine-hero { padding-left: 1.5rem; padding-right: 1.5rem; }
 }
 @media (max-width: 700px) {
-  .cine-slide { align-items: flex-end; justify-content: center; padding: 5rem 5vw 11vh; padding-bottom: 11svh; }
-  .cine-card {
+  .cine-card,
+  .cine-card[data-pos] {
+    left: 5vw;
+    right: 5vw;
+    bottom: 11vh;
+    bottom: 11svh;
+    margin-inline: auto;
+    max-width: min(30rem, 90vw);
     padding: 1.15rem 1.25rem;
     background: rgba(14, 18, 12, 0.7);
     backdrop-filter: blur(8px);
@@ -520,10 +548,22 @@ body {
 /* Celular girado (apaisado y bajo): tarjetas más compactas y pegadas abajo; la franja de arriba queda
    libre para el título grande de la escena (forma "b" en escenas.ts, mismo umbral que BAJA_H). */
 @media (orientation: landscape) and (max-height: 560px) {
-  .cine-slide:not(.cine-slide-hero) { padding: 4.75rem 4vw 0.9rem; }
-  .cine-card { max-width: min(27rem, 100%); padding: 0.95rem 1.2rem; }
+  /* Una pantalla mide ~390 px: con 260svh cada transición duraba un solo gesto. Más pista por escena
+     (todo el ritmo va en u y escala solo; el controlador lee --cine-L). */
+  .cine { --cine-L: 340; --cine-L0: 200; }
+  .cine-card,
+  .cine-card[data-pos] { bottom: 0.9rem; max-width: min(27rem, 92vw); padding: 0.95rem 1.2rem; }
+  .cine-card[data-pos="izq"] { left: 4vw; }
+  .cine-card[data-pos="der"] { right: 4vw; }
   .cine-card-title { margin: 0.3rem 0 0.4rem; font-size: 1.35rem; }
   .cine-card > p:last-child { font-size: 14px; line-height: 1.45; }
+}
+/* Tarjeta apagada (opacidad 0): suelta el desenfoque de fondo y su capa; sigue en el DOM para los
+   lectores de pantalla. Va después de las reglas de tamaño (misma especificidad). */
+.cine-card[data-off] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  will-change: auto;
 }
 @media (prefers-reduced-motion: reduce) {
   .cine-word { opacity: 1; transform: none; animation: none; }

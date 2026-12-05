@@ -6,18 +6,25 @@
    Capas 3D (también dentro del shader, así nunca se desfasan de la imagen): por escena, un título
    grande en un plano a profundidad dT que se oculta donde la escena está más cerca que dT, y Mongli
    de plastilina a profundidad dS con sombra de contacto. Ambos se mueven con el mismo paralaje que
-   la imagen y se disuelven con su escena. */
+   la imagen y se disuelven con su escena.
+   Efectos (todos se apagan con movimiento reducido): títulos que entran letra por letra (suben, se
+   despliegan desde la línea base y pasan de borrosos a nítidos), cambio de enfoque guiado por
+   profundidad con aberración cromática leve durante el paso de cámara, y un destello banana desde la
+   fuente de luz de cada imagen. */
 
 import type { Cam } from "./camara";
+import { visTitulo, type Titulo } from "./capas";
 
 export type Want = {
   key: string;
   img: string;
   dep: string;
   /** Rasteriza el título (canvas 2D) o devuelve null si aún no se puede (fuentes sin cargar). */
-  title?: () => TexImageSource | null;
+  title?: () => Titulo | null;
   /** PNG/WebP con alfa de Mongli para esta escena. */
   sprite?: string;
+  /** Fuente de luz de la imagen (0–1) para el destello del paso de cámara. */
+  luz?: [number, number];
 };
 
 /** Estado de las capas de una escena para un cuadro (objetos reutilizados: sin allocations). */
@@ -28,6 +35,9 @@ export type Over = {
   tA: number;
   sheen: number;
   tSh: number;
+  /** Entrada letra por letra (0–1; 1 = todas en su lugar) y salida (0–1, solo para la borrosidad). */
+  tE: number;
+  tSal: number;
   /** Mongli: homografía inversa, profundidad, opacidad, sombra de contacto y su elipse, tinte. */
   sH: Float32Array;
   sD: number;
@@ -42,6 +52,8 @@ export const newOver = (): Over => ({
   tA: 0,
   sheen: -9,
   tSh: 0,
+  tE: 1,
+  tSal: 0,
   sH: new Float32Array(9),
   sD: 0.7,
   sA: 0,
@@ -59,6 +71,8 @@ export type DrawArgs = {
   ptr: [number, number];
   oA?: Over | null;
   oB?: Over | null;
+  /** Apertura del paso de cámara (0–1, = sin(π·m); 0 apaga enfoque, aberración y destello). */
+  ap?: number;
 };
 
 type Pix = ImageBitmap | HTMLImageElement;
@@ -71,10 +85,19 @@ type Entry = {
   depTex?: WebGLTexture | null;
   w: number;
   h: number;
-  titleFn?: () => TexImageSource | null;
+  /** Tamaño real del mapa de profundidad (no se supone la mitad de la imagen). */
+  dw: number;
+  dh: number;
+  luz: [number, number];
+  titleFn?: () => Titulo | null;
   titleTex?: WebGLTexture | null;
+  /** El título se volverá a rasterizar (cambió mucho el ancho): se sigue viendo el viejo mientras. */
+  titleStale?: boolean;
   /** alto/ancho del título rasterizado */
   tAsp: number;
+  /** Bordes de letras (mat3) y [n, línea base, alto de letra] del título rasterizado. */
+  tLE: Float32Array;
+  tLP: [number, number, number];
   spriteUrl?: string;
   sprState?: "loading" | "decoded" | "ready" | "error";
   spr?: Pix;
@@ -86,18 +109,31 @@ type Entry = {
 
 const FUNDIDO_CAPA = 350;
 
-const VS = `attribute vec2 p;varying vec2 vUv;
+/* Con WebGL2 los shaders se compilan como GLSL ES 3.00 (textureGrad y derivadas sin extensiones):
+   el título se muestrea con las derivadas de su plano SIN el desplazamiento de cada letra, así el
+   nivel de mipmap no salta en la costura entre dos letras (salía una línea vertical borrosa). */
+const VS1 = `attribute vec2 p;varying vec2 vUv;
 void main(){vUv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
+const VS = (gl2: boolean) => (gl2 ? "#version 300 es\n" + VS1.replace("attribute", "in").replace("varying", "out") : VS1);
 
-const FS = (hi: boolean) => `precision ${hi ? "highp" : "mediump"} float;
+const FS = (hi: boolean, gl2: boolean) => {
+  const src = FS1(hi, gl2);
+  if (!gl2) return src;
+  return "#version 300 es\n" + src.replace("varying vec2 vUv;", "in vec2 vUv;\nout vec4 fragColor;").replace(/texture2D\(/g, "texture(").replace(/gl_FragColor/g, "fragColor");
+};
+
+const FS1 = (hi: boolean, gl2: boolean) => `precision ${hi ? "highp" : "mediump"} float;
+${gl2 ? "#define TGRAD vec2 gx=dFdx(t0),gy=dFdy(t0);\n#define TIT(s,p,b) textureGrad(s,p,gx*exp2(b),gy*exp2(b))" : "#define TGRAD\n#define TIT(s,p,b) texture2D(s,p,b)"}
 varying vec2 vUv;
 uniform sampler2D uImgA,uDepA,uImgB,uDepB,uTitA,uTitB,uSprA,uSprB;
-uniform vec2 uCovA,uCovB,uPanA,uPanB,uPtr,uTexA,uTexB;
+uniform vec2 uCovA,uCovB,uPanA,uPanB,uPtr,uTexA,uTexB,uLzA,uLzB;
 uniform float uZoomA,uZoomB,uDollyA,uDollyB,uMix,uAsp,uZ0;
-uniform mat3 uTHA,uTHB,uSHA,uSHB;
-uniform vec4 uTLA,uTLB,uSLA,uSLB,uSEA,uSEB;
+uniform mat3 uTHA,uTHB,uSHA,uSHB,uLEA,uLEB;
+uniform vec4 uTLA,uTLB,uSLA,uSLB,uSEA,uSEB,uLPA,uLPB,uAux;
 uniform vec3 uSTA,uSTB;
 const float MAXOFF=0.02;
+/* Ruido de gradiente entrelazado (IGN): rota las lecturas del desenfoque y trama la oclusión. */
+float ign(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));}
 float depthAt(sampler2D d,vec2 c,vec2 t){
   float s=texture2D(d,c,1.5).r*.4;
   s+=texture2D(d,c+vec2(t.x,0.),1.5).r*.15;
@@ -112,27 +148,61 @@ vec2 par(vec2 c,vec2 pan,float dolly,float d){return lim(uPtr*(d-.45)-(c-.5-pan)
 /* Coordenadas del plano "en reposo" (alto de pantalla = 1, centro = 0) de un punto de la imagen. */
 vec2 plano(vec2 q,vec2 cov){return (q-.5)/cov*uZ0*vec2(uAsp,1.);}
 float dentro(vec2 t){vec2 b=step(vec2(0.),t)*step(t,vec2(1.));return b.x*b.y;}
+/* Índice de la letra bajo x (8 bordes interiores; los que no se usan valen 2). */
+float letra(mat3 E,float x){
+  return step(E[0][1],x)+step(E[0][2],x)+step(E[1][0],x)+step(E[1][1],x)+step(E[1][2],x)+step(E[2][0],x)+step(E[2][1],x)+step(E[2][2],x);
+}
+/* Color de la imagen. En el paso de cámara (uAux.z > 0): enfoque guiado por profundidad (centro + 3
+   lecturas a 120°, rotadas con IGN) y aberración cromática leve hacia las orillas. */
+vec3 foto(sampler2D img,vec2 uv,float d,float foc,vec2 cov,float zoom,float n){
+  if(uAux.z<=0.)return texture2D(img,uv,-.5).rgb;
+  float coc=clamp(abs(d-foc)*uAux.z*2.2,0.,1.);
+  vec2 r=coc*.005*vec2(1./uAsp,1.)*cov/zoom;
+  float b=-.5+2.5*coc;
+  vec2 o=(vUv-.5)*.004*uAux.z*cov/zoom;
+  vec3 c=vec3(texture2D(img,uv+o,b).r,texture2D(img,uv,b).g,texture2D(img,uv-o,b).b);
+  float a=n*6.2831853;
+  c+=texture2D(img,uv+vec2(cos(a),sin(a))*r,b).rgb;
+  c+=texture2D(img,uv+vec2(cos(a+2.0943951),sin(a+2.0943951))*r,b).rgb;
+  c+=texture2D(img,uv+vec2(cos(a+4.1887902),sin(a+4.1887902))*r,b).rgb;
+  return c*.25;
+}
 vec3 scene(sampler2D img,sampler2D dep,sampler2D tit,sampler2D spr,vec2 cov,float zoom,vec2 pan,float dolly,vec2 tx,
-  mat3 TH,vec4 TL,mat3 SH,vec4 SL,vec4 SE,vec3 ST,out float d){
+  mat3 TH,vec4 TL,mat3 SH,vec4 SL,vec4 SE,vec3 ST,mat3 LE,vec4 LP,float blur,float foc,float n,out float d){
   vec2 c=(vUv-.5)*cov/zoom+.5+pan;
   d=depthAt(dep,c,tx);
   vec2 uv=clamp(c+par(c,pan,dolly,d),vec2(.001),vec2(.999));
-  vec3 col=texture2D(img,uv).rgb;
+  vec3 col=foto(img,uv,d,foc,cov,zoom,n);
   if(TL.y>0.||SL.y>0.){
-    // profundidad de lo que se ve en este píxel (nítida: el borde de la oclusión cae en el borde del objeto)
-    float ds=texture2D(dep,uv).r;
+    // profundidad de lo que se ve en este píxel (nítida: el borde de la oclusión cae en el borde del
+    // objeto), tramada para que el borde no haga escalones de 8 bits
+    float ds=texture2D(dep,uv).r+(n-.5)/255.;
     if(TL.y>0.){
       vec3 h=TH*vec3(plano(c+par(c,pan,dolly,TL.x),cov),1.);
+      vec2 t0=h.xy/(abs(h.z)>1e-5?h.z:1e-5);
+      TGRAD
       if(h.z>0.){
-        vec2 t=h.xy/h.z;
+        vec2 t=t0;
         float vis=TL.y*(1.-smoothstep(TL.x-.04,TL.x+.04,ds));
+        float lb=blur;
+        if(LP.x<1.){
+          // letra i: entra con retraso, sube, se despliega desde la línea base (como un giro en X)
+          // y pasa de borrosa a nítida
+          float ei=clamp((LP.x-letra(LE,t.x)*.4/max(1.,LP.y-1.))/.6,0.,1.);
+          float q=1.-ei;
+          float ee=1.-q*q*q;
+          float ys=t.y-.3*LP.w*(1.-ee);
+          t.y=LP.z+(ys-LP.z)/max(.08,cos(1.25*(1.-ee)));
+          vis*=smoothstep(0.,.6,ei);
+          lb+=3.*(1.-ee);
+        }
         // halo oscuro muy suave, un poco por debajo de las letras: las despega del fondo
         vec2 ts=t-vec2(0.,.035);
-        col*=1.-dentro(ts)*texture2D(tit,ts,3.).a*TL.w*vis;
-        vec4 tc=dentro(t)*texture2D(tit,t);
+        col*=1.-dentro(ts)*TIT(tit,ts,3.).a*TL.w*vis;
+        vec4 tc=dentro(t)*TIT(tit,t,lb);
         // (sin pow: con base negativa es indefinido en GLSL ES y algunos GPU de Android dan NaN)
-        float q=(t.x+t.y*.3-TL.z)*5.;
-        float br=exp(-q*q)*.4;
+        float q2=(t.x+t.y*.3-TL.z)*5.;
+        float br=exp(-q2*q2)*.4;
         col=col*(1.-tc.a*vis)+(tc.rgb+tc.a*br*vec3(1.,.84,.4))*vis;
       }
     }
@@ -154,16 +224,27 @@ vec3 scene(sampler2D img,sampler2D dep,sampler2D tit,sampler2D spr,vec2 cov,floa
   return col;
 }
 void main(){
+  float n=ign();
   float dA;
-  vec3 a=scene(uImgA,uDepA,uTitA,uSprA,uCovA,uZoomA,uPanA,uDollyA,uTexA,uTHA,uTLA,uSHA,uSLA,uSEA,uSTA,dA);
-  if(uMix<=0.){gl_FragColor=vec4(a,1.);return;}
-  float dB;
-  vec3 b=scene(uImgB,uDepB,uTitB,uSprB,uCovB,uZoomB,uPanB,uDollyB,uTexB,uTHB,uTLB,uSHB,uSLB,uSEB,uSTB,dB);
-  float d=mix(dA,dB,.3);
-  const float soft=.24;
-  float th=uMix*(1.+2.*soft)-soft;
-  float k=smoothstep(d-soft,d+soft,th);
-  gl_FragColor=vec4(mix(a,b,k),1.);
+  vec3 col=scene(uImgA,uDepA,uTitA,uSprA,uCovA,uZoomA,uPanA,uDollyA,uTexA,uTHA,uTLA,uSHA,uSLA,uSEA,uSTA,uLEA,uLPA,uAux.x,mix(.45,.85,uMix),n,dA);
+  if(uMix>0.){
+    float dB;
+    vec3 b=scene(uImgB,uDepB,uTitB,uSprB,uCovB,uZoomB,uPanB,uDollyB,uTexB,uTHB,uTLB,uSHB,uSLB,uSEB,uSTB,uLEB,uLPB,uAux.y,mix(.1,.45,uMix),n,dB);
+    float d=mix(dA,dB,.3);
+    const float soft=.24;
+    float th=uMix*(1.+2.*soft)-soft;
+    float k=smoothstep(d-soft,d+soft,th);
+    col=mix(col,b,k);
+  }
+  if(uAux.z>0.){
+    // destello banana desde la fuente de luz de cada imagen (aditivo tipo "screen")
+    vec2 LA=(uLzA-.5-uPanA)*uZoomA/uCovA+.5;
+    vec2 LB=(uLzB-.5-uPanB)*uZoomB/uCovB+.5;
+    vec2 dq=(vUv-mix(LA,LB,uMix))*vec2(uAsp,1.);
+    float g=.7*exp(-dot(dq,dq)/.09)+.5*exp(-dq.y*dq.y/.0009)*exp(-dq.x*dq.x/.6);
+    col=1.-(1.-col)*(1.-.2*uAux.z*g*vec3(1.,.8,.38));
+  }
+  gl_FragColor=vec4(col,1.);
 }`;
 
 /* Decodifica fuera del hilo principal: fetch → blob → createImageBitmap (en Chrome no traba cuadros).
@@ -202,12 +283,16 @@ export class Motor {
   private empty: WebGLTexture | null = null;
   private none = newOver();
   private U: Record<string, WebGLUniformLocation | null> = {};
+  /** Uniformes de las capas de cada lado (precalculados: sin crear textos en cada cuadro). */
+  private L: Record<"A" | "B", Record<"uTH" | "uTL" | "uLE" | "uLP" | "uSH" | "uSL" | "uSE" | "uST", WebGLUniformLocation | null>> = { A: {} as never, B: {} as never };
   private entries = new Map<string, Entry>();
   private wanted: Want[] = [];
   private lost = false;
   private cleanup: (() => void)[] = [];
   /** Veces que se reasignó el tamaño del canvas (para pruebas). */
   reallocs = 0;
+  /** Lado máximo de una textura en este GPU. */
+  maxTex = 2048;
   /** Lo que recibió el shader en el último cuadro (para pruebas): escenas, mezcla y opacidad
       efectiva [títuloA, MongliA, títuloB, MongliB] (ya con su fundido de carga). */
   drawnA: string | null = null;
@@ -288,8 +373,8 @@ export class Motor {
       gl.compileShader(s);
       return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
     };
-    const vs = sh(gl.VERTEX_SHADER, VS);
-    const fs = sh(gl.FRAGMENT_SHADER, FS(!!hp && hp.precision > 0));
+    const vs = sh(gl.VERTEX_SHADER, VS(this.gl2));
+    const fs = sh(gl.FRAGMENT_SHADER, FS(!!hp && hp.precision > 0, this.gl2));
     const pr = gl.createProgram();
     if (!vs || !fs || !pr) return false;
     gl.attachShader(pr, vs);
@@ -309,10 +394,12 @@ export class Motor {
     const lp = gl.getAttribLocation(pr, "p");
     gl.enableVertexAttribArray(lp);
     gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
-    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0"];
-    for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST"]) names.push(n + x);
+    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0", "uAux"];
+    for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST", "uLE", "uLP", "uLz"]) names.push(n + x);
     this.U = {};
     for (const n of names) this.U[n] = gl.getUniformLocation(pr, n);
+    const capa = (x: string) => ({ uTH: this.U["uTH" + x], uTL: this.U["uTL" + x], uLE: this.U["uLE" + x], uLP: this.U["uLP" + x], uSH: this.U["uSH" + x], uSL: this.U["uSL" + x], uSE: this.U["uSE" + x], uST: this.U["uST" + x] });
+    this.L = { A: capa("A"), B: capa("B") };
     ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB"].forEach((n, i) => gl.uniform1i(this.U[n], i));
     this.empty = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.empty);
@@ -321,6 +408,7 @@ export class Motor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
+    this.maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
     this.prog = pr;
     return true;
   }
@@ -347,7 +435,7 @@ export class Motor {
     }
     for (const w of list) {
       if (this.entries.has(w.key)) continue;
-      const en: Entry = { state: "loading", w: 1, h: 1, tAsp: 0.3, titleFn: w.title, spriteUrl: w.sprite, tAt: 0, sAt: 0 };
+      const en: Entry = { state: "loading", w: 1, h: 1, dw: 1, dh: 1, luz: w.luz ?? [0.5, 0.3], tAsp: 0.3, tLE: new Float32Array(9).fill(2), tLP: [1, 0.5, 0.5], titleFn: w.title, spriteUrl: w.sprite, tAt: 0, sAt: 0 };
       this.entries.set(w.key, en);
       if (w.sprite) {
         en.sprState = "loading";
@@ -373,6 +461,8 @@ export class Motor {
           en.dep = dep;
           en.w = img.width;
           en.h = img.height;
+          en.dw = Math.max(1, dep.width);
+          en.dh = Math.max(1, dep.height);
           en.state = "decoded";
         })
         .catch(() => {
@@ -444,18 +534,27 @@ export class Motor {
         en.sAt = performance.now();
         return true;
       }
-      if (en.titleFn && !en.titleTex) {
-        const src = en.titleFn();
-        if (!src) continue;
-        const w = "width" in src ? Number(src.width) : 1;
-        const h = "height" in src ? Number(src.height) : 1;
-        en.tAsp = h / Math.max(1, w);
-        en.titleTex = this.upload(src, false, true);
-        en.tAt = performance.now();
+      if (en.titleFn && (!en.titleTex || en.titleStale)) {
+        const t = en.titleFn();
+        if (!t) continue;
+        en.tAsp = t.cv.height / Math.max(1, t.cv.width);
+        en.tLE.set(t.bordes);
+        en.tLP = [t.n, t.base, t.alto];
+        const old = en.titleTex;
+        en.titleTex = this.upload(t.cv, false, true);
+        if (old) this.gl!.deleteTexture(old);
+        // un título re-rasterizado (más nítido) reemplaza al viejo sin volver a fundirse
+        if (!en.titleStale) en.tAt = performance.now();
+        en.titleStale = false;
         return true;
       }
     }
     return false;
+  }
+
+  /** Vuelve a rasterizar los títulos (el ancho del canvas cambió mucho): el viejo se ve mientras. */
+  invalidarTitulos() {
+    for (const en of this.entries.values()) if (en.titleTex) en.titleStale = true;
   }
 
   /** El título de la escena ya está en la GPU (sin crear objetos: se llama en cada cuadro). */
@@ -476,6 +575,7 @@ export class Motor {
     for (const en of this.entries.values()) {
       if (en.state === "loading" || en.state === "decoded") return true;
       if (en.sprState === "loading" || en.sprState === "decoded") return true;
+      if (en.titleStale) return true;
     }
     return false;
   }
@@ -498,7 +598,7 @@ export class Motor {
       const ia = e.w / e.h;
       return ca > ia ? [1, ia / ca] : [ca / ia, 1];
     };
-    const tx = (e: Entry): [number, number] => [2.4 / (e.w / 2), 2.4 / (e.h / 2)];
+    const tx = (e: Entry): [number, number] => [2.4 / e.dw, 2.4 / e.dh];
     const bind = (unit: number, t: WebGLTexture | null | undefined) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t ?? null);
@@ -515,8 +615,12 @@ export class Motor {
     bind(5, (useB && Bx.titleTex) || this.empty);
     bind(6, A.sprTex ?? this.empty);
     bind(7, (useB && Bx.sprTex) || this.empty);
-    this.lay(U.uTHA, U.uTLA, U.uSHA, U.uSLA, U.uSEA, U.uSTA, oA, A, true, 0);
-    this.lay(U.uTHB, U.uTLB, U.uSHB, U.uSLB, U.uSEB, U.uSTB, oB, Bx, useB, 2);
+    this.lay("A", oA, A, true, 0);
+    this.lay("B", oB, Bx, useB, 2);
+    const ap = useB ? (d.ap ?? 0) : 0;
+    gl.uniform4f(U.uAux, this.gl2 ? 2 * oA.tSal : 0, this.gl2 && useB ? 2 * oB.tSal : 0, ap, 0);
+    gl.uniform2fv(U.uLzA, A.luz);
+    gl.uniform2fv(U.uLzB, Bx.luz);
     gl.uniform1f(U.uAsp, W / H);
     gl.uniform1f(U.uZ0, this.z0);
     gl.uniform2fv(U.uCovA, cov(A));
@@ -539,36 +643,29 @@ export class Motor {
     return true;
   }
 
-  /** Uniformes de las capas (título y Mongli) de una escena. */
-  private lay(
-    uTH: WebGLUniformLocation | null,
-    uTL: WebGLUniformLocation | null,
-    uSH: WebGLUniformLocation | null,
-    uSL: WebGLUniformLocation | null,
-    uSE: WebGLUniformLocation | null,
-    uST: WebGLUniformLocation | null,
-    o: Over,
-    en: Entry,
-    on: boolean,
-    slot: number,
-  ) {
+  /** Uniformes de las capas (título y Mongli) de una escena (x = "A" o "B"). */
+  private lay(x: "A" | "B", o: Over, en: Entry, on: boolean, slot: number) {
     const gl = this.gl!;
+    const U = this.L[x];
     const now = performance.now();
     const kt = Math.min(1, (now - en.tAt) / FUNDIDO_CAPA);
     const ks = Math.min(1, (now - en.sAt) / FUNDIDO_CAPA);
     const tA = on && en.titleTex ? o.tA * kt : 0;
     const sA = on && en.sprTex ? o.sA * ks : 0;
-    this.efectivo[slot] = tA;
+    // lo que de verdad se ve del título: su opacidad por la de la primera letra
+    this.efectivo[slot] = tA * visTitulo(o.tE);
     this.efectivo[slot + 1] = sA;
     if (on && ((en.titleTex && kt < 1) || (en.sprTex && ks < 1))) this.partial = true;
-    gl.uniformMatrix3fv(uTH, false, o.tH);
+    gl.uniformMatrix3fv(U.uTH, false, o.tH);
     // El halo usa un mipmap borroso (sesgo 3): en WebGL1 no hay mipmaps de texturas NPOT y saldría
     // como una copia nítida de las letras (letras dobles). Ahí se omite.
-    gl.uniform4f(uTL, o.tD, tA, o.sheen, this.gl2 ? o.tSh : 0);
-    gl.uniformMatrix3fv(uSH, false, o.sH);
-    gl.uniform4f(uSL, o.sD, sA, o.shS * ks, 0);
-    gl.uniform4fv(uSE, o.shE);
-    gl.uniform3fv(uST, o.tint);
+    gl.uniform4f(U.uTL, o.tD, tA, o.sheen, this.gl2 ? o.tSh : 0);
+    gl.uniformMatrix3fv(U.uLE, false, en.tLE);
+    gl.uniform4f(U.uLP, o.tE, en.tLP[0], en.tLP[1], en.tLP[2]);
+    gl.uniformMatrix3fv(U.uSH, false, o.sH);
+    gl.uniform4f(U.uSL, o.sD, sA, o.shS * ks, 0);
+    gl.uniform4fv(U.uSE, o.shE);
+    gl.uniform3fv(U.uST, o.tint);
   }
 
   /** Alguna capa recién subida sigue entrando (hay que seguir dibujando): por tiempo, o porque el

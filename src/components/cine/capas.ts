@@ -8,15 +8,17 @@
    en 3D (centro, giro y distancia) proyectado con una cámara de foco FOCO; el shader recibe la
    homografía inversa (pantalla → coordenadas de la textura). */
 
-import { TRANS, clamp, smooth } from "./camara";
-import { SCENES, SPANS, type LugarMongli, type LugarRotulo, type Pt } from "./escenas";
+import { clamp, smooth, type Ritmo } from "./camara";
+import { SCENES, type LugarMongli, type LugarRotulo, type Pt } from "./escenas";
 import type { Over } from "./motor";
 
 const FOCO = 1.6;
 /** Opacidad máxima del título (deja respirar la imagen). */
-const TITULO_A = 0.94;
+export const TITULO_A = 0.94;
 
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+/** Opacidad de la primera letra (la que más se ve) para una entrada e: así se mide "el título se ve". */
+export const visTitulo = (e: number) => smooth(0, 0.36, e);
 
 /* Matriz 3×3 en fila mayor (reutilizada). */
 const S = new Float64Array(9);
@@ -63,7 +65,10 @@ export function homografia(out: Float32Array, cx: number, cy: number, w: number,
 /* ---------- título: rasterizado a un canvas 2D compartido ---------- */
 
 let rcv: HTMLCanvasElement | null = null;
+let hcv: HTMLCanvasElement | null = null;
 const PESO = 700;
+/** Máximo de letras con animación propia (bordes en un mat3 del shader: 9 valores). */
+export const MAX_LETRAS = 8;
 
 const fontOf = (fs: number, family: string) => `${PESO} ${fs}px ${family}`;
 
@@ -85,51 +90,96 @@ export function anchoPorPx(word: string, family: string): number {
   return (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100;
 }
 
+/** Título rasterizado: el canvas (compartido) y lo que el shader necesita para animar letra por letra. */
+export type Titulo = {
+  cv: HTMLCanvasElement;
+  /** Bordes de cada letra en x de la textura (0–1): [inicio, fin de la 1.ª, …, fin]; el resto = 2. */
+  bordes: Float32Array;
+  /** Número de letras (sin espacios). */
+  n: number;
+  /** Línea base y alto de letra, en y de la textura (0–1). */
+  base: number;
+  alto: number;
+};
+
 /**
- * Dibuja la palabra en crema con un leve degradado y brillo banana. Devuelve el canvas compartido
- * (se sube a la GPU de inmediato, así que se puede reutilizar para el siguiente título).
+ * Dibuja la palabra en crema con un leve degradado y brillo banana, a `ancho` px (el tamaño con el
+ * que se verá en pantalla, para que quede nítida). El halo se dibuja a ¼ de resolución y se compone
+ * escalado (mucho más barato que shadowBlur a tamaño completo); las letras nítidas van encima.
+ * Devuelve el canvas compartido (se sube a la GPU de inmediato, así que se puede reutilizar).
  */
-export function rasterizar(word: string, vertical: boolean, family: string): HTMLCanvasElement | null {
+export function rasterizar(word: string, family: string, ancho: number): Titulo | null {
   rcv ??= document.createElement("canvas");
   const ctx0 = rcv.getContext("2d") as Ctx2 | null;
   if (!ctx0) return null;
-  const maxW = vertical ? 1024 : 2048;
-  let fs = vertical ? 200 : 340;
+  const PAD = 0.22;
+  const F0 = 200;
+  prep(ctx0, F0, family);
+  const m0 = ctx0.measureText(word);
+  const porPx = (m0.actualBoundingBoxLeft + m0.actualBoundingBoxRight) / F0 + 2 * PAD;
+  const fs = Math.max(40, Math.floor((ancho - 4) / Math.max(0.1, porPx)));
   prep(ctx0, fs, family);
-  let m = ctx0.measureText(word);
-  const pad = () => Math.ceil(fs * 0.22);
-  let tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-  if (tw + 2 * pad() > maxW) {
-    fs = Math.floor((fs * (maxW - 8)) / (tw + 2 * pad()));
-    prep(ctx0, fs, family);
-    m = ctx0.measureText(word);
-    tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-  }
-  const p = pad();
+  const m = ctx0.measureText(word);
+  const tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+  const p = Math.ceil(fs * PAD);
   const asc = m.actualBoundingBoxAscent;
   const desc = m.actualBoundingBoxDescent;
-  rcv.width = Math.min(maxW, Math.ceil(tw + 2 * p));
-  rcv.height = Math.ceil(asc + desc + 2 * p);
+  const W = Math.min(Math.ceil(ancho), Math.ceil(tw + 2 * p));
+  const H = Math.ceil(asc + desc + 2 * p);
+  const x = p + m.actualBoundingBoxLeft;
+  const y = p + asc;
+
+  // bordes de cada letra (los espacios se suman al inicio de la letra siguiente); se miden ANTES de
+  // cambiar el tamaño del canvas, que reinicia el contexto (y su fuente)
+  const bordes = new Float32Array(9).fill(2);
+  let n = 0;
+  for (let k = 0; k < word.length && n < MAX_LETRAS; k++) {
+    if (word[k] === " ") continue;
+    let st = k;
+    while (st > 0 && word[st - 1] === " ") st--;
+    bordes[n] = (x + (st ? ctx0.measureText(word.slice(0, st)).width : -m.actualBoundingBoxLeft)) / W;
+    n++;
+  }
+  bordes[n] = Math.min(1, (x + m.actualBoundingBoxRight) / W);
+  if (n > 0) bordes[0] = Math.max(0, bordes[0]);
+  rcv.width = W;
+  rcv.height = H;
+
   // cambiar el tamaño reinicia el contexto
   const ctx = rcv.getContext("2d") as Ctx2;
   prep(ctx, fs, family);
   ctx.textBaseline = "alphabetic";
-  ctx.clearRect(0, 0, rcv.width, rcv.height);
-  const x = p + m.actualBoundingBoxLeft;
-  const y = p + asc;
-  const g = ctx.createLinearGradient(0, p, 0, p + asc + desc);
-  g.addColorStop(0, "#fffaf0");
-  g.addColorStop(0.55, "#f4efe2");
-  g.addColorStop(1, "#ffe08a");
-  // halo banana muy leve y luego la letra nítida encima
-  ctx.shadowColor = "rgba(255, 205, 70, 0.32)";
-  ctx.shadowBlur = fs * 0.09;
-  ctx.fillStyle = g;
+  ctx.clearRect(0, 0, W, H);
+  const grad = (c: CanvasRenderingContext2D, k: number) => {
+    const g = c.createLinearGradient(0, p * k, 0, (p + asc + desc) * k);
+    g.addColorStop(0, "#fffaf0");
+    g.addColorStop(0.55, "#f4efe2");
+    g.addColorStop(1, "#ffe08a");
+    return g;
+  };
+  // halo banana muy leve, a ¼ de resolución
+  hcv ??= document.createElement("canvas");
+  const hw = Math.max(1, Math.ceil(W / 4));
+  const hh = Math.max(1, Math.ceil(H / 4));
+  hcv.width = hw;
+  hcv.height = hh;
+  const hc = hcv.getContext("2d") as Ctx2 | null;
+  if (hc) {
+    prep(hc, fs / 4, family);
+    hc.textBaseline = "alphabetic";
+    hc.clearRect(0, 0, hw, hh);
+    hc.shadowColor = "rgba(255, 205, 70, 0.32)";
+    hc.shadowBlur = (fs * 0.09) / 4;
+    hc.fillStyle = grad(hc, 0.25);
+    hc.fillText(word, x / 4, y / 4);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(hcv, 0, 0, hw * 4, hh * 4);
+  }
+  // letra nítida encima
+  ctx.fillStyle = grad(ctx, 1);
   ctx.fillText(word, x, y);
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.fillText(word, x, y);
-  return rcv;
+  return { cv: rcv, bordes, n: Math.max(1, n), base: y / H, alto: asc / H };
 }
 
 /* ---------- pose de cada capa ---------- */
@@ -161,33 +211,13 @@ const dbez = (p: [Pt, Pt, Pt, Pt], t: number, k: 0 | 1) => {
   return 3 * u * u * (p[1][k] - p[0][k]) + 6 * u * t * (p[2][k] - p[1][k]) + 3 * t * t * (p[3][k] - p[2][k]);
 };
 
-/** Ventanas (en diapositivas) en las que se ve Mongli, precalculadas por escena (sin allocations
-    por cuadro): [entra0, entra1, sale0, sale1] absolutos en VENT[4j … 4j+3]. */
-const VENT = new Float64Array(SCENES.length * 4);
-SCENES.forEach((sc, j) => {
-  const mg = sc.mongli;
-  if (!mg) return;
-  const a = SPANS[j].first + mg.tarjeta;
-  for (let k = 0; k < 4; k++) VENT[j * 4 + k] = a + mg.ventana[k];
-});
-
-/** Opacidad de Mongli en la escena j (0 fuera de su ventana). `intro` solo cuenta en la portada. */
-export function alfaMongli(j: number, s: number, intro: number): number {
-  if (!SCENES[j]?.mongli) return 0;
-  const v = j * 4;
-  const ain = j === 0 ? smooth(0.35, 1, intro) : smooth(VENT[v], VENT[v + 1], s);
-  return ain * (1 - smooth(VENT[v + 2], VENT[v + 3], s));
-}
-
 /**
- * Llena `o` con la pose de las capas de la escena j para la coordenada suavizada s.
- * Devuelve true si algo se anima solo (flote de Mongli o entrada de la portada): hay que redibujar.
+ * Llena `o` con la pose de las capas de la escena j. `r` trae los valores YA SEGUIDOS (con piso de
+ * tiempo) de e, sal, brillo, vuelo y lejanía; `sA` es la opacidad final de Mongli (seguidor con tope).
+ * Devuelve true si algo se anima solo (flote de Mongli): hay que redibujar.
  */
-export function poseCapas(o: Over, j: number, s: number, now: number, intro: number, forma: Forma, asp: number, quiet: boolean, tAsp: number): boolean {
+export function poseCapas(o: Over, j: number, r: Ritmo, sA: number, now: number, forma: Forma, asp: number, quiet: boolean, tAsp: number): boolean {
   const sc = SCENES[j];
-  const N = SCENES.length;
-  const lo = SPANS[j].first - 0.5 - TRANS;
-  const hi = SPANS[j].last + 0.5 + TRANS;
   let anim = false;
 
   /* título */
@@ -204,74 +234,69 @@ export function poseCapas(o: Over, j: number, s: number, now: number, intro: num
   o.tD = L.d ?? R.d;
   o.tSh = 0.32;
   if (quiet) {
+    // solo opacidad, con las mismas ventanas
     homografia(o.tH, cx, cy, wP, hP, 1, 0, 0, 0);
-    o.tA = TITULO_A;
+    o.tA = TITULO_A * smooth(0, 1, r.e) * (1 - r.sal);
+    o.tE = 1;
+    o.tSal = 0;
     o.sheen = -9;
   } else {
-    const ent = j === 0 ? intro : smooth(lo, lo + 0.85, s);
-    const sal = j === N - 1 ? 0 : smooth(hi - 0.62, hi, s);
-    const e = easeOut(ent);
-    // entra desde el fondo (lejos, inclinado hacia atrás y un poco abajo), se queda y sale hacia la cámara
-    const k = (1 + 1.5 * (1 - e)) * (1 - 0.1 * sal);
-    const rx = 0.62 * (1 - e) - 0.22 * sal;
+    const e = easeOut(clamp(r.e));
+    const sal = r.sal;
+    // entra desde un poco más al fondo e inclinado (las letras cargan el resto del movimiento),
+    // se queda y sale hacia la cámara
+    const k = (1 + 0.6 * (1 - e)) * (1 - 0.1 * sal);
+    const rx = 0.35 * (1 - e) - 0.22 * sal;
     const side = L.x < 0.45 ? -1 : L.x > 0.55 ? 1 : 0;
-    const ry = (0.18 * (1 - e) + 0.1 * sal) * (side || (j % 2 ? 1 : -1));
-    const dy = 0.07 * (1 - e) - 0.04 * sal;
+    const ry = (0.1 * (1 - e) + 0.1 * sal) * (side || (j % 2 ? 1 : -1));
+    const dy = 0.04 * (1 - e) - 0.04 * sal;
     homografia(o.tH, cx, cy + dy, wP, hP, k, rx, ry, 0);
-    o.tA = TITULO_A * Math.min(1, ent * 1.4) * (1 - sal);
-    const prog = j === 0 ? 0.6 * intro + 0.8 * clamp(s / Math.max(0.1, hi)) : clamp((s - lo) / (hi - lo));
-    o.sheen = -0.6 + 2.4 * prog;
-    if (j === 0 && intro < 1) anim = true;
+    o.tA = r.e > 0 ? TITULO_A * (1 - sal) : 0;
+    o.tE = clamp(r.e);
+    o.tSal = sal;
+    o.sheen = r.sheen;
   }
 
   /* Mongli */
   const mg = sc.mongli;
   o.sA = 0;
-  if (mg) {
-    const a = alfaMongli(j, s, quiet ? 1 : intro);
-    if (a > 0.001) {
-      const ML = lugarMongli(j, forma);
-      const h = ML.alto;
-      const w = h * mg.asp;
-      let x = ML.c[0];
-      let y = ML.c[1];
-      let rz = 0;
-      let k = 1;
-      let bob = 0;
-      if (!quiet) {
-        const ph = j * 1.7;
-        bob = Math.sin(now * 0.0017 + ph) * 0.008;
-        rz = Math.sin(now * 0.0011 + ph) * 0.035;
-        if (ML.vuelo) {
-          const a0 = VENT[j * 4];
-          const u = clamp((s - a0) / (VENT[j * 4 + 3] - a0));
-          const t = 0.5 + 4 * Math.pow(u - 0.5, 3);
-          x = bez(ML.vuelo, t, 0);
-          y = bez(ML.vuelo, t, 1);
-          const ang = Math.atan2(dbez(ML.vuelo, t, 1), dbez(ML.vuelo, t, 0) * asp);
-          rz = clamp(ang * 0.45, -0.5, 0.3) + rz * 0.6;
-        } else if (j !== 0 || intro < 1) {
-          // llega desde un poco más al fondo
-          const ain = j === 0 ? smooth(0.35, 1, intro) : smooth(VENT[j * 4], VENT[j * 4 + 1], s);
-          k = 1 + 0.35 * (1 - easeOut(ain));
-        }
-        anim = true;
+  if (mg && sA > 0.001) {
+    const ML = lugarMongli(j, forma);
+    const h = ML.alto;
+    const w = h * mg.asp;
+    let x = ML.c[0];
+    let y = ML.c[1];
+    let rz = 0;
+    let k = 1;
+    let bob = 0;
+    if (!quiet) {
+      const ph = j * 1.7;
+      bob = Math.sin(now * 0.0017 + ph) * 0.008;
+      rz = Math.sin(now * 0.0011 + ph) * 0.035;
+      if (ML.vuelo) {
+        const t = clamp(r.vuelo);
+        x = bez(ML.vuelo, t, 0);
+        y = bez(ML.vuelo, t, 1);
+        const ang = Math.atan2(dbez(ML.vuelo, t, 1), dbez(ML.vuelo, t, 0) * asp);
+        rz = clamp(ang * 0.45, -0.5, 0.3) + rz * 0.6;
       }
-      const pcx = (x - 0.5) * asp;
-      const pcy = y - 0.5;
-      homografia(o.sH, pcx, pcy - bob, w, h, k, 0, 0, rz, !!mg.espejo);
-      o.sD = ML.d ?? mg.d;
-      o.sA = a;
-      // sombra de contacto: se queda en el "suelo" y se aclara cuando Mongli sube
-      o.shS = mg.sombra * (1 - clamp(bob * 25, 0, 0.35));
-      o.shE[0] = pcx;
-      o.shE[1] = pcy + (h * 0.46) / k;
-      o.shE[2] = (w * 0.36) / k;
-      o.shE[3] = (h * 0.05) / k;
-      o.tint[0] = mg.tinte[0];
-      o.tint[1] = mg.tinte[1];
-      o.tint[2] = mg.tinte[2];
+      k = r.mk;
+      anim = true;
     }
+    const pcx = (x - 0.5) * asp;
+    const pcy = y - 0.5;
+    homografia(o.sH, pcx, pcy - bob, w, h, k, 0, 0, rz, !!mg.espejo);
+    o.sD = ML.d ?? mg.d;
+    o.sA = sA;
+    // sombra de contacto: se queda en el "suelo" y se aclara cuando Mongli sube
+    o.shS = mg.sombra * (1 - clamp(bob * 25, 0, 0.35));
+    o.shE[0] = pcx;
+    o.shE[1] = pcy + (h * 0.46) / k;
+    o.shE[2] = (w * 0.36) / k;
+    o.shE[3] = (h * 0.05) / k;
+    o.tint[0] = mg.tinte[0];
+    o.tint[1] = mg.tinte[1];
+    o.tint[2] = mg.tinte[2];
   }
   return anim;
 }

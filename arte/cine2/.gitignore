@@ -1,0 +1,5 @@
+# Copias locales de trabajo (no van al repositorio):
+# - respaldo_v2_q84/: las imágenes anteriores, que ya están en el historial de git.
+# - raw16/: profundidad cruda de 16 bits; sin hd/ (también ignorada) no basta para reexportar.
+respaldo_v2_q84/
+raw16/

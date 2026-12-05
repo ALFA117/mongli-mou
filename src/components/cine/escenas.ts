@@ -1,4 +1,6 @@
-/* Datos del recorrido: escenas (imagen + profundidad) y una "diapositiva" por tarjeta.
+/* Datos del recorrido: escenas (imagen + profundidad), sus tarjetas, títulos, Mongli y luz.
+   Cada escena mide lo mismo en el scroll (--cine-L; la portada --cine-L0): los tiempos van en u ∈ [0, 1)
+   dentro de la escena (ver RITMO en camara.ts), no dependen del número de tarjetas.
    Imágenes en public/cine/v2: {id}.webp (2560×1456), {id}_depth.png (1280×728, blanco = cerca),
    {id}_m.webp (1456×2560, vertical) y {id}_m_depth.png (728×1280). */
 
@@ -30,11 +32,12 @@ export type Mongli = {
   v: LugarMongli;
   /** Pantalla apaisada baja (si falta, la horizontal). */
   b?: LugarMongli;
-  /** Diapositiva (índice de tarjeta dentro de la escena) que lo ancla; sin tarjetas, la portada. */
-  tarjeta: number;
-  /** Aparece entre [0] y [1] y se va entre [2] y [3] (en diapositivas, relativas al ancla). Se va
-      antes de que empiece la disolvencia hacia la escena siguiente (TRANS = 0.32 → ancla + 0.18). */
+  /** Aparece entre [0] y [1] y se va entre [2] y [3], en u de la escena (0–1). Se va antes de que
+      empiece la disolvencia hacia la escena siguiente (u 0.865). En la portada la entrada es por
+      tiempo (intro) y solo cuenta la salida. Con `vuelo`, la curva se recorre entre [0] y [3]. */
   ventana: [number, number, number, number];
+  /** Llega desde el fondo (k al entrar) y/o se va al fondo (k al salir); 1 = sin cambio. */
+  fondo?: [number, number];
   /** Fuerza de la sombra de contacto (0 = sin sombra, p. ej. volando). */
   sombra: number;
   /** Tinte para que la luz de la plastilina case con la escena. */
@@ -49,6 +52,8 @@ export type Scene = {
   tarjetas: Card[];
   rotulo: Rotulo;
   mongli?: Mongli;
+  /** Fuente de luz más brillante (coordenadas de la IMAGEN, 0–1) para el destello del paso de cámara. */
+  luz: { h: Pt; v: Pt };
 };
 
 export const DIR = "/cine/v2";
@@ -61,6 +66,7 @@ export const src = (id: string, vertical: boolean) => ({
 export const SCENES: Scene[] = [
   {
     id: "hero",
+    luz: { h: [0.45, 0.25], v: [0.62, 0.24] },
     alt: "Una banana cuelga de una liana sobre la selva al anochecer",
     deriva: [0, -1],
     rotulo: { palabra: "MONGLI", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.62, h: 0.26 }, v: { x: 0.5, y: 0.2, w: 0.86, h: 0.14 }, b: { x: 0.68, y: 0.3, w: 0.36, h: 0.2 } },
@@ -71,8 +77,8 @@ export const SCENES: Scene[] = [
       h: { c: [0.8, 0.785], alto: 0.3, d: 0.7 },
       v: { c: [0.25, 0.375], alto: 0.17 },
       b: { c: [0.86, 0.68], alto: 0.36 },
-      tarjeta: 0,
-      ventana: [0, 0, 0.02, 0.18],
+      ventana: [0, 0, 0.3, 0.55],
+      fondo: [1.35, 1.3],
       sombra: 0.32,
       tinte: [0.9, 0.93, 0.98],
     },
@@ -80,6 +86,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e1",
+    luz: { h: [0.52, 0.3], v: [0.54, 0.37] },
     alt: "Lianas viejas y cadenas oxidadas en una selva oscura",
     deriva: [1, 0],
     rotulo: { palabra: "LIANAS", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.66, h: 0.26 }, v: { x: 0.5, y: 0.24, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
@@ -87,11 +94,12 @@ export const SCENES: Scene[] = [
       src: "/brand/mono-cohete.webp",
       asp: 566 / 720,
       d: 0.6,
-      // cruza volando del lado contrario a la tarjeta y sale hacia arriba antes de la escena siguiente
-      h: { c: [0.23, 0.52], alto: 0.27, vuelo: [[-0.2, 0.85], [0.14, 0.62], [0.34, 0.56], [0.62, -0.32]] },
-      v: { c: [0.4, 0.4], alto: 0.17, vuelo: [[-0.3, 0.52], [0.22, 0.42], [0.62, 0.38], [1.35, 0.05]] },
-      tarjeta: 1,
-      ventana: [-0.52, -0.4, 0.06, 0.18],
+      // cruza volando del lado contrario a la tarjeta y sale hacia arriba antes de la escena siguiente.
+      // La curva empieza y termina FUERA del cuadro: su opacidad solo cambia mientras no se ve (en
+      // pantalla siempre va opaco; la entrada y la salida visibles son el vuelo, ~0.75 pantallas).
+      h: { c: [0.23, 0.52], alto: 0.27, vuelo: [[-0.35, 0.95], [0.15, 0.62], [0.3, 0.45], [0.55, -0.65]] },
+      v: { c: [0.4, 0.4], alto: 0.17, vuelo: [[-0.6, 0.55], [0.2, 0.44], [0.65, 0.36], [1.75, 0]] },
+      ventana: [0.52, 0.55, 0.83, 0.86],
       sombra: 0,
       tinte: [1, 0.96, 0.88],
       espejo: true,
@@ -103,6 +111,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e2",
+    luz: { h: [0.44, 0.08], v: [0.4, 0.07] },
     alt: "Disco de piedra cubierto de musgo con glifos dorados que brillan, frente a un templo en la selva",
     deriva: [0, 1],
     rotulo: { palabra: "VERIFICA", d: 0.28, h: { x: 0.5, y: 0.33, w: 0.7, h: 0.24 }, v: { x: 0.5, y: 0.36, w: 0.88, h: 0.12 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
@@ -113,6 +122,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e3",
+    luz: { h: [0.7, 0.08], v: [0.49, 0.07] },
     alt: "Puente colgante de cuerda que cruza un cañón con neblina al atardecer",
     deriva: [-1, 0],
     rotulo: { palabra: "PUENTE", d: 0.13, h: { x: 0.55, y: 0.49, w: 0.68, h: 0.26 }, v: { x: 0.5, y: 0.3, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
@@ -123,6 +133,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e4",
+    luz: { h: [0.53, 0.56], v: [0.6, 0.51] },
     alt: "Cielo estrellado sobre la selva con luciérnagas unidas como una constelación",
     deriva: [0, -1],
     rotulo: { palabra: "LA RED", d: 0.2, h: { x: 0.5, y: 0.42, w: 0.72, h: 0.28 }, v: { x: 0.5, y: 0.29, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
@@ -133,6 +144,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e5",
+    luz: { h: [0.72, 0.32], v: [0.74, 0.26] },
     alt: "Racimo de bananas maduras que brillan entre hojas grandes",
     deriva: [1, 0],
     rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.17, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
@@ -144,8 +156,8 @@ export const SCENES: Scene[] = [
       // (delante del racimo y del todo: una profundidad intermedia lo dejaba medio transparente)
       h: { c: [0.84, 0.7], alto: 0.3 },
       v: { c: [0.8, 0.565], alto: 0.14, d: 0.86 },
-      tarjeta: 0,
-      ventana: [-0.45, -0.2, 0.05, 0.18],
+      ventana: [0.3, 0.45, 0.62, 0.77],
+      fondo: [1.35, 1],
       sombra: 0.4,
       tinte: [1, 0.96, 0.88],
     },
@@ -155,6 +167,7 @@ export const SCENES: Scene[] = [
   },
   {
     id: "e6",
+    luz: { h: [0.44, 0.57], v: [0.52, 0.64] },
     alt: "Cueva dorada detrás de una cascada",
     deriva: [0, 1],
     rotulo: { palabra: "CUADRA", d: 0.12, h: { x: 0.5, y: 0.4, w: 0.62, h: 0.26 }, v: { x: 0.58, y: 0.26, w: 0.68, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
@@ -164,17 +177,11 @@ export const SCENES: Scene[] = [
   },
 ];
 
-/** Diapositivas en orden: la 0 es la portada (hero); luego una por tarjeta. */
-export type Slide = { scene: number; card: Card | null; first: boolean };
+/** Tarjetas en orden (índice global: 0 = primera de e1 … 9 = e6), con su escena y su lugar en ella. */
+export type CardRef = { scene: number; k: number; n: number; card: Card };
 
-export const SLIDES: Slide[] = SCENES.flatMap((s, i): Slide[] =>
-  s.tarjetas.length === 0
-    ? [{ scene: i, card: null, first: true }]
-    : s.tarjetas.map((c, k) => ({ scene: i, card: c, first: k === 0 })),
-);
+export const CARDS: CardRef[] = SCENES.flatMap((s, j) => s.tarjetas.map((card, k) => ({ scene: j, k, n: s.tarjetas.length, card })));
 
-/** Primera y última diapositiva de cada escena (índices en SLIDES). */
-export const SPANS = SCENES.map((_, i) => {
-  const idx = SLIDES.flatMap((s, k) => (s.scene === i ? [k] : []));
-  return { first: idx[0], last: idx[idx.length - 1] };
-});
+/** Única tarjeta junto a la que puede estar Mongli en cada escena (índices globales): «Mongli corta
+    camino» (e1) y Desarrolladores (e5). Ninguna otra (montos, llaves, seguridad). */
+export const CON_MONGLI = new Set([1, 8]);
