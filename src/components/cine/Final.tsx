@@ -9,9 +9,13 @@ import { MonkeyMark } from "@/components/brand/Logo";
 /* Cierre del recorrido: Mongli en 3D (segundo y último contexto WebGL de la página).
    El escenario se apaga en el último tramo de la escena 6 (u 0.80–0.98); con el margen de arriba
    (45svh) el mono asoma por abajo justo cuando la tarjeta de esa escena ya casi se fue (u ≈ 0.8) y
-   llega al centro poco después de que el escenario se apaga: sin un tramo largo a oscuras. */
+   llega al centro poco después de que el escenario se apaga: sin un tramo largo a oscuras.
+   Carga: a 250 % de distancia se baja y evalúa el chunk de three en un momento ocioso (sin montar);
+   a 60 % se monta. Si el final se aleja más de 150 % durante 2 s, se desmonta (pierde su contexto y
+   suelta la GPU) y vuelve a montarse al regresar. */
 
-const MonkeyScene = dynamic(() => import("@/components/hero/MonkeyScene"), {
+const cargar = () => import("@/components/hero/MonkeyScene");
+const MonkeyScene = dynamic(cargar, {
   ssr: false,
   loading: () => (
     <div className="grid h-full place-items-center">
@@ -26,24 +30,47 @@ export function CineFinal({ ref }: { ref?: Ref<HTMLElement> }) {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const io = new IntersectionObserver(
+    let cancelarIdle: (() => void) | null = null;
+    // lejos (250 %): solo se baja y evalúa el chunk, en un momento ocioso
+    const pre = new IntersectionObserver(
       (es) => {
-        if (es[0].isIntersecting) {
-          setShow(true);
-          io.disconnect();
-        }
+        if (!es[0].isIntersecting) return;
+        pre.disconnect();
+        if (typeof window.requestIdleCallback === "function") {
+          const id = window.requestIdleCallback(() => void cargar(), { timeout: 2000 });
+          cancelarIdle = () => window.cancelIdleCallback(id);
+        } else void cargar();
       },
-      { rootMargin: "60% 0px" },
+      { rootMargin: "250% 0px" },
     );
+    // cerca (60 %): se monta
+    const io = new IntersectionObserver((es) => es[0].isIntersecting && setShow(true), { rootMargin: "60% 0px" });
+    // muy lejos (150 %) durante 2 s: se desmonta y libera
+    let lejos = 0;
+    const fuera = new IntersectionObserver(
+      (es) => {
+        window.clearTimeout(lejos);
+        if (!es[0].isIntersecting) lejos = window.setTimeout(() => setShow(false), 2000);
+      },
+      { rootMargin: "150% 0px" },
+    );
+    pre.observe(el);
     io.observe(el);
-    return () => io.disconnect();
+    fuera.observe(el);
+    return () => {
+      cancelarIdle?.();
+      window.clearTimeout(lejos);
+      pre.disconnect();
+      io.disconnect();
+      fuera.disconnect();
+    };
   }, []);
 
   return (
     <section ref={ref} className="cine-final relative overflow-hidden pb-24 pt-[45svh] text-center">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[35svh] h-[70vh] bg-[radial-gradient(50%_45%_at_50%_38%,rgba(255,210,63,.16),transparent_70%)]" />
       <div ref={box} className="relative mx-auto aspect-[5/4] w-full max-w-3xl sm:aspect-auto sm:h-[min(62vh,560px)]">
-        {show && <MonkeyScene bananas={5} />}
+        {show && <MonkeyScene bananas={5} marca="size-40 opacity-80" />}
       </div>
       <div className="relative mx-auto max-w-2xl px-5">
         <p className="cine-kicker">Fin del recorrido</p>

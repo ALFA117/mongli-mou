@@ -1,11 +1,13 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { useRef } from "react";
+import { motion, useInView, useReducedMotion } from "motion/react";
 import { Section, SectionHead } from "./Section";
 import { Reveal } from "@/components/ui/Reveal";
 
 /* Diagrama propio: tu app → API Mongli → (ledger + validaciones) → Stellar / bancos.
-   Las líneas llevan "paquetes" que viajan con animateMotion-like vía Motion en offsetDistance. */
+   Las líneas llevan "paquetes" que viajan con animateMotion-like vía Motion en offsetDistance.
+   Solo se anima mientras se ve: fuera de pantalla las líneas se pausan y los paquetes se desmontan. */
 
 const BOXES = [
   { id: "app", x: 20, y: 150, w: 150, h: 64, title: "Tu app", sub: "web · móvil · bot" },
@@ -28,6 +30,8 @@ const PATHS = [
 
 export function Architecture() {
   const reduce = useReducedMotion();
+  const svg = useRef<SVGSVGElement>(null);
+  const visto = useInView(svg, { margin: "120px 0px" });
   return (
     <Section id="arquitectura">
       <SectionHead
@@ -38,7 +42,7 @@ export function Architecture() {
       <Reveal>
         <div className="overflow-hidden rounded-3xl border border-line bg-surface/70 p-4 shadow-2 backdrop-blur-md sm:p-8">
           <div className="code-scroll overflow-x-auto">
-            <svg viewBox="0 0 700 380" className="mx-auto min-w-[640px] max-w-4xl" role="img" aria-labelledby="arq-title arq-desc">
+            <svg ref={svg} viewBox="0 0 700 380" className="mx-auto min-w-[640px] max-w-4xl" role="img" aria-labelledby="arq-title arq-desc" data-pausa={visto ? undefined : ""}>
               <title id="arq-title">Diagrama de arquitectura de Mongli.mou</title>
               <desc id="arq-desc">
                 Tu app llama a la API de Mongli. La API escribe en el ledger con reglas en base de datos, emite webhooks y se conecta con Stellar, con anchors como Etherfuse y con bancos mexicanos por SPEI y CoDi.
@@ -47,7 +51,7 @@ export function Architecture() {
                 <g key={i}>
                   <path d={p.d} fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
                   <path d={p.d} fill="none" stroke={p.tone} strokeWidth="1.5" className="flow-line" opacity="0.9" />
-                  {!reduce && (
+                  {!reduce && visto && (
                     <motion.circle
                       r="4"
                       fill={p.tone}

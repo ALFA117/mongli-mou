@@ -5,6 +5,7 @@ import { PageShell, PageHero } from "@/components/layout/PageShell";
 import { Section, SectionHead } from "@/components/sections/Section";
 import { Logo, MonkeyMark } from "@/components/brand/Logo";
 import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
+import { PausaFuera } from "@/components/ui/PausaFuera";
 import { Banana3D } from "@/components/brand/BananaArt";
 import * as I from "@/components/brand/icons";
 
@@ -41,10 +42,10 @@ const ICONS: [string, (p: { className?: string }) => React.ReactNode][] = [
 
 const MASCOT = [
   { src: "/brand/mono-saluda.webp", w: 567, h: 720, t: "Saluda", where: "Bienvenida y CTA" },
-  { src: "/brand/mono-dev.webp", w: 506, h: 720, t: "Programa", where: "Docs y estados vacíos" },
-  { src: "/brand/mono-rampa.webp", w: 632, h: 720, t: "Cruza el puente", where: "Novedades y anuncios de rampas" },
+  { src: "/brand/mono-dev.webp", w: 487, h: 720, t: "Programa", where: "Docs y estados vacíos" },
+  { src: "/brand/mono-rampa.webp", w: 625, h: 720, t: "Cruza el puente", where: "Novedades y anuncios de rampas" },
   { src: "/brand/mono-cohete.webp", w: 566, h: 720, t: "Despega", where: "Novedades y lanzamientos" },
-  { src: "/brand/mono-escudo.webp", w: 488, h: 720, t: "Cuida", where: "Redes y eventos (no en seguridad)" },
+  { src: "/brand/mono-escudo.webp", w: 480, h: 720, t: "Cuida", where: "Redes y eventos (no en seguridad)" },
   { src: "/brand/mono-dormido.webp", w: 675, h: 720, t: "Duerme", where: "Página 404" },
 ];
 
@@ -136,7 +137,7 @@ export default function MarcaPage() {
 
       <Section id="movimiento">
         <SectionHead eyebrow="Carga y 3D" title="La banana espera contigo." lead="Cargadores con banana y bananas 3D en CSS. Con movimiento reducido, todo queda quieto." />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <PausaFuera className="grid gap-4 sm:grid-cols-3">
           <div className="grid place-items-center gap-3 rounded-2xl border border-line bg-surface/85 p-8">
             <BananaSpinner className="size-10" />
             <span className="font-mono text-xs text-subtle">BananaSpinner</span>
@@ -149,7 +150,7 @@ export default function MarcaPage() {
             <Banana3D id="marca-3d" size={72} spin={10} />
             <span className="font-mono text-xs text-subtle">Banana3D</span>
           </div>
-        </div>
+        </PausaFuera>
       </Section>
 
       <Section id="mascota" className="pb-28">
@@ -161,7 +162,8 @@ export default function MarcaPage() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
           {MASCOT.map((m) => (
             <figure key={m.src} className="rounded-2xl border border-line bg-surface/85 p-4">
-              <Image src={m.src} alt={`Mongli: ${m.t}`} width={m.w} height={m.h} className="mx-auto h-36 w-auto object-contain" />
+              {/* sizes: el ancho real dibujado (alto h-36 = 144 px × aspecto); sin él se bajaba la versión 2× */}
+              <Image src={m.src} alt={`Mongli: ${m.t}`} width={m.w} height={m.h} sizes={`${Math.ceil((144 * m.w) / m.h)}px`} className="mx-auto h-36 w-auto object-contain" />
               <figcaption className="mt-3">
                 <span className="block text-sm font-medium text-ink">{m.t}</span>
                 <span className="block text-xs text-muted">{m.where}</span>

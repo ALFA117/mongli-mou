@@ -14,8 +14,8 @@
    - Títulos grandes y Mongli (capas.ts) se componen DENTRO del shader con el mismo valor suavizado. */
 
 import { anchoPorPx, lugarMongli as lugarM, lugarRotulo as lugarR, poseCapas, rasterizar, TITULO_A, visTitulo, type CapaStats, type Forma } from "./capas";
-import { LARGO, PRIMERA, Z0, camaraEscena, clamp, faseDe, mezclaAt, nuevoRitmo, paso, ritmo, sceneAt, sceneCoord, sceneY, smooth, uDe, type Cam, type Mix, type Ritmo } from "./camara";
-import { CARDS, DIR, SCENES } from "./escenas";
+import { LARGO, PRIMERA, Z0, camaraEscena, clamp, faseDe, mezclaAt, nuevoRitmo, paso, ritmo, sceneCoord, sceneY, smooth, uDe, type Cam, type Mix, type Ritmo } from "./camara";
+import { CARDS, NIVELES, SCENES, urlImg, urlProf, type Nivel } from "./escenas";
 import { Motor, newOver, type Over, type Want } from "./motor";
 import { MS, mezclaQuieta, nuevaMezcla, nuevoSeg, pasoMezcla, pasoSeg, visT } from "./seguidores";
 
@@ -71,8 +71,26 @@ type Stats = {
   /** Tiempo de rasterizado de títulos (ms): último y máximo. */
   raster: { ultimo: number; max: number; ancho: number };
   dpr: number;
+  /** Nivel de imagen elegido (h2560 o v1456). */
+  nivel: Nivel;
+  /** Texturas residentes del motor con sus bytes estimados (w·h·bpp·4/3 con mipmaps) y el pico. */
+  gpu: unknown;
+  /** Decodificaciones (createImageBitmap): cuántas, ms totales y cuántas en curso. */
+  decodes: { n: number; ms: number; enCurso: number };
+  /** Últimas subidas a la GPU: {key, tipo, ms}. */
+  subidas: unknown[];
+  /** Cola de carga: en curso, en espera, decodificado sin subir y bytes de bitmaps vivos. */
+  cola: unknown;
+  /** Escenas pedidas al motor (máx. 3) y títulos con textura. */
+  residentes: string[];
+  titulos: string[];
+  /** rAF del controlador en total (para medir el bucle en reposo). */
+  rafs: number;
   /** Fuerza un cuadro ya (el panel de pruebas puede correr a pocos cuadros por segundo). */
   paso: () => void;
+  /** Grano del shader (fuerza A y frecuencia f, editables para calibrar) y redibujo forzado. */
+  grano: { A: number; f: number; b: number; k: number } | null;
+  redibujar: () => void;
 };
 
 const SUAVE = 0.12; // amortiguación del scroll por cuadro (a 60 fps)
@@ -96,6 +114,18 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t: number) => t * t * t;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
+const mismos = (a: readonly (string | null)[], b: readonly (string | null)[]) => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+const copiar = (dst: string[], src: readonly string[]) => {
+  dst.length = 0;
+  for (const x of src) dst.push(x);
+};
+/** requestIdleCallback con tope de 1500 ms (respaldo: setTimeout). Devuelve un id distinto de 0. */
+const ric = (f: () => void): number =>
+  typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(f, { timeout: 1500 }) + 1 : window.setTimeout(f, 200) + 1;
 
 export function iniciar(el: Els): () => void {
   const qs = new URLSearchParams(window.location.search);
@@ -131,22 +161,57 @@ export function iniciar(el: Els): () => void {
   let mode: "gl" | "css" = "css";
   let glShown = false;
   let motor: Motor | null = null;
+  /** Las <img> de respaldo están quitadas (display:none y sin src): WebGL al frente con contexto vivo. */
+  let capasFuera = false;
+  let capasTimer = 0;
+  /** Muestra las <img> de respaldo (sincronizadas con la escena) en este mismo cuadro. */
+  const ponerCapas = () => {
+    window.clearTimeout(capasTimer);
+    capasTimer = 0;
+    el.layers.style.display = "";
+    el.layers.style.visibility = "";
+    if (capasFuera) {
+      capasFuera = false;
+      layerO.fill(-1);
+    }
+    if (sync) syncLayers(sync.lo, sync.hi, sync.mS, sync.camL, sync.camH);
+  };
   const showCss = () => {
     mode = "css";
     glShown = false;
-    // Las <img> ya están sincronizadas con la escena (ver syncLayers): el canvas perdido se quita
-    // sin fundido para no mostrar su búfer vacío (negro) mientras se desvanece.
+    // Las <img> se sincronizan con la escena en este mismo cuadro (salen de la caché HTTP): el canvas
+    // perdido se quita sin fundido para no mostrar su búfer vacío (negro) mientras se desvanece.
     el.canvas.style.transition = "none";
     el.canvas.removeAttribute("data-on");
     void el.canvas.offsetWidth;
     el.canvas.style.transition = "";
-    el.layers.style.visibility = "";
     el.root.dataset.cineModo = "css";
+    delete el.root.dataset.cineDibuja;
+    ponerCapas();
     // un salto o una escena sostenida a medias ya no se pueden terminar sin WebGL: se sueltan (si no,
     // la mezcla quedaba congelada en la escena del salto)
     jump = null;
     held = null;
     dirty = true;
+    wake();
+  };
+  /** Si una <img> de respaldo baja la misma URL, el motor espera a que termine (sale de caché). */
+  const esperar = (url: string): Promise<void> | null => {
+    const abs = new URL(url, window.location.href).href;
+    for (const im of el.imgs) {
+      if (!im || im.complete) continue;
+      if ((im.currentSrc || im.src) !== abs) continue;
+      return new Promise((r) => {
+        const fin = () => {
+          im.removeEventListener("load", fin);
+          im.removeEventListener("error", fin);
+          r();
+        };
+        im.addEventListener("load", fin);
+        im.addEventListener("error", fin);
+      });
+    }
+    return null;
   };
   if (!forceCss) {
     motor = new Motor(el.canvas, {
@@ -158,6 +223,8 @@ export function iniciar(el: Els): () => void {
         dirty = true;
         wake();
       },
+      onCarga: () => wake(),
+      esperar,
     }, Z0);
     if (motor.ok) mode = "gl";
     else if (!motor.waiting) {
@@ -168,8 +235,12 @@ export function iniciar(el: Els): () => void {
   // Al volver a la ruta (<Activity>) el canvas conserva su último cuadro y las <img> pueden seguir
   // ocultas: se muestran (sincronizadas) debajo hasta que WebGL vuelva a dibujar.
   el.layers.style.visibility = "";
+  el.layers.style.display = "";
   if (mode === "css") el.canvas.removeAttribute("data-on");
   el.root.dataset.cineModo = mode;
+  // el grano SVG se quita solo cuando WebGL ya dibujó (antes se ve la <img> y debe llevar su grano)
+  if (glShown) el.root.dataset.cineDibuja = "";
+  else delete el.root.dataset.cineDibuja;
 
   /* ---------- viewport estable ---------- */
   const probe = document.createElement("div");
@@ -184,6 +255,10 @@ export function iniciar(el: Els): () => void {
   let vertical = false;
   /** Pantalla apaisada de poca altura (celular girado): los títulos van más chicos y arriba. */
   let baja = false;
+  /* Nivel de imagen: h2560 en horizontal y v1456 en vertical (un nivel menor para DPR ≤ 1.5 perdía
+     detalle fino en follaje y estrellas al compararlo contra el original sin pérdida, así que se quitó). */
+  let nivel: Nivel = "h2560";
+  const elegirNivel = () => (nivel = vw < vh ? "v1456" : "h2560");
   /** Ancho del canvas con el que se rasterizaron los títulos (si cambia > 15 %, se rehacen). */
   let rasterW = 0;
   const dctx = el.dust.getContext("2d");
@@ -214,6 +289,11 @@ export function iniciar(el: Els): () => void {
     }
     vertical = nv;
     baja = !vertical && vh < BAJA_H;
+    elegirNivel();
+    if (motor) {
+      motor.dpr = dpr;
+      motor.dprNativo = window.devicePixelRatio || 1;
+    }
     motor?.resize(Math.round(vw * dpr), Math.round(vh * dpr));
     // títulos nítidos: si el canvas cambió mucho de ancho, se vuelven a rasterizar a su nuevo tamaño
     if (motor && rasterW && Math.abs(el.canvas.width - rasterW) / rasterW > 0.15) {
@@ -302,7 +382,9 @@ export function iniciar(el: Els): () => void {
     return (bokeh = c);
   };
   let dustClear = false;
-  const drawDust = (now: number, dv: number, o: number, mix: number) => {
+  /** dv: avance del scroll en este cuadro (pantallas); dt: ms del cuadro (la deriva propia escala con
+      el tiempo, así a 30 Hz en reposo se mueve igual que a 60). */
+  const drawDust = (now: number, dt: number, dv: number, o: number, mix: number) => {
     if (!dctx || quiet) return;
     const W = el.dust.width;
     const H = el.dust.height;
@@ -312,16 +394,18 @@ export function iniciar(el: Els): () => void {
       return;
     }
     dustClear = false;
+    const kt = dt / 16.67;
     dctx.clearRect(0, 0, W, H);
+    // color fijo y la intensidad con globalAlpha: sin crear una cadena rgba() por partícula
+    dctx.fillStyle = "rgb(255,214,90)";
     for (const p of ps) {
-      p.y -= 0.0004 * p.v + dv * p.z * 0.6;
-      p.x += Math.sin(now / 3000 + p.z * 9) * 0.0002;
+      p.y -= 0.0004 * p.v * kt + dv * p.z * 0.6;
+      p.x += Math.sin(now / 3000 + p.z * 9) * 0.0002 * kt;
       if (p.y < -0.02) p.y = 1.02;
       if (p.y > 1.02) p.y = -0.02;
-      const glow = (0.1 + p.z * 0.35 * (0.6 + 0.4 * Math.sin(now / 700 + p.z * 20))) * o;
+      dctx.globalAlpha = clamp((0.1 + p.z * 0.35 * (0.6 + 0.4 * Math.sin(now / 700 + p.z * 20))) * o);
       dctx.beginPath();
       dctx.arc(p.x * W, p.y * H, (0.7 + p.z * 1.9) * dustDpr, 0, 7);
-      dctx.fillStyle = `rgba(255,214,90,${glow})`;
       dctx.fill();
     }
     // capa cercana: se abre desde el centro con el avance y sube más rápido que la página
@@ -329,7 +413,7 @@ export function iniciar(el: Els): () => void {
     const ratio = Math.exp(dv * 0.55);
     const amp = 1 + 1.5 * Math.sin(Math.PI * clamp(mix));
     for (const b of bk) {
-      b.x = 0.5 + (b.x - 0.5) * ratio + Math.sin(now / 4000 + b.z * 7) * 0.00015;
+      b.x = 0.5 + (b.x - 0.5) * ratio + Math.sin(now / 4000 + b.z * 7) * 0.00015 * kt;
       b.y = 0.5 + (b.y - 0.5) * ratio - dv * 1.4;
       const dx = b.x - 0.5;
       const dy = b.y - 0.5;
@@ -361,8 +445,28 @@ export function iniciar(el: Els): () => void {
   let yPrevReal = -1;
   let lastT = 0;
   let dirty = true;
-  let lastSig = "";
-  let wantSig = "";
+  /* Lo último dibujado (para no redibujar un cuadro idéntico). */
+  let lastKl = "";
+  let lastKh: string | null = null;
+  let lastY = NaN;
+  let lastM = NaN;
+  let lastPx = NaN;
+  let lastPy = NaN;
+  /** La semilla del grano cambió en este cuadro (4 pasos cada 0.6 s, como el antiguo steps(4)). */
+  let granoCambio = false;
+  /** Escenas pedidas al motor y títulos con textura (arreglos reutilizados: se comparan uno a uno). */
+  const wPrev: string[] = [];
+  const tl: string[] = [];
+  const tPrev: string[] = [];
+  const urg: (string | null)[] = [null, null, null];
+  const pedir = (k: string | null) => {
+    if (k && wl.length < 3 && !wl.includes(k)) wl.push(k);
+  };
+  /** Dirección del scroll (se queda con la última mientras está quieto). */
+  let dirS = 1;
+  /** La vecina de la primera carga ya se puede pedir (después de un momento ocioso). */
+  let vecinaOk = false;
+  let idleVecina = 0;
   let shownKey: string | null = null; // última escena dibujada a pantalla completa
   let shownCam: Cam | null = null;
   let held: string | null = null; // escena que se sostiene mientras llega la que toca
@@ -379,6 +483,14 @@ export function iniciar(el: Els): () => void {
   const cardO = el.cards.map(() => -1);
   const cardK = el.cards.map(() => "");
   const cardPE = el.cards.map(() => true);
+  /** --luz de cada tarjeta en pasos de 0.5 % (solo se escribe si cambia: cada escritura repinta). */
+  const cardLuz = el.cards.map(() => -1);
+  const ponLuz = (i: number, luz: number) => {
+    const q = Math.round(luz * 2);
+    if (q === cardLuz[i]) return;
+    cardLuz[i] = q;
+    el.cards[i].style.setProperty("--luz", `${q / 2}%`);
+  };
   const layerO = el.imgs.map(() => -1);
   let barS = -1;
   let heroK = "";
@@ -395,17 +507,19 @@ export function iniciar(el: Els): () => void {
   const wl: string[] = [];
   let conv = true;
 
-  const keyOf = (j: number) => `${SCENES[j].id}${vertical ? "_m" : ""}`;
-  const idx = new Map(SCENES.flatMap((sc, j) => [[sc.id, j] as const, [`${sc.id}_m`, j] as const]));
+  /** Clave de la escena j en el nivel actual: `${id}-${nivel}` (una URL por escena y nivel). */
+  const keyOf = (j: number) => `${SCENES[j].id}-${nivel}`;
+  const idx = new Map<string, number>(SCENES.flatMap((sc, j) => NIVELES.map((n) => [`${sc.id}-${n}`, j] as const)));
   const raster = { ultimo: 0, max: 0, ancho: 0 };
   const wantOf = (key: string): Want => {
     const j = idx.get(key) ?? 0;
-    const v = key.endsWith("_m");
+    const n = key.slice(key.lastIndexOf("-") + 1) as Nivel;
+    const v = n !== "h2560";
     const sc = SCENES[j];
     return {
       key,
-      img: `${DIR}/${key}.webp`,
-      dep: `${DIR}/${key}_depth.png`,
+      img: urlImg(sc.id, n),
+      dep: urlProf(sc.id, n),
       // el título se rasteriza cuando ya cargó la fuente del sitio (si no, saldría con otra letra), al
       // ancho con el que se verá (más un margen para la salida hacia la cámara)
       title: () => {
@@ -540,40 +654,75 @@ export function iniciar(el: Els): () => void {
         tops: [],
         raster,
         dpr: 0,
+        nivel,
+        gpu: null,
+        decodes: { n: 0, ms: 0, enCurso: 0 },
+        subidas: [],
+        cola: null,
+        residentes: [],
+        titulos: [],
+        rafs: 0,
         paso: () => {
+          if (alive) tick(performance.now());
+        },
+        grano: motor?.grano ?? null,
+        redibujar: () => {
+          dirty = true;
           if (alive) tick(performance.now());
         },
       }
     : null;
+  // ?cine=prueba&grano=no: sin grano (para calibrarlo contra el SVG anterior)
+  if (test && motor && qs.get("grano") === "no") motor.grano.A = 0;
   let lastLum = -1;
   if (stats) {
     (window as unknown as { __cine?: Stats }).__cine = stats;
-    // solo pruebas: acceso al motor (texturas, títulos rasterizados)
+    // solo pruebas: acceso al motor (texturas, títulos rasterizados) y medidas que se calculan al
+    // leerlas (no en cada cuadro)
     Object.defineProperty(stats, "motor", { get: () => motor, enumerable: false });
+    Object.defineProperties(stats, {
+      gpu: {
+        get: () => {
+          const g = motor?.gpu;
+          return g ? { ...g, mb: Math.round(g.bytes / 1e4) / 100, picoMb: Math.round(g.pico / 1e4) / 100 } : null;
+        },
+      },
+      cola: { get: () => motor?.cola ?? null },
+      decodes: { get: () => (motor ? { n: motor.decodes.n, ms: Math.round(motor.decodes.ms), enCurso: motor.cola.curso } : { n: 0, ms: 0, enCurso: 0 }) },
+      subidas: { get: () => motor?.subidas ?? [] },
+    });
   }
 
-  /* <img> de respaldo: siempre sincronizadas con la escena (aunque WebGL esté al frente y las tape),
-     para que al cargar a media página, al perder el contexto o al volver a la ruta se vea la escena
-     correcta y no la portada. Las transformaciones de cámara solo se escriben en modo CSS. */
+  /* <img> de respaldo: sincronizadas con la escena para que al cargar a media página, al perder el
+     contexto o al volver a la ruta se vea la escena correcta y no la portada. Con WebGL vivo NO bajan
+     nada (el motor ya baja la misma URL): antes del primer cuadro WebGL solo la de la escena visible,
+     y 700 ms después de que WebGL se ve se quitan (display:none y sin src). Al perder el contexto o
+     en modo CSS vuelven en el mismo cuadro (salen de la caché HTTP: misma URL que el motor). Las
+     transformaciones de cámara solo se escriben en modo CSS. */
+  let sync: { lo: number; hi: number; mS: number; camL: Cam; camH: Cam } | null = null;
   const syncLayers = (lo: number, hi: number, mS: number, camL: Cam, camH: Cam) => {
+    sync = { lo, hi, mS, camL, camH };
     const css = mode === "css" || !glShown;
+    const glVivo = mode === "gl" && !!motor?.ok;
     for (let j = 0; j < el.imgs.length; j++) {
       const im = el.imgs[j];
-      // En modo CSS se precargan las vecinas; con WebGL al frente basta la escena visible (respaldo).
-      const near = mode === "css" ? Math.abs(j - lo) <= 1 || j === hi : j === lo || j === hi;
-      if (j > 0 && near) {
-        const want = `${DIR}/${keyOf(j)}.webp`;
-        if (im.getAttribute("src") !== want) im.src = want;
-      }
+      const c = j === hi ? camH : camL;
       const o = j === lo ? 1 : j === hi ? mS : 0;
       const ro = Math.round(o * 1000) / 1000;
-      if (ro !== layerO[j]) {
-        layerO[j] = ro;
-        im.style.opacity = String(ro);
-      }
-      const c = j === hi ? camH : camL;
-      if (ro > 0 && !quiet && mode === "css") {
-        im.style.transform = `scale(${c.zoom.toFixed(4)}) translate3d(${(-c.pan[0] * 100).toFixed(3)}%,${(-c.pan[1] * 100).toFixed(3)}%,0)`;
+      if (im && !capasFuera) {
+        // En modo CSS se precargan las vecinas; con WebGL vivo solo la visible antes del primer cuadro.
+        const near = glVivo ? !glShown && j === lo : Math.abs(j - lo) <= 1 || j === hi;
+        if (j > 0 && near) {
+          const want = urlImg(SCENES[j].id, nivel);
+          if (im.getAttribute("src") !== want) im.src = want;
+        }
+        if (ro !== layerO[j]) {
+          layerO[j] = ro;
+          im.style.opacity = String(ro);
+        }
+        if (ro > 0 && !quiet && mode === "css") {
+          im.style.transform = `scale(${c.zoom.toFixed(4)}) translate3d(${(-c.pan[0] * 100).toFixed(3)}%,${(-c.pan[1] * 100).toFixed(3)}%,0)`;
+        }
       }
       // respaldo DOM del título: mismas ventanas de u que en WebGL (y nunca dos a la vez)
       const t = el.decoT[j];
@@ -690,6 +839,15 @@ export function iniciar(el: Els): () => void {
     // (≥ 0: onResize dibuja con performance.now() y el rAF siguiente puede traer un tiempo anterior)
     const dt = lastT ? Math.max(0, Math.min(100, now - lastT)) : 16.7;
     lastT = Math.max(lastT, now);
+    granoCambio = false;
+    if (motor) {
+      // con movimiento reducido la semilla es fija
+      const sem = quiet ? 0 : Math.floor(now / 150) & 3;
+      if (sem !== motor.semilla) {
+        motor.semilla = sem;
+        granoCambio = true;
+      }
+    }
     if (stats) {
       stats.dts.push(dt);
       if (stats.dts.length > 3000) stats.dts.shift();
@@ -767,15 +925,50 @@ export function iniciar(el: Els): () => void {
 
     if (glOn) {
       const m = motor!;
-      const ws = [keyOf(lo), hi >= 0 ? keyOf(hi) : null, keyOf(f.a), f.b !== f.a ? keyOf(f.b) : null, keyOf(sceneAt(y, tops, P)), lo + 1 < NS ? keyOf(lo + 1) : null, lo > 0 ? keyOf(lo - 1) : null, shownKey, held, jump?.from ?? null];
+      /* Escenas residentes: máx. 3, por prioridad: 1) lo que hay en pantalla, 2) el destino (lo y hi),
+         3) la siguiente en la dirección del scroll y 4) la anterior si queda lugar. En un salto (o
+         mientras se sostiene una escena) solo de dónde y a dónde: la vecina entra cuando el destino
+         ya está listo. En la primera carga la vecina espera a un momento ocioso (no compite con el LCP). */
+      if (lag > 0.002) dirS = 1;
+      else if (lag < -0.002) dirS = -1;
+      const enPantalla = jump ? jump.from : (held ?? shownKey);
+      const kLo = keyOf(lo);
+      const kHi = hi >= 0 ? keyOf(hi) : null;
+      const js = lo + dirS;
+      const ja = lo - dirS;
+      const kSig = js >= 0 && js < NS ? keyOf(js) : null;
+      const kAnt = ja >= 0 && ja < NS ? keyOf(ja) : null;
+      if (!vecinaOk && !idleVecina && m.ready(kLo)) {
+        idleVecina = ric(() => {
+          vecinaOk = true;
+          dirty = true;
+          wake();
+        });
+      }
+      const vecinas = vecinaOk && !jump && !held && m.ready(kLo) && (!kHi || m.ready(kHi));
       wl.length = 0;
-      for (const w of ws) if (w && !wl.includes(w)) wl.push(w);
-      const sig = wl.join(",");
-      if (sig !== wantSig) {
-        wantSig = sig;
+      pedir(enPantalla);
+      pedir(kLo);
+      pedir(kHi);
+      if (vecinas) {
+        pedir(kSig);
+        pedir(kAnt);
+      }
+      if (!mismos(wl, wPrev)) {
+        copiar(wPrev, wl);
         m.want(wl.map(wantOf));
       }
-      if (m.pump()) dirty = true;
+      // títulos con textura: los de lo, hi y la siguiente (y el de lo que hay en pantalla, que se va)
+      tl.length = 0;
+      for (const k of wl) if (k === enPantalla || k === kLo || k === kHi || k === kSig) tl.push(k);
+      if (!mismos(tl, tPrev)) {
+        copiar(tPrev, tl);
+        m.titulos(tl);
+      }
+      urg[0] = enPantalla;
+      urg[1] = kLo;
+      urg[2] = kHi;
+      if (m.pump(now, urg)) dirty = true;
       // la escena que entra aún no llega: se muestra solo la otra y la mezcla espera (luego entra suave)
       const kl = keyOf(lo);
       const kh = hi >= 0 ? keyOf(hi) : null;
@@ -866,6 +1059,8 @@ export function iniciar(el: Els): () => void {
       el.hero.style.opacity = hs > 0 ? String(r3(1 - hs)) : "";
       el.hero.style.transform = !quiet && hs > 0 ? `translate3d(0,${(-0.06 * ih * hs).toFixed(1)}px,0)` : "";
       el.hero.style.pointerEvents = hs >= 0.95 ? "none" : "";
+      // portada apagada: DESLIZA deja de animarse (sin capa ni repintado)
+      el.hero.toggleAttribute("data-off", hs >= 0.999);
     }
 
     // tarjetas: solo dependen de su p (0 antes, 1 plena, 2 ya salió) y del factor de su escena. Entran
@@ -894,7 +1089,7 @@ export function iniciar(el: Els): () => void {
       cardK[i] = key;
       if (Math.abs(p - 1) < 1e-4) {
         c.style.transform = "";
-        c.style.setProperty("--luz", "50%");
+        ponLuz(i, 50);
         continue;
       }
       const pos = CARDS[i].card.pos;
@@ -917,7 +1112,7 @@ export function iniciar(el: Els): () => void {
         luz = 50 + 40 * (p - 1);
       }
       c.style.transform = `perspective(1100px) translate3d(0,${ty.toFixed(1)}px,0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-      c.style.setProperty("--luz", `${luz.toFixed(1)}%`);
+      ponLuz(i, luz);
     }
 
     // capas 3D (títulos y Mongli) de lo que se dibuja
@@ -960,9 +1155,19 @@ export function iniciar(el: Els): () => void {
             }
           }
           if (!jump) {
-            const sig = `${kl}|${kh}|${ySm.toFixed(2)}|${mS.toFixed(4)}|${ptr[0].toFixed(5)}|${ptr[1].toFixed(5)}`;
-            if (dirty || anim || !conv || sig !== lastSig) {
-              lastSig = sig;
+            // ¿cambió algo de lo que se dibuja? (comparación numérica, sin armar cadenas)
+            const qy = Math.round(ySm * 100);
+            const qm = Math.round(mS * 1e4);
+            const qx = Math.round(ptr[0] * 1e5);
+            const qp = Math.round(ptr[1] * 1e5);
+            const igual = kl === lastKl && kh === lastKh && qy === lastY && qm === lastM && qx === lastPx && qp === lastPy;
+            if (dirty || anim || !conv || granoCambio || !igual) {
+              lastKl = kl;
+              lastKh = kh;
+              lastY = qy;
+              lastM = qm;
+              lastPx = qx;
+              lastPy = qp;
               drew = m.draw({ a: kl, b: kh, m: mS, camA: camL, camB: camH, ptr, oA, oB, ap: quiet ? 0 : Math.sin(Math.PI * mS) });
               if (drew) {
                 const showB = kh && mS > 0.5;
@@ -978,7 +1183,7 @@ export function iniciar(el: Els): () => void {
           const keepM = 1 - clamp((now - holdT0) / MS.mongli);
           capMongli(lastO, held, holdSA, holdShS, keepM);
           const hk2 = Math.round(lastO.tA * 1000) + (lastO.sA > 0 ? 2000 + Math.round(lastO.sA * 100) : 0);
-          if (dirty || hk2 !== holdK) {
+          if (dirty || granoCambio || hk2 !== holdK) {
             holdK = hk2;
             drew = m.draw({ a: held, b: null, m: 0, camA: shownCam, camB: shownCam, ptr, oA: lastO });
           }
@@ -990,9 +1195,30 @@ export function iniciar(el: Els): () => void {
           if (!glShown) {
             glShown = true;
             el.root.dataset.cineModo = "gl";
+            el.root.dataset.cineDibuja = "";
             el.canvas.setAttribute("data-on", "");
-            window.setTimeout(() => {
-              if (alive && glShown) el.layers.style.visibility = "hidden";
+            window.clearTimeout(capasTimer);
+            capasTimer = window.setTimeout(() => {
+              capasTimer = 0;
+              if (!alive || !glShown || mode !== "gl" || !motor?.ok) return;
+              // WebGL ya se ve: las <img> se quitan del todo (sin capa ni bitmap decodificado)
+              el.layers.style.display = "none";
+              capasFuera = true;
+              for (let j = 1; j < el.imgs.length; j++) {
+                const im = el.imgs[j];
+                // si sigue bajando se deja terminar (el motor la espera; no avisaría al quitarle el src)
+                if (im && im.complete) im.removeAttribute("src");
+                else if (im) {
+                  const fin = () => {
+                    im.removeEventListener("load", fin);
+                    im.removeEventListener("error", fin);
+                    if (capasFuera) im.removeAttribute("src");
+                  };
+                  im.addEventListener("load", fin);
+                  im.addEventListener("error", fin);
+                }
+              }
+              layerO.fill(-1);
             }, 700);
           }
           // táctil: si los cuadros CAROS (en plena disolvencia, con desenfoque y dos escenas) van lentos,
@@ -1036,12 +1262,19 @@ export function iniciar(el: Els): () => void {
       }
     }
     syncLayers(lo, hi, mS, camL, camH);
+    // con el escenario oculto (final) o en modo CSS ya se atendió lo pendiente: si no, `dirty` se
+    // quedaba en true y el bucle no se dormía nunca
+    if (!(mode === "gl" && motor && stageVisible)) dirty = false;
 
-    drawDust(now, clamp((ySm - prevY) / Math.max(1, ih), -0.02, 0.02), stageO, mS);
+    drawDust(now, dt, clamp((ySm - prevY) / Math.max(1, ih), -0.02, 0.02), stageO, mS);
 
     if (stats) {
       stats.mode = mode;
       stats.dpr = vdpr;
+      stats.nivel = nivel;
+      stats.rafs = rafs;
+      stats.residentes = wPrev;
+      stats.titulos = tPrev;
       stats.state = { s: r3(s), a: f.a, b: f.b, m: r3(f.m), mShown: r3(mS), lo, hi, x: r3(M.xS), trinquete: M.trinquete, stageO, shownKey, held, jump: !!jump, vw, vh, vertical, reallocs: motor?.reallocs ?? 0, intro: r3(introNow) };
       // capas que de verdad se ven: en WebGL, lo que recibió el shader en el último cuadro dibujado
       // (escena sostenida o de salto incluida, con su fundido de carga); en modo CSS, el respaldo DOM
@@ -1086,27 +1319,49 @@ export function iniciar(el: Els): () => void {
       stats.tops = tops.map((t) => Math.round(t));
     }
 
-    return Math.abs(y - ySm) > 0.25 || anim || !conv || !!jump || !!cssFuera || Math.abs(ptT[0] - pt[0]) + Math.abs(ptT[1] - pt[1]) > 0.002 || (motor?.pending() ?? false);
+    return Math.abs(y - ySm) > 0.25 || anim || !conv || !!jump || !!cssFuera || Math.abs(ptT[0] - pt[0]) + Math.abs(ptT[1] - pt[1]) > 0.002 || (motor?.porSubir() ?? false);
   };
 
   /* ---------- bucle ---------- */
+  /* Quieto (nada se mueve ni falta subir): con el escenario visible el bucle baja a 30 Hz y solo
+     mueve el polvo (y redibuja WebGL cuando cambia la semilla del grano, ≤ 7 por segundo). Con el
+     escenario apagado (el final) o con movimiento reducido, duerme: lo despiertan el scroll, el
+     tamaño, el puntero o algo que terminó de cargar. */
   let raf = 0;
+  let idleT = 0;
+  let rafs = 0;
   let inView = true;
-  const canRun = () => alive && inView && !document.hidden;
+  /* Fuera de vista el bucle duerme, salvo que quede algo a medias (un salto o una escena por cargar o
+     subir): así, tras saltar al final (tecla Fin), la escena que toca queda dibujada antes de dormir y
+     al subir no se disuelve desde una vieja. */
+  const deuda = () => !!jump || (motor?.porSubir() ?? false) || (motor?.pending() ?? false);
+  const canRun = () => alive && !document.hidden && (inView || deuda());
   const loop = (now: number) => {
     raf = 0;
     if (!canRun()) return;
+    rafs++;
     const busy = tick(now);
-    // con polvo animado seguimos; en movimiento reducido (sin polvo) dormimos al quedar quietos
-    if (busy || !quiet || dirty) raf = requestAnimationFrame(loop);
-    else lastT = 0;
+    if (busy || dirty) raf = requestAnimationFrame(loop);
+    else if (!quiet && stageO > 0.01 && !!dctx) {
+      const espera = Math.max(0, 1000 / 30 - (performance.now() - now));
+      idleT = window.setTimeout(() => {
+        idleT = 0;
+        if (!raf && canRun()) raf = requestAnimationFrame(loop);
+      }, espera);
+    } else lastT = 0;
   };
   function wake() {
+    if (idleT) {
+      window.clearTimeout(idleT);
+      idleT = 0;
+    }
     if (!raf && canRun()) raf = requestAnimationFrame(loop);
   }
   const sleep = () => {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
+    if (idleT) window.clearTimeout(idleT);
+    idleT = 0;
     lastT = 0;
   };
 
@@ -1145,7 +1400,7 @@ export function iniciar(el: Els): () => void {
     } else {
       inView = false;
       el.fx.style.visibility = "hidden";
-      sleep();
+      if (!deuda()) sleep();
     }
   });
   io.observe(el.root);
@@ -1181,6 +1436,11 @@ export function iniciar(el: Els): () => void {
     motor?.dispose();
     probe.remove();
     window.clearTimeout(fontTimer);
+    window.clearTimeout(capasTimer);
+    if (idleVecina) {
+      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleVecina - 1);
+      else window.clearTimeout(idleVecina - 1);
+    }
     if (stats) delete (window as unknown as { __cine?: Stats }).__cine;
   };
 }

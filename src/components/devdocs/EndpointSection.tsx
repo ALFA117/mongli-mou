@@ -82,7 +82,7 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
   const response = JSON.stringify(ep.response, null, 2);
 
   return (
-    <section id={ep.id} aria-labelledby={`${ep.id}-title`} className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+    <section id={ep.id} aria-labelledby={`${ep.id}-title`} className="scroll-mt-36 border-t border-line py-12 [contain-intrinsic-size:auto_800px] [content-visibility:auto] lg:scroll-mt-24">
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2">

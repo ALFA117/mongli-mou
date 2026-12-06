@@ -56,8 +56,10 @@ export default function RampasPage() {
             ))}
           </dl>
         </div>
-        {/* id="retirar": los enlaces a /rampas#retirar llegan aquí y abren la pestaña de retiro. */}
-        <div id="retirar" className="order-1 scroll-mt-24 lg:order-2">
+        {/* id="retirar": los enlaces a /rampas#retirar llegan aquí y abren la pestaña de retiro.
+            min-h: el alto final del widget ya hidratado (medido: 904 px en 375–390, 836 px de sm a lg y
+            852 px desde lg); sin él lo de abajo brincaba al hidratar (CLS). */}
+        <div id="retirar" className="order-1 min-h-[904px] scroll-mt-24 sm:min-h-[836px] lg:order-2 lg:min-h-[852px]">
           <RampWidget />
         </div>
       </section>

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { getImageProps } from "next/image";
 import { Nav } from "@/components/layout/Nav";
 import { Footer } from "@/components/sections/Closing";
 
@@ -37,12 +37,31 @@ export function PageHero({
         {lead && <p className="text-lead mt-5 max-w-2xl">{lead}</p>}
         {children && <div className="mt-7">{children}</div>}
       </div>
-      {image && (
-        <div className="relative mx-auto hidden w-52 lg:block xl:w-60">
-          <div aria-hidden className="absolute inset-x-6 bottom-1 h-8 rounded-[50%] bg-black/30 blur-xl" />
-          <Image src={image.src} alt={image.alt} width={image.w} height={image.h} priority className="relative h-auto w-full" />
-        </div>
-      )}
+      {image && <Mono image={image} />}
     </header>
+  );
+}
+
+/* El mono solo se ve desde lg: en celular el <picture> elige un GIF vacío de 1×1 (no baja nada) y en
+   escritorio pide la imagen con prioridad alta al ancho real dibujado (w-52 = 208 px, xl:w-60 = 240 px). */
+const VACIO = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+function Mono({ image }: { image: { src: string; alt: string; w: number; h: number } }) {
+  const { props } = getImageProps({
+    src: image.src,
+    alt: image.alt,
+    width: image.w,
+    height: image.h,
+    sizes: "(min-width: 1280px) 240px, 208px",
+    loading: "eager",
+    fetchPriority: "high",
+  });
+  return (
+    <div className="relative mx-auto hidden w-52 lg:block xl:w-60">
+      <div aria-hidden className="absolute inset-x-6 bottom-1 h-8 rounded-[50%] bg-black/30 blur-xl" />
+      <picture>
+        <source media="(max-width: 1023px)" srcSet={VACIO} />
+        <img {...props} alt={image.alt} className="relative h-auto w-full" />
+      </picture>
+    </div>
   );
 }

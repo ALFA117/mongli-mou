@@ -76,18 +76,28 @@ export type DrawArgs = {
 };
 
 type Pix = ImageBitmap | HTMLImageElement;
+/** Lo que se decodifica por escena: imagen, profundidad y Mongli. */
+type Job = "img" | "dep" | "spr";
+/** no = no hace falta; espera = en cola; curso = bajando/decodificando; listo = decodificado o subido. */
+type St = "no" | "espera" | "curso" | "listo" | "error";
+export type TipoTex = "img" | "prof" | "titulo" | "mongli";
+export type TexInfo = { key: string; tipo: TipoTex; w: number; h: number; formato: "RGBA8" | "R8"; mips: boolean; bytes: number };
+export type Subida = { key: string; tipo: TipoTex; ms: number };
+
 type Entry = {
+  key: string;
   state: "loading" | "decoded" | "ready" | "error";
   dead?: boolean;
+  /** Aborta las descargas de la escena si sale de la lista antes de llegar. */
+  ac: AbortController;
+  url: Record<Job, string | undefined>;
+  st: Record<Job, St>;
   img?: Pix;
   dep?: Pix;
   tex?: WebGLTexture | null;
   depTex?: WebGLTexture | null;
   w: number;
   h: number;
-  /** Tamaño real del mapa de profundidad (no se supone la mitad de la imagen). */
-  dw: number;
-  dh: number;
   luz: [number, number];
   titleFn?: () => Titulo | null;
   titleTex?: WebGLTexture | null;
@@ -131,7 +141,15 @@ uniform float uZoomA,uZoomB,uDollyA,uDollyB,uMix,uAsp,uZ0;
 uniform mat3 uTHA,uTHB,uSHA,uSHB,uLEA,uLEB;
 uniform vec4 uTLA,uTLB,uSLA,uSLB,uSEA,uSEB,uLPA,uLPB,uAux;
 uniform vec3 uSTA,uSTB;
+/* Grano de película (antes un SVG feTurbulence a pantalla completa con mix-blend-overlay): uGr = fuerza,
+   frecuencia (por px CSS) y desplazamiento de la semilla; uGr2 = 1/DPR del canvas, sesgo del ruido
+   (el SVG aclaraba un poco) y refuerzo en zonas claras (el SVG iba encima de la sombra y la viñeta). */
+uniform vec4 uGr;
+uniform vec3 uGr2;
 const float MAXOFF=0.02;
+/* Ruido de valor cromático (3 canales independientes, 2 octavas): hash33 sin seno. */
+vec3 h3(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));q+=dot(q,q.yxz+33.33);return fract((q.xxy+q.yzz)*q.zyx);}
+vec3 vn3(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h3(i),h3(i+vec2(1.,0.)),f.x),mix(h3(i+vec2(0.,1.)),h3(i+vec2(1.,1.)),f.x),f.y);}
 /* Ruido de gradiente entrelazado (IGN): rota las lecturas del desenfoque y trama la oclusión. */
 float ign(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));}
 float depthAt(sampler2D d,vec2 c,vec2 t){
@@ -244,22 +262,40 @@ void main(){
     float g=.7*exp(-dot(dq,dq)/.09)+.5*exp(-dq.y*dq.y/.0009)*exp(-dq.x*dq.x/.6);
     col=1.-(1.-col)*(1.-.2*uAux.z*g*vec3(1.,.8,.38));
   }
+  if(uGr.x>0.){
+    // grano: mezcla "overlay" (como mix-blend-overlay) con ruido cromático en px CSS
+    vec2 q=gl_FragCoord.xy*uGr2.x*uGr.y+uGr.zw;
+    vec3 gn=clamp(vn3(q)*.6667+vn3(q*2.03+vec2(5.1,9.3))*.3333+uGr2.y,0.,1.);
+    col=clamp(col,0.,1.);
+    vec3 ov=mix(2.*col*gn,1.-2.*(1.-col)*(1.-gn),step(.5,col));
+    col=mix(col,ov,uGr.x*(1.+uGr2.z*smoothstep(.35,.85,dot(col,vec3(.2126,.7152,.0722)))));
+  }
   gl_FragColor=vec4(col,1.);
 }`;
 
 /* Decodifica fuera del hilo principal: fetch → blob → createImageBitmap (en Chrome no traba cuadros).
-   Respaldo: <img> + decode() donde no exista createImageBitmap con opciones. */
-async function decode(url: string, depth: boolean, alpha = false): Promise<Pix> {
+   Sin resizeWidth (el reescalado del navegador pierde calidad). Respaldo: <img> + decode() donde no
+   exista createImageBitmap con opciones. */
+async function decode(url: string, job: Job, signal: AbortSignal, alta: boolean, stats: { n: number; ms: number }): Promise<Pix> {
   // Con alfa (Mongli) se premultiplica al decodificar: el filtrado lineal no deja halos oscuros.
-  const opts: ImageBitmapOptions = depth
-    ? { colorSpaceConversion: "none", premultiplyAlpha: "none" }
-    : { premultiplyAlpha: alpha ? "premultiply" : "none" };
+  const opts: ImageBitmapOptions = job === "dep" ? { colorSpaceConversion: "none", premultiplyAlpha: "none" } : { premultiplyAlpha: job === "spr" ? "premultiply" : "none" };
   if (typeof createImageBitmap === "function") {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal, priority: alta ? "high" : "low" } as RequestInit);
       if (!res.ok) throw new Error(String(res.status));
-      return await createImageBitmap(await res.blob(), opts);
-    } catch {
+      const blob = await res.blob();
+      signal.throwIfAborted();
+      const t0 = performance.now();
+      const bm = await createImageBitmap(blob, opts);
+      stats.n++;
+      stats.ms += performance.now() - t0;
+      if (signal.aborted) {
+        bm.close();
+        signal.throwIfAborted();
+      }
+      return bm;
+    } catch (e) {
+      if (signal.aborted) throw e;
       /* seguimos con <img> */
     }
   }
@@ -267,12 +303,36 @@ async function decode(url: string, depth: boolean, alpha = false): Promise<Pix> 
   im.decoding = "async";
   im.src = url;
   await im.decode();
+  signal.throwIfAborted();
   return im;
 }
 
 const close = (p?: Pix) => {
   if (p && "close" in p) p.close();
 };
+const dims = (p: TexImageSource): [number, number] => ("naturalWidth" in p ? [p.naturalWidth, p.naturalHeight] : [(p as { width: number }).width, (p as { height: number }).height]);
+
+/** Bitmaps decodificados (o decodificándose) a la vez: una imagen grande y su profundidad. */
+const PRESUPUESTO = 19e6;
+/** Bytes estimados del bitmap de un trabajo (antes de decodificarlo), por el nivel en la clave. */
+const estimar = (key: string, job: Job) => {
+  if (job === "spr") return 567 * 720 * 4;
+  const px = 2560 * 1456;
+  return job === "img" ? px * 4 : px; // profundidad: la mitad por lado
+};
+/** Subidas de precarga solo si el cuadro lleva menos de esto (ms). */
+const PRECARGA_MS = 6;
+
+/* Con <Activity> el canvas sobrevive al salir de la ruta: al desmontar se pierde el contexto a
+   propósito (libera el búfer y las texturas en la GPU) y al volver se restaura con la misma extensión. */
+const perdidos = new WeakMap<HTMLCanvasElement, { ext: WEBGL_lose_context; despachado: boolean }>();
+/** Desplazamientos de la semilla del grano (px CSS), 4 pasos como el antiguo steps(4). */
+const SEMILLAS: [number, number][] = [
+  [0, 0],
+  [-57.3, 38.1],
+  [41.7, -63.9],
+  [-29.1, -17.7],
+];
 
 export class Motor {
   private gl: WebGLRenderingContext | null = null;
@@ -287,12 +347,33 @@ export class Motor {
   private L: Record<"A" | "B", Record<"uTH" | "uTL" | "uLE" | "uLP" | "uSH" | "uSL" | "uSE" | "uST", WebGLUniformLocation | null>> = { A: {} as never, B: {} as never };
   private entries = new Map<string, Entry>();
   private wanted: Want[] = [];
+  /** Escenas cuyo título tiene textura (las demás la sueltan aunque sigan residentes). */
+  private tits: string[] = [];
   private lost = false;
   private cleanup: (() => void)[] = [];
+  /** Trabajos de decodificación en curso: imágenes grandes (máx. 1) y profundidad o Mongli (máx. 2). */
+  private curso = { grande: 0, chica: 0 };
+  /** En el cuadro anterior se subió algo grande (imagen, profundidad o título). */
+  private grande = false;
+  /** Cuadros seguidos en que la precarga no encontró hueco. */
+  private esperaPrecarga = 0;
+  private tex = new Map<WebGLTexture, TexInfo>();
+  private gpuPico = 0;
   /** Veces que se reasignó el tamaño del canvas (para pruebas). */
   reallocs = 0;
   /** Lado máximo de una textura en este GPU. */
   maxTex = 2048;
+  /** Decodificaciones hechas (createImageBitmap) y su tiempo total. */
+  readonly decodes = { n: 0, ms: 0 };
+  /** Últimas subidas a la GPU con su tiempo de CPU (para pruebas). */
+  readonly subidas: Subida[] = [];
+  /** Grano: fuerza, frecuencia, sesgo y refuerzo en claros (calibrados contra el SVG anterior:
+      desviación y autocorrelación dentro de ±15 % en zonas oscuras, medias y claras), semilla (0–3)
+      y DPR del canvas. */
+  readonly grano = { A: 0.028, f: 1.15, b: 0.3, k: 0.2 };
+  semilla = 0;
+  dpr = 1;
+  dprNativo = 1;
   /** Lo que recibió el shader en el último cuadro (para pruebas): escenas, mezcla y opacidad
       efectiva [títuloA, MongliA, títuloB, MongliB] (ya con su fundido de carga). */
   drawnA: string | null = null;
@@ -301,10 +382,20 @@ export class Motor {
   readonly efectivo = new Float32Array(4);
   /** El último cuadro llevaba alguna capa a medio fundido de carga. */
   private partial = false;
+  /** Contexto perdido a propósito por el montaje anterior, aún sin despachar el evento: se restaura después. */
+  private restaurar: WEBGL_lose_context | null = null;
 
   constructor(
     private cv: HTMLCanvasElement,
-    private opts: { preserve?: boolean; onLost?: () => void; onRestored?: () => void } = {},
+    private opts: {
+      preserve?: boolean;
+      onLost?: () => void;
+      onRestored?: () => void;
+      /** Llegó algo decodificado (hay que despertar el bucle para subirlo). */
+      onCarga?: () => void;
+      /** Si un <img> de respaldo baja la misma URL, se espera a que termine (luego sale de caché). */
+      esperar?: (url: string) => Promise<void> | null;
+    } = {},
     /** Zoom base de la cámara: el plano de las capas se define con la cámara en reposo. */
     private z0 = 1,
   ) {
@@ -320,23 +411,27 @@ export class Motor {
     const g2 = cv.getContext("webgl2", attrs) as WebGL2RenderingContext | null;
     this.gl = g2 ?? (cv.getContext("webgl", attrs) as WebGLRenderingContext | null);
     this.gl2 = !!g2;
-    // Con <Activity> de Next el mismo canvas se reutiliza al volver a la ruta: su contexto puede
-    // venir perdido. Entonces esperamos "webglcontextrestored" en vez de rendirnos.
-    if (this.gl?.isContextLost()) this.lost = true;
-    else if (this.gl && !this.init()) this.gl = null;
 
     const onLost = (e: Event) => {
       e.preventDefault();
       this.lost = true;
-      // Las texturas ya no existen: se vuelven a pedir al restaurarse.
+      if (this.restaurar) {
+        // la pérdida a propósito del montaje anterior (React monta dos veces en desarrollo): se
+        // restaura en cuanto termina de despacharse el evento
+        const ext = this.restaurar;
+        this.restaurar = null;
+        window.setTimeout(() => ext.restoreContext(), 0);
+        return;
+      }
+      // Las texturas ya no existen: las escenas que tenían alguna se vuelven a pedir al restaurarse
+      // (las que solo estaban bajando siguen y se suben después).
       for (const [k, en] of this.entries) {
-        if (en.state !== "ready") continue;
-        en.dead = true;
-        close(en.spr);
-        en.spr = undefined;
+        if (!en.tex && !en.depTex && !en.titleTex && !en.sprTex) continue;
         en.tex = en.depTex = en.titleTex = en.sprTex = null;
+        this.kill(en);
         this.entries.delete(k);
       }
+      this.tex.clear();
       this.opts.onLost?.();
     };
     const onRestored = () => {
@@ -352,6 +447,19 @@ export class Motor {
       cv.removeEventListener("webglcontextlost", onLost);
       cv.removeEventListener("webglcontextrestored", onRestored);
     });
+
+    // Con <Activity> de Next el mismo canvas se reutiliza al volver a la ruta: su contexto viene
+    // perdido a propósito (dispose). Se restaura y se espera "webglcontextrestored".
+    if (this.gl?.isContextLost()) {
+      this.lost = true;
+      const rec = perdidos.get(cv);
+      if (rec) {
+        perdidos.delete(cv);
+        // solo se puede restaurar cuando el evento de la pérdida ya se despachó
+        if (rec.despachado) rec.ext.restoreContext();
+        else this.restaurar = rec.ext;
+      }
+    } else if (this.gl && !this.init()) this.gl = null;
   }
 
   get ok() {
@@ -394,7 +502,7 @@ export class Motor {
     const lp = gl.getAttribLocation(pr, "p");
     gl.enableVertexAttribArray(lp);
     gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
-    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0", "uAux"];
+    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0", "uAux", "uGr", "uGr2"];
     for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST", "uLE", "uLP", "uLz"]) names.push(n + x);
     this.U = {};
     for (const n of names) this.U[n] = gl.getUniformLocation(pr, n);
@@ -423,131 +531,303 @@ export class Motor {
     return true;
   }
 
-  /** Pide estas escenas (en orden de prioridad) y libera todas las demás. */
+  /** Pide estas escenas (en orden de prioridad) y libera todas las demás (aborta lo que bajaba). */
   want(list: Want[]) {
     this.wanted = list;
-    const keep = new Set(list.map((w) => w.key));
     for (const [k, en] of this.entries) {
-      if (keep.has(k)) continue;
-      en.dead = true;
-      this.free(en);
+      if (list.some((w) => w.key === k)) continue;
+      this.kill(en);
       this.entries.delete(k);
     }
     for (const w of list) {
       if (this.entries.has(w.key)) continue;
-      const en: Entry = { state: "loading", w: 1, h: 1, dw: 1, dh: 1, luz: w.luz ?? [0.5, 0.3], tAsp: 0.3, tLE: new Float32Array(9).fill(2), tLP: [1, 0.5, 0.5], titleFn: w.title, spriteUrl: w.sprite, tAt: 0, sAt: 0 };
+      const en: Entry = {
+        key: w.key,
+        state: "loading",
+        ac: new AbortController(),
+        url: { img: w.img, dep: w.dep, spr: w.sprite },
+        st: { img: "espera", dep: "espera", spr: w.sprite ? "espera" : "no" },
+        w: 1,
+        h: 1,
+        luz: w.luz ?? [0.5, 0.3],
+        tAsp: 0.3,
+        tLE: new Float32Array(9).fill(2),
+        tLP: [1, 0.5, 0.5],
+        titleFn: w.title,
+        spriteUrl: w.sprite,
+        sprState: w.sprite ? "loading" : undefined,
+        tAt: 0,
+        sAt: 0,
+      };
       this.entries.set(w.key, en);
-      if (w.sprite) {
-        en.sprState = "loading";
-        decode(w.sprite, false, true)
-          .then((p) => {
-            if (en.dead) return close(p);
-            en.spr = p;
-            en.sprState = "decoded";
-          })
-          .catch(() => {
-            // sin Mongli no pasa nada: la escena sigue
-            en.sprState = "error";
-          });
-      }
-      Promise.all([decode(w.img, false), decode(w.dep, true)])
-        .then(([img, dep]) => {
-          if (en.dead) {
-            close(img);
-            close(dep);
-            return;
-          }
-          en.img = img;
-          en.dep = dep;
-          en.w = img.width;
-          en.h = img.height;
-          en.dw = Math.max(1, dep.width);
-          en.dh = Math.max(1, dep.height);
-          en.state = "decoded";
-        })
-        .catch(() => {
-          en.state = "error";
-          // se reintenta la próxima vez que se pida: la entrada muere (y con ella su Mongli, si llega
-          // después o ya había llegado), así ningún ImageBitmap queda sin cerrar
-          en.dead = true;
-          close(en.spr);
-          en.spr = undefined;
-          if (this.entries.get(w.key) === en) this.entries.delete(w.key);
-        });
+    }
+    this.programar();
+  }
+
+  /** Escenas cuyo título debe tener textura (en orden). Los demás se borran y se rehacen al pedirse. */
+  titulos(keys: readonly string[]) {
+    this.tits = keys.slice();
+    if (!this.gl || this.lost) return;
+    for (const [k, en] of this.entries) {
+      if (!en.titleTex || keys.includes(k)) continue;
+      this.borrar(en.titleTex);
+      en.titleTex = null;
+      en.titleStale = false;
     }
   }
 
-  private free(en: Entry) {
+  /** Lanza los trabajos de la cola en orden de prioridad: 1 imagen grande y hasta 2 chicas a la vez,
+      sin pasar de PRESUPUESTO bytes de bitmaps vivos (decodificados o decodificándose). */
+  private programar() {
+    if (!this.gl) return;
+    for (let i = 0; i < this.wanted.length; i++) {
+      const en = this.entries.get(this.wanted[i].key);
+      if (!en || en.dead) continue;
+      for (const job of ["img", "dep", "spr"] as const) {
+        if (en.st[job] !== "espera") continue;
+        const grande = job === "img";
+        if (grande ? this.curso.grande >= 1 : this.curso.chica >= 2) continue;
+        const vivos = this.vivos();
+        // presupuesto de bitmaps vivos, pero nunca se atora: si no hay nada en curso ni nada decodificado
+        // esperando subirse, el siguiente trabajo entra aunque se pase
+        const libre = this.curso.grande + this.curso.chica === 0 && !this.hayBitmaps();
+        if (vivos > 0 && vivos + estimar(en.key, job) > PRESUPUESTO && !libre) continue;
+        this.lanzar(en, job, i === 0);
+      }
+    }
+  }
+
+  /** Hay algún bitmap decodificado sin subir (siempre se puede subir: no espera a otra pieza). */
+  private hayBitmaps() {
+    for (const en of this.entries.values()) if (!en.dead && (en.img || en.dep || en.spr)) return true;
+    return false;
+  }
+
+  /** Bytes de bitmaps vivos: decodificados sin subir + estimación de lo que se decodifica. */
+  private vivos() {
+    let b = 0;
+    for (const en of this.entries.values()) {
+      for (const job of ["img", "dep", "spr"] as const) {
+        const p = job === "img" ? en.img : job === "dep" ? en.dep : en.spr;
+        if (p) {
+          const [w, h] = dims(p);
+          b += w * h * 4;
+        } else if (en.st[job] === "curso") b += estimar(en.key, job);
+      }
+    }
+    return b;
+  }
+
+  private lanzar(en: Entry, job: Job, alta: boolean) {
+    const url = en.url[job]!;
+    const grande = job === "img";
+    en.st[job] = "curso";
+    if (grande) this.curso.grande++;
+    else this.curso.chica++;
+    const sig = en.ac.signal;
+    (async () => {
+      const w = this.opts.esperar?.(url);
+      if (w) {
+        // la <img> de respaldo puede no avisar nunca (se le quitó el src): tope de 4 s y respeta el aborto
+        let t = 0;
+        let alAbortar = () => {};
+        await Promise.race([
+          w,
+          new Promise<void>((r) => {
+            t = window.setTimeout(r, 4000);
+            alAbortar = () => r();
+            sig.addEventListener("abort", alAbortar, { once: true });
+          }),
+        ]);
+        window.clearTimeout(t);
+        sig.removeEventListener("abort", alAbortar);
+      }
+      sig.throwIfAborted();
+      return decode(url, job, sig, alta, this.decodes);
+    })()
+      .then((p) => {
+        if (en.dead) return close(p);
+        en.st[job] = "listo";
+        if (job === "img") {
+          en.img = p;
+          [en.w, en.h] = dims(p);
+        } else if (job === "dep") en.dep = p;
+        else {
+          en.spr = p;
+          en.sprState = "decoded";
+        }
+        if (en.st.img === "listo" && en.st.dep === "listo" && en.state === "loading") en.state = "decoded";
+      })
+      .catch(() => {
+        if (en.dead) return;
+        en.st[job] = "error";
+        if (job === "spr") {
+          // sin Mongli no pasa nada: la escena sigue
+          en.sprState = "error";
+          return;
+        }
+        // se reintenta la próxima vez que se pida: la entrada muere (y con ella lo que ya había
+        // llegado), así ningún ImageBitmap queda sin cerrar
+        en.state = "error";
+        this.kill(en);
+        if (this.entries.get(en.key) === en) this.entries.delete(en.key);
+      })
+      .finally(() => {
+        if (grande) this.curso.grande--;
+        else this.curso.chica--;
+        this.programar();
+        this.opts.onCarga?.();
+      });
+  }
+
+  /** La entrada muere: aborta lo que bajaba, cierra sus bitmaps y borra sus texturas. */
+  private kill(en: Entry) {
+    en.dead = true;
+    en.ac.abort();
     close(en.img);
     close(en.dep);
     close(en.spr);
     en.img = en.dep = en.spr = undefined;
-    if (this.gl && !this.lost) {
-      for (const t of [en.tex, en.depTex, en.titleTex, en.sprTex]) if (t) this.gl.deleteTexture(t);
-    }
+    for (const t of [en.tex, en.depTex, en.titleTex, en.sprTex]) this.borrar(t);
     en.tex = en.depTex = en.titleTex = en.sprTex = null;
   }
 
-  private upload(pix: TexImageSource, depth: boolean, premul = false) {
+  private borrar(t: WebGLTexture | null | undefined) {
+    if (!t) return;
+    this.tex.delete(t);
+    if (this.gl && !this.lost) this.gl.deleteTexture(t);
+  }
+
+  /* Sube una textura. WebGL2: almacenamiento inmutable con toda la cadena de mipmaps (texStorage2D)
+     + texSubImage2D + generateMipmap; la profundidad en UN canal (R8). WebGL1: texImage2D (sin
+     mipmaps en texturas que no son potencia de 2; la profundidad como LUMINANCE). */
+  private upload(pix: TexImageSource, tipo: TipoTex, key: string, premul = false) {
     const gl = this.gl!;
+    const t0 = performance.now();
+    const [w, h] = dims(pix);
+    const r8 = tipo === "prof";
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     // (para ImageBitmap se ignora: ya viene premultiplicado desde createImageBitmap)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, depth ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pix);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, r8 ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     if (this.gl2) {
-      // WebGL2 permite mipmaps en texturas que no son potencia de 2: sin parpadeo al reducir.
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      const g = gl as WebGL2RenderingContext;
+      const levels = Math.floor(Math.log2(Math.max(w, h, 1))) + 1;
+      g.texStorage2D(g.TEXTURE_2D, levels, r8 ? g.R8 : g.RGBA8, w, h);
+      g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, w, h, r8 ? g.RED : g.RGBA, g.UNSIGNED_BYTE, pix);
+      // los mipmaps se usan con sesgos de −0.5 a +3 (enfoque, halo del título, profundidad suave)
+      g.generateMipmap(g.TEXTURE_2D);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
     } else {
+      const f = r8 ? gl.LUMINANCE : gl.RGBA;
+      gl.texImage2D(gl.TEXTURE_2D, 0, f, f, gl.UNSIGNED_BYTE, pix);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     }
+    if (t) {
+      const mips = this.gl2;
+      this.tex.set(t, { key, tipo, w, h, formato: r8 ? "R8" : "RGBA8", mips, bytes: Math.round(w * h * (r8 ? 1 : 4) * (mips ? 4 / 3 : 1)) });
+      let total = 0;
+      for (const i of this.tex.values()) total += i.bytes;
+      this.gpuPico = Math.max(this.gpuPico, total);
+    }
+    this.subidas.push({ key, tipo, ms: Math.round((performance.now() - t0) * 100) / 100 });
+    if (this.subidas.length > 300) this.subidas.shift();
+    if (tipo !== "mongli") this.grande = true;
     return t;
   }
 
-  /** Sube a la GPU como mucho UNA cosa por llamada (escena, Mongli o título) para no trabar un cuadro. */
-  pump(): boolean {
-    if (!this.ok) return false;
+  /** Bytes estimados de las texturas residentes (w·h·bpp·4/3 con mipmaps). */
+  get gpu() {
+    let bytes = 0;
+    const texturas: TexInfo[] = [];
+    for (const i of this.tex.values()) {
+      bytes += i.bytes;
+      texturas.push(i);
+    }
+    let residentes = 0;
+    for (const en of this.entries.values()) if (en.tex || en.depTex) residentes++;
+    return { bytes, pico: this.gpuPico, residentes, texturas };
+  }
+
+  /** Estado de la cola (para pruebas): decodificando, decodificado sin subir y bytes vivos. */
+  get cola() {
+    let espera = 0;
+    let porSubir = 0;
     for (const en of this.entries.values()) {
-      if (en.state !== "decoded" || !en.img || !en.dep) continue;
-      en.tex = this.upload(en.img, false);
-      en.depTex = this.upload(en.dep, true);
+      for (const job of ["img", "dep", "spr"] as const) if (en.st[job] === "espera") espera++;
+      if (en.img) porSubir++;
+      if (en.dep) porSubir++;
+      if (en.spr) porSubir++;
+    }
+    return { curso: this.curso.grande + this.curso.chica, espera, porSubir, vivos: this.vivos() };
+  }
+
+  /* Sube a la GPU como mucho UNA cosa por llamada: la imagen en un cuadro, la profundidad en el
+     siguiente y el título o Mongli en otro. Lo que hace falta en pantalla (`urgentes`) no espera; la
+     precarga solo si el cuadro lleva menos de PRECARGA_MS y en el anterior no se subió nada grande. */
+  pump(t0: number, urgentes: readonly (string | null)[]): boolean {
+    const antes = this.grande;
+    this.grande = false;
+    if (!this.ok) return false;
+    for (const k of urgentes) if (k && this.subeEscena(this.entries.get(k))) return true;
+    for (const k of urgentes) if (k && this.subeCapas(this.entries.get(k))) return true;
+    // (si la precarga lleva muchos cuadros esperando un hueco, entra igual: nunca se queda atorada)
+    if ((antes || performance.now() - t0 >= PRECARGA_MS) && ++this.esperaPrecarga < 30) return false;
+    this.esperaPrecarga = 0;
+    for (const w of this.wanted) if (this.subeEscena(this.entries.get(w.key))) return true;
+    for (const w of this.wanted) if (this.subeCapas(this.entries.get(w.key))) return true;
+    return false;
+  }
+
+  private subeEscena(en: Entry | undefined) {
+    if (!en || en.dead) return false;
+    if (en.img && !en.tex) {
+      en.tex = this.upload(en.img, "img", en.key);
       close(en.img);
+      en.img = undefined;
+    } else if (en.dep && !en.depTex) {
+      en.depTex = this.upload(en.dep, "prof", en.key);
       close(en.dep);
-      en.img = en.dep = undefined;
-      en.state = "ready";
+      en.dep = undefined;
+    } else return false;
+    if (en.tex && en.depTex) en.state = "ready";
+    this.programar();
+    return true;
+  }
+
+  private subeCapas(en: Entry | undefined) {
+    if (!en || en.dead) return false;
+    // Mongli sube en cuanto llega (no retiene su bitmap esperando a la escena); el título sí espera
+    if (en.sprState === "decoded" && en.spr) {
+      // un <img> de respaldo sí respeta UNPACK_PREMULTIPLY_ALPHA_WEBGL
+      en.sprTex = this.upload(en.spr, "mongli", en.key, !("close" in en.spr));
+      close(en.spr);
+      en.spr = undefined;
+      en.sprState = "ready";
+      en.sAt = performance.now();
+      this.programar();
       return true;
     }
-    for (const en of this.entries.values()) {
-      if (en.state !== "ready") continue;
-      if (en.sprState === "decoded" && en.spr) {
-        // un <img> de respaldo sí respeta UNPACK_PREMULTIPLY_ALPHA_WEBGL
-        en.sprTex = this.upload(en.spr, false, !("close" in en.spr));
-        close(en.spr);
-        en.spr = undefined;
-        en.sprState = "ready";
-        en.sAt = performance.now();
-        return true;
-      }
-      if (en.titleFn && (!en.titleTex || en.titleStale)) {
-        const t = en.titleFn();
-        if (!t) continue;
-        en.tAsp = t.cv.height / Math.max(1, t.cv.width);
-        en.tLE.set(t.bordes);
-        en.tLP = [t.n, t.base, t.alto];
-        const old = en.titleTex;
-        en.titleTex = this.upload(t.cv, false, true);
-        if (old) this.gl!.deleteTexture(old);
-        // un título re-rasterizado (más nítido) reemplaza al viejo sin volver a fundirse
-        if (!en.titleStale) en.tAt = performance.now();
-        en.titleStale = false;
-        return true;
-      }
+    if (en.state !== "ready") return false;
+    if (en.titleFn && (!en.titleTex || en.titleStale) && this.tits.includes(en.key)) {
+      const t = en.titleFn();
+      if (!t) return false;
+      en.tAsp = t.cv.height / Math.max(1, t.cv.width);
+      en.tLE.set(t.bordes);
+      en.tLP = [t.n, t.base, t.alto];
+      const old = en.titleTex;
+      en.titleTex = this.upload(t.cv, "titulo", en.key, true);
+      t.liberar();
+      this.borrar(old);
+      // un título re-rasterizado (más nítido) reemplaza al viejo sin volver a fundirse
+      if (!en.titleStale) en.tAt = performance.now();
+      en.titleStale = false;
+      return true;
     }
     return false;
   }
@@ -570,12 +850,26 @@ export class Motor {
     return !!key && this.entries.get(key)?.state === "ready";
   }
 
-  /** Falta algo por llegar o por subir (escena o Mongli): el bucle no debe dormirse todavía. */
+  /** Falta algo por llegar o por subir (escena, Mongli o título): para saber si todo está estable. */
   pending() {
     for (const en of this.entries.values()) {
       if (en.state === "loading" || en.state === "decoded") return true;
       if (en.sprState === "loading" || en.sprState === "decoded") return true;
       if (en.titleStale) return true;
+    }
+    return false;
+  }
+
+  /** Hay algo ya decodificado (o un título pedido) esperando subirse: el bucle sigue corriendo.
+      Lo que todavía baja no lo mantiene despierto: al llegar avisa con onCarga. */
+  porSubir() {
+    if (!this.ok) return false;
+    for (const en of this.entries.values()) {
+      if (en.dead) continue;
+      if ((en.img && !en.tex) || (en.dep && !en.depTex)) return true;
+      if (en.sprState === "decoded" && en.spr) return true;
+      if (en.state !== "ready") continue;
+      if (en.titleFn && (!en.titleTex || en.titleStale) && this.tits.includes(en.key)) return true;
     }
     return false;
   }
@@ -598,7 +892,8 @@ export class Motor {
       const ia = e.w / e.h;
       return ca > ia ? [1, ia / ca] : [ca / ia, 1];
     };
-    const tx = (e: Entry): [number, number] => [2.4 / e.dw, 2.4 / e.dh];
+    // paso del filtro de profundidad a la resolución NOMINAL (1280×728 / 728×1280)
+    const tx = (e: Entry): [number, number] => (e.w < e.h ? [2.4 / 728, 2.4 / 1280] : [2.4 / 1280, 2.4 / 728]);
     const bind = (unit: number, t: WebGLTexture | null | undefined) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t ?? null);
@@ -635,6 +930,13 @@ export class Motor {
     gl.uniform1f(U.uDollyB, d.camB.dolly);
     gl.uniform2fv(U.uPtr, d.ptr);
     gl.uniform1f(U.uMix, useB ? d.m : 0);
+    const sm = SEMILLAS[this.semilla & 3];
+    // el SVG se dibujaba a la densidad nativa; el canvas puede ir a menos (tope 2) y el compositor lo
+    // escala: la frecuencia se ajusta para que el grano mida lo mismo en pantalla
+    // (la fuerza no se compensa: medido contra el SVG, compensarla lo dejaba +51 % más fuerte en 390@3)
+    const esc = Math.max(1, this.dprNativo / Math.max(0.5, this.dpr));
+    gl.uniform4f(U.uGr, this.grano.A, this.grano.f * esc, sm[0], sm[1]);
+    gl.uniform3f(U.uGr2, 1 / Math.max(0.5, this.dpr), this.grano.b, this.grano.k);
     if (useB) {
       this.drawnB = d.b;
       this.drawnM = d.m;
@@ -707,21 +1009,40 @@ export class Motor {
   }
 
   dispose() {
-    for (const en of this.entries.values()) {
-      en.dead = true;
-      this.free(en);
-    }
+    for (const en of this.entries.values()) this.kill(en);
     this.entries.clear();
-    if (this.gl && !this.lost && this.empty) this.gl.deleteTexture(this.empty);
-    this.empty = null;
-    // El canvas (y su contexto) sobrevive al ocultar la ruta con <Activity>: sin esto cada visita
-    // dejaba un programa y un búfer huérfanos en la GPU.
-    if (this.gl && !this.lost) {
-      if (this.prog) this.gl.deleteProgram(this.prog);
-      if (this.buf) this.gl.deleteBuffer(this.buf);
+    this.wanted = [];
+    const gl = this.gl;
+    if (gl && !this.lost) {
+      if (this.empty) gl.deleteTexture(this.empty);
+      if (this.prog) gl.deleteProgram(this.prog);
+      if (this.buf) gl.deleteBuffer(this.buf);
     }
+    this.empty = null;
     this.prog = null;
     this.buf = null;
+    this.tex.clear();
     this.cleanup.forEach((f) => f());
+    // El canvas (y su contexto) sobrevive al ocultar la ruta con <Activity>: se achica el búfer y se
+    // pierde el contexto a propósito, así la GPU suelta todo mientras se está en otra página. Al volver,
+    // el constructor lo restaura con la misma extensión.
+    this.cv.width = this.cv.height = 1;
+    if (gl && !gl.isContextLost()) {
+      const ext = gl.getExtension("WEBGL_lose_context");
+      if (ext) {
+        // sin preventDefault el contexto ya no se podría restaurar
+        const rec = { ext, despachado: false };
+        this.cv.addEventListener(
+          "webglcontextlost",
+          (e) => {
+            e.preventDefault();
+            rec.despachado = true;
+          },
+          { once: true },
+        );
+        perdidos.set(this.cv, rec);
+        ext.loseContext();
+      }
+    }
   }
 }

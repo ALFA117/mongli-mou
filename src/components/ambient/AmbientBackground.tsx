@@ -1,20 +1,26 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { motion, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from "motion/react";
 import { Banana3D } from "@/components/brand/BananaArt";
 
 /* Fondo ambiental fijo (z −10): papel/selva con retícula de puntos, dos halos (banana y hoja)
    y unas pocas bananas 3D que flotan en los bordes con parallax al hacer scroll.
-   Regla de la marca: un solo efecto ambiental, nada sobre el texto, calma total con movimiento reducido. */
+   Regla de la marca: un solo efecto ambiental, nada sobre el texto, calma total con movimiento reducido.
+   En /recorrido no se monta (el escenario lo tapa todo). En las demás páginas solo se montan las
+   bananas del tamaño de pantalla actual (antes se montaban las 5 y se ocultaban con CSS: cada una
+   con su resorte y su animación). */
 
-type B = { id: string; size: number; top: string; left?: string; right?: string; speed: number; spin: number; tilt: number; float: number; cls: string };
+/** `bp`: tamaño desde el que se ve (md, lg, xl) o "movil" (solo debajo de md). */
+type B = { id: string; size: number; top: string; left?: string; right?: string; speed: number; spin: number; tilt: number; float: number; cls: string; bp: "movil" | "md" | "lg" | "xl" };
 
 const BANANAS: B[] = [
-  { id: "bg-a", size: 76, top: "14%", right: "4%", speed: -120, spin: 22, tilt: -24, float: 9, cls: "hidden md:block" },
-  { id: "bg-b", size: 46, top: "58%", left: "2.5%", speed: -220, spin: 16, tilt: 30, float: 11, cls: "hidden lg:block" },
-  { id: "bg-c", size: 34, top: "86%", right: "7%", speed: -300, spin: 14, tilt: -8, float: 8, cls: "hidden xl:block" },
-  { id: "bg-d", size: 30, top: "40%", right: "1.5%", speed: -60, spin: 20, tilt: 40, float: 10, cls: "hidden xl:block opacity-70" },
-  { id: "bg-e", size: 28, top: "92%", left: "-10px", speed: -90, spin: 24, tilt: 12, float: 12, cls: "block md:hidden opacity-60" },
+  { id: "bg-a", size: 76, top: "14%", right: "4%", speed: -120, spin: 22, tilt: -24, float: 9, cls: "", bp: "md" },
+  { id: "bg-b", size: 46, top: "58%", left: "2.5%", speed: -220, spin: 16, tilt: 30, float: 11, cls: "", bp: "lg" },
+  { id: "bg-c", size: 34, top: "86%", right: "7%", speed: -300, spin: 14, tilt: -8, float: 8, cls: "", bp: "xl" },
+  { id: "bg-d", size: 30, top: "40%", right: "1.5%", speed: -60, spin: 20, tilt: 40, float: 10, cls: "opacity-70", bp: "xl" },
+  { id: "bg-e", size: 28, top: "92%", left: "-10px", speed: -90, spin: 24, tilt: 12, float: 12, cls: "opacity-60", bp: "movil" },
 ];
 
 function Floating({ b, progress }: { b: B; progress: MotionValue<number> }) {
@@ -28,8 +34,35 @@ function Floating({ b, progress }: { b: B; progress: MotionValue<number> }) {
   );
 }
 
+/** Ancho de pantalla actual según los cortes de Tailwind (md 48rem, lg 64rem, xl 80rem). */
+function useCorte(): "movil" | "md" | "lg" | "xl" | null {
+  const [c, setC] = useState<"movil" | "md" | "lg" | "xl" | null>(null);
+  useEffect(() => {
+    const qs = [
+      ["xl", window.matchMedia("(min-width: 80rem)")],
+      ["lg", window.matchMedia("(min-width: 64rem)")],
+      ["md", window.matchMedia("(min-width: 48rem)")],
+    ] as const;
+    const leer = () => setC(qs.find(([, q]) => q.matches)?.[0] ?? "movil");
+    leer();
+    for (const [, q] of qs) q.addEventListener("change", leer);
+    return () => qs.forEach(([, q]) => q.removeEventListener("change", leer));
+  }, []);
+  return c;
+}
+
+const RANGO = { movil: 0, md: 1, lg: 2, xl: 3 } as const;
+const visible = (b: B, c: keyof typeof RANGO) => (b.bp === "movil" ? c === "movil" : RANGO[c] >= RANGO[b.bp]);
+
 export function AmbientBackground() {
+  const enRecorrido = usePathname()?.startsWith("/recorrido") ?? false;
+  if (enRecorrido) return null;
+  return <Ambiente />;
+}
+
+function Ambiente() {
   const reduce = useReducedMotion();
+  const corte = useCorte();
   const { scrollYProgress } = useScroll();
   const haloY = useTransform(scrollYProgress, [0, 1], [0, -180]);
 
@@ -46,7 +79,7 @@ export function AmbientBackground() {
         />
       </motion.div>
       <div className="amb-grid" />
-      {!reduce && BANANAS.map((b) => <Floating key={b.id} b={b} progress={scrollYProgress} />)}
+      {!reduce && corte && BANANAS.filter((b) => visible(b, corte)).map((b) => <Floating key={b.id} b={b} progress={scrollYProgress} />)}
       <div className="amb-vignette" />
     </div>
   );

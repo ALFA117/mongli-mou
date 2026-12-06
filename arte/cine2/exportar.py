@@ -13,6 +13,12 @@ llevan además un MaxFilter(3) a media resolución contra halos.
 
 Solo lee hd/ y raw16/; es idempotente (dos corridas dan los mismos bytes).
 Uso: ~/.cache/mflux-venv/bin/python -I arte/cine2/exportar.py
+
+REVISIONES Y CACHÉ: el sitio sirve los archivos con revisión (public/cine/v2/{id}-rN-{nivel}.webp y
+{id}-rN-{nivel}-prof.webp, hoy r3, generados por exportar_r3.py) con caché inmutable de un año. Una
+nueva exportación NO debe sobrescribir ningún archivo -rN-: tiene que escribir con la revisión
+siguiente (-r4-, -r5-…) y el código (src/components/cine/escenas.ts) tiene que apuntar a ella. Si se
+reescribe un -rN- con otros bytes, los navegadores que ya lo tienen en caché seguirán viendo el viejo.
 """
 import io
 import sys
@@ -71,25 +77,40 @@ def guiado(I: np.ndarray, p: np.ndarray, r: int, eps: float) -> np.ndarray:
     return m(a) * I + m(b)
 
 
-def profundidad(iid: str) -> bytes:
+def profundidad_completa(iid: str) -> Image.Image:
+    """Mapa de profundidad guiado a resolución COMPLETA (la de hd/{iid}.png), gris 8 bits.
+
+    Es el paso anterior a la reducción: misma guía, misma redistribución de percentiles contra
+    hd/{iid}_depth.png y misma regla de CONSERVAR (devuelve hd/{iid}_depth.png tal cual).
+    """
     cur = Image.open(HD / f"{iid}_depth.png").convert("L")
     W, H = cur.size
     if iid in CONSERVAR:
-        im = cur.resize((W // 2, H // 2), Image.LANCZOS)
-    else:
-        rgb = np.asarray(Image.open(HD / f"{iid}.png").convert("RGB"), np.float32) / 255
-        guia = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        assert guia.shape == (H, W), (iid, guia.shape, (H, W))
-        raw = np.asarray(Image.open(RAW / f"{iid}.png"), np.float32) / 65535
-        p = np.clip(cv2.resize(raw, (W, H), interpolation=cv2.INTER_CUBIC), 0, 1)
-        g = guiado(guia, p, GUIA_R, GUIA_EPS)
-        qs = np.linspace(0, 1, 1025)
-        ref = np.asarray(cur, np.float32) / 255
-        g = np.interp(g, np.quantile(g, qs), np.quantile(ref, qs))
-        im = Image.fromarray(np.clip(g * 255 + 0.5, 0, 255).astype(np.uint8), "L")
-        im = im.resize((W // 2, H // 2), Image.LANCZOS)
+        return cur
+    rgb = np.asarray(Image.open(HD / f"{iid}.png").convert("RGB"), np.float32) / 255
+    guia = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    assert guia.shape == (H, W), (iid, guia.shape, (H, W))
+    raw = np.asarray(Image.open(RAW / f"{iid}.png"), np.float32) / 65535
+    p = np.clip(cv2.resize(raw, (W, H), interpolation=cv2.INTER_CUBIC), 0, 1)
+    g = guiado(guia, p, GUIA_R, GUIA_EPS)
+    qs = np.linspace(0, 1, 1025)
+    ref = np.asarray(cur, np.float32) / 255
+    g = np.interp(g, np.quantile(g, qs), np.quantile(ref, qs))
+    return Image.fromarray(np.clip(g * 255 + 0.5, 0, 255).astype(np.uint8), "L")
+
+
+def reducir_profundidad(iid: str, full: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Lanczos al tamaño pedido y, si el id está en MAXFILTER, MaxFilter(3) a ese tamaño."""
+    im = full.resize(size, Image.LANCZOS)
     if iid in MAXFILTER:
         im = im.filter(ImageFilter.MaxFilter(3))
+    return im
+
+
+def profundidad(iid: str) -> bytes:
+    full = profundidad_completa(iid)
+    W, H = full.size
+    im = reducir_profundidad(iid, full, (W // 2, H // 2))
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()

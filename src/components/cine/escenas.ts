@@ -1,8 +1,17 @@
 /* Datos del recorrido: escenas (imagen + profundidad), sus tarjetas, títulos, Mongli y luz.
    Cada escena mide lo mismo en el scroll (--cine-L; la portada --cine-L0): los tiempos van en u ∈ [0, 1)
    dentro de la escena (ver RITMO en camara.ts), no dependen del número de tarjetas.
-   Imágenes en public/cine/v2: {id}.webp (2560×1456), {id}_depth.png (1280×728, blanco = cerca),
-   {id}_m.webp (1456×2560, vertical) y {id}_m_depth.png (728×1280). */
+   Imágenes en public/cine/v2, UNA URL por escena y nivel (urlImg / urlProf), con la revisión en el
+   nombre (-r3-): nunca se sobrescriben, así que llevan caché inmutable (next.config.ts).
+     h2560  {id}-r3-h2560.webp  2560×1456  · profundidad {id}-r3-h2560-prof.webp 1280×728
+     v1456  {id}-r3-v1456.webp  1456×2560  · profundidad {id}-r3-v1456-prof.webp 728×1280
+   La profundidad es WebP sin pérdida en gris (blanco = cerca); el motor la sube en un solo canal.
+   Una nueva exportación sube la revisión (-r4-) en vez de reescribir estos archivos.
+   Mongli: import estático (URL con hash y caché inmutable automáticos). */
+
+import monoSaluda from "../../../public/brand/mono-saluda.webp";
+import monoCohete from "../../../public/brand/mono-cohete.webp";
+import monoDev from "../../../public/brand/mono-dev.webp";
 
 export type Pos = "izq" | "der" | "centro";
 export type Card = { pos: Pos; kicker: string; titulo: string; texto: string };
@@ -58,10 +67,14 @@ export type Scene = {
 
 export const DIR = "/cine/v2";
 
-export const src = (id: string, vertical: boolean) => ({
-  img: `${DIR}/${id}${vertical ? "_m" : ""}.webp`,
-  dep: `${DIR}/${id}${vertical ? "_m" : ""}_depth.png`,
-});
+/** Nivel de imagen: horizontal 2560, vertical 1456 o vertical 1280 (DPR ≤ 1.5). */
+export type Nivel = "h2560" | "v1456";
+export const NIVELES: readonly Nivel[] = ["h2560", "v1456"];
+/** Revisión de los archivos del recorrido (en el nombre: caché inmutable). */
+export const REV = "r3";
+
+export const urlImg = (id: string, n: Nivel) => `${DIR}/${id}-${REV}-${n}.webp`;
+export const urlProf = (id: string, n: Nivel) => `${DIR}/${id}-${REV}-${n}-prof.webp`;
 
 export const SCENES: Scene[] = [
   {
@@ -71,7 +84,7 @@ export const SCENES: Scene[] = [
     deriva: [0, -1],
     rotulo: { palabra: "MONGLI", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.62, h: 0.26 }, v: { x: 0.5, y: 0.2, w: 0.86, h: 0.14 }, b: { x: 0.68, y: 0.3, w: 0.36, h: 0.2 } },
     mongli: {
-      src: "/brand/mono-saluda.webp",
+      src: monoSaluda.src,
       asp: 567 / 720,
       d: 0.62,
       h: { c: [0.8, 0.785], alto: 0.3, d: 0.7 },
@@ -91,7 +104,7 @@ export const SCENES: Scene[] = [
     deriva: [1, 0],
     rotulo: { palabra: "LIANAS", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.66, h: 0.26 }, v: { x: 0.5, y: 0.24, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     mongli: {
-      src: "/brand/mono-cohete.webp",
+      src: monoCohete.src,
       asp: 566 / 720,
       d: 0.6,
       // cruza volando del lado contrario a la tarjeta y sale hacia arriba antes de la escena siguiente.
@@ -149,7 +162,7 @@ export const SCENES: Scene[] = [
     deriva: [1, 0],
     rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.17, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
     mongli: {
-      src: "/brand/mono-dev.webp",
+      src: monoDev.src,
       asp: 487 / 720,
       d: 0.5,
       // sentado en la hoja grande de abajo a la derecha; en vertical, sentado en las bananas de abajo a la derecha

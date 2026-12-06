@@ -6,33 +6,72 @@ import { motion } from "motion/react";
 export type NavItem = { id: string; label: string; method?: string; badge?: "live" | "beta" };
 export type NavSection = { title: string; items: NavItem[] };
 
+/* Sección activa: la que cruza la línea de lectura (bajo la barra principal, y el selector en móvil).
+   Con IntersectionObserver sobre una franja de 1 px en esa línea: sin getBoundingClientRect en cada
+   cuadro de scroll. Al llegar al final de la página, la última sección gana. */
 function useScrollSpy(key: string) {
   const [active, setActive] = useState(key.split("|")[0] ?? "");
   useEffect(() => {
     const ids = key.split("|");
+    const cruzan = new Set<string>();
+    let cruce = ids[0];
+    let alFinal = false;
+    let io: IntersectionObserver | null = null;
     let frame = 0;
-    const update = () => {
-      frame = 0;
-      // Franja de lectura: bajo la barra principal (y el selector en móvil).
+    const elegir = () => setActive(alFinal ? ids[ids.length - 1] : cruce);
+    const crear = () => {
+      io?.disconnect();
+      cruzan.clear();
       const line = window.innerWidth >= 1024 ? 120 : 180;
-      let current = ids[0];
+      const abajo = Math.max(0, window.innerHeight - line - 1);
+      io = new IntersectionObserver(
+        (es) => {
+          for (const e of es) {
+            const id = e.target.id;
+            if (e.isIntersecting) cruzan.add(id);
+            else {
+              cruzan.delete(id);
+              // arriba de la primera sección: la primera
+              if (id === ids[0] && e.boundingClientRect.top > line) cruce = ids[0];
+            }
+          }
+          for (let i = ids.length - 1; i >= 0; i--) {
+            if (cruzan.has(ids[i])) {
+              cruce = ids[i];
+              break;
+            }
+          }
+          elegir();
+        },
+        { rootMargin: `-${line}px 0px -${abajo}px 0px` },
+      );
       for (const id of ids) {
         const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top <= line) current = id;
+        if (el) io.observe(el);
       }
-      // Al llegar al final de la página, la última sección gana.
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = ids[ids.length - 1];
-      setActive(current);
+    };
+    const revisarFinal = () => {
+      frame = 0;
+      const f = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      if (f !== alFinal) {
+        alFinal = f;
+        elegir();
+      }
     };
     const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
+      if (!frame) frame = requestAnimationFrame(revisarFinal);
     };
-    update();
+    const onResize = () => {
+      crear();
+      onScroll();
+    };
+    crear();
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", onResize);
     return () => {
+      io?.disconnect();
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("resize", onResize);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [key]);

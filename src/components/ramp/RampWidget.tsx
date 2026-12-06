@@ -1525,6 +1525,12 @@ export function RampWidget() {
                     </div>
                   )}
 
+                  {/* Mientras llega la primera cotización se aparta el alto de la caja (medido: 295 px en
+                      celular, 255 de sm a lg y 271 desde lg); si no, «Continuar» y la nota de abajo
+                      brincaban al llegar (CLS de /rampas). */}
+                  {!quote && !aErr && state !== "error" && (
+                    <div aria-hidden className="mt-4 h-[295px] rounded-xl border border-line sm:h-[255px] lg:h-[271px]" />
+                  )}
                   {quote && !aErr && (
                     <div className="mt-4 rounded-xl border border-line p-4">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">

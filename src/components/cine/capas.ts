@@ -100,13 +100,20 @@ export type Titulo = {
   /** Línea base y alto de letra, en y de la textura (0–1). */
   base: number;
   alto: number;
+  /** Suelta el canvas compartido (y el del halo) después de subirlo: no queda un búfer de 12 MiB vivo. */
+  liberar: () => void;
+};
+
+const liberar = () => {
+  if (rcv) rcv.width = rcv.height = 1;
+  if (hcv) hcv.width = hcv.height = 1;
 };
 
 /**
  * Dibuja la palabra en crema con un leve degradado y brillo banana, a `ancho` px (el tamaño con el
  * que se verá en pantalla, para que quede nítida). El halo se dibuja a ¼ de resolución y se compone
  * escalado (mucho más barato que shadowBlur a tamaño completo); las letras nítidas van encima.
- * Devuelve el canvas compartido (se sube a la GPU de inmediato, así que se puede reutilizar).
+ * Devuelve el canvas compartido: se sube a la GPU de inmediato y luego se libera con `liberar()`.
  */
 export function rasterizar(word: string, family: string, ancho: number): Titulo | null {
   rcv ??= document.createElement("canvas");
@@ -179,7 +186,7 @@ export function rasterizar(word: string, family: string, ancho: number): Titulo 
   // letra nítida encima
   ctx.fillStyle = grad(ctx, 1);
   ctx.fillText(word, x, y);
-  return { cv: rcv, bordes, n: Math.max(1, n), base: y / H, alto: asc / H };
+  return { cv: rcv, bordes, n: Math.max(1, n), base: y / H, alto: asc / H, liberar };
 }
 
 /* ---------- pose de cada capa ---------- */

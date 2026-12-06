@@ -182,7 +182,7 @@ export function Footer() {
                         {l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
                       </a>
                     ) : (
-                      <Link href={l.href} className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
+                      <Link href={l.href} prefetch={false} className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
                         {l.label}
                       </Link>
                     )}

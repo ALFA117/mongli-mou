@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { iniciar } from "./controlador";
-import { CARDS, DIR, SCENES } from "./escenas";
+import { CARDS, SCENES, urlImg } from "./escenas";
 import { CineFinal } from "./Final";
 
 /* Recorrido cinematográfico: un SOLO canvas WebGL fijo detrás del contenido dibuja la escena activa
@@ -65,13 +65,14 @@ export function Recorrido() {
         <div ref={layers} className="cine-layers">
           {SCENES.map((s, j) =>
             j === 0 ? (
+              // Mismas URL que el motor (caché inmutable, una sola descarga): v1456 en vertical y h2560 en horizontal.
               <picture key={s.id}>
-                <source media="(orientation: portrait)" srcSet={`${DIR}/hero_m.webp`} />
+                <source media="(orientation: portrait)" srcSet={urlImg("hero", "v1456")} />
                 <img
                   ref={(n) => {
                     if (n) imgs.current[j] = n;
                   }}
-                  src={`${DIR}/hero.webp`}
+                  src={urlImg("hero", "h2560")}
                   alt=""
                   fetchPriority="high"
                   decoding="async"
@@ -132,7 +133,9 @@ export function Recorrido() {
         <div className="cine-shade" />
       </div>
 
-      {/* Efectos: barra de progreso, polvo de luciérnagas (con bokeh cercano), viñeta y grano */}
+      {/* Efectos: barra de progreso, polvo de luciérnagas (con bokeh cercano), viñeta y grano. El grano
+          SVG solo se ve en modo CSS: con WebGL al frente lo dibuja el shader (sin capa a pantalla
+          completa con mix-blend-overlay). */}
       <div ref={bar} aria-hidden className="fixed left-0 top-0 z-[100] h-[3px] w-full origin-left scale-x-0 bg-banana" />
       <div ref={fx} aria-hidden>
         <canvas ref={dust} className="cine-dust" />

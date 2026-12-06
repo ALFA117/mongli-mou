@@ -10,10 +10,8 @@ const display = Instrument_Sans({
   subsets: ["latin"],
   axes: ["wdth"],
 });
-const body = Instrument_Sans({
-  variable: "--ff-body",
-  subsets: ["latin"],
-});
+/* El cuerpo usa la misma familia variable que los títulos (eje wdth en 100 por defecto): una
+   descarga menos. --ff-body se define en globals.css como var(--ff-display). */
 const serif = Instrument_Serif({
   variable: "--ff-serif",
   subsets: ["latin"],
@@ -69,7 +67,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="es-MX"
       data-theme="dark"
       suppressHydrationWarning
-      className={`${display.variable} ${body.variable} ${serif.variable} ${mono.variable} antialiased`}
+      className={`${display.variable} ${serif.variable} ${mono.variable} antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
