@@ -34,6 +34,7 @@ import type {
   Payment,
   Quote,
   RampEvidence,
+  AllEvidence,
   RampOrder,
   RfcVerification,
   ServiceStatus,
@@ -321,6 +322,21 @@ export class Mongli {
     return this.#request({ method: "GET", path: "/status", auth: "none" }, options);
   }
 
+  /**
+   * Evidencia on-chain completa: liquidaciones de la rampa, pagos y saldos reclamables reales en testnet
+   * (GET /api/v1/evidence). `limit` de 1 a 200 (por omisión 50).
+   */
+  async evidence(params: { limit?: number } = {}, options?: RequestOptions): Promise<AllEvidence> {
+    const limit = params?.limit;
+    if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 200)) {
+      throw clientError("invalid_limit", "«limit» debe ser un número entero entre 1 y 200.");
+    }
+    return this.#request(
+      { method: "GET", path: "/evidence", auth: "none", ...(limit !== undefined ? { query: { limit: String(limit) } } : {}) },
+      options,
+    );
+  }
+
   /** Último ledger de mainnet y testnet (solo lectura). */
   async network(options?: RequestOptions): Promise<NetworkInfo> {
     return this.#request({ method: "GET", path: "/network", auth: "none" }, options);
@@ -559,7 +575,13 @@ export class RampOrdersResource {
     const asset = p.asset === undefined ? "USDC" : requireAsset(p.asset);
     const destination = requireText(p.destination, "destination", "cuenta G… de la testnet de Stellar");
     rejectSecretSeed(destination);
-    return this.request({ method: "POST", path: "/ramp/orders", auth: "none", body: { amountMxn, asset, destination } }, options);
+    const body: Record<string, unknown> = { amountMxn, asset, destination };
+    // Con webhookUrl la API pide la sk_test_ (su whsec_ firma el evento); sin webhookUrl la orden no lleva llave.
+    if (p.webhookUrl !== undefined) {
+      body.webhookUrl = requireText(p.webhookUrl, "webhookUrl", "URL https de tu receptor");
+      return this.request({ method: "POST", path: "/ramp/orders", auth: "secret", body }, options);
+    }
+    return this.request({ method: "POST", path: "/ramp/orders", auth: "none", body }, options);
   }
 
   /** Estado derivado de Horizon de testnet: awaiting_deposit · sending · completed · expired. */
@@ -668,7 +690,7 @@ export class PaymentsResource {
    * `replayed: true` indica que esa llave ya había pagado y no se volvió a pagar.
    */
   async create(params: CreatePaymentParams, options?: RequestOptions): Promise<Payment> {
-    const body = movementBody((params ?? {}) as Partial<CreatePaymentParams>, "12.50");
+    const body = movementBody((params ?? {}) as Partial<CreatePaymentParams>, "2.50");
     return this.request({ method: "POST", path: "/payments", auth: "secret", body, movesMoney: true, readReplayed: true }, options);
   }
 

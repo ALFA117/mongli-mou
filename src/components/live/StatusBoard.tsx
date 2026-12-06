@@ -6,14 +6,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckCircle2, CircleAlert, RefreshCw, TriangleAlert } from "lucide-react";
+import { CheckCircle2, CircleAlert, Droplets, RefreshCw, TriangleAlert, Wallet } from "lucide-react";
 import { Button, Card, ErrorState, Skeleton } from "@/components/ui/primitives";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
-import { IconBanana, IconCode, IconLedger, IconMonkey, IconNetwork } from "@/components/brand/icons";
+import { IconBanana, IconCode, IconLedger, IconNetwork } from "@/components/brand/icons";
 
 const REFRESH_MS = 20_000;
 
-type Component = { id: string; name: string; ok: boolean; latencyMs: number | null; detail: string };
+/* latencyMs puede faltar: el componente «treasury» (saldo de la cuenta caliente) no mide latencia. */
+type Component = { id: string; name: string; ok: boolean; latencyMs?: number | null; detail: string };
 type StatusRes = { ok: boolean; checkedAt: string; components: Component[] };
 type NetOk = {
   ok: true;
@@ -72,7 +73,10 @@ function ago(iso: string | number | undefined, now: number) {
 
 function ComponentIcon({ id, className }: { id: string; className?: string }) {
   const k = id.toLowerCase();
-  if (k.includes("friendbot")) return <IconMonkey className={className} />;
+  // Sin mascota junto a saldos: la tesorería lleva un ícono neutro.
+  if (k === "treasury") return <Wallet className={className} aria-hidden />;
+  // Friendbot reparte XLM de prueba: ícono neutro, sin mascota (queda junto a la tarjeta de saldo).
+  if (k.includes("friendbot")) return <Droplets className={className} aria-hidden />;
   if (k.includes("rpc") || k.includes("soroban")) return <IconCode className={className} />;
   if (k.includes("horizon")) return <IconLedger className={className} />;
   if (k.includes("fx") || k.includes("cambio") || k.includes("rate") || k.includes("usd")) return <IconBanana className={className} />;
@@ -317,9 +321,52 @@ export function StatusBoard() {
   );
 }
 
+/* Nombres en español para los componentes que el servidor reporta en inglés. */
+const NAME_ES: Record<string, string> = { treasury: "Tesorería de testnet (cuenta caliente)" };
+
+function TreasuryCard({ c }: { c: Component }) {
+  // detail llega como «12,345 XLM» o «120 XLM (debajo del piso…)», o un mensaje si no se pudo leer.
+  const m = /^[\d,.]+ XLM/.exec(c.detail);
+  const amount = m ? m[0] : "—";
+  const extra = (m ? c.detail.slice(m[0].length) : c.detail).trim().replace(/^\((.*)\)$/, "$1");
+  // Sin monto leído (Horizon no respondió o la cuenta no está configurada) no es «saldo bajo»: es «no disponible».
+  const label = c.ok ? "Con fondos" : m ? "Saldo bajo" : "No disponible";
+  return (
+    <Card className="flex h-full flex-col gap-3 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
+            <ComponentIcon id={c.id} className="size-5" />
+          </span>
+          <span className="min-w-0 break-words font-semibold leading-snug text-ink">{NAME_ES[c.id] ?? c.name}</span>
+        </span>
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            c.ok ? "bg-leaf-soft text-leaf-fg" : "bg-danger-soft text-danger"
+          }`}
+        >
+          <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : "bg-danger"}`} aria-hidden />
+          {label}
+        </span>
+      </div>
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="text-subtle">Saldo de prueba</span>
+        <span className={`text-right font-mono font-semibold tabular-nums ${c.ok ? "text-ink" : "text-danger"}`}>{amount}</span>
+      </div>
+      {extra && <p className="break-words text-sm text-danger">{extra}</p>}
+      <p className="text-sm text-muted">
+        Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. XLM de prueba, sin valor. Debajo de su piso
+        no envía nada (<code className="font-mono text-[13px]">503 treasury_low</code>).
+      </p>
+    </Card>
+  );
+}
+
 function ComponentCard({ c }: { c: Component }) {
-  const tone = latencyTone(c.latencyMs, c.ok);
-  const pct = c.latencyMs === null ? 0 : Math.min(100, Math.max(4, (c.latencyMs / 2000) * 100));
+  if (c.id === "treasury") return <TreasuryCard c={c} />;
+  const ms = typeof c.latencyMs === "number" ? c.latencyMs : null;
+  const tone = latencyTone(ms, c.ok);
+  const pct = ms === null ? 0 : Math.min(100, Math.max(4, (ms / 2000) * 100));
   return (
     <Card className="flex h-full flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-3">
@@ -342,7 +389,7 @@ function ComponentCard({ c }: { c: Component }) {
         <div className="flex items-baseline justify-between gap-2 text-sm">
           <span className="text-subtle">Latencia</span>
           <span className={`font-mono font-semibold tabular-nums ${tone.text}`}>
-            {c.latencyMs === null ? "—" : `${nf.format(c.latencyMs)} ms`}
+            {ms === null ? "—" : `${nf.format(ms)} ms`}
             <span className="sr-only"> ({tone.label})</span>
           </span>
         </div>
@@ -450,7 +497,7 @@ function BoardSkeleton() {
       <div>
         <Skeleton className="mb-3 h-3 w-28" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 5 }).map((_, i) => (
+          {Array.from({ length: 7 }).map((_, i) => (
             <div key={i} className="space-y-3 rounded-2xl border border-line bg-surface/75 p-4">
               <div className="flex items-center justify-between">
                 <Skeleton className="h-9 w-40" />

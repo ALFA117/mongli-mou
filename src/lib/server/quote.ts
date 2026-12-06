@@ -74,6 +74,52 @@ const ceilTo = (n: number, decimals: number) => {
 };
 const ASSET_DECIMALS: Record<QuoteAsset, number> = { USDC: 2, XLM: 7 };
 
+/**
+ * «amountMxn» es alias de «amount» en el depósito (mismo nombre que el cuerpo de POST /ramp/orders).
+ * Si vienen los dos con valores distintos, 400 conflicting_amount.
+ */
+function readMxnAmount(params: URLSearchParams): string | null {
+  const amount = params.get("amount");
+  const alias = params.get("amountMxn");
+  // Se comparan como números: «500» y «500.0» son el mismo monto.
+  if (amount !== null && alias !== null && amount.trim() !== alias.trim() && !sameNumber(amount, alias)) {
+    throw new ApiError(400, "conflicting_amount", "Mandaste «amount» y «amountMxn» con valores distintos. Usa solo uno (son el mismo monto en pesos).");
+  }
+  return amount ?? alias;
+}
+
+function sameNumber(a: string, b: string): boolean {
+  const x = Number(a.trim());
+  const y = Number(b.trim());
+  return a.trim() !== "" && b.trim() !== "" && Number.isFinite(x) && Number.isFinite(y) && x === y;
+}
+
+/** Parámetros que entiende GET /quote. */
+export const QUOTE_PARAMS = ["amount", "amountMxn", "to", "from"] as const;
+
+/**
+ * Avisos por parámetros que GET /quote no usa (en lugar de ignorarlos en silencio). No cambian la cotización.
+ * Los nombres se recortan para no reflejar texto largo del cliente.
+ */
+export function quoteWarnings(params: URLSearchParams, direction: "onramp" | "offramp" = "onramp"): string[] {
+  const out: string[] = [];
+  // En el retiro el monto va en el activo de origen: «amountMxn» no aplica y no se usa.
+  if (direction === "offramp" && params.has("amountMxn")) {
+    out.push("«amountMxn» no se usa en el retiro: el monto va en «amount», en el activo de origen (from=USDC|XLM).");
+  }
+  const seen = new Set<string>();
+  for (const name of params.keys()) {
+    if ((QUOTE_PARAMS as readonly string[]).includes(name) || seen.has(name)) continue;
+    seen.add(name);
+    if (seen.size > 10) break;
+    const label = name.length > 40 ? `${name.slice(0, 40)}…` : name;
+    if (name === "direction") out.push("«direction» no se usa: la dirección sale de from/to (depósito: to=USDC|XLM; retiro: from=USDC|XLM&to=MXN).");
+    else if (name === "asset") out.push("«asset» no se usa en /quote: el activo va en «to» (depósito) o en «from» (retiro).");
+    else out.push(`Parámetro desconocido «${label}»: se ignoró.`);
+  }
+  return out;
+}
+
 /** Valida los parámetros de la consulta MXN -> USDC/XLM. Lanza ApiError 400. */
 export function parseQuoteParams(params: URLSearchParams): { amountMxn: number; to: QuoteAsset } {
   // Primero el par: un error de monto («mínimo 50 MXN») confunde si el problema real es el activo.
@@ -91,9 +137,9 @@ export function parseQuoteParams(params: URLSearchParams): { amountMxn: number; 
   if (from !== null && from.trim().toUpperCase() !== "MXN") {
     throw new ApiError(400, "invalid_source_asset", "El activo de origen debe ser MXN, USDC o XLM.");
   }
-  const rawAmount = params.get("amount");
+  const rawAmount = readMxnAmount(params);
   if (rawAmount === null || rawAmount.trim() === "") {
-    throw new ApiError(400, "missing_amount", "Falta el parámetro «amount» (monto en pesos).");
+    throw new ApiError(400, "missing_amount", "Falta el parámetro «amount» (monto en pesos; «amountMxn» también sirve).");
   }
   // Solo decimales simples: nada de hexadecimal (0x1F4), exponentes (5e2) ni separadores de miles.
   const trimmed = rawAmount.trim();

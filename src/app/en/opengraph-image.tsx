@@ -42,7 +42,7 @@ export default async function Image() {
             <div style={{ display: "flex", fontSize: 28, color: "#b4b8a7" }}>Verification · passkey wallets · MXN ↔ USDC ramps</div>
           </div>
           <div style={{ display: "flex", gap: 12 }}>
-            {["Testnet beta", "Public API", "For SCF reviewers"].map((t) => (
+            {["Testnet beta", "Public API", "For Instawards reviewers"].map((t) => (
               <div key={t} style={{ display: "flex", border: "1px solid #3a3d33", borderRadius: 999, padding: "8px 18px", fontSize: 22, color: "#b4b8a7" }}>
                 {t}
               </div>

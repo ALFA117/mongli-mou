@@ -1,62 +1,56 @@
-# Instawards LATAM (BAF × Stellar) — Application answers for Mongli.mou
+# Instawards LATAM (BAF × Stellar): application answers for Mongli.mou
 
 > Prepared December 5, 2026 for the BAF form at https://www.thebafnetwork.com/stellar/instawards/baf
-> Deadline: **Monday, December 7, 2026, 11:59 p.m. Mexico City time**. Every answer must be in **English**.
-> Fields appear **in the same order as the form**. Copy the text inside each block as-is.
-> Anything in `[SQUARE BRACKETS]` is a placeholder the team must replace. A line starting with **Fill in:** explains what goes there; do not paste that line.
-> A line starting with **Recommendation:** is an internal note for multiple-choice questions; do not paste it.
-> Supporting files: [SOW.pdf](SOW.pdf) (upload this one), [SOW.docx](SOW.docx), [SOW.md](SOW.md), [BUDGET.md](BUDGET.md), [EVIDENCE.md](EVIDENCE.md), team checklist in Spanish: [CHECKLIST-ES.md](CHECKLIST-ES.md).
+> Deadline: **Monday, December 7, 2026, 11:59 p.m. Mexico City time**. Every answer must be in **English**: BAF returns anything in Spanish or Portuguese and cannot send it to SDF.
+> Fields appear **in the same order as the form**. Copy the text inside each code block as-is. Each block shows its length against the form's own `maxLength` (read from the form HTML on December 5, 2026).
+> `[FILL IN: …]` marks data only the team can provide. Lines starting with **Fill in:** or **Recommendation:** are internal notes: do not paste them.
+> **Do not use browser autofill.** The form has a hidden anti-spam field labeled "Company" (`hp_check`); autofill can fill it and get the application discarded. There is no visible Company field.
+> Supporting files: [SOW.pdf](SOW.pdf) (upload this), [SOW.docx](SOW.docx), [SOW.md](SOW.md), [BUDGET.md](BUDGET.md), [EVIDENCE.md](EVIDENCE.md), team checklist in Spanish: [CHECKLIST-ES.md](CHECKLIST-ES.md).
 
 ---
 
 ## 01 · The project
 
-### Company (the form checked on December 5, 2026 has no such field; skip this unless it appears)
-
-```
-Mongli.mou (independent team, not yet incorporated)
-```
-
-**Fill in:** if the team operates under an existing legal entity, write its legal name instead. Do not claim a company that does not exist.
-
-### Project name
+### Project name (max 80)
 
 ```
 Mongli.mou
 ```
 
-### Country / chapter (these 6 countries only)
+### Country / chapter
 
 Select: `Mexico`
 
-### What are you building? (1–2 sentences)
+### What are you building? (one or two sentences, max 400)
 
 ```
-Mongli.mou is an open-source, Stripe-style API that lets Mexican apps add peso on-ramps (SPEI to Stellar assets via Etherfuse), passkey smart wallets with no seed phrase, and signed webhooks on Stellar, with every movement recorded in a double-entry ledger. A public testnet beta already serves live quotes, CLABE/RFC/CURP/Stellar address validation and passkey smart accounts at https://mongli-mou.vercel.app.
+Mongli.mou is a Stripe-style API for Mexican apps on Stellar: CLABE, RFC and CURP checks, live MXN quotes, an MXN-to-Stellar on-ramp, idempotent testnet payments and claimable balances, passkey smart wallets and signed webhooks. It is the server-side layer behind consumer wallets; a public beta already settles real transactions on Stellar testnet.
 ```
 
-### Website, repo or demo (optional)
+(349/400 characters; measured with `wc -m`)
+
+### Website, repo or demo (optional, max 300)
 
 ```
-https://mongli-mou.vercel.app
+https://mongli-mou.vercel.app/en
 ```
 
-**Fill in (optional):** once the repo is public, you can add it after a comma: `, https://github.com/[GITHUB ORG OR USER]/mongli-mou`.
+**Fill in (optional):** once the repo is public you can append `, [FILL IN: GitHub repo URL]`.
 
 ---
 
 ## 02 · The team
 
-The **first member is the main contact**. Add one block per person with "+ Add member".
+The **first member is the main contact** (the project is registered under this email). Add one block per person with "+ Add member".
 
-| Field | Member 1 (main contact) | Member 2 | Member 3 (if any) |
+| Field (max) | Member 1 (main contact) | Member 2 | Member 3 (if any) |
 |---|---|---|---|
-| Full name | `[MAIN CONTACT FULL NAME]` | `[MEMBER 2 FULL NAME]` | `[MEMBER 3 FULL NAME]` |
-| Email | `[MAIN CONTACT EMAIL]` | `[MEMBER 2 EMAIL]` | `[MEMBER 3 EMAIL]` |
-| Telegram | `[@MAIN_CONTACT_TELEGRAM]` | `[@MEMBER2_TELEGRAM]` | `[@MEMBER3_TELEGRAM]` |
-| Role | `Founder or CEO` | `Engineering / technical` | `[ROLE]` |
+| Full name (120) | `[FILL IN: legal name]` | `[FILL IN: legal name]` | `[FILL IN: legal name]` |
+| Email (254) | `[FILL IN: email]` | `[FILL IN: email]` | `[FILL IN: email]` |
+| Telegram (80) | `[FILL IN: Telegram]` | `[FILL IN: Telegram]` | `[FILL IN: Telegram]` |
+| Role | `[FILL IN: role]` | `[FILL IN: role]` | `[FILL IN: role]` |
 
-**Fill in:** legal names exactly as they will appear on the SDF KYC (the person who passes KYC should be listed). Use an email that someone reads daily: BAF contacts teams by email and Telegram. Telegram must be a public `@username`, not a phone number.
+**Fill in:** legal names exactly as on the ID used for SDF KYC. Telegram must be a public `@username`. Roles available: *Founder or CEO*, *Engineering / technical*, *Product / design*, *Business / growth*, *Other*. Everyone listed must be 18+ and not in a sanctioned jurisdiction. The SCF Official Rules (§1.2) ask for a Representative and at least 2 eligible people; list at least two real members if you can. Never invent a member.
 
 ---
 
@@ -64,36 +58,37 @@ The **first member is the main contact**. Add one block per person with "+ Add m
 
 ### How does your team take part in your country's Ambassador chapter?
 
-Options (exact form text): *Actively (meetups, workshops, demos or collaboration)* · *We have attended one or two events* · *We don't take part yet*
+Exact options in the form: *Actively: meetups, workshops, demos or collaboration* · *We have attended one or two events* · *We don't take part yet*
 
-**Recommendation:** choose the option that is **true today**. As of December 5, 2026 our docs show the team had not yet joined the Stellar Mexico chapter (ClickUp form, Telegram, Luma events). If you join and attend a session before Monday, choose *We have attended one or two events*. Otherwise choose *We don't take part yet*. Do not choose *Actively* unless the Chapter Lead can confirm it: the official rules say active engagement "goes beyond joining a Discord or attending one event", the Chapter Lead assesses it and SDF reviews it, and it is an eligibility requirement. This is the weakest point of the application (see CHECKLIST-ES.md).
+Select: `[FILL IN: choose truthfully]`
 
-### Chapter Lead or ambassador you have worked with (optional)
+**Recommendation:** pick what is true on the day you submit. As of December 5, 2026 the team has no record of chapter participation, so the honest answer today is *We don't take part yet*. Choose *We have attended one or two events* only if that has actually happened before you submit. Do not choose *Actively* unless the Chapter Lead can confirm it: the official rules say active engagement goes beyond joining a Discord or attending one event, the Chapter Lead assesses it and SDF reviews it. This is an eligibility requirement and the weakest point of the application (CHECKLIST-ES.md §0).
+
+### Chapter Lead or ambassador you have worked with (optional in the form, max 120)
 
 ```
-[NAME OF CHAPTER LEAD OR AMBASSADOR, e.g. the Stellar Mexico Chapter Lead, only if you have actually spoken with them]
+[FILL IN: Chapter Lead name, only with their permission]
 ```
 
-**Fill in:** the form marks this optional, but the official rules say applicants **must identify the Chapter Lead who assisted with the submission**, and the SOW has a Chapter Lead field. Contact the Stellar Mexico Chapter Lead before Monday (docs/investigacion/04-scf-instawards.md §2.6), share the demo and this SOW, and write their name here only if they actually know the project. Leaving it empty is honest but weakens the application.
+**Fill in:** the form marks this optional, but the Instawards Official Rules require applicants to identify the Chapter Lead who assists with the submission. Write a name only if that person has actually reviewed the project and agreed to be named. Same name in the SOW (§1).
 
 ### Are you building on Stellar?
 
 Select: `Yes, we already build on Stellar`
 
-**Recommendation:** true. The live beta reads Horizon mainnet and testnet, calls Stellar RPC testnet, validates G/M/C addresses with the Stellar SDK, and creates OpenZeppelin smart accounts with passkeys on testnet (`/wallets`).
+**Recommendation:** true and verifiable: real testnet transactions from our settlement account (EVIDENCE.md §2), passkey smart accounts on testnet (`/wallets`), live reads of Horizon mainnet and testnet and Stellar RPC (`/estado`), and a SEP-1 `stellar.toml`.
 
 ### What stage is the project at?
 
-Options: *Idea or prototype* · *MVP with test users* · *Live with users*
+Select: `Idea or prototype`
 
-**Recommendation:** `Idea or prototype`.
-Reason: there is a public, working testnet prototype, but as of December 5, 2026 we have **no documented test users outside the team**. Choose `MVP with test users` **only** if, before submitting, at least a few people outside the team have used the beta and you can show it (names with consent, notes or screenshots). Never choose `Live with users`: nothing runs on mainnet and no real money moves.
+**Recommendation:** there is a public, working testnet prototype, but no documented users outside the team. Choose *MVP with test users* only if, before submitting, people outside the team have used the beta and you can show it (names with consent, notes or screenshots). Never *Live with users*: nothing runs on mainnet and no real money moves.
 
 ### Have you talked to potential users or customers?
 
-Options: *Yes, and we have evidence (interviews, demos, pilots)* · *Some informal conversations* · *Not yet*
+Select: `[FILL IN: choose truthfully]`
 
-**Recommendation:** choose `Some informal conversations` only if that is true (for example, conversations with developers or merchants about peso payments). If not, choose `Not yet`. Choose `Yes, and we have evidence` only with interview notes, demo recordings or pilot agreements you could share. The sprint itself includes 5 documented pilot sessions (Deliverable 3), so this improves during the sprint.
+**Recommendation:** *Some informal conversations* only if they happened (for example, developers who tried the quickstart and left written notes). Otherwise *Not yet*. *Yes, and we have evidence (interviews, demos, pilots)* only with notes, recordings or agreements you could share.
 
 ### Have you received an Instaward before?
 
@@ -101,35 +96,29 @@ Select: `No, this would be the first`
 
 ### Can your team dedicate itself to this sprint over the next 30 days?
 
-Options: *Yes* · *Partially* · *No*
+Select: `[FILL IN: choose truthfully]`
 
-**Recommendation:** `Yes` if at least one engineer can commit about 125 hours (≈ 30 h/week) between January 4 and February 2, 2027. If the team has other jobs and cannot guarantee that, choose `Partially` and keep the scope; do not overpromise.
+**Recommendation:** *Yes* only if the team can commit about 125 hours (≈ 30 h/week) between January 4 and February 2, 2027. Otherwise *Partially*.
 
 ---
 
 ## 04 · The proposal (SOW)
 
-### GitHub repository
+### GitHub repository (max 300)
 
 ```
-https://github.com/[GITHUB ORG OR USER]/mongli-mou
+[FILL IN: GitHub repo URL]
 ```
 
-**Fill in:** the repo does not exist on GitHub yet (local git only). Push it before submitting and make it public, or give read access to reviewers. Check that no `.env*` file or secret is pushed (see CHECKLIST-ES.md).
+**Fill in:** the repo has no remote yet. It must be pushed from a **personal** GitHub account (never a company account), public, and scanned for secrets first (CHECKLIST-ES.md §3).
 
-### Team (if the SOW section asks for it again)
-
-```
-[MAIN CONTACT FULL NAME] (Founder, main contact), [MEMBER 2 FULL NAME] (Engineering), [MEMBER 3 FULL NAME] ([ROLE])
-```
-
-### Stellar wallet (starts with G)
+### Team Stellar wallet (starts with G, max 80)
 
 ```
-[TEAM STELLAR MAINNET PUBLIC ADDRESS, starts with G, 56 characters]
+[FILL IN: G… mainnet wallet]
 ```
 
-**Fill in:** a **mainnet** address controlled by the team (Freighter, LOBSTR or similar), activated with a small XLM balance. Never an exchange deposit address that needs a memo. Never paste the secret key (starts with S) or the recovery phrase anywhere. You can check the address with `curl -s -X POST https://mongli-mou.vercel.app/api/v1/verify/stellar -H 'content-type: application/json' -d '{"address":"G...","network":"mainnet"}'`.
+**Fill in:** a **mainnet** address the team controls, already activated with a little XLM. Not an exchange deposit address. Never share the secret key (S…) or the recovery phrase.
 
 ### Requested amount (USD, up to 5,000)
 
@@ -137,155 +126,200 @@ https://github.com/[GITHUB ORG OR USER]/mongli-mou
 5000
 ```
 
+**Fallback:** if the Chapter Lead suggests a smaller first award, use `3600` with the reduced plan in BUDGET.md §6 and change the SOW and the budget field together.
+
 ### Suggested sprint start date
 
-Date picker: **January 4, 2027** (`2027-01-04`).
+Date picker: `2027-01-04` (30 calendar days: January 4 to February 2, 2027, after the December holidays).
 
-**Note:** 30 calendar days: January 4 to February 2, 2027. This avoids the December holidays. If the team can start earlier, December 14, 2026 also works (ends January 12, 2027); then update the SOW dates too.
+**Alternative:** `2026-12-14` (December 14, 2026 to January 12, 2027) if the team can work through the holidays. Then change the dates in SOW §1 and §5 and in BUDGET.md §4.
 
 ### SOW file (PDF or Word, up to 10 MB, in English)
 
-Upload **`docs/instawards/SOW.pdf`** (Word version: `SOW.docx`). Replace the placeholders in the SOW first (names, email, wallet, repo URL) and regenerate both files (see CHECKLIST-ES.md, section "Regenerar el SOW").
+Upload `docs/instawards/SOW.pdf`. Fill the `[FILL IN]` fields in `SOW.html` first and regenerate (CHECKLIST-ES.md §5).
 
-### Other documents (optional, Google Docs link)
-
-**Fill in (optional):** a public "anyone with the link can view" Google Doc with the contents of `EVIDENCE.md`, or leave empty.
-
-### Problem statement and objective
+### Other documents (optional, Google Docs link, max 300)
 
 ```
-Problem: A Mexican app that wants to take pesos and settle in Stellar assets has to build everything itself: a ramp-provider integration (KYB, CLABE accounts, quotes, HMAC webhooks over canonical JSON, trustlines and claimable balances), wallets that ordinary users can use without a seed phrase or XLM for fees, and reconciliation between bank, provider and chain so money never gets lost or charged twice. Each team rebuilds this, so most stop at a demo.
-
-Where we are today (public testnet beta, https://mongli-mou.vercel.app): live MXN/USDC quotes from the Horizon mainnet DEX plus an FX source with a fallback; validation of CLABE, RFC, CURP, email and Stellar G/M/C addresses as a public API; passkey smart accounts on Stellar testnet with OpenZeppelin stellar-accounts through smart-account-kit; stateless test API keys and signed sample webhooks (Standard Webhooks); a Postgres schema with a double-entry ledger, idempotency and an order state machine, covered by 40 database tests plus 150+ unit/API tests. A test on-ramp that settles real test USDC/XLM from our own testnet account after a simulated SPEI deposit, with an evidence page (/evidencia), is finished in the repository and not yet deployed (December 5, 2026). What is missing: no real ramp provider (the peso deposit is simulated and the testnet settlement comes from our own test account), nothing is persisted in a database, the ledger is not deployed, and wallet fees are paid by a throwaway browser account.
-
-Objective (30 days): any developer can create an MXN-to-Stellar on-ramp order through the Mongli.mou API against a real provider's sandbox (Etherfuse API v2, simulated SPEI deposit) and see the tokens arrive on Stellar testnet with a hash on stellar.expert; end users can create passkey wallets without holding XLM for fees through an open-source package; and every order is persisted in a double-entry ledger and shown on a public evidence page. Targets: 20+ completed sandbox orders, 30+ sponsored passkey wallets, 2+ external developers, 5 pilot sessions, 0 ledger imbalances.
+[FILL IN: 2-min video link or public Google Doc with EVIDENCE.md, or leave empty]
 ```
 
-### Deliverable 1
-
-**What you will deliver (concrete and measurable)**
+### Problem statement & objective (max 2,000)
 
 ```
-End-to-end MXN-to-Stellar on-ramp on testnet through the Mongli.mou API, using the Etherfuse API v2 sandbox. The existing test endpoints POST /api/v1/ramp/orders and GET /api/v1/ramp/orders/{id} move from our own test settlement to the Etherfuse sandbox, with persisted orders and a mandatory Idempotency-Key: customer organization with the sandbox KYC test persona, CLABE and wallet payment accounts, 2-minute quote, order, simulated SPEI deposit, delivery to the user's Stellar testnet wallet (USDC where the sandbox offers it for Stellar, otherwise Etherfuse CETES; we will report which), including trustline/claimable-balance handling for new wallets. Inbound Etherfuse webhooks verified (HMAC-SHA256 over canonical JSON, deduplicated, confirmed with a GET before any state change); outbound ramp.order.* events signed with Standard Webhooks for real orders; the /rampas widget switches from "Simulated" to "Etherfuse sandbox · testnet". Targets: at least 20 completed orders (100–500 MXN each, the sandbox cap) with a delivery hash on stellar.expert; at least 2 developers outside the team complete an order by following the quickstart; same Idempotency-Key returns the same order; invalid signatures are rejected with 401.
+Problem: a Mexican app that wants to take pesos and settle in Stellar assets rebuilds the same plumbing every time: a ramp-provider integration (KYB, bank accounts, quotes, HMAC webhooks, claimable balances for new wallets), payouts that never pay twice, Mexican checks (CLABE bank account, RFC tax ID, CURP national ID), wallets without seed phrases or XLM for fees, and reconciliation between bank, provider and chain. Consumer wallet SDKs exist; we did not find an open, self-hostable server-side API for this plumbing focused on Mexican apps.
+
+Where we are today (public testnet beta, https://mongli-mou.vercel.app/en): live MXN quotes from the Stellar DEX plus an FX source; a validation API for CLABE, RFC, CURP, email and Stellar addresses; a test on-ramp whose SPEI deposit is simulated and whose settlement is a real testnet payment, listed on /evidencia; real testnet payments and claimable balances with Idempotency-Key (/api/v1/payments, /api/v1/claims, /reclamar/{id}); passkey smart accounts (/wallets); test API keys and signed Standard Webhooks for payments, claims and test orders; a TypeScript SDK (@mongli/sdk 0.1.0, not on npm yet); stellar.toml and an OpenAPI 3.1 spec; a Postgres double-entry ledger schema with 40 database tests (not deployed); 330+ unit/API tests. Missing: a real ramp provider, persistence and sponsored wallet fees.
+
+Objective (30 days): a developer creates an MXN-to-Stellar order through our API against the Etherfuse v2 sandbox and sees the delivery on stellar.expert; end users create passkey wallets without holding XLM; every sprint order is persisted and reconciled against Horizon. Targets: 20+ Etherfuse sandbox orders, 30+ sponsored passkey wallets, 2+ external developers, 5 pilot sessions, 100% of sprint orders matched to an on-chain delivery hash.
 ```
 
-**Evidence (how you will prove it)**
+### Deliverable 1 · What you will deliver (max 2,000)
 
 ```
-Public GitHub repo (PRs, tests in CI); public list of completed orders on https://mongli-mou.vercel.app/evidencia with each delivery transaction linked to stellar.expert/explorer/testnet; quickstart in the repo with a Node webhook-verification example; 2-minute demo video of the full flow; names (with consent) or GitHub handles of the 2 external developers and their order IDs in the closing report.
+Connect the existing ramp API to a real provider: the Etherfuse API v2 sandbox on Stellar testnet. Today POST /api/v1/ramp/orders simulates the SPEI deposit and settles from our own testnet account (GDPGQ…NAW2K); after the sprint the same API creates real Etherfuse sandbox orders.
+(1) Etherfuse v2 client, porting the Etherfuse client pattern of the Apache-2.0 Regional Starter Pack (github.com/ElliotFriend/regional-starter-pack) to v2 (v1 retires January 17, 2027, per docs.etherfuse.com/migration-guide): customer organization with the sandbox KYC test persona, CLABE and wallet payment accounts, quotes.
+(2) Orders persisted in Postgres with a mandatory Idempotency-Key and our order state machine.
+(3) Inbound Etherfuse webhooks verified (HMAC-SHA256 over canonical JSON), deduplicated and confirmed with a GET before any state change.
+(4) Outbound ramp.order.* events driven by Etherfuse status (funded, completed, failed, expired), with retries persisted in the database. Today only ramp.order.completed exists, fired once by our own test settlement with in-process retries.
+(5) When Etherfuse delivers as a claimable balance, the existing /reclamar/{id} page shows it and how to claim it.
+(6) /rampas relabeled "Etherfuse sandbox · testnet".
+Delivered asset: CETES, or USDC only if the sandbox offers it on Stellar; we will report which. Sandbox orders are easy to tell apart from today's self-settled test orders: the delivery comes from an Etherfuse sandbox account, not from GDPGQ…, and each row shows the Etherfuse order ID.
+Targets: at least 20 completed Etherfuse sandbox orders (100 to 500 MXN each) with a delivery hash on stellar.expert, counted separately from the self-settled test orders already on /evidencia; at least 2 developers outside the team complete an order from the quickstart; a repeated Idempotency-Key returns the same order; an invalid webhook signature gets 401.
 ```
 
-### Deliverable 2 (optional)
-
-**What you will deliver**
+### Deliverable 1 · Evidence (max 600)
 
 ```
-Passkey smart wallets with sponsored network fees, packaged as an open-source TypeScript SDK (working name @mongli/passkey-wallet, Apache-2.0). It wraps smart-account-kit 0.11 and OpenZeppelin stellar-accounts on testnet: create a wallet with a passkey (no seed phrase), reconnect to it from a second device where the passkey is synced, send a payment. A server-side testnet fee sponsor (our own sponsor account or OpenZeppelin Channels on testnet) replaces today's throwaway in-browser fee account, with a per-wallet rate limit, an allowlist of contract calls and a maximum fee per transaction, so the end user never pays network fees. Includes docs and a runnable example Next.js app. Targets: at least 30 passkey smart wallets created on testnet through the sponsor, at least 5 of them by pilot users outside the team, and at least 30 sponsored transactions; a developer can run the example app from the README in under 15 minutes; package released (npm or a tagged GitHub release).
+Public repo with the ramp code, tests and CI. https://mongli-mou.vercel.app/evidencia lists every Etherfuse sandbox order (Etherfuse order ID, MXN amount, asset) with its delivery hash linked to stellar.expert/explorer/testnet, in a section separate from today's self-settled test orders. Quickstart with a Node webhook-verification example. 2-minute demo video. Closing report with the external developers' GitHub handles (with consent) and their order IDs.
 ```
 
-**Evidence**
+### Deliverable 2 · What you will deliver (optional, max 2,000)
 
 ```
-Package source and release tag in the public repo (and npm page if published); example app in the repo; sponsor account public address with its transaction history on stellar.expert/explorer/testnet showing the wallet deployments and sponsored transactions; wallet count on the public evidence page; unit tests for the sponsor policy running in CI.
+Passkey wallets whose users never hold XLM for fees, shipped as an extension of the existing @mongli/sdk (the TypeScript API client already exists and is not billed).
+(1) Extract the passkey code that already runs on /wallets (create a wallet with a passkey, send a payment; not billed) into a reusable browser module wrapping smart-account-kit and OpenZeppelin stellar-accounts, and add what is new: reconnecting from a second device where the passkey is synced, and paying fees through the sponsor below instead of a throwaway browser account.
+(2) Server-side testnet fee sponsor (our own sponsor account, or OpenZeppelin Channels on testnet if we get a testnet key) with a per-wallet rate limit, an allowlist of contract calls and a maximum fee per transaction.
+(3) Runnable example Next.js app and docs.
+npm scope and publication to be confirmed; at minimum a tagged GitHub release.
+Targets: at least 30 passkey smart wallets created on testnet through the sponsor, at least 5 of them by pilot users outside the team (reported separately); at least 30 sponsored transactions; the example app runs from the README in under 15 minutes; sponsor-policy tests run in CI.
 ```
 
-### Deliverable 3 (optional)
-
-**What you will deliver**
+### Deliverable 2 · Evidence (max 600)
 
 ```
-Production persistence, operations and a small pilot. (a) Deploy the existing Postgres schema (double-entry ledger, idempotency keys, order state machine, append-only audit log) to a hosted Supabase project, accessed through a least-privilege role; every sprint order posts ledger entries that sum to zero per asset. (b) Persistent test API keys stored only as prefix + SHA-256, revocable. (c) A CI job that runs the 40 database tests against a real Postgres service, plus the concurrent-connection race test the in-memory database cannot run. (d) Extend the evidence page (/evidencia, built before the sprint, which lists our test account's testnet payments read from Horizon) with persisted Etherfuse orders, sponsored wallets and the per-asset ledger balance check. (e) Uptime history on the status page from probes every 5 minutes run by an external scheduler (GitHub Actions). (f) Pilot with at least 5 test users (developers or small businesses), each session documented with consent. Targets: 0 ledger imbalances across all sprint orders; CI green; at least 14 days of uptime history at sprint end; 5 documented pilot sessions.
+Module source, tests and tagged release in the public repo (npm page if published); example app in the repo; the sponsor account's public address with its history on stellar.expert/explorer/testnet showing wallet deployments and sponsored transactions; wallet count on https://mongli-mou.vercel.app/evidencia, with team-created and pilot-created wallets counted separately.
 ```
 
-**Evidence**
+### Deliverable 3 · What you will deliver (optional, max 2,000)
 
 ```
-CI runs in the public repo; https://mongli-mou.vercel.app/evidencia showing orders, hashes, wallets and the ledger check; https://mongli-mou.vercel.app/estado with the uptime history; anonymized pilot summary (who, what they tried, what failed, what we changed) committed to the repo; the SQL query used for the ledger check published in the docs so anyone can rerun it.
+Persistence and reconciliation, so every sprint order can be audited by anyone.
+(1) Deploy the existing Postgres schema (double-entry ledger, idempotency keys, order state machine, hash-chained audit log; 40 database tests today, run in memory) to Supabase behind a least-privilege role.
+(2) CI job running the database tests against a real Postgres service, plus a concurrent-connection race test.
+(3) Ledger postings per order with a per-asset zero-sum check.
+(4) Reconciliation job that matches every sprint order in the ledger to its on-chain delivery in Horizon; result and SQL published so anyone can rerun it.
+(5) Persistent, revocable test API keys (prefix + SHA-256).
+(6) 5-minute uptime probes from a GitHub Actions schedule, with history on /estado.
+(7) 5 pilot sessions with developers or small businesses, documented with consent.
+Targets: 100% of sprint orders matched to an on-chain delivery hash; 0 unmatched records between ledger and Horizon; CI green; at least 14 days of uptime history by sprint end; 5 documented pilot sessions.
 ```
 
-### Out of scope
+### Deliverable 3 · Evidence (max 600)
 
 ```
-Mainnet and any real money; holding or custodying user funds (Etherfuse is the counterparty; passkey wallets are user-controlled); Mexican regulatory filings or licenses (LFPIORPI notices, SPPLD registration) and legal opinions; production KYC/KYB (the sandbox uses Etherfuse's fixed test persona); off-ramp through Etherfuse (our off-ramp stays simulated and labeled as such); SEP-24/SEP-38 Anchor Platform; our own Soroban contracts and security audits; CoDi collections; native mobile apps; marketing, paid user incentives and bounties. Work already done before the sprint (current site, public API, validators, schema, tests, the test on-ramp with our own testnet settlement, the evidence page, license and CI) is not billed.
+CI runs in the public repo; https://mongli-mou.vercel.app/evidencia with the reconciliation result (orders matched and unmatched) and the published SQL query; https://mongli-mou.vercel.app/estado with at least 14 days of uptime history; anonymized pilot summary (who, what they tried, what failed, what we changed) committed to the repo.
 ```
 
-### Budget per deliverable (must add up to the requested amount)
+### Out of scope (max 2,000)
 
 ```
-Deliverable 1 (on-ramp through Etherfuse sandbox): USD 2,200 (55 h)
-Deliverable 2 (passkey wallet SDK with sponsored fees): USD 1,400 (35 h)
-Deliverable 3 (persistence, evidence page, status, pilot): USD 1,400 (35 h)
-Total: USD 5,000 (125 engineering hours at a blended USD 40/h estimate). Infrastructure runs on free tiers (Vercel, Supabase, Etherfuse sandbox, Stellar testnet); any overage is paid by the team. Detail by task and week in the SOW.
+Mainnet and any real money; custody of user funds (Etherfuse is the counterparty; passkey wallets are user-controlled); Mexican licenses, regulatory filings or legal opinions; production KYC/KYB (the sandbox uses Etherfuse's test persona); off-ramp through Etherfuse (our withdrawal flow stays simulated and labeled); SEP-24/SEP-38 Anchor Platform; custom Soroban contracts and security audits; CoDi; native mobile apps; marketing and paid user incentives.
+
+Already built before the sprint and NOT billed: the website and API docs; the verification API (CLABE, RFC, CURP, email, Stellar addresses); quotes; the test on-ramp (simulated SPEI deposit, real testnet settlement); real testnet payments and claimable balances (/api/v1/payments, /api/v1/claims) and the /reclamar page; passkey smart accounts on /wallets; test API keys; signed Standard Webhooks for payments, claims and the test ramp (ramp.order.completed); @mongli/sdk 0.1.0 (TypeScript API client, not on npm); stellar.toml (SEP-1); the OpenAPI 3.1 spec; /evidencia and /estado; the Postgres schema and its 40 database tests; 330+ unit/API tests; LICENSE and a CI workflow.
 ```
 
-Check: 2,200 + 1,400 + 1,400 = **5,000** = requested amount.
-
-### Week 1
+### Budget per deliverable (must add up to the requested amount, max 2,000)
 
 ```
-Database tests in CI against a real Postgres service. Supabase project with the existing schema and a least-privilege API role; database tests also run against it. Persistent, revocable test API keys (prefix + SHA-256). Etherfuse sandbox business organization and API key; v2 adapter for customer organization, KYC test persona, CLABE and wallet payment accounts, and quotes. Output: green CI, first sandbox quote through our API.
+Deliverable 1 (Etherfuse v2 sandbox on-ramp through the Mongli.mou API): USD 2,200 (55 h)
+Deliverable 2 (passkey and fee-sponsor module for @mongli/sdk): USD 1,400 (35 h)
+Deliverable 3 (persistence, reconciliation, uptime, pilot): USD 1,400 (35 h)
+Total: USD 5,000 = 125 engineering hours at a blended USD 40/h estimate. Infrastructure uses free tiers (Vercel, Supabase, Etherfuse sandbox, Stellar testnet); any overage is paid by the team. Work built before the sprint is not billed. Task-level hours are in the SOW.
 ```
 
-### Week 2 (optional)
+Check: 2,200 + 1,400 + 1,400 = **5,000** = requested amount; 55 + 35 + 35 = 125 h × USD 40 = 5,000.
+
+### Week 1 (max 600)
 
 ```
-POST/GET /api/v1/ramp/orders rebuilt on Etherfuse orders, persisted, with mandatory Idempotency-Key and state machine; inbound Etherfuse webhook verification (canonical JSON HMAC, dedupe, confirm by GET); outbound signed ramp.order.* events for real orders; ledger postings per order with a zero-sum check; uptime probes every 5 minutes (GitHub Actions schedule). Output: first completed sandbox order with a delivery hash on stellar.expert.
+Etherfuse sandbox organization and API key; v2 client for customer organization, KYC test persona, CLABE and wallet payment accounts, and quotes. Supabase project with the existing schema and a least-privilege role; database tests in CI on real Postgres plus a race test; persistent, revocable test API keys; 5-minute uptime probes. Output: first Etherfuse sandbox quote through our API; CI green against real Postgres. (27 h)
 ```
 
-### Week 3 (optional)
+### Week 2 (optional, max 600)
 
 ```
-Trustline and claimable-balance handling for brand-new wallets; /rampas widget wired to the sandbox and relabeled; passkey wallet SDK extracted into a standalone package; server-side testnet fee sponsor with rate limit, call allowlist and fee cap; evidence page extended with persisted orders and wallets. Output: first sponsored passkey wallets; /evidencia shows them.
+Ramp order endpoints rebuilt on Etherfuse orders, persisted, with mandatory Idempotency-Key and state machine; inbound Etherfuse webhook verification (canonical-JSON HMAC, dedupe, confirm by GET); ledger postings per order with a zero-sum check; reconciliation job between ledger and Horizon. Output: first completed sandbox order with a delivery hash on stellar.expert, matched by the reconciliation job. (33 h)
 ```
 
-### Week 4 (optional)
+### Week 3 (optional, max 600)
 
 ```
-Quickstart and webhook-verification example; sessions with 2+ external developers completing orders; example app and docs for the SDK, package release; sponsored-wallet target (30+); 5 pilot sessions and anonymized summary; 2-minute demo video; closing report with every order ID, transaction hash and metric. Output: all targets measured and published.
+Outbound ramp.order.* events driven by Etherfuse status, with persisted retries; Etherfuse claimable-balance deliveries shown on /reclamar; /rampas relabeled "Etherfuse sandbox · testnet"; passkey module in @mongli/sdk; server-side testnet fee sponsor with rate limit, call allowlist and fee cap. Output: first sponsored passkey wallets on testnet. (32 h)
+```
+
+### Week 4 (optional, max 600)
+
+```
+Quickstart and webhook-verification example; sessions with 2+ external developers; SDK example app, docs, sponsor-policy tests and release; /evidencia extended with Etherfuse orders, sponsored wallets and the reconciliation result; 5 pilot sessions; 2-minute demo video; closing report with every order ID, hash and metric. Output: all targets measured and published. (33 h)
 ```
 
 ### What comes after the sprint? (check one or more)
 
-Options: *Apply for a follow-on Instaward (if eligible)* · *Apply to SCF Build Award* · *Continue development independently* · *Seek other ecosystem support* · *Other*. Check:
-
 - [x] Apply for a follow-on Instaward (if eligible)
 - [x] Apply to SCF Build Award
+- [ ] Continue development independently
+- [ ] Seek other ecosystem support
+- [ ] Other
 
-Optional text if "Other" is used (leave unchecked otherwise):
+### What have you contributed to the Ambassador chapter? (optional, max 2,000)
 
-```
-Follow-on sprint: tiered KYC with the sandbox provider, daily three-way reconciliation (provider, ledger, Horizon), STRIDE threat model and Stellar Wallets Kit support. Then an SCF Build Award (Integration Track) for the SEP-24/38 Anchor Platform facade and a mainnet launch with Etherfuse as the regulated counterparty.
-```
-
-### What have you contributed to the Ambassador chapter? (optional)
-
-**Recommendation:** leave empty unless it is true. If the team presents a demo at a chapter session before Monday, you can write:
+Leave empty unless it is true. If the team presents at a chapter session before submitting, you can write:
 
 ```
-[DATE]: presented the Mongli.mou testnet demo (passkey wallets and peso quotes) at [EVENT OR CALL NAME] of the Stellar Mexico chapter.
+[FILL IN: date]: presented the Mongli.mou testnet demo (test on-ramp, testnet payments and passkey wallets) at [FILL IN: event or call name] of the Stellar Mexico chapter.
 ```
 
 ---
 
 ## Acknowledgments (all 7 are required)
 
-Read each one; they all match this plan:
+All 7 match this plan:
 
-1. The scope will be completed within 30 days or less. → Sprint January 4 – February 2, 2027.
-2. Instawards support execution, not open-ended exploration. → Three deliverables with numeric targets.
+1. The scope will be completed within 30 days or less. → January 4 to February 2, 2027.
+2. Instawards support execution, not open-ended exploration. → Three deliverables with numeric, on-chain-verifiable targets.
 3. A project may receive no more than two follow-on Instawards.
-4. Each Instaward is capped at $5,000. → We request exactly 5,000.
+4. Each Instaward is capped at $5,000. → We request 5,000 (or 3,600 in the reduced plan).
 5. Total Instawards funding may not exceed $15,000.
-6. SDF requires KYC before any payment, and the team meets the eligibility requirements. → Every person who will receive funds must pass the SDF KYC (https://stellar.org/bd-kyc, link sent by SDF), be 18+ and not be in a sanctioned jurisdiction. Official rules: https://stellar.gitbook.io/scf-handbook/scf-awards/instawards/official-rules
-7. BAF may contact the team by email and Telegram, and applying does not guarantee an Instaward.
+6. SDF requires KYC before any payment and the team meets the eligibility requirements. → Every person who receives funds passes SDF KYC, is 18+ and is not in a sanctioned jurisdiction.
+7. BAF may contact the team by email and Telegram; applying does not guarantee an Instaward.
+
+## Length check (December 6, 2026)
+
+Every block above measured against the form's `maxlength` (characters, as the browser counts them). Re-run after any edit.
+
+| Field | Length / limit |
+|---|---|
+| Project name | 10 / 80 OK |
+| What are you building? | 349 / 400 OK |
+| Website, repo or demo | 32 / 300 OK |
+| Chapter Lead or ambassador you have worked with | 56 / 120 OK |
+| GitHub repository | 26 / 300 OK |
+| Team Stellar wallet | 28 / 80 OK |
+| Other documents | 81 / 300 OK |
+| Problem statement & objective | 1,804 / 2,000 OK |
+| Deliverable 1 · What you will deliver | 1,899 / 2,000 OK |
+| Deliverable 1 · Evidence | 458 / 600 OK |
+| Deliverable 2 · What you will deliver | 1,169 / 2,000 OK |
+| Deliverable 2 · Evidence | 373 / 600 OK |
+| Deliverable 3 · What you will deliver | 1,049 / 2,000 OK |
+| Deliverable 3 · Evidence | 337 / 600 OK |
+| Out of scope | 1,135 / 2,000 OK |
+| Budget per deliverable | 517 / 2,000 OK |
+| Week 1 | 426 / 600 OK |
+| Week 2 | 412 / 600 OK |
+| Week 3 | 355 / 600 OK |
+| Week 4 | 374 / 600 OK |
+| What have you contributed to the Ambassador chapter? | 171 / 2,000 OK |
 
 ## Final check before pressing "Submit application"
 
-- [ ] Every answer above is in English and has no `[PLACEHOLDER]` left.
-- [ ] Budget lines add up to exactly the requested amount (5,000).
-- [ ] GitHub repo opens for someone who is not logged in (or reviewers have access).
-- [ ] Wallet is a mainnet G address controlled by the team and is activated.
-- [ ] SOW.pdf has the same names, dates, amounts and wallet as the form.
-- [ ] The Chapter Lead is named in the form and in the SOW (official rules), or the team accepts the risk of leaving it empty.
-- [ ] https://mongli-mou.vercel.app/evidencia opens (HTTP 200). If it does, delete "and not yet deployed (December 5, 2026)" from the Problem statement; if it does not, leave the sentence as it is.
+- [ ] No `[FILL IN` left in the form or in SOW.pdf (`grep -c "FILL IN" docs/instawards/SOW.html` → 0).
+- [ ] Every answer in English. Browser autofill **off**.
+- [ ] Budget lines add up to the requested amount.
+- [ ] The GitHub repo opens in a private window without logging in.
+- [ ] The wallet is a mainnet G address the team controls and it is activated.
+- [ ] SOW.pdf has the same names, dates, amount and wallet as the form.
+- [ ] The Chapter Lead is named in the form and in the SOW **only with their permission**.
+- [ ] The live site matches the text: https://mongli-mou.vercel.app/en and /evidencia open, and any change described in this application has been deployed.
 - [ ] 7/7 acknowledgments checked.

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Nav } from "@/components/layout/Nav";
 import { Footer } from "@/components/sections/Closing";
 import { StatusBoard } from "@/components/live/StatusBoard";
@@ -22,6 +23,13 @@ export default function EstadoPage() {
           <p className="text-lead mt-4">
             Nuestro servidor consulta la red de Stellar y el tipo de cambio en cada revisión. Nada aquí es simulado: si algo
             falla, lo verás en rojo.
+          </p>
+          <p className="mt-3 text-sm text-muted">
+            Los pagos que hace nuestra cuenta de testnet, con su hash, están en{" "}
+            <Link href="/evidencia" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+              /evidencia
+            </Link>
+            .
           </p>
         </header>
 

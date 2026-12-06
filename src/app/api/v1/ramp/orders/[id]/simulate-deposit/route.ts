@@ -1,9 +1,10 @@
 import { connection } from "next/server";
 import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, takeRateLimit } from "@/lib/server/http";
-import { isOrderId, readOrderToken, SETTLEMENTS_PER_HOUR_GLOBAL, SETTLEMENTS_PER_HOUR_PER_IP } from "@/lib/server/orders";
+import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_GLOBAL, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
-import { findSettlement, getHotAccount, isSettling, settleOrder } from "@/lib/server/settlement";
-import { orderView, requireOrder, requireServerSecret } from "../../../_shared";
+import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
+import { findSettlement, getHotAccount, isSettling, settleOrder, type HotAccount, type Settlement } from "@/lib/server/settlement";
+import { orderView, rampCompletedData, requireOrder, requireServerSecret } from "../../../_shared";
 
 /**
  * POST /api/v1/ramp/orders/{id}/simulate-deposit — marca el SPEI como SIMULADO y liquida DE VERDAD en testnet:
@@ -22,7 +23,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     }
 
     const hasBody = (req.headers.get("content-type") ?? "").toLowerCase().includes("application/json");
-    const token = hasBody ? (await readStringField(req, "token", "token de la orden, ord_…")).value : readOrderToken(req);
+    const token = hasBody ? (await readStringField(req, "token", "token de la orden, ord_…", ORDER_TOKEN_MAX_LENGTH)).value : readOrderToken(req);
     const { order, expired } = requireOrder(token, id, secret);
     const hot = await getHotAccount();
 
@@ -64,11 +65,31 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
 
     const speiAt = new Date().toISOString();
     const result = await settleOrder(order);
-    return orderView(order, "completed", hot, result.settlement, result.plan, {
+    const view = orderView(order, "completed", hot, result.settlement, result.plan, {
       spei: { simulated: true, receivedAt: speiAt },
       reused: result.reused,
     });
+    // Webhook real al liquidar por primera vez (una orden ya liquidada no lo reenvía).
+    if (!result.reused && order.webhookUrl && order.app) {
+      return { ...view, webhook: await rampWebhook(order, result.settlement, hot, secret) };
+    }
+    return view;
   })(request);
+}
+
+async function rampWebhook(order: OrderPayload, settlement: Settlement, hot: HotAccount, serverSecret: string): Promise<Record<string, unknown>> {
+  const url = order.webhookUrl as string;
+  try {
+    const target = await checkWebhookTarget(url);
+    const data = rampCompletedData(order, settlement, hot);
+    return {
+      ...scheduleWebhook({ target, serverSecret, app: order.app as string, type: "ramp.order.completed", data }),
+      note: "Se envía después de responder, firmado con tu whsec_ (Standard Webhooks), con hasta 3 intentos en ~15 s. El SPEI es simulado (simulatedDeposit: true); el hash de la liquidación es real en testnet.",
+    };
+  } catch (err) {
+    // La liquidación ya salió: un webhook que no se puede enviar no la deshace.
+    return { url, scheduled: false, error: err instanceof Error ? err.message : "No se pudo programar el webhook." };
+  }
 }
 
 const notAllowed = methodNotAllowed("POST");

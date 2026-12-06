@@ -1,5 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
-import { ApiError, handle, methodNotAllowed, readStringField } from "@/lib/server/http";
+import { ApiError, corsPreflight, handle, methodNotAllowed, readStringField } from "@/lib/server/http";
 import { isNetwork } from "@/lib/server/stellar";
 import { verifyStellarAddress } from "@/lib/server/validators/stellar";
 
@@ -20,10 +20,12 @@ export const POST = handle(async (request) => {
     );
   }
   return verifyStellarAddress(value, network);
-});
+}, { cors: true });
 
 const notAllowed = methodNotAllowed("POST");
 export const GET = notAllowed;
 export const PUT = notAllowed;
 export const PATCH = notAllowed;
 export const DELETE = notAllowed;
+/** CORS abierto sin credenciales: se puede llamar desde el navegador de cualquier sitio, sin llave. */
+export const OPTIONS = corsPreflight("POST");

@@ -60,14 +60,14 @@ function limited(code: string, checks: Check[], spend: boolean): void {
  * - envíos: por app, por IP y en total; se revisan sin gastar antes de validar y se gastan al firmar.
  * - intentos: por app y por IP, para todo lo que llega a Horizon sin ser replay (también los 400 de destino).
  */
-export function movementLimits(app: string, ip: string, dev = !isProduction()): MovementLimits {
+export function movementLimits(app: string, ip: string, dev = !isProduction(), globalPerHour = MOVEMENTS_PER_HOUR_GLOBAL): MovementLimits {
   const factor = dev ? 5 : 1;
   const perApp = MOVEMENTS_PER_HOUR_PER_APP * factor;
   const perIp = MOVEMENTS_PER_HOUR_PER_IP * factor;
   const sends: Check[] = [
     [`movements:app:${app}`, perApp, `Ya hiciste ${perApp} pagos o saldos reclamables de prueba en la última hora con esta app.`],
     [`movements:ip:${ip}`, perIp, `Ya hiciste ${perIp} pagos o saldos reclamables de prueba en la última hora desde esta conexión.`],
-    ["movements:global", MOVEMENTS_PER_HOUR_GLOBAL, `La beta llegó a su límite de ${MOVEMENTS_PER_HOUR_GLOBAL} pagos de prueba por hora.`],
+    ["movements:global", globalPerHour, `La beta llegó a su límite de ${globalPerHour} pagos de prueba por hora.`],
   ];
   const attemptsApp = ATTEMPTS_PER_HOUR_PER_APP * factor;
   const attemptsIp = ATTEMPTS_PER_HOUR_PER_IP * factor;
@@ -82,7 +82,8 @@ export function movementLimits(app: string, ip: string, dev = !isProduction()): 
   };
 }
 
-async function checkWebhookTarget(raw: string): Promise<SafeTarget> {
+/** Revisa «webhookUrl» contra SSRF (https:443, sin IPs privadas ni hosts internos). Lanza 400 con el código de ssrf.ts. */
+export async function checkWebhookTarget(raw: string): Promise<SafeTarget> {
   try {
     const target = checkWebhookUrl(raw);
     if (!target.allowLoopback || target.host === "localhost") await resolvePublic(target.host, target.allowLoopback);
@@ -91,6 +92,28 @@ async function checkWebhookTarget(raw: string): Promise<SafeTarget> {
     if (err instanceof SsrfError) throw new ApiError(400, err.code, `«webhookUrl»: ${err.message}`);
     throw err;
   }
+}
+
+/**
+ * Programa un webhook real (después de responder, best effort: hasta 3 intentos en ~15 s; sin base de datos no hay
+ * reintentos posteriores). Firmado con Standard Webhooks y el whsec_ del app. Devuelve lo que va en la respuesta.
+ */
+export function scheduleWebhook(input: {
+  target: SafeTarget;
+  serverSecret: string;
+  app: string;
+  type: "payment.completed" | "claim.created" | "ramp.order.completed";
+  data: Record<string, unknown>;
+}): { id: string; type: string; url: string; scheduled: true } {
+  const { target, type } = input;
+  const id = newMessageId();
+  const body = JSON.stringify({ type, timestamp: new Date().toISOString(), data: { ...input.data, app: input.app, livemode: false } });
+  const secret = deriveWebhookSecret(input.serverSecret, input.app);
+  after(async () => {
+    const r = await deliverWebhook({ target, secret, id, body }).catch(() => null);
+    if (!r?.delivered) console.warn(`[webhooks] ${type} ${id} no se entregó`);
+  });
+  return { id, type, url: target.url.toString(), scheduled: true };
 }
 
 /** POST /payments o POST /claims. */
@@ -119,21 +142,10 @@ export async function postMovement(kind: MovementKind, request: Request): Promis
   // (la transacción entró después y nadie avisó). Entre instancias distintas no hay forma de saberlo sin base.
   if ((!replayed || announce) && target) {
     const type = kind === "payment" ? "payment.completed" : "claim.created";
-    const id = newMessageId();
     const data = { ...view };
     delete data.ok;
-    const body = JSON.stringify({ type, timestamp: new Date().toISOString(), data: { ...data, app: auth.app, livemode: false, simulated: false } });
-    const secret = deriveWebhookSecret(server.value, auth.app);
-    // Después de responder (best effort, hasta 3 intentos en ~15 s). Sin base de datos no hay reintentos posteriores.
-    after(async () => {
-      const r = await deliverWebhook({ target, secret, id, body }).catch(() => null);
-      if (!r?.delivered) console.warn(`[webhooks] ${type} ${id} no se entregó`);
-    });
     view.webhook = {
-      id,
-      type,
-      url: target.url.toString(),
-      scheduled: true,
+      ...scheduleWebhook({ target, serverSecret: server.value, app: auth.app, type, data: { ...data, simulated: false } }),
       note: "Se envía después de responder, firmado con tu whsec_ (Standard Webhooks), con hasta 3 intentos en ~15 s. No se reenvía en reintentos idempotentes (salvo que el primer intento respondiera 503 payment_pending en esta misma instancia).",
     };
   }

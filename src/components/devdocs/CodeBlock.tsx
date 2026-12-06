@@ -103,7 +103,14 @@ function highlight(code: string, lang: Lang): React.ReactNode[] {
   return out;
 }
 
-export function CopyButton({ value, label = "Copiar código" }: { value: string; label?: string }) {
+/* lang="en": textos del botón en inglés (para /en). */
+const COPY_TEXT = {
+  es: { label: "Copiar código", done: "Copiado", live: "Copiado al portapapeles" },
+  en: { label: "Copy code", done: "Copied", live: "Copied to clipboard" },
+} as const;
+
+export function CopyButton({ value, label, uiLang = "es" }: { value: string; label?: string; uiLang?: "es" | "en" }) {
+  const t = COPY_TEXT[uiLang];
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -136,7 +143,7 @@ export function CopyButton({ value, label = "Copiar código" }: { value: string;
       onClick={copy}
       whileTap={{ scale: 0.92 }}
       transition={{ type: "spring", stiffness: 400, damping: 22 }}
-      aria-label={copied ? "Copiado" : label}
+      aria-label={copied ? t.done : (label ?? t.label)}
       className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl text-[#b4b8a7] transition-colors hover:bg-white/5 hover:text-[#ffd23f]"
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -151,7 +158,7 @@ export function CopyButton({ value, label = "Copiar código" }: { value: string;
         </motion.span>
       </AnimatePresence>
       <span className="sr-only" aria-live="polite">
-        {copied ? "Copiado al portapapeles" : ""}
+        {copied ? t.live : ""}
       </span>
     </motion.button>
   );
@@ -163,18 +170,20 @@ export function CodeBlock({
   title,
   className = "",
   maxHeight = "28rem",
+  uiLang = "es",
 }: {
   code: string;
   lang?: Lang;
   title?: React.ReactNode;
   className?: string;
   maxHeight?: string;
+  uiLang?: "es" | "en";
 }) {
   return (
     <div className={`min-w-0 overflow-hidden rounded-xl border border-line bg-code shadow-1 ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pl-4 pr-1">
         <span className="min-w-0 py-2 font-mono text-xs font-semibold leading-snug text-[#b4b8a7] [overflow-wrap:anywhere]">{title ?? lang.toUpperCase()}</span>
-        <CopyButton value={code} />
+        <CopyButton value={code} uiLang={uiLang} />
       </div>
       <pre
         className="code-scroll overflow-auto p-4 font-mono text-[13px] leading-relaxed"

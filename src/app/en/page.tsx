@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, Boxes, FlaskConical, Network, Users } from "lucide-react";
+import { ArrowUpRight, Boxes, FileJson, FlaskConical, FolderGit2, Network, Package, Receipt, Activity, Users } from "lucide-react";
 import { PageShell, PageHero } from "@/components/layout/PageShell";
 import { Section, SectionHead } from "@/components/sections/Section";
 import { Badge, ButtonLink } from "@/components/ui/primitives";
+import { CodeBlock } from "@/components/devdocs/CodeBlock";
+import { PAYMENT_CAPS } from "@/lib/server/payments";
+import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
+import { REPO_URL, TEST_COUNTS } from "@/lib/site";
+import { QUICKSTART } from "./quickstart";
 
 export const metadata: Metadata = {
   title: "For reviewers",
   description:
-    "Mongli.mou for Stellar Community Fund reviewers: what runs live on Stellar testnet today, what is simulated, the architecture and the next 30-day sprint.",
+    "Mongli.mou for Instawards / SDF reviewers: a 10-minute curl quickstart, what runs live on Stellar testnet today, what is simulated, and the architecture.",
   alternates: { canonical: "/en", languages: { en: "/en", "es-MX": "/" } },
   openGraph: {
     type: "website",
@@ -16,17 +21,17 @@ export const metadata: Metadata = {
     locale: "en_US",
     url: "/en",
     title: "Mongli.mou — For reviewers",
-    description: "What runs live on Stellar testnet today, what is simulated, and what comes next.",
+    description: "A curl quickstart, what runs live on Stellar testnet today, and what is simulated.",
   },
   // Without this, X/Twitter cards inherit the Spanish title and description of the root layout.
   twitter: {
     card: "summary_large_image",
     title: "Mongli.mou — For reviewers",
-    description: "What runs live on Stellar testnet today, what is simulated, and what comes next.",
+    description: "A curl quickstart, what runs live on Stellar testnet today, and what is simulated.",
   },
 };
 
-/* file: true for non-page URLs (route handlers such as stellar.toml), which get a plain <a> instead of <Link>. */
+/* file: true for non-page URLs (route handlers, static JSON), which get a plain <a> instead of <Link>. */
 type Live = { href: string; title: string; tag: "Live" | "Testnet" | "Live · read-only"; body: string; file?: true };
 
 /* Every claim below maps to code in this repo; see README.md and docs/ARCHITECTURE.md. */
@@ -47,13 +52,19 @@ const LIVE: Live[] = [
     href: "/evidencia",
     title: "Test on-ramp with real testnet settlement",
     tag: "Testnet",
-    body: "Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simular SPEI recibido”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM) with memo mongli:<order id>, idempotent by memo. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.",
+    body: `Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simular SPEI recibido”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM; at most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order) with memo mongli:<order id>, idempotent by memo. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.`,
   },
   {
     href: "/desarrolladores#pagos-testnet-guia",
     title: "Payments and claimable balances API",
     tag: "Testnet",
-    body: "POST /api/v1/payments sends real test XLM or USDC on Stellar testnet from our public account (creating the account if needed); POST /api/v1/claims creates a claimable balance the recipient can claim within N days. sk_test and Idempotency-Key are required; with no database, the key becomes an HMAC tag in the transaction's hash memo, plus a marker account created in the same transaction, so a retry returns the same payment and the network itself rejects a second send with that key (no time window). The id is the transaction hash and GET rebuilds it from Horizon. Caps: 100 per movement. Mainnet is rejected.",
+    body: `POST /api/v1/payments sends real test XLM or USDC on Stellar testnet from our public account (creating the account if needed); POST /api/v1/claims creates a claimable balance the recipient can claim within N days, with a public status page at /reclamar/{id}. sk_test and Idempotency-Key are required; with no database, the key becomes an HMAC tag in the transaction's hash memo, plus a marker account created in the same transaction, so a retry returns the same payment and the network itself rejects a second send with that key. The id is the transaction hash and GET rebuilds it from Horizon. Caps: ${PAYMENT_CAPS.XLM} XLM / ${PAYMENT_CAPS.USDC} USDC per movement. Mainnet is rejected.`,
+  },
+  {
+    href: "/desarrolladores/sdk",
+    title: "TypeScript SDK (@mongli/sdk 0.1.0)",
+    tag: "Testnet",
+    body: `A typed, zero-dependency client for the API: verification, quotes, the test ramp, payments and claims with automatic Idempotency-Key, and Standard Webhooks verification. Apache-2.0, in packages/mongli-js. Not published on npm yet${REPO_URL ? ": install it from the repository or call the REST API with curl." : "; until the repository link is public, call the REST API with curl (quickstart below)."}`,
   },
   {
     href: "/.well-known/stellar.toml",
@@ -72,7 +83,7 @@ const LIVE: Live[] = [
     href: "/consola",
     title: "Test keys and signed webhooks",
     tag: "Testnet",
-    body: "Stateless sk_test / pk_test keys signed with HMAC (30-day expiry). Sample events delivered to your URL with Standard Webhooks signatures, up to 3 attempts and SSRF protection.",
+    body: "Stateless sk_test / pk_test keys signed with HMAC (30-day expiry). Signed webhooks with Standard Webhooks signatures, up to 3 attempts and SSRF protection: a sample event from the console, or a real payment.completed / claim.created event when a payment or claim is created with webhookUrl.",
   },
   {
     href: "/estado",
@@ -80,20 +91,32 @@ const LIVE: Live[] = [
     tag: "Live",
     body: "Real latency of Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and both FX sources, plus an in-browser testnet wallet (Friendbot + a client-signed payment).",
   },
-  {
-    href: "/recorrido",
-    title: "Guided tour",
-    tag: "Live",
-    body: "A scroll-driven walkthrough of the product: verification, passkey wallets, MXN ↔ USDC ramps and the Stellar network.",
-  },
+];
+
+/* Short side-by-side summary. The detailed list of simulated parts is SIMULATED below. */
+const EXISTS = [
+  "Verification API (CLABE, RFC, CURP, email, Stellar addresses)",
+  "Live quotes: public USD/MXN rate + Stellar mainnet DEX, read-only",
+  "Real Stellar testnet settlement of every test ramp order whose simulated SPEI deposit was confirmed, listed on /evidencia",
+  "Real testnet payments and claimable balances with Idempotency-Key",
+  "Passkey smart-account wallets on Soroban testnet",
+  "Stateless test keys, signed webhooks, SSRF guard, stellar.toml (SEP-1)",
+  "TypeScript SDK and OpenAPI 3.1 (SDK not on npm yet)",
+];
+const SIMULATED_SHORT = [
+  "The SPEI deposit: CLABE (invalid on purpose), reference and transfer; no pesos move",
+  "Withdrawals (USDC/XLM → MXN), end to end",
+  "The ramp provider: Etherfuse is not connected; our own testnet account settles",
+  "The database: the ledger exists only as a tested SQL schema",
+  "Value: testnet assets are worthless; mainnet is never used to send",
 ];
 
 const SIMULATED = [
-  "The peso side of the deposit: the CLABE, the payment reference and the SPEI transfer itself. No pesos move; a button marks the SPEI as received. Only the Stellar payment that follows is real, on testnet, with test assets that have no value.",
+  "The peso side of the deposit: the CLABE, the payment reference and the SPEI transfer itself. The CLABE is demo data with an intentionally invalid check digit, so it cannot receive a SPEI transfer. No pesos move; a button marks the SPEI as received. Only the Stellar payment that follows is real, on testnet, with test assets that have no value.",
   "Withdrawals (USDC/XLM → MXN), end to end: the deposit address, the crypto receipt, the SPEI payout, the tracking key and the order timeline. Every step of the withdrawal says on screen that it is simulated.",
   "The ramp provider: the Etherfuse sandbox is not connected yet. Today our own testnet account settles deposits, and orders live in a signed token instead of a database.",
-  "Webhook events: signatures and delivery are real, but the payloads are sample events marked simulated: true.",
-  "The double-entry ledger, orders, idempotency and persistent API keys exist only as a Postgres schema with 40 tests (PGlite). It is not deployed and the API does not use a database yet.",
+  "The console's test webhook (POST /api/v1/webhooks/test) sends a sample event marked simulated: true; its signature and delivery are real.",
+  "The double-entry ledger, stored orders, stored idempotency responses and persistent API keys exist only as a Postgres schema with 40 tests (PGlite). It is not deployed and the API does not use a database yet.",
   "Rate limits live in memory per server instance, and test keys cannot be revoked before they expire (there is no database to record them).",
   "The waitlist form does not store or send anything; the page says so.",
   "No real money moves. The API only reads mainnet (FX and DEX prices) and every transaction happens on testnet.",
@@ -102,7 +125,21 @@ const SIMULATED = [
 const ARCH = [
   { icon: Boxes, t: "One Next.js app", d: "Next.js 16.5 App Router on Vercel serves the site and the public API under /api/v1 as route handlers. One error shape: {error: {code, message}}." },
   { icon: Network, t: "Public Stellar infrastructure", d: "Horizon (mainnet read-only, testnet), Stellar RPC testnet and Friendbot. No custom Soroban contracts: passkey wallets use OpenZeppelin's deployed contracts." },
-  { icon: FlaskConical, t: "Tested", d: "170+ unit and API tests (validators, quotes, keys, webhooks, SSRF, and test-ramp orders and settlement against a mocked Horizon) and 40 database tests that apply the SQL migration to an in-memory Postgres. The same checks are set up to run in GitHub Actions on every pull request." },
+  {
+    icon: FlaskConical,
+    t: "Tested",
+    d: `${TEST_COUNTS.unit} unit and API tests (validators, quotes, keys, webhooks, SSRF, test-ramp orders and settlement, payments and claims against a mocked Horizon, and the SDK) and ${TEST_COUNTS.db} database tests that apply the SQL migration to an in-memory Postgres.${REPO_URL ? " The same checks run in GitHub Actions on every pull request." : ""}`,
+  },
+];
+
+type Start = { href: string; title: string; body: string; icon: typeof Receipt; file?: true; external?: true };
+const START: Start[] = [
+  { href: "#quickstart", title: "Quickstart", body: "Six curl steps, about 10 minutes.", icon: Activity },
+  { href: "/evidencia", title: "On-chain evidence", body: "Every testnet settlement, live from Horizon.", icon: Receipt },
+  { href: "/estado", title: "Live status", body: "Horizon, RPC, Friendbot, FX and our testnet account.", icon: Network },
+  { href: "/desarrolladores/sdk", title: "TypeScript SDK", body: "@mongli/sdk 0.1.0 (not on npm yet).", icon: Package },
+  { href: "/openapi.json", title: "OpenAPI 3.1", body: "Machine-readable API reference.", icon: FileJson, file: true },
+  ...(REPO_URL ? [{ href: REPO_URL, title: "Source code", body: "Apache-2.0 repository on GitHub.", icon: FolderGit2, external: true as const }] : []),
 ];
 
 /*
@@ -113,30 +150,165 @@ const ARCH = [
 type Member = { name: string; role: string; href?: string };
 const TEAM: Member[] = [];
 
+const cardCls =
+  "group flex h-full min-h-11 flex-col rounded-2xl border border-line bg-surface/85 p-5 transition-colors hover:border-line-strong";
+
 export default function ReviewersPage() {
   return (
     <PageShell>
       <div lang="en">
         <PageHero
-          eyebrow="For SCF reviewers · Testnet beta"
+          eyebrow="For Instawards / SDF reviewers · Testnet beta"
           title={
             <>
               Peso infrastructure for apps, built on <span className="serif-accent text-banana-fg">Stellar</span>.
             </>
           }
-          lead="Mongli.mou is one API for Mexican fintech builders: verify users (CLABE, RFC, CURP, email, Stellar addresses), open passkey wallets, and move between MXN and USDC or XLM over SPEI. This page is the short English version of the site for reviewers; the product pages are in Spanish."
+          lead="Mongli.mou is one API for Mexican fintech builders: verify users (CLABE, RFC, CURP, email, Stellar addresses), open passkey wallets, send testnet payments and claimable balances, and move between MXN and USDC or XLM over SPEI (simulated in this beta; settlement is real on testnet). This page is the English entry point for reviewers; the product pages are in Spanish."
         >
           <div className="flex flex-wrap gap-3">
-            <ButtonLink href="/desarrolladores">
-              Try the API <ArrowUpRight className="size-4" aria-hidden />
+            <ButtonLink href="#quickstart">
+              Start the quickstart <ArrowUpRight className="size-4" aria-hidden />
             </ButtonLink>
-            <ButtonLink href="/estado" variant="secondary">
-              Live status
+            <ButtonLink href="/evidencia" variant="secondary">
+              On-chain evidence
             </ButtonLink>
           </div>
         </PageHero>
 
-        <Section id="live" className="pt-4 md:pt-8">
+        <nav aria-label="Start here" className="mx-auto max-w-6xl px-5 sm:px-6">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {START.map((s) => {
+              const Icon = s.icon;
+              const inner = (
+                <>
+                  <span className="flex items-center gap-2 font-semibold text-ink">
+                    <Icon className="size-4 shrink-0 text-banana-fg" aria-hidden />
+                    {s.title}
+                    <ArrowUpRight className="ml-auto size-4 shrink-0 text-subtle transition-colors group-hover:text-banana-fg" aria-hidden />
+                  </span>
+                  <span className="mt-1 text-sm text-muted">{s.body}</span>
+                  <span className="mt-2 break-all font-mono text-xs text-subtle">{s.href}</span>
+                </>
+              );
+              return (
+                <li key={s.href}>
+                  {s.external ? (
+                    <a href={s.href} className={cardCls} target="_blank" rel="noopener noreferrer">
+                      {inner}
+                    </a>
+                  ) : s.file || s.href.startsWith("#") ? (
+                    <a href={s.href} className={cardCls}>
+                      {inner}
+                    </a>
+                  ) : (
+                    <Link href={s.href} className={cardCls}>
+                      {inner}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <Section id="exists-vs-simulated" className="pb-0 md:pb-0">
+          <SectionHead
+            eyebrow="At a glance"
+            title="What exists vs. what is simulated."
+            lead="Everything on the left can be opened and checked today; money movement on the left happens on Stellar testnet, and quotes read Stellar mainnet DEX prices read-only. Everything on the right is labelled “Simulado” on screen."
+          />
+          <div className="grid gap-4 md:grid-cols-2">
+            <article className="rounded-2xl border border-line bg-surface/85 p-6">
+              <h3 className="flex items-center gap-2 text-h3 text-ink">
+                <Badge tone="info">Exists</Badge> Real and live today
+              </h3>
+              <ul className="mt-4 grid gap-2 text-[15px] text-muted">
+                {EXISTS.map((e) => (
+                  <li key={e} className="flex gap-2.5">
+                    <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-leaf" />
+                    {e}
+                  </li>
+                ))}
+              </ul>
+            </article>
+            <article className="rounded-2xl border border-line-strong bg-surface-2 p-6">
+              <h3 className="flex items-center gap-2 text-h3 text-ink">
+                <Badge tone="neutral">Simulated</Badge> Labelled on screen
+              </h3>
+              <ul className="mt-4 grid gap-2 text-[15px] text-muted">
+                {SIMULATED_SHORT.map((e) => (
+                  <li key={e} className="flex gap-2.5">
+                    <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-line-strong" />
+                    {e}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 text-sm text-subtle">
+                <a href="#simulated" className="text-banana-fg underline-offset-4 hover:underline">
+                  Full list below
+                </a>
+                .
+              </p>
+            </article>
+          </div>
+        </Section>
+
+        <Section id="quickstart" className="pb-0 md:pb-0">
+          <SectionHead
+            eyebrow="Quickstart: money flow"
+            title="From zero to a testnet hash with curl."
+            lead={
+              <>
+                Six copy-and-paste steps against the live API: keys, a funded testnet account, a quote, a ramp order settled on testnet
+                (simulated SPEI), then a payment and a claimable balance. You need <span className="font-mono text-[0.95em]">curl</span>{" "}
+                and either the Stellar CLI or a browser for Stellar Lab. Testnet only; assets have no value.
+              </>
+            }
+          />
+          <ol className="grid gap-6">
+            {QUICKSTART.map((s, i) => (
+              <li key={s.id} id={s.id} className="grid scroll-mt-24 gap-4 rounded-2xl border border-line bg-surface/85 p-5 sm:p-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-8">
+                <div className="min-w-0">
+                  <p className="text-eyebrow flex items-center gap-2 text-banana-fg">
+                    Step {i + 1}
+                    {s.optional && <Badge tone="neutral">Optional</Badge>}
+                  </p>
+                  <h3 className="text-h3 mt-2 text-ink">{s.title}</h3>
+                  <p className="mt-2 break-words text-[15px] text-muted">{s.body}</p>
+                  {s.link &&
+                    (s.link.href.startsWith("http") ? (
+                      <a
+                        href={s.link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-3 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-banana-fg underline-offset-4 hover:underline"
+                      >
+                        {s.link.label}
+                        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                        <span className="sr-only">(opens in a new tab)</span>
+                      </a>
+                    ) : (
+                      <Link
+                        href={s.link.href}
+                        className="mt-3 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-banana-fg underline-offset-4 hover:underline"
+                      >
+                        {s.link.label}
+                        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                      </Link>
+                    ))}
+                </div>
+                <CodeBlock code={s.code} lang="bash" title={`Step ${i + 1} · Terminal`} uiLang="en" />
+              </li>
+            ))}
+          </ol>
+          <p className="mt-5 max-w-3xl text-sm text-subtle">
+            The API answers in Spanish (error messages and notes); field names and error codes are stable English identifiers. Per-IP
+            and global hourly limits apply; a 429 says when to retry.
+          </p>
+        </Section>
+
+        <Section id="live">
           <SectionHead
             eyebrow="What runs today"
             title="Open it and try it."
@@ -201,7 +373,7 @@ export default function ReviewersPage() {
             lead={
               <>
                 The full write-up, with diagrams, is <span className="font-mono text-[0.95em]">docs/ARCHITECTURE.md</span> in the
-                repository.
+                repository{REPO_URL ? "" : " (the public repository link is in the application)"}.
               </>
             }
           />
@@ -242,20 +414,20 @@ export default function ReviewersPage() {
                 </ul>
               ) : (
                 <p className="mt-2 text-[15px] text-muted">
-                  An independent team based in Mexico, not yet incorporated. Names, roles and contact details are in our Stellar
-                  Community Fund application.
+                  An independent team based in Mexico, not incorporated. Names, roles and contact details are in our Instawards
+                  application.
                 </p>
               )}
             </article>
             <article className="rounded-2xl border border-line bg-surface/85 p-6">
-              <p className="text-eyebrow text-subtle">Next 30-day sprint</p>
-              <h2 className="text-h3 mt-4 text-ink">Instaward 1, in one line</h2>
+              <p className="text-eyebrow text-subtle">Planned, not built yet</p>
+              <h2 className="text-h3 mt-4 text-ink">The next 30-day sprint, in one line</h2>
               <p className="mt-2 text-[15px] text-muted">
-                Move the test on-ramp from our own testnet settlement to the Etherfuse API v2 sandbox, so an MXN → USDC order
-                created through the API reaches <span className="font-mono">completed</span> with a provider-delivered transaction
-                hash on <span className="font-mono">/evidencia</span>, backed by persistent API keys, idempotent orders, real signed
-                webhooks and a double-entry ledger in Postgres, plus the passkey wallets as an open-source SDK with sponsored testnet
-                fees.
+                Connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through this API completes with a
+                provider-delivered testnet transaction hash on <span className="font-mono">/evidencia</span>; extend{" "}
+                <span className="font-mono">@mongli/sdk</span> with a browser passkey and fee-sponsor module; and reconcile every
+                sprint order against its on-chain delivery hash. The scope, milestones and budget are in the application&apos;s
+                statement of work.
               </p>
             </article>
           </div>

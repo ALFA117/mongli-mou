@@ -2,8 +2,9 @@
 
 import { getServerSecret, NOT_CONFIGURED } from "@/lib/server/apikeys";
 import { ApiError } from "@/lib/server/http";
+import { rampOrderEventData } from "@/lib/server/webhooks";
 import type { OrderPayload } from "@/lib/server/orders";
-import { orderMemo, verifyOrderToken } from "@/lib/server/orders";
+import { CLABE_NOTE, orderMemo, verifyOrderToken } from "@/lib/server/orders";
 import {
   explorerAccount,
   SETTLEMENT_CAPS,
@@ -67,8 +68,10 @@ export function orderView(
       reference: order.ref,
       beneficiary: "Mongli (demo)",
       amountMxn: order.amountMxn,
-      note: "Datos de pago SIMULADOS: la CLABE no existe. No transfieras dinero.",
+      note: "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+      clabeNote: CLABE_NOTE,
     },
+    ...(order.webhookUrl ? { webhookUrl: order.webhookUrl } : {}),
     settlement: settlement
       ? {
           network: "testnet",
@@ -99,3 +102,21 @@ export function orderView(
     ...extra,
   };
 }
+
+/** Mismo cuerpo que el ejemplo de /webhooks/test (rampOrderEventData), con simulated: false y el hash real. */
+export function rampCompletedData(order: OrderPayload, settlement: Settlement, hot: HotAccount) {
+  return rampOrderEventData({
+    id: order.id,
+    status: "completed",
+    amountMxn: order.amountMxn,
+    amountOut: settlement.amount,
+    asset: settlement.asset,
+    address: order.dest,
+    createdAt: new Date(order.iat * 1000).toISOString(),
+    completedAt: settlement.createdAt,
+    memo: settlement.memo,
+    settlement: { hash: settlement.hash, ledger: settlement.ledger, explorerUrl: settlement.explorerUrl, from: hot.publicKey, to: settlement.to },
+    simulated: false,
+  });
+}
+

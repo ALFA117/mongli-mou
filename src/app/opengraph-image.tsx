@@ -26,7 +26,7 @@ export default async function Image() {
       >
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 700 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src={MARK_DATA_URI} width={68} height={68} alt="" />
             <div style={{ display: "flex", fontSize: 42, fontWeight: 700, letterSpacing: -1 }}>
               mongli<span style={{ color: "#ffd23f" }}>.mou</span>
@@ -46,7 +46,7 @@ export default async function Image() {
             ))}
           </div>
         </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
+        { }
         <img src={monoUri} width={370} height={470} alt="" style={{ position: "absolute", right: 56, bottom: 40 }} />
       </div>
     ),

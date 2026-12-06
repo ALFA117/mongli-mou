@@ -1,10 +1,14 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "API de Mongli.mou",
+    "title": "Mongli.mou API (Stellar testnet beta)",
     "version": "1.0.0-beta",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
     "summary": "Infraestructura de dinero en pesos sobre Stellar.",
-    "description": "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 100 por movimiento); mainnet no existe aquí. Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+    "description": "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 10 XLM o 10 USDC por movimiento; si la cuenta de testnet quedaría debajo de su piso de 300 XLM, 503 treasury_low sin enviar nada); mainnet no existe aquí. GET /evidence lista la rampa, los pagos y los saldos reclamables reales de testnet. /verify/* y /quote tienen CORS abierto sin credenciales. Endpoints con x-status: beta están planeados y hoy responden 501 not_implemented; su forma puede cambiar. Una ruta que no existe responde 404 not_found en JSON. Documentación legible: /desarrolladores.",
     "contact": {
       "name": "Mongli.mou",
       "url": "https://mongli-mou.vercel.app/desarrolladores"
@@ -43,7 +47,7 @@
     },
     {
       "name": "Beta",
-      "description": "Dinero en movimiento: planeado, todavía no responde."
+      "description": "Dinero en movimiento: planeado, todavía no implementado. Hoy estas rutas responden 501 not_implemented en JSON."
     }
   ],
   "paths": {
@@ -916,6 +920,15 @@
             }
           },
           {
+            "name": "amountMxn",
+            "in": "query",
+            "required": false,
+            "description": "Alias de amount en el depósito (mismo nombre que el cuerpo de POST /ramp/orders). Si mandas los dos con valores distintos, 400 conflicting_amount.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -1086,7 +1099,7 @@
       "get": {
         "operationId": "status",
         "summary": "Estado del servicio",
-        "description": "Revisa en el momento cada dependencia (Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio) y devuelve su latencia. ok es true si todo Stellar responde y al menos una fuente de tipo de cambio también.",
+        "description": "Revisa en el momento cada dependencia (Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio) y el saldo de la cuenta caliente de testnet (treasury), y devuelve su latencia. ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
         "tags": [
           "Red, precios y estado"
         ],
@@ -1165,6 +1178,13 @@
                       "ok": true,
                       "latencyMs": 197,
                       "detail": "USD/MXN 19.8037"
+                    },
+                    {
+                      "id": "treasury",
+                      "name": "Testnet treasury (hot account)",
+                      "ok": true,
+                      "latencyMs": 137,
+                      "detail": "9,141 XLM"
                     }
                   ]
                 }
@@ -1708,7 +1728,7 @@
                     "id": "msg_NPDo2B91xYmf",
                     "type": "ramp.order.completed"
                   },
-                  "payload": "{\"type\":\"ramp.order.completed\",\"timestamp\":\"2026-12-05T05:54:51.634Z\",\"data\":{\"app\":\"app_e8k2QQ6CZBBCTSUY\",\"livemode\":false,\"simulated\":true,\"id\":\"ord_test_qxfgoH8W0BbI\",\"direction\":\"onramp\",\"status\":\"completed\",\"source\":{\"amount\":\"500.00\",\"currency\":\"MXN\"},\"destination\":{\"amount\":\"25.12\",\"asset\":\"USDC\",\"network\":\"stellar-testnet\"},\"createdAt\":\"2026-12-05T05:54:51.634Z\",\"completedAt\":\"2026-12-05T05:54:51.634Z\"}}",
+                  "payload": "{\"type\":\"ramp.order.completed\",\"timestamp\":\"2026-12-05T05:54:51.634Z\",\"data\":{\"app\":\"app_e8k2QQ6CZBBCTSUY\",\"livemode\":false,\"object\":\"ramp_order\",\"id\":\"onr_test_sampledemo23\",\"direction\":\"onramp\",\"status\":\"completed\",\"simulated\":true,\"simulatedDeposit\":true,\"source\":{\"amount\":\"500.00\",\"currency\":\"MXN\",\"rail\":\"spei\",\"simulated\":true},\"destination\":{\"amount\":\"25.12\",\"asset\":\"USDC\",\"network\":\"stellar-testnet\",\"address\":\"GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ\"},\"createdAt\":\"2026-12-05T05:54:51.634Z\",\"completedAt\":\"2026-12-05T05:54:51.634Z\",\"memo\":\"mongli:onr_test_sampledemo23\",\"settlement\":{\"hash\":\"5f0c1d7e9a8b3c2d4e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5\",\"ledger\":1234567,\"explorerUrl\":\"https://stellar.expert/explorer/testnet/tx/5f0c1d7e9a8b3c2d4e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5\",\"from\":\"GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K\",\"to\":\"GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ\"}}}",
                   "headers": {
                     "content-type": "application/json",
                     "user-agent": "Mongli-Webhooks/0.1 (+modo prueba)",
@@ -1868,6 +1888,10 @@
                   "destination": {
                     "type": "string",
                     "description": "Cuenta G… de la testnet de Stellar (no contratos C… ni M…). Fondéala antes con Friendbot."
+                  },
+                  "webhookUrl": {
+                    "type": "string",
+                    "description": "URL https (hasta 320 caracteres ya codificada, revisada contra SSRF) que recibe ramp.order.completed al liquidar, firmado con Standard Webhooks y tu whsec_. Pide Authorization: Bearer sk_test_… (sin llave, 401). Viaja firmada dentro del token."
                   }
                 }
               },
@@ -1880,8 +1904,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Correcto",
+          "201": {
+            "description": "Creado",
             "headers": {
               "X-RateLimit-Limit": {
                 "schema": {
@@ -1924,11 +1948,12 @@
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "646180335828117069",
+                    "clabe": "999180335828117063",
                     "reference": "1564533",
                     "beneficiary": "Mongli (demo)",
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe. No transfieras dinero."
+                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
                   },
                   "settlement": {
                     "network": "testnet",
@@ -1972,7 +1997,7 @@
             }
           },
           "400": {
-            "description": "invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found.",
+            "description": "invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found, invalid_webhook_url, url_scheme, url_blocked_ip.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2084,6 +2109,54 @@
                       "error": {
                         "code": "destination_not_found",
                         "message": "Esa cuenta no existe en la testnet de Stellar. Fondéala con Friendbot (en /estado puedes crear una en un clic) y vuelve a intentar."
+                      }
+                    }
+                  },
+                  "invalid_webhook_url": {
+                    "summary": "invalid_webhook_url",
+                    "value": {
+                      "error": {
+                        "code": "invalid_webhook_url",
+                        "message": "«webhookUrl» debe ser una URL https de hasta 320 caracteres."
+                      }
+                    }
+                  },
+                  "url_scheme": {
+                    "summary": "url_scheme",
+                    "value": {
+                      "error": {
+                        "code": "url_scheme",
+                        "message": "«webhookUrl»: Solo enviamos webhooks a URLs https://."
+                      }
+                    }
+                  },
+                  "url_blocked_ip": {
+                    "summary": "url_blocked_ip",
+                    "value": {
+                      "error": {
+                        "code": "url_blocked_ip",
+                        "message": "«webhookUrl»: No enviamos a esa dirección: red privada (10.0.0.0/8)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "missing_api_key": {
+                    "summary": "missing_api_key",
+                    "value": {
+                      "error": {
+                        "code": "missing_api_key",
+                        "message": "Falta la llave de API. Envía el encabezado Authorization: Bearer sk_test_…"
                       }
                     }
                   }
@@ -2370,11 +2443,12 @@
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "646180335828117069",
+                    "clabe": "999180335828117063",
                     "reference": "1564533",
                     "beneficiary": "Mongli (demo)",
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe. No transfieras dinero."
+                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
                   },
                   "settlement": {
                     "network": "testnet",
@@ -2663,14 +2737,14 @@
             }
           },
           "503": {
-            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, horizon_unavailable, hot_account_empty, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s).",
+            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Segundos a esperar antes de reintentar (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s)."
+                "description": "Segundos a esperar antes de reintentar (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, treasury_low: 300 s)."
               }
             },
             "content": {
@@ -2720,7 +2794,16 @@
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
-                        "message": "La cuenta de liquidación de testnet no tiene saldo y Friendbot no respondió. Intenta en un minuto."
+                        "message": "La cuenta de testnet de Mongli.mou no existe todavía y Friendbot no respondió. Intenta en un minuto."
+                      }
+                    }
+                  },
+                  "treasury_low": {
+                    "summary": "treasury_low · Retry-After: 300",
+                    "value": {
+                      "error": {
+                        "code": "treasury_low",
+                        "message": "La cuenta de testnet de Mongli.mou está debajo de su piso de 300 XLM de prueba y Friendbot no la recargó. No enviamos nada; intenta en unos minutos."
                       }
                     }
                   },
@@ -2824,11 +2907,12 @@
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "646180335828117069",
+                    "clabe": "999180335828117063",
                     "reference": "1564533",
                     "beneficiary": "Mongli (demo)",
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe. No transfieras dinero."
+                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
                   },
                   "settlement": {
                     "network": "testnet",
@@ -3196,6 +3280,190 @@
         "x-cache-ttl": "15 s"
       }
     },
+    "/evidence": {
+      "get": {
+        "operationId": "evidence",
+        "summary": "Evidencia completa en testnet",
+        "description": "Todo lo que salió de verdad de la cuenta pública de Mongli.mou en la testnet de Stellar, leído de Horizon: liquidaciones de la rampa (memo «mongli:onr_test_…»; el SPEI fue simulado), pagos (pay_…) y saldos reclamables (clm_…), con conteo por tipo y enlace a stellar.expert. Lo mismo se ve en /evidencia.",
+        "tags": [
+          "Pagos en testnet"
+        ],
+        "x-status": "live",
+        "security": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Cuántos items devolver, de 1 a 200 (los conteos siempre cubren toda la historia revisada).",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Peticiones que te quedan en la ventana."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Época Unix en que se reinicia la ventana."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "network": "testnet",
+                  "account": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+                  "counts": {
+                    "ramp": 20,
+                    "payment": 12,
+                    "claim": 12,
+                    "total": 44
+                  },
+                  "items": [
+                    {
+                      "type": "ramp",
+                      "id": "onr_test_w6ktmmnqbm32",
+                      "hash": "4636559e592e66f56855fd4f9f9f018a87eda41d49e80d8bf3cc4c5934e81a3a",
+                      "at": "2026-12-06T03:49:18Z",
+                      "asset": "XLM",
+                      "amount": "50.0000000",
+                      "destination": "GDKXQL6WXMQ2LDSSE6XX4IZ4PAMHZE7UQK4MX6IBRSZJZ5B5T47PRZVC",
+                      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/4636559e592e66f56855fd4f9f9f018a87eda41d49e80d8bf3cc4c5934e81a3a"
+                    },
+                    {
+                      "type": "claim",
+                      "id": "clm_bb0f5380c2f54d1793a46f849e11d5f7f7c712f30c0a7f2537b2f7194660df06",
+                      "hash": "bb0f5380c2f54d1793a46f849e11d5f7f7c712f30c0a7f2537b2f7194660df06",
+                      "at": "2026-12-06T03:49:03Z",
+                      "asset": "XLM",
+                      "amount": "1.5000000",
+                      "destination": "GDKXQL6WXMQ2LDSSE6XX4IZ4PAMHZE7UQK4MX6IBRSZJZ5B5T47PRZVC",
+                      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/bb0f5380c2f54d1793a46f849e11d5f7f7c712f30c0a7f2537b2f7194660df06"
+                    },
+                    {
+                      "type": "payment",
+                      "id": "pay_1f28941a2e09279b1f58d852d3eabc63780dd1ac7d03f2e625994c10028a3163",
+                      "hash": "1f28941a2e09279b1f58d852d3eabc63780dd1ac7d03f2e625994c10028a3163",
+                      "at": "2026-12-06T03:48:43Z",
+                      "asset": "XLM",
+                      "amount": "2.0000000",
+                      "destination": "GDKXQL6WXMQ2LDSSE6XX4IZ4PAMHZE7UQK4MX6IBRSZJZ5B5T47PRZVC",
+                      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/1f28941a2e09279b1f58d852d3eabc63780dd1ac7d03f2e625994c10028a3163"
+                    }
+                  ],
+                  "fetchedAt": "2026-12-06T03:49:53.454Z",
+                  "truncated": false,
+                  "scanned": 45,
+                  "explorerAccountUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Método no permitido; usa GET (method_not_allowed). Trae el encabezado Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited. Retry-After (rate_limited: lo que falta para que se reinicie la ventana).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Segundos a esperar antes de reintentar (rate_limited: lo que falta para que se reinicie la ventana)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "summary": "rate_limited · Retry-After: segundos que faltan",
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "horizon_unavailable, not_configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "horizon_unavailable": {
+                    "summary": "horizon_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "horizon_unavailable",
+                        "message": "Horizon de testnet no respondió. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "not_configured": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cache-ttl": "15 s"
+      }
+    },
     "/payments": {
       "post": {
         "operationId": "paymentsCreate",
@@ -3250,7 +3518,7 @@
                   },
                   "amount": {
                     "type": "string",
-                    "description": "Monto como decimal en texto, hasta 7 decimales, por ejemplo \"12.50\". Tope: 100 por pago."
+                    "description": "Monto como decimal en texto, hasta 7 decimales, por ejemplo \"1.50\". Tope: 10 XLM o 10 USDC por pago."
                   },
                   "webhookUrl": {
                     "type": "string",
@@ -3472,7 +3740,7 @@
                     "value": {
                       "error": {
                         "code": "missing_amount",
-                        "message": "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"12.50\"."
+                        "message": "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"2.50\"."
                       }
                     }
                   },
@@ -3481,7 +3749,7 @@
                     "value": {
                       "error": {
                         "code": "invalid_amount",
-                        "message": "El monto va como texto decimal entre comillas, por ejemplo \"12.50\" (hasta 7 decimales)."
+                        "message": "El monto va como texto decimal entre comillas, por ejemplo \"2.50\" (hasta 7 decimales)."
                       }
                     }
                   },
@@ -3490,7 +3758,7 @@
                     "value": {
                       "error": {
                         "code": "amount_too_high",
-                        "message": "El tope de la beta es de 100 XLM de prueba por pago."
+                        "message": "El tope de la beta es de 10 XLM de prueba por pago."
                       }
                     }
                   },
@@ -3770,7 +4038,7 @@
                     "value": {
                       "error": {
                         "code": "no_liquidity",
-                        "message": "El DEX de testnet no tiene liquidez suficiente para comprar ese monto de USDC de prueba con hasta 150 XLM. Prueba con un monto menor o con XLM."
+                        "message": "El DEX de testnet no tiene liquidez suficiente para comprar ese monto de USDC de prueba con hasta 25 XLM. Prueba con un monto menor o con XLM."
                       }
                     }
                   },
@@ -3930,14 +4198,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Segundos a esperar antes de reintentar (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s)."
+                "description": "Segundos a esperar antes de reintentar (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s)."
               }
             },
             "content": {
@@ -3996,7 +4264,16 @@
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
-                        "message": "La cuenta de testnet de Mongli.mou no tiene saldo y Friendbot no respondió. Intenta en un minuto."
+                        "message": "La cuenta de testnet de Mongli.mou no existe todavía y Friendbot no respondió. Intenta en un minuto."
+                      }
+                    }
+                  },
+                  "treasury_low": {
+                    "summary": "treasury_low · Retry-After: 300",
+                    "value": {
+                      "error": {
+                        "code": "treasury_low",
+                        "message": "La cuenta de testnet de Mongli.mou está debajo de su piso de 300 XLM de prueba y Friendbot no la recargó. No enviamos nada; intenta en unos minutos."
                       }
                     }
                   },
@@ -4327,7 +4604,7 @@
                   },
                   "amount": {
                     "type": "string",
-                    "description": "Decimal en texto, hasta 7 decimales. Tope: 100 por saldo."
+                    "description": "Decimal en texto, hasta 7 decimales. Tope: 10 XLM o 10 USDC por saldo."
                   },
                   "expiresInDays": {
                     "type": "integer",
@@ -4554,7 +4831,7 @@
                     "value": {
                       "error": {
                         "code": "missing_amount",
-                        "message": "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"12.50\"."
+                        "message": "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"2.50\"."
                       }
                     }
                   },
@@ -4563,7 +4840,7 @@
                     "value": {
                       "error": {
                         "code": "invalid_amount",
-                        "message": "El monto va como texto decimal entre comillas, por ejemplo \"12.50\" (hasta 7 decimales)."
+                        "message": "El monto va como texto decimal entre comillas, por ejemplo \"2.50\" (hasta 7 decimales)."
                       }
                     }
                   },
@@ -4572,7 +4849,7 @@
                     "value": {
                       "error": {
                         "code": "amount_too_high",
-                        "message": "El tope de la beta es de 100 XLM de prueba por pago."
+                        "message": "El tope de la beta es de 10 XLM de prueba por pago."
                       }
                     }
                   },
@@ -4816,7 +5093,7 @@
                     "value": {
                       "error": {
                         "code": "no_liquidity",
-                        "message": "El DEX de testnet no tiene liquidez suficiente para comprar ese monto de USDC de prueba con hasta 150 XLM. Prueba con un monto menor o con XLM."
+                        "message": "El DEX de testnet no tiene liquidez suficiente para comprar ese monto de USDC de prueba con hasta 25 XLM. Prueba con un monto menor o con XLM."
                       }
                     }
                   },
@@ -4976,14 +5253,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, claim_lookup_incomplete: 10 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, treasury_low, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Segundos a esperar antes de reintentar (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, claim_lookup_incomplete: 10 s)."
+                "description": "Segundos a esperar antes de reintentar (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s)."
               }
             },
             "content": {
@@ -5042,7 +5319,16 @@
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
-                        "message": "La cuenta de testnet de Mongli.mou no tiene saldo y Friendbot no respondió. Intenta en un minuto."
+                        "message": "La cuenta de testnet de Mongli.mou no existe todavía y Friendbot no respondió. Intenta en un minuto."
+                      }
+                    }
+                  },
+                  "treasury_low": {
+                    "summary": "treasury_low · Retry-After: 300",
+                    "value": {
+                      "error": {
+                        "code": "treasury_low",
+                        "message": "La cuenta de testnet de Mongli.mou está debajo de su piso de 300 XLM de prueba y Friendbot no la recargó. No enviamos nada; intenta en unos minutos."
                       }
                     }
                   },
@@ -5438,16 +5724,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
             "content": {
@@ -5512,6 +5788,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/customers es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -5610,16 +5902,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
             "content": {
@@ -5684,6 +5966,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/wallets es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -5767,7 +6065,7 @@
                   "status": "awaiting_deposit",
                   "funding": {
                     "rail": "spei",
-                    "clabe": "646180000000000000",
+                    "clabe": "999180000000000003",
                     "reference": "MONGLI7KS"
                   },
                   "expiresAt": "2026-12-04T18:52:45Z"
@@ -5777,16 +6075,6 @@
           },
           "400": {
             "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Llave ausente o inválida.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5859,6 +6147,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/ramps/orders es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -5955,16 +6259,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
             "content": {
@@ -6029,6 +6323,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/payouts es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -6117,16 +6427,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
             "content": {
@@ -6191,6 +6491,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/payment-links es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -6281,16 +6597,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Otra petición con la misma Idempotency-Key sigue en curso.",
             "content": {
@@ -6355,6 +6661,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "POST /api/v1/webhooks es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -6437,16 +6759,6 @@
               }
             }
           },
-          "401": {
-            "description": "Llave ausente o inválida.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Límite de peticiones por minuto (rate_limited).",
             "content": {
@@ -6471,6 +6783,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "GET /api/v1/ledger/entries es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores."
+                  }
                 }
               }
             }
@@ -6998,6 +7326,13 @@
           },
           "live": {
             "const": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Solo si mandaste parámetros que /quote no usa (por ejemplo direction o asset)."
           }
         }
       },
@@ -7558,6 +7893,40 @@
               },
               "note": {
                 "type": "string"
+              },
+              "clabeNote": {
+                "const": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+              }
+            }
+          },
+          "webhookUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Solo si la orden se creó con webhookUrl (y sk_test)."
+          },
+          "webhook": {
+            "type": "object",
+            "description": "Solo en POST …/simulate-deposit de una orden con webhookUrl, la primera vez que se liquida: ramp.order.completed programado.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^msg_"
+              },
+              "type": {
+                "const": "ramp.order.completed"
+              },
+              "url": {
+                "type": "string"
+              },
+              "scheduled": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string",
+                "description": "Solo si no se pudo programar (la liquidación ya salió de todos modos)."
               }
             }
           },
@@ -8030,6 +8399,128 @@
           },
           "note": {
             "type": "string"
+          }
+        }
+      },
+      "EvidenceResponse": {
+        "type": "object",
+        "description": "Rampa, pagos y saldos reclamables reales de la cuenta caliente en la testnet de Stellar (GET /evidence).",
+        "required": [
+          "ok",
+          "network",
+          "account",
+          "counts",
+          "items",
+          "fetchedAt",
+          "truncated",
+          "scanned",
+          "explorerAccountUrl"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "network": {
+            "const": "testnet"
+          },
+          "account": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$"
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "ramp",
+              "payment",
+              "claim",
+              "total"
+            ],
+            "properties": {
+              "ramp": {
+                "type": "integer"
+              },
+              "payment": {
+                "type": "integer"
+              },
+              "claim": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "id",
+                "hash",
+                "at",
+                "asset",
+                "amount",
+                "destination",
+                "explorerUrl"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "ramp",
+                    "payment",
+                    "claim"
+                  ]
+                },
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "onr_test_… (rampa), pay_<hash> o clm_<hash>."
+                },
+                "hash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "asset": {
+                  "enum": [
+                    "XLM",
+                    "USDC"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Siete decimales, como en Horizon."
+                },
+                "destination": {
+                  "type": "string"
+                },
+                "explorerUrl": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true = hay más historia de la revisada (5 páginas de 200): los conteos son un mínimo."
+          },
+          "scanned": {
+            "type": "integer"
+          },
+          "explorerAccountUrl": {
+            "type": "string",
+            "format": "uri"
           }
         }
       },

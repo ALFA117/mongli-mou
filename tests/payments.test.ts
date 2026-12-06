@@ -225,7 +225,7 @@ const lim = (onTake: () => void, over: Partial<MovementLimits> = {}): MovementLi
 const landedWith = (h: FakeHorizon, key: string, kind: "payment" | "claim" = "payment") => h.txs.filter((t) => t.memo === memoFor(key, kind).toString("base64")).length;
 
 function pay(over: Partial<MovementInput> = {}): MovementInput {
-  return { kind: "payment", destination: DEST, asset: "XLM", amount: "12.5000000", ...over };
+  return { kind: "payment", destination: DEST, asset: "XLM", amount: "2.5000000", ...over };
 }
 
 const isCode = (code: string, status?: number) => (e: unknown) => {
@@ -247,13 +247,13 @@ beforeEach(() => {
 
 describe("Cuerpo de POST /payments y /claims", () => {
   const parse = (body: Rec, kind: "payment" | "claim" = "payment") => parseMovementBody(kind, body);
-  const base = { destination: DEST, asset: "XLM", amount: "12.50" };
+  const base = { destination: DEST, asset: "XLM", amount: "2.50" };
 
   it("acepta un pago válido y normaliza el monto a 7 decimales", () => {
-    assert.deepEqual(parse(base), { kind: "payment", destination: DEST, asset: "XLM", amount: "12.5000000" });
+    assert.deepEqual(parse(base), { kind: "payment", destination: DEST, asset: "XLM", amount: "2.5000000" });
     assert.equal(parse({ ...base, asset: "usdc" }).asset, "USDC");
     assert.equal(parse({ to: DEST.toLowerCase(), asset: "XLM", amount: "1" }).destination, DEST, "«to» como alias y mayúsculas");
-    assert.equal(parse({ ...base, mode: "direct", network: "testnet" }).amount, "12.5000000");
+    assert.equal(parse({ ...base, mode: "direct", network: "testnet" }).amount, "2.5000000");
   });
 
   it("destino: falta, llave S…, contrato C…, cuenta M… e inválido", () => {
@@ -267,7 +267,7 @@ describe("Cuerpo de POST /payments y /claims", () => {
     assert.throws(() => parse({ ...base, destination: 42 }), isCode("invalid_destination", 400));
   });
 
-  it("activo y monto: texto decimal, mayor que cero, hasta 7 decimales y con tope de 100", () => {
+  it("activo y monto: texto decimal, mayor que cero, hasta 7 decimales y con tope de 10 (PAYMENT_CAPS)", () => {
     assert.throws(() => parse({ ...base, asset: undefined }), isCode("missing_asset"));
     assert.throws(() => parse({ ...base, asset: "BTC" }), isCode("invalid_asset"));
     assert.throws(() => parse({ ...base, amount: undefined }), isCode("missing_amount"));
@@ -275,10 +275,10 @@ describe("Cuerpo de POST /payments y /claims", () => {
     for (const bad of ["0", "0.0000000", "-1", "1e3", "1.12345678", "abc", " ", "1,5"]) {
       assert.throws(() => parse({ ...base, amount: bad }), (e: unknown) => e instanceof ApiError && /amount/.test(e.code), bad);
     }
-    assert.equal(parse({ ...base, amount: "100" }).amount, "100.0000000");
+    assert.equal(parse({ ...base, amount: "10" }).amount, "10.0000000");
     assert.equal(parse({ ...base, amount: "0.0000001" }).amount, "0.0000001");
-    assert.throws(() => parse({ ...base, amount: "100.0000001" }), isCode("amount_too_high"));
-    assert.throws(() => parse({ ...base, asset: "USDC", amount: "1000" }), isCode("amount_too_high"));
+    assert.throws(() => parse({ ...base, amount: "10.0000001" }), isCode("amount_too_high"));
+    assert.throws(() => parse({ ...base, asset: "USDC", amount: "10.5" }), isCode("amount_too_high"));
   });
 
   it("mainnet, memo y modo reclamable se rechazan con un código claro", () => {
@@ -354,7 +354,7 @@ describe("POST /payments en testnet (Horizon simulado)", () => {
     assert.equal(tx.operations[0].type, "payment");
     assert.equal(tx.memo.type, "hash");
     assert.equal(r.movement.operation, "payment");
-    assert.equal(r.movement.amount, "12.5000000");
+    assert.equal(r.movement.amount, "2.5000000");
     assert.equal(r.movement.destination, DEST);
     const view = paymentView(r.movement, { publicKey: HOT.publicKey() });
     assert.equal(view.id, `pay_${r.movement.hash}`);
@@ -381,7 +381,7 @@ describe("POST /payments en testnet (Horizon simulado)", () => {
     await sendMovement(pay(), idemFor("k-422"), undefined, h.deps());
     const other = Keypair.random().publicKey();
     h.accounts.set(other, { sequence: "1", balances: [{ asset_type: "native", balance: "5" }] });
-    for (const over of [{ amount: "12.5000001" }, { destination: other }, { asset: "USDC" as const }]) {
+    for (const over of [{ amount: "2.5000001" }, { destination: other }, { asset: "USDC" as const }]) {
       await assert.rejects(sendMovement(pay(over), idemFor("k-422"), undefined, h.deps()), isCode("idempotency_mismatch", 422));
     }
     assert.equal(h.submits.length, 1);
@@ -436,27 +436,27 @@ describe("POST /payments en testnet (Horizon simulado)", () => {
     const h = new FakeHorizon();
     let limits = 0;
     await assert.rejects(sendMovement(pay({ asset: "USDC" }), idemFor("k-nt"), lim(() => void limits++), h.deps()), isCode("no_trustline", 400));
-    h.trust(DEST, "10.0000000", "5.0000000");
+    h.trust(DEST, "10.0000000", "8.0000000");
     await assert.rejects(sendMovement(pay({ asset: "USDC" }), idemFor("k-full"), lim(() => void limits++), h.deps()), isCode("trustline_full", 400));
     assert.equal(h.submits.length, 0);
     assert.equal(limits, 0, "un error de validación no gasta el límite por hora");
   });
 
-  it("USDC con trustline: path payment desde XLM con tope de 500 XLM; sin liquidez → 409", async () => {
+  it("USDC con trustline: path payment desde XLM con tope de MAX_SOURCE_XLM_FOR_USDC; sin liquidez → 409", async () => {
     const h = new FakeHorizon();
     h.trust(DEST);
     h.paths = [];
-    await assert.rejects(sendMovement(pay({ asset: "USDC", amount: "100.0000000" }), idemFor("k-u0"), undefined, h.deps()), isCode("no_liquidity", 409));
+    await assert.rejects(sendMovement(pay({ asset: "USDC", amount: "10.0000000" }), idemFor("k-u0"), undefined, h.deps()), isCode("no_liquidity", 409));
     h.paths = [{ source_asset_type: "native", source_amount: String(MAX_SOURCE_XLM_FOR_USDC), path: [] }];
-    await assert.rejects(sendMovement(pay({ asset: "USDC", amount: "100.0000000" }), idemFor("k-u1"), undefined, h.deps()), isCode("no_liquidity", 409));
+    await assert.rejects(sendMovement(pay({ asset: "USDC", amount: "10.0000000" }), idemFor("k-u1"), undefined, h.deps()), isCode("no_liquidity", 409));
     assert.equal(h.submits.length, 0);
-    h.paths = [{ source_asset_type: "native", source_amount: "41.1994455", path: [] }];
-    const r = await sendMovement(pay({ asset: "USDC", amount: "100.0000000" }), idemFor("k-u2"), undefined, h.deps());
+    h.paths = [{ source_asset_type: "native", source_amount: "4.1199446", path: [] }];
+    const r = await sendMovement(pay({ asset: "USDC", amount: "10.0000000" }), idemFor("k-u2"), undefined, h.deps());
     const op = h.submits[0].operations[0];
     assert.equal(op.type, "pathPaymentStrictReceive");
     if (op.type !== "pathPaymentStrictReceive") return;
-    assert.equal(op.destAmount, "100.0000000");
-    assert.ok(Number(op.sendMax) <= MAX_SOURCE_XLM_FOR_USDC && Number(op.sendMax) > 41.19);
+    assert.equal(op.destAmount, "10.0000000");
+    assert.ok(Number(op.sendMax) <= MAX_SOURCE_XLM_FOR_USDC && Number(op.sendMax) > 4.11);
     assert.ok(op.destAsset.equals(new Asset("USDC", TESTNET_USDC_ISSUER)));
     assert.equal(r.movement.asset, "USDC");
     assert.equal(r.movement.operation, "path_payment_strict_receive");
@@ -744,21 +744,23 @@ describe("Límites y fugas", () => {
   });
 
   it("check no gasta; un 429 por IP no gasta el cupo de la app", () => {
+    // El tope global (60/h) se prueba aparte: aquí uno grande para aislar los límites por app e IP.
+    const BIG_GLOBAL = 10_000;
     const app = `app_peek${Date.now()}`;
-    const a = movementLimits(app, "203.0.113.10", false);
+    const a = movementLimits(app, "203.0.113.10", false, BIG_GLOBAL);
     for (let i = 0; i < 100; i++) a.check();
     for (let i = 0; i < 20; i++) a.take();
     assert.throws(a.take, isCode("payment_limited", 429));
     // Otra app agota la IP; la app nueva no pierde cupo por los 429 de esa IP.
     const ip = "203.0.113.11";
     for (let i = 0; i < 2; i++) {
-      const other = movementLimits(`app_otra${i}${Date.now()}`, ip, false);
+      const other = movementLimits(`app_otra${i}${Date.now()}`, ip, false, BIG_GLOBAL);
       for (let k = 0; k < 20; k++) other.take();
     }
     const nueva = `app_nueva${Date.now()}`;
-    const fresh = movementLimits(nueva, ip, false);
+    const fresh = movementLimits(nueva, ip, false, BIG_GLOBAL);
     for (let i = 0; i < 5; i++) assert.throws(fresh.take, isCode("payment_limited", 429));
-    const elsewhere = movementLimits(nueva, "203.0.113.12", false);
+    const elsewhere = movementLimits(nueva, "203.0.113.12", false, BIG_GLOBAL);
     for (let i = 0; i < 20; i++) elsewhere.take(); // los 5 rechazos de arriba no le gastaron cupo
     assert.throws(elsewhere.take, isCode("payment_limited", 429));
   });

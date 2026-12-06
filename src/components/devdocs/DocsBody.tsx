@@ -7,6 +7,16 @@ import { CodeBlock } from "./CodeBlock";
 import { DocsNav, type NavSection } from "./DocsNav";
 import { EndpointSection, StatusBadge } from "./EndpointSection";
 import { API_BASE, ENDPOINTS, ERROR_CODES, GROUPS } from "./spec";
+import {
+  ATTEMPTS_PER_HOUR_PER_APP,
+  ATTEMPTS_PER_HOUR_PER_IP,
+  MAX_SOURCE_XLM_FOR_USDC,
+  MOVEMENTS_PER_HOUR_GLOBAL,
+  MOVEMENTS_PER_HOUR_PER_APP,
+  MOVEMENTS_PER_HOUR_PER_IP,
+  PAYMENT_CAPS,
+} from "@/lib/server/payments";
+import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
 
 const GUIDES = [
   { id: "introduccion", label: "Introducción" },
@@ -40,7 +50,7 @@ curl "https://friendbot.stellar.org/?addr=$MI_CUENTA_G"
 curl -X POST "${API_BASE}/ramp/orders" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"'$MI_CUENTA_G'"}'
-# → 200 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
+# → 201 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
 #        "token":"ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…","payment":{"simulated":true,…}}
 
 # 2. Simula el SPEI: sale un pago REAL en la testnet de Stellar
@@ -49,7 +59,7 @@ curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
   -d '{"token":"ord_…"}'
 # → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.03",
 #        "hash":"5ac9daa1…a0310","ledger":6093144,"memo":"mongli:onr_test_aqgdrf2b7zqf"},"reused":false}
-# Sin trustline a USDC llegan XLM de prueba (tope 50): settlement.note dice por qué.
+# Sin trustline a USDC llegan XLM de prueba (tope ${SETTLEMENT_CAPS.XLM}): settlement.note dice por qué.
 
 # 3. Consulta el estado (no gasta el límite de liquidaciones).
 #    Repetir el paso 2 también devuelve el mismo hash, con "reused": true.
@@ -304,6 +314,22 @@ export function DocsBody() {
                 <Gauge className="size-4" aria-hidden /> Estado del servicio
               </a>
             </div>
+            <Link
+              href="/en#quickstart"
+              hrefLang="en"
+              className="group mt-6 flex min-h-11 flex-col gap-1 rounded-xl border border-banana/40 bg-banana-soft/40 p-4 transition-colors hover:border-banana sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+            >
+              <span className="min-w-0">
+                <span className="flex items-center gap-2 font-semibold text-ink">
+                  <Send className="size-4 shrink-0 text-banana-fg" aria-hidden /> Quickstart: flujo de dinero
+                </span>
+                <span className="mt-0.5 block text-sm text-muted">
+                  Seis pasos con curl: llaves, cuenta de testnet, cotización, orden de rampa liquidada en testnet (SPEI simulado), pago y
+                  saldo reclamable. <span lang="en">In English.</span>
+                </span>
+              </span>
+              <span className="shrink-0 font-mono text-xs text-banana-fg group-hover:underline">/en#quickstart →</span>
+            </Link>
             <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 { k: "En vivo", v: String(live.length), d: "endpoints" },
@@ -377,6 +403,12 @@ export function DocsBody() {
                   <p className="mt-1.5">
                     Puede ir en el frontend. En <code>/verify/*</code> y <code>/quote</code> identifica tu app pero no sube el
                     límite; en los endpoints privados responde <code>403</code>.
+                  </p>
+                  <p className="mt-1.5">
+                    <strong>CORS:</strong> <code>/verify/*</code> y <code>/quote</code> responden a páginas de otro dominio
+                    (<code>Access-Control-Allow-Origin: *</code>, sin credenciales). El preflight solo admite{" "}
+                    <code>Content-Type</code>, así que desde otro sitio esas llamadas van sin llave y cuentan por IP. Las rutas que usan{" "}
+                    <code>sk_test</code> no tienen CORS.
                   </p>
                 </li>
               </ul>
@@ -472,8 +504,8 @@ export function DocsBody() {
                 </li>
                 <li>
                   <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> envía USDC de prueba de Circle si tu cuenta tiene
-                  trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: 25 USDC o
-                  50 XLM por orden.
+                  trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: {SETTLEMENT_CAPS.USDC} USDC o{" "}
+                  {SETTLEMENT_CAPS.XLM} XLM por orden.
                 </li>
                 <li>
                   <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
@@ -555,8 +587,10 @@ export function DocsBody() {
                 rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio.
               </p>
               <p>
-                <strong>Topes y límites:</strong> 100 XLM o 100 USDC por movimiento (para USDC gastamos hasta 150 XLM en el DEX), 20 por
-                hora por app, 40 por IP y 200 en total; además, 60 intentos por hora por app y 120 por IP, contando los rechazados por
+                <strong>Topes y límites:</strong> {PAYMENT_CAPS.XLM} XLM o {PAYMENT_CAPS.USDC} USDC por movimiento (para USDC gastamos hasta{" "}
+                {MAX_SOURCE_XLM_FOR_USDC} XLM en el DEX), {MOVEMENTS_PER_HOUR_PER_APP} por hora por app, {MOVEMENTS_PER_HOUR_PER_IP} por IP y{" "}
+                {MOVEMENTS_PER_HOUR_GLOBAL} en total; además, {ATTEMPTS_PER_HOUR_PER_APP} intentos por hora por app y {ATTEMPTS_PER_HOUR_PER_IP} por
+                IP, contando los rechazados por
                 destino o trustline (<code>429 attempts_limited</code>). Los reintentos idempotentes no gastan límite. Contratos <code>C…</code> y cuentas{" "}
                 <code>M…</code> llegan en la siguiente fase (<code>400 unsupported_destination</code>).
               </p>
@@ -614,7 +648,7 @@ export function DocsBody() {
               </thead>
               <tbody>
                 {ERROR_CODES.map((e) => (
-                  <tr key={e.code} className="border-t border-line">
+                  <tr key={`${e.http}:${e.code}`} className="border-t border-line">
                     <td className="px-4 py-3 align-top font-mono font-semibold text-ink">
                       {e.http}
                       <div className="mt-1 break-words text-[13px] font-normal text-banana-fg sm:hidden">{e.code}</div>

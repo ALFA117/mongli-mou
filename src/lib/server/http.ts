@@ -148,13 +148,49 @@ function optionalApiKey(request: Request): OptionalKey {
 type HandlerOptions = {
   /** Segundos de caché compartida (CDN). 0 o ausente = no-store. */
   cacheSeconds?: number;
+  /**
+   * CORS abierto (Access-Control-Allow-Origin: *, sin credenciales). Solo para endpoints públicos que no mueven
+   * dinero ni necesitan llave: /verify/* y /quote. NUNCA en rutas que usan sk_test.
+   */
+  cors?: boolean;
 };
+
+/** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies ni Authorization). */
+export const PUBLIC_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After",
+};
+
+/**
+ * Respuesta a OPTIONS (preflight) de un endpoint público. Solo deja pasar Content-Type: Authorization no está
+ * permitido desde otro sitio, así que ninguna llave viaja por CORS.
+ */
+export function corsPreflight(methods: string): () => Response {
+  return () =>
+    new Response(null, {
+      status: 204,
+      headers: {
+        ...PUBLIC_CORS_HEADERS,
+        "Access-Control-Allow-Methods": `${methods}, OPTIONS`,
+        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Max-Age": "86400",
+        "Cache-Control": "public, max-age=86400",
+      },
+    });
+}
+
+function withCors(response: Response, cors: boolean | undefined): Response {
+  if (!cors) return response;
+  for (const [k, v] of Object.entries(PUBLIC_CORS_HEADERS)) response.headers.set(k, v);
+  return response;
+}
 
 export function handle(
   fn: (request: Request) => Promise<unknown>,
   options: HandlerOptions = {},
 ): (request: Request) => Promise<Response> {
-  return async (request: Request) => {
+  return async (request: Request) => withCors(await run(request), options.cors);
+  async function run(request: Request): Promise<Response> {
     const keyed = optionalApiKey(request);
     const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
     // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.
@@ -210,7 +246,7 @@ export function handle(
         "Cache-Control": "no-store",
       });
     }
-  };
+  }
 }
 
 /** Lee el cuerpo como texto sin pasar de `maxBytes` (lanza 413 si se excede). */
@@ -262,7 +298,7 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
 }
 
 /** Lee el cuerpo JSON y devuelve el campo de texto pedido (o lanza 400/413/415). */
-export async function readStringField(request: Request, field: string, label: string): Promise<{
+export async function readStringField(request: Request, field: string, label: string, maxLength = 320): Promise<{
   value: string;
   body: Record<string, unknown>;
 }> {
@@ -274,7 +310,7 @@ export async function readStringField(request: Request, field: string, label: st
   if (typeof raw !== "string") {
     throw new ApiError(400, `invalid_${field}`, `El campo «${field}» debe ser texto entre comillas (${label}).`);
   }
-  if (raw.length > 320) {
+  if (raw.length > maxLength) {
     throw new ApiError(400, `invalid_${field}`, `El campo «${field}» es demasiado largo.`);
   }
   return { value: raw, body };

@@ -27,10 +27,13 @@ node scripts/test-db.mjs
 pnpm build
 ```
 
+All five must pass. Never delete a test to make a check pass; fix the code or update the test with a reason in the pull request.
+
 ## Ground rules
 
 - **Read the Next.js docs that ship with the installed version** (`node_modules/next/dist/docs/`). This project uses Next.js 16.5 with Cache Components, and several APIs differ from older versions (see [AGENTS.md](AGENTS.md)).
 - **Keep it honest.** Anything simulated must say so in the UI and in the API response (for example `simulated: true`). Do not present testnet or sample data as real.
+- **Keep the reviewer quickstart working.** `/en#quickstart` (`src/app/en/quickstart.ts`) is a copy-and-paste curl walkthrough of the live API. If you change a request field, header, cap or response field it uses, update it in the same pull request.
 - **API conventions.** Route handlers live in `src/app/api/v1/` and use `handle()` from `src/lib/server/http.ts`. Errors always have the shape `{ "error": { "code", "message" } }`. Add tests in `tests/` for new validators or endpoints, and update `public/openapi.json` with `pnpm exec tsx src/components/devdocs/generate-openapi.ts`.
 - **Database changes** go in a new file under `supabase/migrations/` (never edit an applied migration) with tests in `scripts/test-db.mjs`.
 - **UI conventions** ([docs/GUIA-UI.md](docs/GUIA-UI.md)): mobile first (no horizontal scroll at 380 px, text at least 12 px, touch targets at least 44 px), banana is the only accent colour, green is reserved for success, and the mascot never appears next to amounts, keys or security content.

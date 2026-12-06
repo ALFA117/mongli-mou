@@ -16,6 +16,7 @@ import {
   SDK_VERSION,
   SDK_WEBHOOK,
 } from "@/components/devdocs/sdk/snippets";
+import { OG_IMAGE, REPO_URL } from "@/lib/site";
 
 const DESCRIPTION =
   "SDK oficial de TypeScript de Mongli.mou: cliente tipado sin dependencias para verificación, cotizaciones, rampa MXN en testnet, pagos con Idempotency-Key y verificación de webhooks firmados. Apache-2.0.";
@@ -32,8 +33,9 @@ export const metadata: Metadata = {
     url: "/desarrolladores/sdk",
     title: "SDK de TypeScript · Mongli.mou",
     description: DESCRIPTION,
+    images: [OG_IMAGE],
   },
-  twitter: { card: "summary_large_image", title: "SDK de TypeScript · Mongli.mou", description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "SDK de TypeScript · Mongli.mou", description: DESCRIPTION, images: [OG_IMAGE] },
 };
 
 function Step({
@@ -112,8 +114,27 @@ export default function SdkPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Prose>
               <p>
-                El paquete vive en <code>packages/mongli-js</code>. Compílalo con el TypeScript del repositorio y empaquétalo en un
+                <strong>Todavía no está en npm.</strong>{" "}
+                {REPO_URL ? (
+                  <>
+                    Instálalo desde el repositorio público:{" "}
+                    <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                      {REPO_URL.replace(/^https?:\/\//, "")}
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>El repositorio público todavía no tiene enlace; mientras tanto, la API REST funciona igual con curl.</>
+                )}{" "}
+                El paquete vive en <code>packages/mongli-js</code>: compílalo con el TypeScript del repositorio y empaquétalo en un
                 archivo <code>.tgz</code> que puedes instalar en cualquier proyecto con pnpm o npm.
+              </p>
+              <p>
+                ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el{" "}
+                <Link href="/en#quickstart" hrefLang="en" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                  quickstart con curl
+                </Link>{" "}
+                (en inglés) recorre llaves, rampa, pagos y saldos reclamables sin instalar nada.
               </p>
               <p>
                 No tiene dependencias: usa <code>fetch</code> y WebCrypto nativos, así que funciona en Node 20 o más reciente,

@@ -6,6 +6,16 @@ import type { NextConfig } from "next";
    /_next/static ya es inmutable y Next no deja cambiarlo. */
 const DIA = "public, max-age=86400, stale-while-revalidate=604800";
 
+/* Encabezados de seguridad para todo el sitio. Sin CSP a propósito (el fondo 3D, el recorrido y las passkeys
+   cargan recursos que una CSP estricta rompería). Permissions-Policy apaga lo que no usamos y NO toca
+   publickey-credentials-get/create: las passkeys de /wallets siguen con su valor por omisión ('self'). */
+const SEGURIDAD = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+];
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -13,10 +23,23 @@ const nextConfig: NextConfig = {
   images: { minimumCacheTTL: 2678400 },
   async headers() {
     return [
+      { source: "/:path*", headers: SEGURIDAD },
       { source: "/cine/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
       { source: "/cine/v2/:archivo(.*-r\\d+-.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       { source: "/brand/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
     ];
+  },
+  /* /reclamar/{id} con un id que no tiene la forma clm_ + 64 hex: 404 real ANTES de renderizar. Con Cache Components
+     la página manda el esqueleto con 200 antes de leer params, así que un notFound() adentro ya no cambia el estado
+     (node_modules/next/dist/docs/app/guides/streaming.md, «Status codes»). La ruta destino llama a notFound() sin
+     leer nada en tiempo de petición y muestra el mismo aviso sin mascota. Un id con la forma correcta que no existe
+     en testnet sigue en 200 + noindex (saberlo exige leer Horizon). */
+  async rewrites() {
+    return {
+      beforeFiles: [{ source: "/reclamar/:id((?!clm_[0-9a-f]{64}$)[^/]+)", destination: "/reclamar/no-encontrado" }],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   turbopack: {
     rules: {

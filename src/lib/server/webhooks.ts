@@ -168,29 +168,72 @@ function sampleMovement(type: "payment.completed" | "claim.created", at: string)
   };
 }
 
+/**
+ * Datos de ramp.order.* con UNA sola forma, la misma en el evento de ejemplo (/webhooks/test) y en el evento
+ * real que manda simulate-deposit: un receptor hecho con el ejemplo lee los mismos campos en el real.
+ * - `simulated`: el EVENTO entero es de ejemplo (true) o viene de una liquidación real en testnet (false).
+ * - `simulatedDeposit`: el SPEI de la beta siempre es simulado.
+ * - `settlement`: el pago real en testnet (null si la orden todavía no se liquida).
+ */
+export type RampEventInput = {
+  id: string;
+  status: "awaiting_deposit" | "completed";
+  amountMxn: number;
+  /** Lo que se entregó (o se cotizó, si todavía no se liquida). */
+  amountOut: string;
+  asset: "USDC" | "XLM";
+  address: string;
+  createdAt: string;
+  completedAt?: string;
+  memo?: string;
+  settlement?: { hash: string; ledger: number | null; explorerUrl: string; from: string; to: string } | null;
+  simulated: boolean;
+};
+
+export function rampOrderEventData(o: RampEventInput) {
+  return {
+    object: "ramp_order",
+    id: o.id,
+    direction: "onramp",
+    status: o.status,
+    simulated: o.simulated,
+    simulatedDeposit: true,
+    source: { amount: o.amountMxn.toFixed(2), currency: "MXN", rail: "spei", simulated: true },
+    destination: { amount: o.amountOut, asset: o.asset, network: "stellar-testnet", address: o.address },
+    createdAt: o.createdAt,
+    ...(o.completedAt ? { completedAt: o.completedAt } : {}),
+    ...(o.memo ? { memo: o.memo } : {}),
+    settlement: o.settlement ?? null,
+  };
+}
+
 export function buildSampleEvent(type: EventType, app: string, now = Date.now()) {
   const at = new Date(now).toISOString();
   const common = { app, livemode: false, simulated: true };
   if (type === "payment.completed" || type === "claim.created") {
     return { type, timestamp: at, data: { ...sampleMovement(type, at), ...common } };
   }
-  const order = rid("ord_test");
-  const data =
-    type === "verification.completed"
-      ? { ...common, id: rid("ver_test"), check: "clabe", result: "valid", completedAt: at }
-      : {
-          ...common,
-          id: order,
-          direction: "onramp",
-          status: type === "ramp.order.completed" ? "completed" : "awaiting_deposit",
-          source: { amount: "500.00", currency: "MXN" },
-          // Coherente con GET /api/v1/quote?amount=500&to=USDC (5-dic-2026: 19.7626 MXN/USD,
-          // comisión 0.70 % = 3.50 MXN → 25.12 USDC). Es un ejemplo fijo: no se recotiza.
-          destination: { amount: "25.12", asset: "USDC", network: "stellar-testnet" },
-          createdAt: at,
-          ...(type === "ramp.order.completed" ? { completedAt: at } : {}),
-        };
-  return { type, timestamp: at, data };
+  if (type === "verification.completed") {
+    return { type, timestamp: at, data: { ...common, id: rid("ver_test"), check: "clabe", result: "valid", completedAt: at } };
+  }
+  const completed = type === "ramp.order.completed";
+  // Coherente con GET /api/v1/quote?amount=500&to=USDC (5-dic-2026: 19.7626 MXN/USD,
+  // comisión 0.70 % = 3.50 MXN → 25.12 USDC). Es un ejemplo fijo: no se recotiza.
+  const data = rampOrderEventData({
+    id: "onr_test_sampledemo23",
+    status: completed ? "completed" : "awaiting_deposit",
+    amountMxn: 500,
+    amountOut: "25.12",
+    asset: "USDC",
+    address: SAMPLE_TO,
+    createdAt: at,
+    ...(completed ? { completedAt: at, memo: "mongli:onr_test_sampledemo23" } : {}),
+    settlement: completed
+      ? { hash: SAMPLE_HASH, ledger: 1234567, explorerUrl: `https://stellar.expert/explorer/testnet/tx/${SAMPLE_HASH}`, from: SAMPLE_FROM, to: SAMPLE_TO }
+      : null,
+    simulated: true,
+  });
+  return { type, timestamp: at, data: { app, livemode: false, ...data } };
 }
 
 /* ------------------------------------------------------------------ */

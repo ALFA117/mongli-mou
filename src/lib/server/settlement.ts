@@ -8,6 +8,8 @@
  * - Activo: USDC de prueba de Circle si el destino tiene trustline y el DEX de testnet tiene liquidez
  *   (path payment strict-receive pagando con XLM); si no, XLM de prueba con equivalencia simbólica.
  * - Topes por orden: 25 USDC o 50 XLM de prueba.
+ * - Piso de la cuenta caliente (TREASURY_FLOOR_XLM): si Friendbot no la recarga y quedaría debajo del piso,
+ *   respondemos 503 treasury_low sin enviar nada (la rampa, los pagos y los saldos reclamables).
  * - Idempotencia sin base: antes de pagar buscamos en Horizon un pago de la cuenta caliente con ese memo;
  *   si existe devolvemos ese hash. Además: candado en memoria por orden y cola única de envíos.
  * - Una respuesta ambigua de Horizon (timeout, 5xx) no se reintenta a ciegas: consultamos el hash hasta que
@@ -34,6 +36,11 @@ export const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT
 export const SETTLEMENT_CAPS = { XLM: 50, USDC: 25 } as const;
 /** Debajo de este saldo recargamos la cuenta caliente (Friendbot + merge de una cuenta temporal). */
 export const REFILL_BELOW_XLM = 1_000;
+/**
+ * Piso de la cuenta caliente: ningún envío la deja debajo de esto. Si Friendbot no la recarga y el envío la dejaría
+ * debajo, 503 treasury_low sin enviar nada. Protege la cuenta mientras alguien evalúa la API.
+ */
+export const TREASURY_FLOOR_XLM = 300;
 export const TX_WINDOW_SEC = 30;
 export const BASE_FEE_STROOPS = "10000";
 export const HORIZON_TIMEOUT_MS = 8_000;
@@ -47,6 +54,32 @@ export const AMBIGUOUS_GRACE_MS = 90_000;
 
 export const explorerTx = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 export const explorerAccount = (id: string) => `https://stellar.expert/explorer/testnet/account/${id}`;
+
+/** 503 treasury_low: la cuenta caliente de testnet está debajo del piso y Friendbot no la recargó. No se envió nada. */
+export const treasuryLow = () =>
+  new ApiError(
+    503,
+    "treasury_low",
+    `La cuenta de testnet de Mongli.mou está debajo de su piso de ${TREASURY_FLOOR_XLM} XLM de prueba y Friendbot no la recargó. No enviamos nada; intenta en unos minutos.`,
+    { "Retry-After": "300" },
+  );
+
+/**
+ * ¿Se puede enviar? Lee el saldo, recarga con Friendbot si está bajo y decide. Lanza treasury_low si el envío
+ * dejaría la cuenta debajo del piso, y hot_account_empty si la cuenta no existe ni se pudo crear.
+ */
+export async function ensureTreasury(deps: SettlementDeps, hot: HotAccount, needXlm: number): Promise<HorizonAccount> {
+  const acc = await loadAccount(deps, hot.horizon, hot.publicKey);
+  const balance = acc ? xlmBalance(acc) : 0;
+  if (acc && balance >= REFILL_BELOW_XLM && balance - needXlm >= TREASURY_FLOOR_XLM) return acc;
+  const ok = await refill(deps, hot);
+  const after = ok ? await loadAccount(deps, hot.horizon, hot.publicKey) : acc;
+  if (!after) {
+    throw new ApiError(503, "hot_account_empty", "La cuenta de testnet de Mongli.mou no existe todavía y Friendbot no respondió. Intenta en un minuto.");
+  }
+  if (xlmBalance(after) - needXlm < TREASURY_FLOOR_XLM) throw treasuryLow();
+  return after;
+}
 
 /* ------------------------------------------------------------------ */
 /* Dependencias                                                        */
@@ -716,18 +749,9 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<Se
   let refilled = false;
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    // 3) Saldo de la cuenta caliente: recarga si está baja.
-    const acc = await loadAccount(deps, hot.horizon, hot.publicKey);
-    const balance = acc ? xlmBalance(acc) : 0;
-    if (!acc || balance < REFILL_BELOW_XLM) {
-      const ok = await refill(deps, hot);
-      const after = ok ? await loadAccount(deps, hot.horizon, hot.publicKey) : acc;
-      if (!after || xlmBalance(after) < SETTLEMENT_CAPS.XLM + 5) {
-        throw new ApiError(503, "hot_account_empty", "La cuenta de liquidación de testnet no tiene saldo y Friendbot no respondió. Intenta en un minuto.");
-      }
-    }
-    const fresh = acc && balance >= REFILL_BELOW_XLM ? acc : await loadAccount(deps, hot.horizon, hot.publicKey);
-    if (!fresh) throw new ApiError(503, "hot_account_empty", "La cuenta de liquidación de testnet no existe todavía. Intenta en un minuto.");
+    // 3) Saldo de la cuenta caliente: recarga si está baja; debajo del piso, 503 treasury_low sin enviar.
+    const needXlm = (plan.asset === "USDC" ? Number(plan.sendMax) : Number(plan.amount)) + 5;
+    const fresh = await ensureTreasury(deps, hot, needXlm);
     if (fresh.sequence !== checkedSeq) {
       await requireHistory(deps, hot.horizon, deps.now() - HISTORY_MAX_LAG_MS, "horizon_lagging");
       const other = await findSettlement(order, hot, deps);

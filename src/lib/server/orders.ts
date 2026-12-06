@@ -8,7 +8,10 @@
  *
  * - Nadie puede cambiar el monto, el activo ni el destino sin invalidar la firma.
  * - Vence a los 25 minutos para simular el depósito; el estado se puede seguir consultando después.
- * - Los datos de pago (CLABE y referencia) son SIMULADOS y se derivan del id: no existe la cuenta, no transfieras.
+ * - Los datos de pago (CLABE y referencia) son SIMULADOS y se derivan del id: banco 999 (no existe) y dígito
+ *   verificador inválido a propósito, así que ningún banco aceptaría un SPEI a esa CLABE.
+ * - webhookUrl (opcional, con sk_test): la URL y el app viajan firmados en el token (campos «w» y «k»); al liquidar
+ *   se manda ramp.order.completed. Los tokens viejos sin «w» siguen sirviendo.
  * - El payload usa claves de una letra para que el token mida ~260 caracteres (cabe en JSON y en una URL).
  *
  * Este archivo no hace red: la ruta valida el destino con Horizon antes de firmar.
@@ -23,7 +26,8 @@ export const ORDER_TTL_MS = 25 * 60_000;
 export const ORDER_READ_GRACE_MS = 30 * 24 * 60 * 60_000;
 export const ORDERS_PER_HOUR_PER_IP = 20;
 export const SETTLEMENTS_PER_HOUR_PER_IP = 6;
-export const SETTLEMENTS_PER_HOUR_GLOBAL = 120;
+/** Global por hora y por instancia. Más alto que la suma de pocos IPs: con 6 por IP, un abusador necesita 14 IPs para agotarlo durante la evaluación. */
+export const SETTLEMENTS_PER_HOUR_GLOBAL = 80;
 
 export const MEMO_PREFIX = "mongli:";
 const SIG_BYTES = 16;
@@ -53,13 +57,24 @@ export type OrderPayload = {
   /** Datos de pago SIMULADOS. */
   clabe: string;
   ref: string;
+  /** Webhook opcional (https, revisado contra SSRF al crear la orden) y el app de la sk_test que lo pidió. */
+  webhookUrl?: string;
+  app?: string;
 };
+
+/** Aviso que acompaña a la CLABE simulada en las respuestas. */
+export const CLABE_NOTE = "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI";
 
 export type OrderFailure = { ok: false; status: number; code: string; message: string };
 export type OrderInfo = { ok: true; order: OrderPayload; expired: boolean };
 
 const ORDER_ID_RE = /^onr_test_[a-z2-9]{12}$/;
-const TOKEN_RE = /^ord_([A-Za-z0-9_-]{40,400})\.([A-Za-z0-9_-]{22})$/;
+/** Largo máximo de webhookUrl, medido DESPUÉS de normalizarla (new URL().toString() codifica lo no ASCII y la alarga). */
+export const WEBHOOK_URL_MAX_LENGTH = 320;
+/** Con webhookUrl (hasta 320 caracteres ya normalizada) el token crece a ~750 caracteres. */
+export const ORDER_TOKEN_MAX_LENGTH = 1_200;
+const TOKEN_RE = /^ord_([A-Za-z0-9_-]{40,1150})\.([A-Za-z0-9_-]{22})$/;
+const APP_RE = /^app_[A-Za-z0-9]{6,40}$/;
 
 export function isOrderId(v: unknown): v is string {
   return typeof v === "string" && ORDER_ID_RE.test(v);
@@ -97,7 +112,7 @@ function clabeCheckDigit(d17: string): string {
 /* Validación del cuerpo de POST /ramp/orders                          */
 /* ------------------------------------------------------------------ */
 
-export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destination: string };
+export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destination: string; webhookUrl?: string };
 
 export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrderInput | OrderFailure {
   const bad = (code: string, message: string): OrderFailure => ({ ok: false, status: 400, code, message });
@@ -137,6 +152,13 @@ export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrder
   if (!StrKey.isValidEd25519PublicKey(destination)) {
     return bad("invalid_destination", "La dirección no es una cuenta de Stellar válida: empieza con G y tiene 56 caracteres.");
   }
+  const rawHook = body.webhookUrl;
+  if (rawHook !== undefined && rawHook !== null && rawHook !== "") {
+    if (typeof rawHook !== "string" || rawHook.trim().length > WEBHOOK_URL_MAX_LENGTH) {
+      return bad("invalid_webhook_url", `«webhookUrl» debe ser una URL https de hasta ${WEBHOOK_URL_MAX_LENGTH} caracteres.`);
+    }
+    return { amountMxn, asset: rawAsset, destination, webhookUrl: rawHook.trim() };
+  }
   return { amountMxn, asset: rawAsset, destination };
 }
 
@@ -151,7 +173,21 @@ const PREFIX = "ord_";
  * y en una URL. exp no viaja (siempre es iat + 25 min) y la CLABE y la referencia simuladas se derivan del id
  * con HMAC, así que tampoco viajan.
  */
-type Compact = { v: 1; i: string; t: number; m: number; a: OrderAsset; o: number; x: number | null; u: number; f: number; d: string };
+type Compact = {
+  v: 1;
+  i: string;
+  t: number;
+  m: number;
+  a: OrderAsset;
+  o: number;
+  x: number | null;
+  u: number;
+  f: number;
+  d: string;
+  /** Opcionales (desde dic-2026): URL del webhook y app que lo firma. */
+  w?: string;
+  k?: string;
+};
 
 function sign(secret: string, payloadB64: string): string {
   return createHmac("sha256", deriveKey(secret, "ramp-order:v1"))
@@ -164,15 +200,20 @@ function sign(secret: string, payloadB64: string): string {
 /** CLABE y referencia SIMULADAS derivadas del id (deterministas: la misma orden siempre muestra los mismos datos). */
 export function simulatedPaymentData(secret: string, id: string): { clabe: string; ref: string } {
   const h = createHmac("sha256", deriveKey(secret, "ramp-order:pay:v1")).update(id).digest();
-  let s = "646180";
+  // Banco 999 (no existe en el catálogo de Banxico) y dígito verificador INVÁLIDO a propósito: no puede recibir SPEI.
+  let s = "999180";
   for (let i = 0; i < 11; i++) s += String(h[i] % 10);
-  const clabe = s + clabeCheckDigit(s);
+  const clabe = s + String((Number(clabeCheckDigit(s)) + 1) % 10);
   const ref = String(1_000_000 + (h.readUInt32BE(12) % 9_000_000));
   return { clabe, ref };
 }
 
 export function encodeOrderToken(secret: string, p: Omit<OrderPayload, "clabe" | "ref">): string {
   const c: Compact = { v: 1, i: p.id, t: p.iat, m: p.amountMxn, a: p.asset, o: p.amountOut, x: p.xlmPerUsdc, u: p.usdMxn, f: p.feesMxn, d: p.dest };
+  if (p.webhookUrl && p.app) {
+    c.w = p.webhookUrl;
+    c.k = p.app;
+  }
   const body = Buffer.from(JSON.stringify(c)).toString("base64url");
   return `${PREFIX}${body}.${sign(secret, body)}`;
 }
@@ -233,7 +274,10 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
     !isNum(c.u) ||
     !isNum(c.f) ||
     typeof c.d !== "string" ||
-    !StrKey.isValidEd25519PublicKey(c.d)
+    !StrKey.isValidEd25519PublicKey(c.d) ||
+    (c.w !== undefined && (typeof c.w !== "string" || !/^https?:\/\//.test(c.w) || c.w.length > WEBHOOK_URL_MAX_LENGTH)) ||
+    (c.k !== undefined && (typeof c.k !== "string" || !APP_RE.test(c.k))) ||
+    (c.w === undefined) !== (c.k === undefined)
   ) {
     return invalidToken();
   }
@@ -258,6 +302,7 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
     feesMxn: c.f as number,
     dest: c.d,
     ...simulatedPaymentData(secret, c.i as string),
+    ...(c.w && c.k ? { webhookUrl: c.w, app: c.k } : {}),
   };
   return { ok: true, order, expired: nowSec >= exp };
 }

@@ -262,7 +262,13 @@ export type RampOrder = {
     beneficiary: string;
     amountMxn: number;
     note: string;
+    /** "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI". */
+    clabeNote?: string;
   };
+  /** Solo si la orden se creó con webhookUrl. */
+  webhookUrl?: string;
+  /** Solo en simulateDeposit() de una orden con webhookUrl, la primera vez que se liquida: ramp.order.completed programado. */
+  webhook?: { id?: string; type?: "ramp.order.completed"; url: string; scheduled: boolean; note?: string; error?: string };
   settlement: RampSettlement;
   spei?: { simulated: true; receivedAt?: string };
   /** true si la liquidación ya existía (un reintento no paga dos veces). */
@@ -290,6 +296,52 @@ export type CreateRampOrderParams = {
   asset?: Asset;
   /** Cuenta G… que ya exista en la testnet de Stellar. */
   destination: string;
+  /**
+   * URL https (hasta 320 caracteres ya codificada) que recibe ramp.order.completed al liquidar, firmado con tu whsec_.
+   * Necesita tu sk_test_ (new Mongli({ apiKey })): el SDK la manda solo cuando pasas webhookUrl.
+   */
+  webhookUrl?: string;
+};
+
+/** Datos de ramp.order.completed (mismo cuerpo en el ejemplo de webhooks.test() y en el evento real). */
+export type RampOrderEventData = {
+  object: "ramp_order";
+  id: string;
+  direction: "onramp";
+  status: "awaiting_deposit" | "completed";
+  /** true = evento de ejemplo (webhooks.test()); false = liquidación real en testnet. */
+  simulated: boolean;
+  /** El SPEI de la beta siempre es simulado. */
+  simulatedDeposit: true;
+  source: { amount: DecimalString; currency: "MXN"; rail: "spei"; simulated: true };
+  destination: { amount: DecimalString; asset: Asset; network: "stellar-testnet"; address: string };
+  createdAt: string;
+  completedAt?: string;
+  memo?: string;
+  settlement: { hash: string; ledger: number | null; explorerUrl: string; from: string; to: string } | null;
+};
+
+/** GET /api/v1/evidence: rampa, pagos y saldos reclamables reales en testnet, leídos de Horizon. */
+export type AllEvidence = {
+  ok: true;
+  network: "testnet";
+  account: string;
+  counts: { ramp: number; payment: number; claim: number; total: number };
+  items: {
+    type: "ramp" | "payment" | "claim";
+    id: string | null;
+    hash: string;
+    at: string;
+    asset: Asset;
+    amount: DecimalString;
+    destination: string;
+    explorerUrl: string;
+  }[];
+  fetchedAt: string;
+  /** true = la historia es más larga de lo que se revisó: los conteos son un mínimo. */
+  truncated?: boolean;
+  scanned?: number;
+  explorerAccountUrl?: string;
 };
 
 export type RampEvidence = {
@@ -325,7 +377,7 @@ export type CreatePaymentParams = {
   /** Cuenta G… de la testnet de Stellar. Si no existe y el activo es XLM, el pago la crea (mínimo 1 XLM). */
   destination: string;
   asset: Asset;
-  /** Monto como texto, por ejemplo "12.50" (hasta 7 decimales; tope de la beta: 100 por pago). */
+  /** Monto como texto, por ejemplo "2.50" (hasta 7 decimales; tope de la beta: 10 XLM o 10 USDC por pago). */
   amount: DecimalString;
   /** URL https que recibe el evento payment.completed, firmado con tu whsec_. */
   webhookUrl?: string;

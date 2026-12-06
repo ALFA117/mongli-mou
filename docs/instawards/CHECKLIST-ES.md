@@ -1,81 +1,93 @@
 # Checklist del equipo: solicitud de Instawards (BAF × Stellar, cohorte de diciembre 2026)
 
-> Preparado el sábado 5 de diciembre de 2026.
+> Actualizado el sábado 5 de diciembre de 2026, ~23:30 (hora de CDMX), después de la revisión adversarial y la reevaluación de jueces.
 > **Fecha límite: lunes 7 de diciembre de 2026, 11:59 p.m., hora de la Ciudad de México.**
-> Formulario: https://www.thebafnetwork.com/stellar/instawards/baf (**nadie lo ha enviado; lo envía una persona del equipo**).
-> **Todo lo que se pega en el formulario va en inglés.** Si va en español, la SDF lo regresa sin revisarlo.
-> Respuestas listas para copiar: [APPLICATION.md](APPLICATION.md). Documento a subir: [SOW.pdf](SOW.pdf). Presupuesto: [BUDGET.md](BUDGET.md). Evidencia: [EVIDENCE.md](EVIDENCE.md).
+> Formulario: https://www.thebafnetwork.com/stellar/instawards/baf. **Nadie lo ha enviado; lo envía una persona del equipo.**
+> **Todo lo que se pega en el formulario va en inglés.** Si algo llega en español o portugués, **BAF lo regresa y no lo puede mandar a la SDF**.
+> Respuestas listas para copiar: [APPLICATION.md](APPLICATION.md). Documento a subir: [SOW.pdf](SOW.pdf). Presupuesto: [BUDGET.md](BUDGET.md). Evidencia con hashes: [EVIDENCE.md](EVIDENCE.md).
 
-## Resumen de lo que pedimos
+## 0. Estado real hoy (léanlo primero)
 
-- **USD 5,000** (se pagan en XLM) por un sprint de **30 días: del 4 de enero al 2 de febrero de 2027**.
-- **Entregable 1 (USD 2,200):** rampa MXN → Stellar de punta a punta en testnet con el sandbox de Etherfuse v2, a través de nuestra API. Meta: 20 órdenes completadas con hash en stellar.expert y 2 desarrolladores de fuera.
-- **Entregable 2 (USD 1,400):** wallets con passkey con comisiones patrocinadas, empaquetadas como SDK open source. Meta: 30 wallets en testnet.
-- **Entregable 3 (USD 1,400):** base de datos en producción (ledger de doble partida), página pública de evidencia, historial de uptime y piloto con 5 usuarios de prueba.
-- Las cuentas cuadran: 2,200 + 1,400 + 1,400 = 5,000 (125 h × USD 40, estimación).
+- **Instawards no tiene «primer lugar».** No es un concurso: cada solicitud se aprueba o se rechaza por sí sola. BAF revisa y **la SDF decide** (en 3 a 5 días hábiles). La meta es que la aprueben por USD 5,000, o por USD 3,600 con el plan reducido.
+- **Lo técnico y los documentos ya están bien, pero PRODUCCIÓN ESTÁ VIEJA.** El sitio en vivo tiene liquidaciones reales en testnet (38 transacciones con hash al 5-dic, ver EVIDENCE.md §2). La solicitud describe el código actual, que **todavía no está desplegado**: hoy `bash docs/instawards/build/verify_live.sh` da **7 correctas y 14 fallas** contra producción (por ejemplo, `/en` todavía dice «For SCF reviewers»). Con el código actual en `next start` da 21/21. **Sin deploy (H10) la solicitud no coincide con el sitio.**
+- **Hoy NO cumplimos todos los requisitos.** Hay bloqueos que **solo el equipo** puede resolver (tabla de abajo). Sin ellos no se puede enviar. Estimación interna, no oficial: con deploy, repo, wallet, datos y Chapter Lead nombrada con permiso, contestando con la verdad *We don't take part yet*: **25–35 %**; si además 3–5 desarrolladores de fuera hacen el quickstart, hay asistencia o demo en el capítulo y la cuenta del sandbox de Etherfuse existe: **40–55 %**.
+- **Si la Chapter Lead recomienda esperar a enero, háganle caso.** La siguiente cohorte con participación real en el capítulo es mejor apuesta que una solicitud débil ahora.
 
-## 1. Antes de todo (sábado)
+### Bloqueos y acciones humanas
 
-- [ ] **Elegir al contacto principal.** Es la primera persona del equipo en el formulario. Recomendación: quien vaya a pasar el KYC de la SDF y vaya a recibir el pago. Necesita un correo que lea a diario y un usuario público de Telegram (`@usuario`, no número).
-- [ ] **Juntar los datos de cada miembro:** nombre completo (igual que en su identificación oficial), correo, `@usuario` de Telegram y rol (*Founder or CEO*, *Engineering / technical*, *Product / design*, *Business / growth* u *Other*).
-- [ ] **Decidir si hay empresa.** Si el formulario muestra el campo *Company* y no hay empresa constituida, se escribe que es un equipo independiente (ya viene así en APPLICATION.md). No inventar una razón social.
-- [ ] **Confirmar elegibilidad básica:** un solo proyecto por equipo, enviado con el correo del contacto principal; el equipo es de uno de los 6 países (Argentina, Bolivia, Colombia, Costa Rica, México o Perú); quien recibirá el pago es mayor de 18 años y puede pasar el KYC de la SDF.
-- [ ] **Confirmar quién puede dedicar unas 125 horas** entre el 4 de enero y el 2 de febrero (≈ 30 h por semana). Si nadie puede, contestar *Partially* en la pregunta de dedicación, no *Yes*.
+| # | Acción | Por qué | ¿Bloquea? | Hecho |
+|---|---|---|---|---|
+| H1 | **Contactar hoy a la Chapter Lead del capítulo México** (Fernanda Tello, Discord `feer_tello`, según la página oficial del capítulo: https://stellar.gitbook.io/ambassador-program/chapters/latin-america/mexico-chapter). Mandarle `https://mongli-mou.vercel.app/en` y el SOW. Pedirle: permiso para nombrarla, su opinión de si conviene aplicar ahora o en enero, y un espacio para presentar la demo. Unirse al Discord y al Telegram del capítulo. | Las reglas oficiales exigen identificar al Chapter Lead que ayudó con la solicitud. Ella evalúa la participación. | **SÍ.** Sin su permiso no se escribe su nombre; sin nombre se incumple una regla oficial. | [ ] |
+| H2 | **Participación en el capítulo:** contestar con la verdad (sección 4) y asistir o presentar en lo que haya antes del lunes. | Es requisito de elegibilidad. En 48 h no se llega a «activa». | **SÍ** (elegibilidad). | [ ] |
+| H3 | **Repo público en GitHub desde una cuenta PERSONAL** (nunca la de una empresa). Antes: escanear secretos en todo el historial (sección 3). | El campo GitHub es obligatorio. Sin repo no se puede comprobar «Apache-2.0», CI ni el SDK. | **SÍ.** | [ ] |
+| H4 | **Wallet G de mainnet del equipo**, activada con un poco de XLM (sección 2). | Campo obligatorio; ahí llega el pago en XLM. | **SÍ.** | [ ] |
+| H5 | **Datos reales de cada miembro:** nombre legal, correo, Telegram y rol. Idealmente **2 personas o más**. Confirmar que todos son mayores de 18 años y no están en países o listas sancionadas. | Campos obligatorios. Las reglas del SCF (§1.2) piden un Representante y al menos 2 personas elegibles; no está claro si aplica a Instawards, así que **un equipo de una sola persona es un riesgo**. | **SÍ** (datos). El mínimo de 2 es riesgo. | [ ] |
+| H6 | **3 a 5 desarrolladores de fuera** hacen el quickstart de `/en`, con su permiso y notas por escrito. | Permite contestar con verdad *Some informal conversations* y da evidencia de interés. | No, pero ayuda mucho. | [ ] |
+| H7 | **Cuenta del sandbox de Etherfuse** (sección 9) y revisar `supported_assets` en Stellar (¿CETES o USDC?). | Convierte el mayor riesgo del Entregable 1 en un hecho comprobado. | No. | [ ] |
+| H8 | **Video de 2 minutos** del flujo completo hasta stellar.expert, enlazado en *Other documents*. | Es lo que más ayuda a un revisor con prisa. | No. | [ ] |
+| H9 | **Leer y aprobar el texto final** (inglés y honestidad, sección 6). Decidir 5,000 o 3,600. | El equipo firma los 7 consentimientos. La declaración de IA del SOW solo puede decir «the team has reviewed it» si es verdad. | **SÍ** (es la firma del equipo). | [ ] |
+| H10 | **Commit y deploy** de los cambios del sitio (incluir los archivos nuevos sin rastrear: `src/lib/server/evidence.ts`, `src/app/api/v1/evidence/`, `src/app/api/v1/[...slug]/`, `src/app/en/quickstart.ts`, `src/app/evidencia/source.ts`, `src/app/reclamar/no-encontrado/`, `tests/hardening.test.ts`, `tests/review-fixes.test.ts`, `docs/instawards/build/verify_live.sh`). **Primero**, antes de H6. Después correr `bash docs/instawards/build/verify_live.sh` → debe dar 21/21. Luego **enviar** antes del lunes 23:59 de CDMX, sin autollenado. KYC después de la aprobación. | Si no se despliega lo que describe la solicitud, el revisor ve otra cosa en el sitio (hoy 14 fallas). | **SÍ.** | [ ] |
 
-## 2. Wallet Stellar del equipo en mainnet (sábado o domingo)
+## 1. Datos que faltan (`[FILL IN: …]`)
 
-El formulario pide la dirección **pública** de la wallet del equipo (empieza con **G** y tiene 56 caracteres). Ahí la SDF manda el pago en XLM. **Es mainnet (red pública), no testnet.**
+Están en `APPLICATION.md`, `SOW.md`, `SOW.html` (y en `EVIDENCE.md` los del repo y el video). **No inventar ninguno.**
 
-1. Instalar una wallet no custodial:
-   - **Freighter** (extensión de navegador, la mantiene la Stellar Development Foundation): https://www.freighter.app
-   - o **LOBSTR** (app para celular y web): https://lobstr.co
-2. Crear una cuenta nueva **solo para el equipo** (no usar la wallet personal de nadie si se puede evitar).
-3. **Frase de recuperación (12 o 24 palabras):**
-   - Escribirla **a mano en papel**, en dos copias, guardadas en lugares distintos y seguros.
-   - **Nunca** tomarle foto, ni guardarla en la nube, notas del celular, correo, WhatsApp, Telegram, Slack ni en el repo.
-   - Decidir por escrito quién del equipo la resguarda.
-4. **Activar la cuenta en mainnet:** una cuenta nueva no existe en la red hasta que recibe al menos 1 XLM (reserva mínima). Enviarle unos pocos XLM (por ejemplo 2–5 XLM) desde una cuenta propia o desde un exchange donde alguien del equipo ya tenga XLM. Sin activar, un pago normal a esa dirección puede fallar.
-5. Copiar la dirección **G…** (pública) y comprobar que existe:
-   - En el explorador: `https://stellar.expert/explorer/public/account/G...`
-   - O con nuestra API: `curl -s -X POST https://mongli-mou.vercel.app/api/v1/verify/stellar -H 'content-type: application/json' -d '{"address":"G...","network":"mainnet"}'` → debe decir `"valid":true,"exists":true`.
-6. **No usar** una dirección de depósito de un exchange (Bitso, Binance, etc.): esas piden *memo* y el pago se puede perder.
-7. **Nunca** pegar en ningún lado la llave secreta (empieza con **S**). Si alguien la pega por error, crear otra wallet.
-8. (Opcional, recomendado más adelante) agregar un segundo firmante (multifirma) para que una sola persona no controle los fondos.
+| Marcador | Dónde | Quién lo da |
+|---|---|---|
+| `[FILL IN: legal name]` | Formulario (equipo) y SOW §1 | Cada miembro (igual que en su identificación) |
+| `[FILL IN: email]` | Formulario y SOW §1 | Contacto principal y cada miembro |
+| `[FILL IN: Telegram]` | Formulario y SOW §1 | Cada miembro (`@usuario` público) |
+| `[FILL IN: role]` | Formulario y SOW §1 | *Founder or CEO*, *Engineering / technical*, *Product / design*, *Business / growth* u *Other* |
+| `[FILL IN: G… mainnet wallet]` | Formulario y SOW §1 | H4 |
+| `[FILL IN: GitHub repo URL]` | Formulario, SOW §1, EVIDENCE.md | H3 |
+| `[FILL IN: Chapter Lead name, only with their permission]` | Formulario y SOW §1 | H1 (solo con su permiso) |
+| `[FILL IN: choose truthfully]` (3 veces) | Participación en el capítulo, ¿hablaron con usuarios?, dedicación | El equipo, con la guía de la sección 4 |
+| `[FILL IN: 2-min video link]` / *Other documents* | Formulario y EVIDENCE.md | H8 (opcional; si no hay, dejar vacío) |
+| `[FILL IN: date]` / `[FILL IN: event or call name]` | Aportes al capítulo (opcional) | Solo si de verdad presentaron algo |
+| `[FILL IN: after a full human review, …]` | Final del SOW (declaración de IA) | H9: reemplazar por «The team has reviewed it and is responsible for its content.» solo si es cierto |
 
-## 3. Repositorio en GitHub (antes del domingo en la noche)
+Comprobar al final: `grep -c "FILL IN" docs/instawards/SOW.html` debe dar **0** antes de generar el PDF que se sube.
 
-Hoy el repo **solo existe en la computadora** (no tiene remoto). El formulario pide la URL de GitHub y el SOW promete que el repo será público.
+## 2. Wallet Stellar del equipo en mainnet
 
-- [ ] Crear la cuenta u organización de GitHub del proyecto (por ejemplo `mongli-mou`).
-- [ ] **Antes de subir, revisar que no se suban secretos:**
-  - `git ls-files | grep -i env` no debe mostrar `.env.local` ni ningún `.env` con valores reales (`.env*` ya está en `.gitignore`).
-  - `git log --all -p | grep -iE "sk_live|api_sand_|whsec_|MONGLI_KEY_SECRET=|SUPABASE_SERVICE"` no debe mostrar valores reales.
-  - Si un secreto ya se subió alguna vez, **rotarlo** (cambiarlo en Vercel/proveedor); borrarlo del repo no basta.
-- [ ] Decidir qué hacer con las imágenes grandes sin commit (`arte/cine2/`, `public/cine/v2/`): subirlas solo si se usan en el sitio.
-- [ ] Crear el repo y subirlo (ejemplo con la CLI de GitHub, lo corre una persona del equipo): `gh repo create <org>/mongli-mou --public --source . --push`
-- [ ] Confirmar que `LICENSE` (Apache-2.0) y el CI (`.github/workflows/ci.yml`), que se estaban agregando el 5-dic sin commit, entren al commit que se sube. Recomendado: un README en inglés corto (el actual está en español).
-- [ ] Abrir la URL del repo en una ventana de incógnito para confirmar que se ve sin iniciar sesión (o dar acceso de lectura a quien revise).
+El formulario pide la dirección **pública** (empieza con **G**, 56 caracteres). **Es mainnet, no testnet.**
 
-## 4. Capítulo Stellar México (lo más débil de la solicitud: hacerlo ya)
+1. Instalar una wallet no custodial: **Freighter** (https://www.freighter.app) o **LOBSTR** (https://lobstr.co).
+2. Crear una cuenta **solo para el equipo**.
+3. Frase de recuperación: escribirla **a mano en papel**, dos copias en lugares distintos. **Nunca** foto, nube, notas, correo, chat ni repo. Decidir por escrito quién la resguarda.
+4. **Activarla:** una cuenta nueva no existe hasta que recibe al menos 1 XLM. Mandarle 2–5 XLM desde una cuenta propia o un exchange.
+5. Comprobar: `https://stellar.expert/explorer/public/account/G...`, o `curl -s -X POST https://mongli-mou.vercel.app/api/v1/verify/stellar -H 'content-type: application/json' -d '{"address":"G...","network":"mainnet"}'` → `"exists":true`.
+6. **No** usar una dirección de depósito de exchange (piden memo). **Nunca** pegar la llave secreta (empieza con **S**).
 
-Las reglas oficiales dicen que los Instawards son para equipos que **participan activamente** en su capítulo (y aclaran que eso va «más allá de unirse a un Discord o ir a un evento»), que el Chapter Lead lo evalúa y la SDF lo revisa, que el alcance se define **con el Chapter Lead** y que **la solicitud debe identificar al Chapter Lead que ayudó**. Hoy no tenemos registro de participación.
+## 3. Repositorio público en GitHub (cuenta personal)
 
-- [ ] Llenar el formulario de ingreso al capítulo (ClickUp): https://forms.clickup.com/90131604307/f/2ky468uk-22693/GDSBIVKQ86I7ERFBNT
-- [ ] Unirse al Telegram de StarMaker Ambassadors: https://t.me/StarMakerAmbassadorss
-- [ ] Revisar eventos en Luma (StarMaker LATAM) y apuntarse al próximo: https://luma.com/StarMakerLATAM
-- [ ] Entrar al Discord de Stellar Developers, canales `#mexico` y `#latam`: https://discord.com/invite/stellardev
-- [ ] Presentarse con el Chapter Lead del capítulo México (ver `docs/investigacion/04-scf-instawards.md` §2.6) con un mensaje corto en inglés o español, la liga de la demo y el SOW. **Pedirle que revise el alcance antes del lunes** y permiso para poner su nombre en el formulario y en el SOW (campo *Ambassador Chapter Lead*). Si no contesta a tiempo, dejar el campo del formulario vacío y en el SOW escribir `To be confirmed with the Stellar Mexico chapter`; es honesto, pero debilita la solicitud.
-- [ ] Si el Chapter Lead sugiere un monto menor para el primer Instaward, usar la versión reducida de BUDGET.md §6 (D1 + D3 = USD 3,600) y cambiar a la vez el SOW, el campo de presupuesto y el monto pedido.
-- [ ] Si quieren el enlace oficial por mensaje, **comentar "Instaward"** en el post de Instagram de @thebafnetwork (https://www.instagram.com/p/DgiWiScpQwq/). Lo hace una persona del equipo desde su cuenta.
-- [ ] En el formulario, contestar con la verdad: *We don't take part yet* si no han ido a nada; *We have attended one or two events* solo si ya fueron. **No** marcar *Actively* sin que el Chapter Lead lo pueda confirmar.
+- [ ] Usar una cuenta **personal** de GitHub. **No** usar ninguna organización ni cuenta de empresa.
+- [ ] **Escanear secretos en todo el historial** antes de subir (lo corre una persona del equipo): `gitleaks detect --source . --log-opts="--all"` o `trufflehog git file://. --only-verified`. Además: `git ls-files | grep -i env` solo debe mostrar `.env.example`.
+- [ ] Si un secreto se subió alguna vez, **rotarlo** en Vercel o en el proveedor; borrarlo del repo no basta.
+- [ ] Crear el repo público y subirlo. Abrir la URL en una ventana privada para confirmar que se ve sin iniciar sesión.
+- [ ] Pasar la URL para llenar `[FILL IN: GitHub repo URL]`, `REPO_URL` en `src/lib/site.ts` y la insignia de CI del README.
+- [ ] **No publicar en npm.** El SOW dice que `@mongli/sdk` no está en npm y que el scope está por confirmar.
 
-## 5. Llenar placeholders y regenerar el SOW (domingo)
+## 4. Capítulo Stellar México y opciones del formulario
 
-En `APPLICATION.md`, `SOW.md`, `SOW.html` hay marcadores entre corchetes: `[MAIN CONTACT FULL NAME]`, `[MAIN CONTACT EMAIL]`, `[@MAIN_CONTACT_TELEGRAM]`, `[MEMBER 2 FULL NAME]`, `[MEMBER 3 FULL NAME]`, `[CHAPTER LEAD NAME, …]` (ver sección 4), `[GITHUB ORG OR USER]`, `[TEAM STELLAR MAINNET PUBLIC ADDRESS…]`. Si el equipo es de dos personas, borrar el tercer miembro.
+Texto **exacto** de las opciones (copiado del HTML del formulario el 5-dic):
 
-**Opción A (sin programar):** abrir `SOW.docx` en Word, Pages o Google Docs, reemplazar los marcadores (quitar el resaltado amarillo si queda) y exportar a PDF (**Archivo → Descargar → PDF** en Google Docs, o **Guardar como PDF** en Word). Revisar que el PDF pese menos de 10 MB.
+| Pregunta | Opciones | Qué contestar |
+|---|---|---|
+| *How does your team take part in your country's Ambassador chapter?* | *Actively: meetups, workshops, demos or collaboration* · *We have attended one or two events* · *We don't take part yet* | Hoy la verdad es **We don't take part yet**. *We have attended one or two events* solo si ya ocurrió antes de enviar. **Nunca** *Actively* sin que la Chapter Lead lo confirme. |
+| *Chapter Lead or ambassador you have worked with* | Texto libre (opcional en el formulario, **obligatorio según las reglas**) | Nombre solo con permiso (H1). |
+| *Are you building on Stellar?* | *Yes, we already build on Stellar* · *We are preparing to integrate it* · *Not yet* | **Yes, we already build on Stellar** (es verdad y se comprueba con los hashes). |
+| *What stage is the project at?* | *Idea or prototype* · *MVP with test users* · *Live with users* | **Idea or prototype**. *MVP with test users* solo si personas de fuera usaron la beta y se puede mostrar (H6). **Nunca** *Live with users*. |
+| *Have you talked to potential users or customers?* | *Yes, and we have evidence (interviews, demos, pilots)* · *Some informal conversations* · *Not yet* | *Some informal conversations* solo si pasó (H6); si no, **Not yet**. |
+| *Have you received an Instaward before?* | *No, this would be the first* · *Yes, this would be the second* · *Yes, this would be the third* | **No, this would be the first**. |
+| *Can your team dedicate itself to this sprint over the next 30 days?* | *Yes* · *Partially* · *No* | *Yes* solo si alguien puede dar ~125 h entre el 4-ene y el 2-feb; si no, *Partially*. |
 
-**Opción B (mismo diseño que el PDF actual):** editar `SOW.html` y correr en la terminal, desde la carpeta del proyecto:
+Para unirse al capítulo: Discord de Stellar Developers (https://discord.com/invite/stellardev, canales de México y LATAM), eventos en Luma (https://luma.com/StarMakerLATAM) y el Telegram del capítulo que indique la Chapter Lead.
+
+## 5. Llenar marcadores y regenerar el SOW
+
+1. Editar `SOW.html` (y `SOW.md` para que coincidan) y reemplazar cada `[FILL IN: …]`. Si el equipo es de una persona, borrar el segundo miembro de la fila *Builder / Team Name*.
+2. Regenerar `SOW.pdf` y `SOW.docx` (lo corre una persona del equipo; el entorno de Python queda fuera del proyecto):
 
 ```bash
 python3 -m venv /tmp/sowvenv
@@ -83,77 +95,76 @@ python3 -m venv /tmp/sowvenv
 /tmp/sowvenv/bin/python -I docs/instawards/build/build_sow.py
 ```
 
-El script avisa si quedan marcadores y escribe `SOW.docx` y `SOW.pdf` con su tamaño. **No instala nada en el proyecto** (usa un entorno aparte en `/tmp`).
+El script avisa si quedan marcadores e imprime el tamaño (debe ser menor a 10 MB; hoy pesa ~144 KB).
 
-- [ ] Abrir el PDF final y revisar: nombres, correo, wallet, repo, fechas (4 ene – 2 feb 2027) y monto (5,000) iguales a los del formulario.
-- [ ] Si cambian la fecha de inicio (por ejemplo, al 14 de diciembre), cambiarla también en la tabla de semanas del SOW y en BUDGET.md.
+3. Abrir el PDF y revisar: nombres, correo, wallet, repo, fechas (4-ene a 2-feb-2027) y monto iguales a los del formulario.
+4. Si cambian la fecha de inicio al 14 de diciembre: cambiarla en SOW §1 y §5 y en BUDGET.md §4.
+5. **Número de pruebas:** los documentos y `/en` dicen «330+ unit/API tests» (piso). El 6-dic el número exacto es **331** (EVIDENCE §3 lo dice con fecha) y 40 de base de datos. Si cambia, editar `TEST_COUNTS` en `src/lib/site.ts`, APPLICATION, SOW.md/html, BUDGET y EVIDENCE, y regenerar.
 
-## 6. Revisar el inglés y la honestidad (domingo)
+## 6. Revisar inglés y honestidad (domingo)
 
-- [ ] Una persona del equipo lee **todo** APPLICATION.md y SOW en voz alta. El texto lo redactó una IA (Claude) a partir del código; la declaración de uso de IA ya va al final del SOW. Si nadie lo revisa, **borrar** la frase "the team has reviewed it" del SOW.
-- [ ] **Rampa de prueba y `/evidencia`:** el 5-dic estaban terminadas en el repo pero **no desplegadas** (producción respondía 404 en `/evidencia` y `/api/v1/ramp/orders`). Los documentos ya lo dicen así. **Si se despliegan antes de enviar** y `https://mongli-mou.vercel.app/evidencia` abre con pagos reales de testnet: borrar «(finished in the repository; not yet deployed to the public beta as of December 5, 2026)» en `SOW.html` y `SOW.md`, y «and not yet deployed (December 5, 2026)» en el *Problem statement* de APPLICATION.md; luego regenerar el SOW. Si no se despliegan, no tocar nada. Y si se termina antes del lunes algo más del sprint, pasarlo a «ya existe» y bajar horas: la SDF no paga trabajo ya hecho.
-- [ ] Actualizar el número de pruebas (174 + 40 en el árbol de trabajo al 5-dic; 127 + 40 en el último commit) si cambia: `pnpm exec tsx --test tests/*.test.ts` y `node scripts/test-db.mjs`.
-- [ ] Verificar que nada prometa más de lo que existe: hoy **no** hay usuarios, **no** hay integración con Etherfuse ni con otro proveedor de rampa, **no** hay base de datos desplegada y **nada** corre en mainnet (ver EVIDENCE.md §1.4).
-- [ ] Opciones de respuesta recomendadas (detalle en APPLICATION.md):
-  - *Are you building on Stellar?* → **Yes, we already build on Stellar** (es verdad).
-  - *Project stage* → **Idea or prototype**, salvo que antes del lunes personas de fuera del equipo prueben la beta y lo puedan mostrar (entonces *MVP with test users*). **Nunca** *Live with users*.
-  - *Talked to users?* → **Some informal conversations** solo si es cierto; si no, **Not yet**.
-  - *Instaward before?* → **No, this would be the first**.
-  - *What comes after?* → **follow-on Instaward** y **SCF Build Award**.
-  - *Contributions to the chapter* → vacío, salvo que sea verdad.
+- [ ] Una persona del equipo lee **todo** APPLICATION.md y el SOW. El texto lo redactó una IA (Claude) a partir del código. La frase «The team has reviewed it…» solo entra si de verdad lo revisaron (H9).
+- [ ] **Cada afirmación se puede comprobar en el sitio en vivo.** Antes de enviar, abrir: `/en`, `/evidencia`, `/estado`, `/desarrolladores/sdk`, `/.well-known/stellar.toml`, `/openapi.json` y 3 hashes de EVIDENCE.md en stellar.expert.
+- [ ] **Webhooks:** los documentos ya dicen la verdad del código actual: los pagos y los saldos reclamables mandan eventos reales (eso ya está en producción desde 9e622e5) y la rampa manda `ramp.order.completed` real (**solo después del deploy, H10**). La consola manda eventos de ejemplo. El Entregable 1 (4) cobra los eventos que dispare Etherfuse con reintentos guardados, no lo que ya existe. Los documentos siguen sin dar cifras de topes a propósito.
+- [ ] No decir nada que no exista: **no** hay usuarios externos, **no** hay Etherfuse conectado, **no** hay base de datos desplegada, **nada** corre en mainnet y `@mongli/sdk` **no** está en npm.
+- [ ] Todo lo construido antes del sprint aparece como «not billed» (la SDF no paga trabajo ya hecho): pagos, claims, `/reclamar`, `@mongli/sdk`, `stellar.toml`, OpenAPI, `/evidencia`, esquema y pruebas.
+- [ ] Ningún texto pasa el límite del formulario (tabla «Length check» al final de APPLICATION.md; el más justo es *Deliverable 1*: 1,899/2,000).
 
 ## 7. Enviar (lunes, con margen: antes de las 8:00 p.m.)
 
-- [ ] Pegar cada campo desde APPLICATION.md (sin las líneas "Fill in" ni "Recommendation").
-- [ ] Presupuesto por entregable: 2,200 + 1,400 + 1,400 = **5,000**, igual al monto pedido.
-- [ ] Subir **SOW.pdf** (o SOW.docx) en el campo *SOW file*.
-- [ ] *Other documents* (opcional): enlace a un Google Doc público con EVIDENCE.md, o dejar vacío.
-- [ ] Marcar las **7 casillas** (el contador debe decir 7/7):
-  1. El alcance se completa en 30 días o menos.
-  2. Los Instawards financian ejecución, no exploración abierta.
-  3. Máximo dos Instawards de seguimiento (follow-on) por proyecto.
-  4. Cada Instaward tiene tope de USD 5,000.
-  5. El total de Instawards no pasa de USD 15,000.
-  6. La SDF exige KYC antes de cualquier pago y el equipo cumple la elegibilidad (reglas oficiales: https://stellar.gitbook.io/scf-handbook/scf-awards/instawards/official-rules).
-  7. BAF puede contactarnos por correo y Telegram, y aplicar no garantiza el Instaward.
-- [ ] Tomar captura de la confirmación y guardarla.
-- [ ] Dudas: daniela@baf.network (lo escribe una persona del equipo).
+**Orden sugerido:**
 
-## 8. KYC de la SDF (después de una aprobación)
+1. Abrir el formulario en una ventana **sin autollenado** (o con el autollenado del navegador apagado). El formulario tiene un **campo oculto anti-spam llamado «Company»** (`hp_check`); si el navegador lo llena, la solicitud se puede descartar como spam. **No hay campo Company visible.**
+2. **01 The project:** nombre, país (*Mexico*), *What are you building?*, sitio `https://mongli-mou.vercel.app/en`.
+3. **02 The team:** contacto principal primero; luego «+ Add member» por cada persona.
+4. **03 Fit:** opciones de la sección 4, con la verdad.
+5. **04 SOW:** repo, wallet, monto (`5000` o `3600`), fecha (`2027-01-04`), subir **SOW.pdf**, *Other documents* (opcional), y pegar problema, entregables, evidencias, fuera de alcance, presupuesto y semanas desde APPLICATION.md (sin las líneas «Fill in» ni «Recommendation»).
+6. *What comes after?*: **follow-on Instaward** y **SCF Build Award**. *Contributions to the chapter*: vacío salvo que sea verdad.
+7. Marcar las **7 casillas** (el contador debe decir 7/7).
+8. Revisar una vez más que todo esté en inglés y enviar. Captura de la confirmación.
+9. Dudas: daniela@baf.network (lo escribe una persona del equipo).
 
-- La SDF revisa en unos 3–5 días hábiles; BAF revisa y **la SDF decide**.
-- Antes de **cualquier** pago, la SDF pide KYC por su propio enlace (https://stellar.org/bd-kyc; el enlace oficial lo manda la SDF, no lo busquen en otro lado).
-- Tener a la mano: identificación oficial vigente de la persona que recibirá el pago, sus datos personales y la dirección G de la wallet. La SDF puede pedir más documentos; seguir sus instrucciones.
-- Requisitos generales de las reglas del SCF: mayor de 18 años, no estar en listas de sanciones ni en jurisdicciones sancionadas.
-- El pago llega en XLM al precio del día del pago; el XLM sube y baja, y la SDF no garantiza su valor.
-- Después de la aprobación se acuerda con la SDF un plan con hitos; hay check-ins durante el sprint y revisión final con el Chapter Lead.
+## 8. Plan B: USD 3,600
 
-## 9. Riesgos y qué hacer
+Si la Chapter Lead o la SDF piden menos: **Entregables 1 + 3 = USD 3,600 (90 h)**, el Entregable 2 pasa al siguiente Instaward (BUDGET.md §6). Cambiar **a la vez** el monto, el campo de presupuesto, quitar el Entregable 2 del formulario y del SOW, y regenerar. También hay una variante de USD 5,000 donde el Entregable 2 es la conciliación de tres vías en lugar de passkeys.
+
+## 9. Después de una aprobación
+
+- **KYC de la SDF** antes de cualquier pago, por el enlace que manda la SDF (https://stellar.org/bd-kyc). Tener a la mano identificación vigente de quien recibe el pago y la dirección G.
+- Pago en XLM al precio del día del pago (índice CF Benchmarks); el XLM sube y baja.
+- Plan de pagos y revisiones durante el sprint, comunicados por la Chapter Lead.
+- **Cuenta del sandbox de Etherfuse** (si no se hizo antes): https://sandbox.etherfuse.com/sign-up → organización de negocio → aprobar KYB simulado → API key `api_sand_…` guardada **solo** en `.env.local` y en Vercel, nunca en el repo. Revisar `supported_assets` en Stellar.
+
+## 10. Riesgos y qué hacer
 
 | Riesgo | Impacto | Qué hacemos |
 |---|---|---|
-| **Participación en el capítulo casi nula** | Es requisito de elegibilidad; puede costar la aprobación | Unirse hoy, ir al próximo evento, presentarse con el Chapter Lead y contestar con la verdad |
-| **Sin Chapter Lead identificado** | Las reglas piden nombrar al Chapter Lead que ayudó | Mandarle el SOW el sábado o domingo y pedir permiso para nombrarlo (sección 4) |
-| Pedimos el máximo (USD 5,000) en etapa *Idea or prototype* | Las reglas dicen que el monto depende del alcance y de qué tan listo está el proyecto | Versión reducida lista en BUDGET.md §6 (USD 3,600, sin D2) por si la piden |
-| Métricas que el propio equipo puede inflar (wallets, órdenes) | Un revisor puede dudar de las cifras | Las metas ya exigen ≥ 2 desarrolladores externos con órdenes y ≥ 5 wallets creadas por usuarios del piloto; reportar por separado lo que hizo el equipo |
-| Sondas de uptime cada 5 min | El cron de Vercel en plan Hobby no corre cada 5 min | El SOW ya dice que las corre un horario de GitHub Actions (el mínimo es 5 min y a veces se retrasa); el historial lo dirá con honestidad |
-| **Etherfuse sandbox sin cuenta todavía** | Bloquea el Entregable 1 en la semana 1 | Crear ya la cuenta: https://sandbox.etherfuse.com/sign-up → crear **organización de negocio** → "Approve KYB" (simulado) → crear API key `api_sand_…` → guardarla solo en `.env.local` y en Vercel, nunca en el repo |
-| El sandbox no ofrece USDC para Stellar en nuestra organización | La rampa entregaría CETES en vez de USDC | Ya está escrito en el SOW: "USDC si el sandbox lo ofrece; si no, CETES". Confirmarlo con `GET /supported_assets?chain=stellar` en cuanto haya llave |
-| Tope del sandbox: 500 MXN por cotización y una sola persona de prueba para KYC | Montos chicos | Las metas ya usan órdenes de 100–500 MXN |
-| Repo todavía no está en GitHub | El formulario lo pide | Subirlo antes del lunes (sección 3), revisando secretos |
-| No hay usuarios ni entrevistas | Etapa "Idea or prototype"; menos puntos en "fit" | El Entregable 3 incluye 5 sesiones de piloto; si alguien de fuera prueba la beta antes del lunes, documentarlo con permiso |
-| Vacaciones de diciembre y disponibilidad del equipo (125 h) | Atrasos | Sprint propuesto desde el 4 de enero; si alguien no puede, contestar *Partially* |
-| Supabase gratis pausa proyectos sin actividad | Página de evidencia caída | Las sondas cada 5 min lo mantienen activo; si no, plan de pago (lo paga el equipo, no el award) |
-| Abuso del patrocinador de comisiones en testnet | Se vacía la cuenta de testnet | Límite por wallet, lista de llamadas permitidas y tope de comisión (ya en el SOW) |
-| El relayer patrocinado de Stellar solo acepta su propio dominio | No podemos usarlo | Por eso el SOW usa cuenta patrocinadora propia u OpenZeppelin Channels en testnet (pedir su API key de testnet) |
-| La SDF no paga trabajo ya hecho | Recorte del monto | El SOW separa lo existente ("not billed") de lo nuevo |
-| Documentos hechos con IA sin revisión humana | Mala impresión en la revisión | Sección 6: lectura humana completa antes de enviar |
-| XLM volátil | El monto en pesos puede cambiar | Convertir a USDC al recibir; no está cubierto en el presupuesto |
-| KYC tarda o falla | Sin pago | Que el contacto principal tenga identificación vigente y sus datos coincidan con los del formulario |
-| Regulación (LFPIORPI, SPPLD) | Solo aplica con dinero real | El sprint es 100 % testnet; está fuera de alcance y dicho en el SOW |
+| **Sin participación en el capítulo** | Requisito de elegibilidad; puede costar la aprobación | H1 y H2; contestar con la verdad; seguir el consejo de la Chapter Lead sobre ahora o enero |
+| **Sin Chapter Lead nombrada** | Incumple una regla oficial | H1; solo con su permiso |
+| **Equipo de una sola persona** | SCF §1.2 pide al menos 2 personas elegibles | Sumar a una segunda persona real si existe; nunca inventarla |
+| **Sin repo público** | Campo obligatorio | H3 desde cuenta personal, con escaneo de secretos |
+| Pedimos el máximo en etapa *Idea or prototype* | El monto depende del alcance y de qué tan listo está el proyecto | Plan B de USD 3,600 listo |
+| Cobrar trabajo ya hecho | La SDF no lo paga | Todo lo existente está en «not billed»; los entregables son extensiones |
+| Sandbox de Etherfuse: cuenta sin crear, tope de 500 MXN por cotización, CETES o USDC | Atrasa el Entregable 1 | H7; las metas cuentan entregas del activo que ofrezca el sandbox |
+| Métricas que el equipo puede inflar | Un revisor puede dudar | Las metas separan lo del equipo de lo de usuarios externos (≥ 2 desarrolladores, ≥ 5 wallets de piloto) |
+| Reinicio de testnet | Se borran los hashes de `/evidencia` | La foto con hashes está en EVIDENCE.md §2 |
+| Abuso de la cuenta de testnet que paga, o alguien agota los límites | Se vacía, o los jueces ven `429` | Topes de 10 XLM / 10 USDC por movimiento, piso de 300 XLM (`503 treasury_low`) y Friendbot. Límites globales por hora y por instancia subidos a 150 movimientos y 80 liquidaciones para que unas pocas IPs no bloqueen a los jueces. Revisar `/estado` el día del envío |
+| Vacaciones de diciembre | Atrasos | Sprint desde el 4 de enero (o el 14 de diciembre); contestar *Partially* si no se garantiza el tiempo |
+| XLM volátil | El monto en pesos cambia | No está en el presupuesto |
+| Regulación (LFPIORPI, SPPLD) | Solo aplica con dinero real | El sprint es 100 % testnet y está fuera de alcance |
 
-## 10. Lo que este paquete NO hizo (a propósito)
+## 11. Lo que este paquete NO hizo (a propósito)
 
-- No envió el formulario, ni correos, ni mensajes, ni comentó en Instagram.
-- No creó la wallet, el repo de GitHub ni la cuenta de Etherfuse: los tiene que crear una persona del equipo.
-- No inventó nombres, correos, usuarios, eventos ni métricas.
+- No envió el formulario, ni correos, ni mensajes.
+- No creó la wallet, el repo, ni la cuenta de Etherfuse, ni publicó nada en npm.
+- No hizo commit ni deploy.
+- No inventó nombres, correos, usuarios, eventos, socios ni métricas. Los 38 hashes de EVIDENCE.md se sacaron con consultas GET de solo lectura a Horizon testnet y al sitio en vivo.
+
+## 12. Verificación del sitio después del deploy
+
+`docs/instawards/build/verify_live.sh` hace solo peticiones GET (no crea nada, no mueve fondos, no envía formularios) y revisa que el sitio diga lo mismo que la solicitud: `/en` para Instawards, 330+ pruebas, quickstart, SPEI simulado, `/api/v1/evidence`, 404/501 en JSON, `amountMxn`, `/reclamar/abc` → 404, sin marcador de repo, `openapi.json` con `/evidence`.
+
+```bash
+bash docs/instawards/build/verify_live.sh                        # producción: hoy 7/21, debe dar 21/21 tras el deploy
+bash docs/instawards/build/verify_live.sh http://localhost:3019   # código local con next start
+```

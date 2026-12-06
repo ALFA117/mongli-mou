@@ -8,7 +8,8 @@
  *   la cuenta caliente lo puede recuperar. El destino no necesita existir ni tener trustline.
  * - Contratos C… y cuentas M…: se rechazan (400 unsupported_destination). Un pago a un contrato necesita una
  *   transferencia Soroban por el SAC, y esa transacción no lleva nuestra marca de idempotencia de forma probada.
- * - Topes: 100 XLM o 100 USDC por movimiento; para comprar USDC nunca gastamos más de 150 XLM de prueba.
+ * - Topes: 10 XLM o 10 USDC por movimiento; para comprar USDC nunca gastamos más de 25 XLM de prueba. Si la cuenta
+ *   caliente quedaría debajo de TREASURY_FLOOR_XLM y Friendbot no la recarga: 503 treasury_low sin enviar nada.
  * - Idempotencia sin base: la marca de idempotency.ts va en el memo hash de la transacción y la misma transacción
  *   crea la «cuenta marcador» de esa llave (1 XLM de prueba). Antes de enviar basta con GET /accounts/{marcador}:
  *   O(1), sin recorrer historia (el spam entrante no la bloquea) y sin ventana. Si dos envíos con la misma llave
@@ -48,28 +49,27 @@ import {
   HISTORY_MAX_LAG_MS,
   loadAccount,
   refill,
-  REFILL_BELOW_XLM,
   serial,
   submitTx,
+  ensureTreasury,
   TESTNET_PASSPHRASE,
   TESTNET_USDC_ISSUER,
   TX_WINDOW_SEC,
   usdcRoom,
   waitForSequence,
-  xlmBalance,
   type HotAccount,
   type SettlementDeps,
 } from "./settlement";
 
 export type { Idem, MovementKind } from "./idempotency";
 
-export const PAYMENT_CAPS = { XLM: 100, USDC: 100 } as const;
+export const PAYMENT_CAPS = { XLM: 10, USDC: 10 } as const;
 /**
  * XLM de prueba máximos que gastamos en el DEX de testnet para entregar USDC (con el 5 % de margen incluido).
- * Hoy 100 USDC cuestan ~41 XLM por la ruta más barata; si alguien se come esa liquidez y deja ofertas caras,
- * respondemos 409 no_liquidity en vez de vaciar la cuenta caliente.
+ * Con el tope de 10 USDC por movimiento hoy cuestan ~4 XLM por la ruta más barata; si alguien se come esa liquidez
+ * y deja ofertas caras, respondemos 409 no_liquidity en vez de vaciar la cuenta caliente.
  */
-export const MAX_SOURCE_XLM_FOR_USDC = 150;
+export const MAX_SOURCE_XLM_FOR_USDC = 25;
 /** Reserva base de testnet: una cuenta nueva necesita al menos esto. */
 export const MIN_CREATE_ACCOUNT_XLM = 1;
 /** Saldo con el que se crea la cuenta marcador de cada Idempotency-Key (la reserva mínima de testnet). */
@@ -77,7 +77,8 @@ export const MARKER_XLM = "1.0000000";
 /** Pagos + saldos reclamables por hora (se multiplican ×5 en desarrollo local). */
 export const MOVEMENTS_PER_HOUR_PER_APP = 20;
 export const MOVEMENTS_PER_HOUR_PER_IP = 40;
-export const MOVEMENTS_PER_HOUR_GLOBAL = 200;
+/** Global por hora y por instancia: con 40 por IP hacen falta 4 IPs para agotarlo; el tope de 10 por movimiento y el piso de 300 XLM limitan el gasto. */
+export const MOVEMENTS_PER_HOUR_GLOBAL = 150;
 /**
  * Intentos por hora que llegan a la red sin ser replay (incluye los que terminan en 400 destination_not_found,
  * no_trustline, no_liquidity…). Es barato de revisar y acota las consultas a Horizon por app e IP.
@@ -188,14 +189,14 @@ export function parseMovementBody(kind: MovementKind, body: Record<string, unkno
 
   const rawAmount = body.amount;
   if (rawAmount === undefined || rawAmount === null || rawAmount === "") {
-    throw bad("missing_amount", "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"12.50\".");
+    throw bad("missing_amount", "Falta el campo «amount»: el monto como texto decimal, por ejemplo \"2.50\".");
   }
   if (typeof rawAmount !== "string") {
-    throw bad("invalid_amount", "El monto va como texto decimal entre comillas, por ejemplo \"12.50\" (hasta 7 decimales).");
+    throw bad("invalid_amount", "El monto va como texto decimal entre comillas, por ejemplo \"2.50\" (hasta 7 decimales).");
   }
   const stroops = toStroops(rawAmount.trim());
   if (stroops === null || stroops <= BigInt(0)) {
-    throw bad("invalid_amount", "El monto debe ser un decimal mayor que cero con hasta 7 decimales, por ejemplo \"12.50\".");
+    throw bad("invalid_amount", "El monto debe ser un decimal mayor que cero con hasta 7 decimales, por ejemplo \"2.50\".");
   }
   const cap = PAYMENT_CAPS[asset];
   if (stroops > BigInt(cap) * STROOPS) {
@@ -637,18 +638,8 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
   let refilled = false;
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    // Saldo de la cuenta caliente: recarga con Friendbot si está baja.
-    const acc = await loadAccount(deps, hot.horizon, hot.publicKey);
-    const balance = acc ? xlmBalance(acc) : 0;
-    if (!acc || balance < REFILL_BELOW_XLM) {
-      const ok = await refill(deps, hot);
-      const after = ok ? await loadAccount(deps, hot.horizon, hot.publicKey) : acc;
-      if (!after || xlmBalance(after) < needXlm) {
-        throw new ApiError(503, "hot_account_empty", "La cuenta de testnet de Mongli.mou no tiene saldo y Friendbot no respondió. Intenta en un minuto.");
-      }
-    }
-    const fresh = acc && balance >= REFILL_BELOW_XLM ? acc : await loadAccount(deps, hot.horizon, hot.publicKey);
-    if (!fresh) throw new ApiError(503, "hot_account_empty", "La cuenta de testnet de Mongli.mou no existe todavía. Intenta en un minuto.");
+    // Saldo de la cuenta caliente: recarga con Friendbot si está baja; debajo del piso, 503 treasury_low sin enviar.
+    const fresh = await ensureTreasury(deps, hot, needXlm);
 
     const { tx, xdr, hash, maxTime } = buildMovementTx(hot, fresh.sequence, input, plan, idem, deps.now());
     const result = await submitTx(deps, hot.horizon, xdr);
@@ -737,6 +728,12 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
 
 async function runMovement(input: MovementInput, idem: Idem, limits: MovementLimits, deps: SettlementDeps): Promise<MovementResult> {
   const key = idem.memo.toString("hex");
+  // Defensa en profundidad: el tope se revisa también aquí, no solo al leer el cuerpo.
+  const cap = PAYMENT_CAPS[input.asset];
+  const stroops = toStroops(input.amount);
+  if (stroops === null || stroops > BigInt(cap) * STROOPS) {
+    throw bad("amount_too_high", `El tope de la beta es de ${cap} ${input.asset} de prueba por movimiento.`);
+  }
   const hot = await getHotAccount(deps);
   if (input.destination === hot.publicKey || input.destination === idem.marker) {
     throw new ApiError(400, "invalid_destination", "El destino no puede ser la cuenta de liquidación de Mongli.mou.");

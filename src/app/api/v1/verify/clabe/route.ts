@@ -1,4 +1,4 @@
-import { ApiError, handle, methodNotAllowed, readStringField } from "@/lib/server/http";
+import { ApiError, corsPreflight, handle, methodNotAllowed, readStringField } from "@/lib/server/http";
 import { isClabeShape, normalizeClabe, validateClabe } from "@/lib/server/validators/clabe";
 
 /** POST /api/v1/verify/clabe  { clabe } */
@@ -9,10 +9,12 @@ export const POST = handle(async (request) => {
     throw new ApiError(400, "invalid_clabe_format", "La CLABE debe tener exactamente 18 dígitos (solo números).");
   }
   return validateClabe(clabe);
-});
+}, { cors: true });
 
 const notAllowed = methodNotAllowed("POST");
 export const GET = notAllowed;
 export const PUT = notAllowed;
 export const PATCH = notAllowed;
 export const DELETE = notAllowed;
+/** CORS abierto sin credenciales: se puede llamar desde el navegador de cualquier sitio, sin llave. */
+export const OPTIONS = corsPreflight("POST");

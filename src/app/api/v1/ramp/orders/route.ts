@@ -1,14 +1,18 @@
 import { connection } from "next/server";
+import { authenticateSecretKey } from "@/lib/server/apikeys";
 import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, takeRateLimit } from "@/lib/server/http";
-import { createOrder, ORDERS_PER_HOUR_PER_IP, parseCreateOrderBody } from "@/lib/server/orders";
+import { checkWebhookTarget } from "@/lib/server/movement-route";
+import { createOrder, ORDER_TOKEN_MAX_LENGTH, ORDERS_PER_HOUR_PER_IP, parseCreateOrderBody, WEBHOOK_URL_MAX_LENGTH } from "@/lib/server/orders";
 import { buildQuote, parseQuoteParams } from "@/lib/server/quote";
 import { getHotAccount, loadAccount, defaultSettlementDeps } from "@/lib/server/settlement";
 import { orderView, requireServerSecret } from "../_shared";
 
 /**
  * POST /api/v1/ramp/orders — crea una orden de depósito de PRUEBA (MXN → USDC/XLM) a partir de una cotización real.
- * Cuerpo: { amountMxn: 500, asset: "USDC" | "XLM", destination: "G…" (cuenta que exista en testnet) }
- * Devuelve un token firmado (sin base de datos) y datos de pago SPEI SIMULADOS.
+ * Cuerpo: { amountMxn: 500, asset: "USDC" | "XLM", destination: "G…" (cuenta que exista en testnet), webhookUrl?: "https://…" }
+ * Devuelve 201 con un token firmado (sin base de datos) y datos de pago SPEI SIMULADOS.
+ * webhookUrl es opcional y pide Authorization: Bearer sk_test_… (el webhook se firma con el whsec_ de ese app):
+ * al liquidar se manda ramp.order.completed con el hash real.
  * Con POST /api/v1/ramp/orders/{id}/simulate-deposit la liquidación sale de verdad en la testnet de Stellar.
  */
 export const POST = handle(async (request) => {
@@ -31,6 +35,30 @@ export const POST = handle(async (request) => {
   const { body } = await readStringField(request, "destination", "cuenta G… de la testnet de Stellar");
   const input = parseCreateOrderBody(body);
   if ("ok" in input) throw new ApiError(input.status, input.code, input.message);
+  // El webhook necesita un app (su whsec_ firma el evento): solo con sk_test. La URL se revisa contra SSRF aquí.
+  let hook: { webhookUrl: string; app: string } | null = null;
+  if (input.webhookUrl) {
+    const auth = authenticateSecretKey(request);
+    if (!auth.ok) {
+      throw new ApiError(
+        auth.status,
+        auth.code,
+        `${auth.message} «webhookUrl» en una orden de prueba pide tu sk_test_ para firmar el evento con tu whsec_.`,
+        auth.status === 401 ? { "WWW-Authenticate": "Bearer" } : undefined,
+      );
+    }
+    const target = await checkWebhookTarget(input.webhookUrl);
+    const normalized = target.url.toString();
+    // Se mide la URL normalizada (la que viaja en el token): codificar lo no ASCII la alarga.
+    if (normalized.length > WEBHOOK_URL_MAX_LENGTH) {
+      throw new ApiError(
+        400,
+        "invalid_webhook_url",
+        `«webhookUrl» mide ${normalized.length} caracteres ya codificada; el máximo es ${WEBHOOK_URL_MAX_LENGTH}. Usa una URL más corta.`,
+      );
+    }
+    hook = { webhookUrl: normalized, app: auth.app };
+  }
   // Mismos límites que la cotización (50–20,000 MXN).
   const q = parseQuoteParams(new URLSearchParams({ amount: String(input.amountMxn), to: input.asset }));
 
@@ -56,9 +84,14 @@ export const POST = handle(async (request) => {
     usdMxn: quote.fx.usdMxn,
     feesMxn: quote.fees.totalMxn,
     dest: input.destination,
+    ...(hook ?? {}),
   });
+  // Nunca responder 201 con un token que después no se podría verificar.
+  if (token.length > ORDER_TOKEN_MAX_LENGTH) {
+    throw new ApiError(400, "invalid_webhook_url", "«webhookUrl» es demasiado larga para caber en el token de la orden. Usa una URL más corta.");
+  }
 
-  return orderView(payload, "awaiting_deposit", hot, null, null, {
+  const view = orderView(payload, "awaiting_deposit", hot, null, null, {
     token,
     quote: { fx: quote.fx, dex: quote.dex, fees: quote.fees, amountOut: quote.amountOut, live: true },
     links: {
@@ -67,6 +100,7 @@ export const POST = handle(async (request) => {
     },
     warning: "Guarda el token: sin base de datos, es la única forma de consultar o liquidar esta orden.",
   });
+  return Response.json(view, { status: 201 });
 });
 
 const notAllowed = methodNotAllowed("POST");

@@ -158,6 +158,7 @@ const schemas: Record<string, object> = {
       amountOut: { type: "number" },
       expiresAt: { type: "string", format: "date-time" },
       live: { const: true },
+      warnings: { type: "array", items: { type: "string" }, description: "Solo si mandaste parámetros que /quote no usa (por ejemplo direction o asset)." },
     },
   },
   OfframpQuote: {
@@ -332,6 +333,20 @@ const schemas: Record<string, object> = {
           beneficiary: { type: "string" },
           amountMxn: { type: "number" },
           note: { type: "string" },
+          clabeNote: { const: "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI" },
+        },
+      },
+      webhookUrl: { type: "string", format: "uri", description: "Solo si la orden se creó con webhookUrl (y sk_test)." },
+      webhook: {
+        type: "object",
+        description: "Solo en POST …/simulate-deposit de una orden con webhookUrl, la primera vez que se liquida: ramp.order.completed programado.",
+        properties: {
+          id: { type: "string", pattern: "^msg_" },
+          type: { const: "ramp.order.completed" },
+          url: { type: "string" },
+          scheduled: { type: "boolean" },
+          note: { type: "string" },
+          error: { type: "string", description: "Solo si no se pudo programar (la liquidación ya salió de todos modos)." },
         },
       },
       settlement: { oneOf: [ref("RampSettlement"), ref("RampSettlementPlan")] },
@@ -461,6 +476,42 @@ const schemas: Record<string, object> = {
       note: { type: "string" },
     },
   },
+  EvidenceResponse: {
+    type: "object",
+    description: "Rampa, pagos y saldos reclamables reales de la cuenta caliente en la testnet de Stellar (GET /evidence).",
+    required: ["ok", "network", "account", "counts", "items", "fetchedAt", "truncated", "scanned", "explorerAccountUrl"],
+    properties: {
+      ok: { const: true },
+      network: { const: "testnet" },
+      account: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      counts: {
+        type: "object",
+        required: ["ramp", "payment", "claim", "total"],
+        properties: { ramp: { type: "integer" }, payment: { type: "integer" }, claim: { type: "integer" }, total: { type: "integer" } },
+      },
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["type", "id", "hash", "at", "asset", "amount", "destination", "explorerUrl"],
+          properties: {
+            type: { enum: ["ramp", "payment", "claim"] },
+            id: { type: ["string", "null"], description: "onr_test_… (rampa), pay_<hash> o clm_<hash>." },
+            hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+            at: { type: "string", format: "date-time" },
+            asset: { enum: ["XLM", "USDC"] },
+            amount: { type: "string", description: "Siete decimales, como en Horizon." },
+            destination: { type: "string" },
+            explorerUrl: { type: "string", format: "uri" },
+          },
+        },
+      },
+      fetchedAt: { type: "string", format: "date-time" },
+      truncated: { type: "boolean", description: "true = hay más historia de la revisada (5 páginas de 200): los conteos son un mínimo." },
+      scanned: { type: "integer" },
+      explorerAccountUrl: { type: "string", format: "uri" },
+    },
+  },
   RampEvidenceResponse: {
     type: "object",
     required: ["ok", "account", "network", "horizon", "explorerAccountUrl", "total", "complete", "scanned", "totals", "items", "updatedAt"],
@@ -513,6 +564,7 @@ const RESPONSE_SCHEMA: Record<string, string> = {
   "ramp-orders-simulate-deposit": "RampOrderResponse",
   "ramp-orders-get": "RampOrderResponse",
   "ramp-evidence": "RampEvidenceResponse",
+  evidence: "EvidenceResponse",
   "payments-create": "PaymentResponse",
   "payments-get": "PaymentResponse",
   "claims-create": "ClaimResponse",
@@ -536,7 +588,7 @@ const TAG_DESCRIPTIONS: Record<string, string> = {
     "Órdenes de depósito sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago real en la testnet de Stellar con memo «mongli:<id>», idempotente por memo.",
   "Pagos en testnet":
     "Pagos y saldos reclamables reales en la testnet de Stellar con sk_test e Idempotency-Key obligatoria. Sin base de datos: el id es el hash de la transacción y la llave viaja como marca en el memo hash, junto con una cuenta marcador de 1 XLM que la hace única en la red (sin ventana de tiempo).",
-  Beta: "Dinero en movimiento: planeado, todavía no responde.",
+  Beta: "Dinero en movimiento: planeado, todavía no implementado. Hoy estas rutas responden 501 not_implemented en JSON.",
 };
 
 // Cada grupo de spec.ts necesita su etiqueta: sin esto saldría «tags: [null]».
@@ -690,7 +742,18 @@ for (const ep of ENDPOINTS) {
       "invalid_json, invalid_body, missing_url, invalid_url, invalid_type o URL rechazada: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
     );
   if (ep.status === "live") responses["405"] = errorResp(`Método no permitido; usa ${ep.method} (method_not_allowed). Trae el encabezado Allow.`);
-  if (ep.status === "beta") responses["401"] = errorResp("Llave ausente o inválida.");
+  if (ep.status === "beta") {
+    // Planeado: la forma de arriba es el diseño. Hoy la ruta existe y responde 501 en JSON.
+    responses["501"] = {
+      description: "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+      content: {
+        "application/json": {
+          schema: ref("Error"),
+          example: { error: { code: "not_implemented", message: `${ep.method} /api/v1${ep.path} es un endpoint planeado (beta en /openapi.json) y todavía no está implementado. Lo que ya funciona en testnet está en /desarrolladores.` } },
+        },
+      },
+    };
+  }
   if (ep.auth === "secret") {
     responses["401"] ??= errorResp("missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.");
     responses["403"] ??= errorResp("Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).");
@@ -732,11 +795,12 @@ for (const ep of ENDPOINTS) {
 const doc = {
   openapi: "3.1.0",
   info: {
-    title: "API de Mongli.mou",
+    title: "Mongli.mou API (Stellar testnet beta)",
     version: "1.0.0-beta",
+    license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     summary: "Infraestructura de dinero en pesos sobre Stellar.",
     description:
-      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 100 por movimiento); mainnet no existe aquí. Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 10 XLM o 10 USDC por movimiento; si la cuenta de testnet quedaría debajo de su piso de 300 XLM, 503 treasury_low sin enviar nada); mainnet no existe aquí. GET /evidence lista la rampa, los pagos y los saldos reclamables reales de testnet. /verify/* y /quote tienen CORS abierto sin credenciales. Endpoints con x-status: beta están planeados y hoy responden 501 not_implemented; su forma puede cambiar. Una ruta que no existe responde 404 not_found en JSON. Documentación legible: /desarrolladores.",
     contact: { name: "Mongli.mou", url: API_BASE.replace(/\/api\/v1$/, "/desarrolladores") },
   },
   servers: [{ url: API_BASE, description: "Producción (demo pública)" }, { url: "/api/v1", description: "Mismo origen (local o vista previa)" }],

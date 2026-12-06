@@ -21,10 +21,11 @@ rampa, paga en la testnet de Stellar y verifica webhooks firmados.
 
 ### 1. Instala el SDK desde el repositorio (3 min)
 
-El paquete todavía no está en npm. Compílalo y empaquétalo desde el repositorio de Mongli.mou:
+El paquete todavía no está en npm. Compílalo y empaquétalo desde el repositorio público de Mongli.mou
+(`[REPO URL]`: el equipo pone aquí la URL cuando el repositorio sea público):
 
 ```bash
-# En el repositorio de Mongli.mou
+git clone [REPO URL] mongli-mou && cd mongli-mou
 pnpm install
 pnpm exec tsc -p packages/mongli-js/tsconfig.json   # genera packages/mongli-js/dist
 cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.1.0.tgz
@@ -33,6 +34,9 @@ cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.1.0.tg
 pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-0.1.0.tgz
 # o con npm: npm install /ruta/a/…/mongli-sdk-0.1.0.tgz
 ```
+
+¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el quickstart con curl de
+[/en#quickstart](https://mongli-mou.vercel.app/en#quickstart) (en inglés) no necesita instalar nada.
 
 ### 2. Crea tus llaves de prueba (2 min)
 
@@ -170,10 +174,11 @@ del futuro) y compara las firmas en tiempo constante.
 | `webhooks.secret()` | `GET /webhooks/secret` | `sk_test` |
 | `webhooks.test({ url, type })` | `POST /webhooks/test` | `sk_test` |
 | `webhooks.verify(payload, headers, whsec)` | local | no |
-| `ramp.orders.create({ amountMxn, asset, destination })` | `POST /ramp/orders` | no (token `ord_`) |
+| `ramp.orders.create({ amountMxn, asset, destination, webhookUrl? })` | `POST /ramp/orders` | no (token `ord_`); con `webhookUrl`, `sk_test` |
 | `ramp.orders.get(id, token)` | `GET /ramp/orders/{id}` | no (token `ord_`) |
 | `ramp.orders.simulateDeposit(id, token)` | `POST /ramp/orders/{id}/simulate-deposit` | no (token `ord_`) |
 | `ramp.evidence()` | `GET /ramp/evidence` | no |
+| `evidence({ limit? })` | `GET /evidence` (rampa, pagos y saldos reclamables) | no |
 | `payments.create({ destination, asset, amount, webhookUrl })` | `POST /payments` | `sk_test` |
 | `payments.get(id)` | `GET /payments/{id}` | `sk_test` |
 | `claims.create({ destination, asset, amount, expiresInDays, webhookUrl })` | `POST /claims` | `sk_test` |
@@ -184,11 +189,12 @@ identifica tu app. El token de la orden viaja en el encabezado `X-Order-Token`, 
 
 ### Pagos y saldos reclamables (reales en testnet)
 
-Salen de la cuenta de Mongli.mou en testnet: XLM o USDC de prueba, sin valor. Tope de la beta: 100
-por movimiento.
+Salen de la cuenta de Mongli.mou en testnet: XLM o USDC de prueba, sin valor. Tope de la beta: 10 XLM
+o 10 USDC por movimiento. Si la cuenta de testnet queda debajo de su piso y Friendbot no la recarga, la
+API responde `503 treasury_low` y no envía nada.
 
 ```ts
-const pago = await mongli.payments.create({ destination: "G…", asset: "XLM", amount: "12.50" });
+const pago = await mongli.payments.create({ destination: "G…", asset: "XLM", amount: "5.00" });
 console.log(pago.id, pago.status, pago.explorerUrl); // pay_…  completed  stellar.expert (testnet)
 
 const saldo = await mongli.claims.create({ destination: "G…", asset: "XLM", amount: "5.00", expiresInDays: 7 });
@@ -201,7 +207,7 @@ await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
 
 - Si la cuenta `G…` no existe y el activo es XLM, el pago la crea (mínimo 1 XLM).
 - En USDC, el destino necesita trustline al USDC de prueba de Circle (`409 no_trustline` si no la tiene).
-- Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`.
+- Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. En la rampa, `ramp.orders.create({ …, webhookUrl })` manda tu `sk_test` y al liquidar llega `ramp.order.completed`, con la misma forma que el ejemplo de `webhooks.test()` (`simulated: false`, `simulatedDeposit: true` y el hash real).
 - Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
 
 ### Opciones
@@ -228,7 +234,7 @@ reintentar más tarde (por ejemplo, después de que se cayó tu proceso), pasa l
 
 ```ts
 const pago = await mongli.payments.create(
-  { destination: "G…", asset: "USDC", amount: "25.00" },
+  { destination: "G…", asset: "USDC", amount: "5.00" },
   { idempotencyKey: `pedido-${pedido.id}` },
 );
 pago.replayed; // true si esa llave ya había pagado: no se volvió a pagar

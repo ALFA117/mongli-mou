@@ -1,16 +1,29 @@
 /* Ejemplos del SDK de TypeScript (packages/mongli-js) para /desarrolladores y /desarrolladores/sdk.
    Mismos nombres y firmas que el paquete: si cambias el SDK, cambia esto también. */
 
+import { REPO_URL } from "@/lib/site";
+
 export const SDK_PACKAGE = "@mongli/sdk";
 export const SDK_VERSION = "0.1.0";
 
-export const SDK_INSTALL = `# En el repositorio de Mongli.mou (el paquete todavía no está en npm)
-pnpm install
+const BUILD = `pnpm install
 pnpm exec tsc -p packages/mongli-js/tsconfig.json
 cd packages/mongli-js && pnpm pack        # → mongli-sdk-${SDK_VERSION}.tgz
 
 # En tu proyecto
 pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-${SDK_VERSION}.tgz`;
+
+// Sin REPO_URL no se muestra ningún «git clone» con un marcador: solo los pasos desde una copia del código.
+export const SDK_INSTALL = REPO_URL
+  ? `# El paquete todavía no está en npm: se compila desde el repositorio
+git clone ${REPO_URL} mongli-mou && cd mongli-mou
+${BUILD}
+
+# ¿Sin el repositorio? La API REST funciona con curl: /en#quickstart`
+  : `# El paquete todavía no está en npm y el repositorio público todavía no tiene enlace.
+# Mientras tanto, la API REST funciona con curl: /en#quickstart
+# Con una copia del código de Mongli.mou, desde su carpeta:
+${BUILD}`;
 
 export const SDK_ENV = `# .env.local de TU servidor: nunca en el repositorio ni en el navegador
 MONGLI_SECRET_KEY=sk_test_...

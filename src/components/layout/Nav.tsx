@@ -123,6 +123,18 @@ export function Nav() {
         </ul>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/en"
+            hrefLang="en"
+            lang="en"
+            aria-label="English version for reviewers"
+            aria-current={pathname === "/en" ? "page" : undefined}
+            className={`grid size-11 place-items-center rounded-full border font-mono text-xs font-semibold transition-colors hover:border-banana hover:text-banana-fg ${
+              pathname === "/en" ? "border-banana text-banana-fg" : "border-line text-muted"
+            }`}
+          >
+            EN
+          </Link>
           <ThemeToggle />
           <Link
             href="/desarrolladores"

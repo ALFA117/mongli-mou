@@ -200,7 +200,7 @@ describe("Token de orden firmado", () => {
     assert.equal(info.order.dest, DEST);
     assert.equal(info.order.exp - info.order.iat, ORDER_TTL_MS / 1000);
     assert.equal(info.order.clabe, order.clabe, "la CLABE simulada se deriva igual");
-    assert.match(info.order.clabe, /^646180\d{12}$/);
+    assert.match(info.order.clabe, /^999180\d{12}$/);
     assert.equal(info.expired, false);
   });
 

@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   title: "Reclamar saldo de prueba (testnet)",
   description: "Estado de un saldo reclamable de prueba en la testnet de Stellar y cómo reclamarlo. Sin valor real.",
   robots: { index: false, follow: false },
+  // Sin canonical: el del layout raíz («/») no aplica a un saldo, y la página no se indexa.
+  alternates: { canonical: null },
 };
 
 const LAB = "https://lab.stellar.org/";
@@ -79,7 +81,9 @@ async function load(id: string): Promise<Loaded> {
 
 async function ClaimDetail({ params }: { params: Promise<{ id: string }> }) {
   await connection();
-  const { id } = await params;
+  // El enrutador de Next no distingue mayúsculas en la reescritura de next.config.ts: «CLM_<HEX>» llega aquí.
+  // Es el mismo hash en hex, así que se normaliza a minúsculas y se muestra el mismo saldo (no un 200 vacío).
+  const id = (await params).id.toLowerCase();
   if (!CLAIM_ID_RE.test(id)) notFound();
   const res = await load(id);
   if (res === null) notFound();

@@ -33,7 +33,7 @@ export async function GET() {
     `ORG_NAME = ${q("Mongli.mou")}`,
     `ORG_URL = ${q(orgUrl)}`,
     `ORG_DESCRIPTION = ${q(
-      "Infraestructura de dinero sobre Stellar para México: API de wallets con passkey, rampas MXN a USDC/XLM, verificación y webhooks. Beta en testnet; los pagos SPEI son simulados y la liquidación en testnet es real.",
+      "Money infrastructure on Stellar for Mexican apps: passkey wallet API, MXN to USDC/XLM test ramp, verification and webhooks. Testnet beta: SPEI deposits are simulated; settlement on Stellar testnet is real. / Infraestructura de dinero sobre Stellar para México. Beta en testnet: el SPEI es simulado y la liquidación en testnet es real.",
     )}`,
     "",
   ].join("\n");
