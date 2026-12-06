@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert, Webhook, ArrowLeftRight } from "lucide-react";
+import { FileJson, ShieldAlert, Gauge, KeyRound, BookOpen, TriangleAlert, Webhook, ArrowLeftRight, Send } from "lucide-react";
 import { IconCode } from "@/components/brand/icons";
 import { MonkeyMark } from "@/components/brand/Logo";
 import { Badge } from "@/components/ui/primitives";
@@ -13,8 +13,10 @@ const GUIDES = [
   { id: "autenticacion", label: "Autenticación" },
   { id: "webhooks", label: "Webhooks" },
   { id: "rampa-testnet-guia", label: "Rampa en testnet" },
+  { id: "pagos-testnet-guia", label: "Pagos en testnet" },
   { id: "errores", label: "Errores" },
   { id: "limites", label: "Límites" },
+  { id: "sdk", label: "SDK" },
 ];
 
 const HOST = API_BASE.replace(/^https?:\/\//, "").replace(/\/api\/v1$/, "");
@@ -85,6 +87,64 @@ export async function liquidar(id: string, token: string) {
     res = await fetch(orden, { headers: { "X-Order-Token": token } });
   }
   throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
+}`;
+
+const PAYMENTS_FLOW = `export MONGLI_SECRET_KEY="sk_test_..."   # de POST /keys, solo en tu servidor
+
+# 1. Pago real en testnet: 1 XLM de prueba a una cuenta G…
+curl -X POST "${API_BASE}/payments" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: pedido-1042" \\
+  -H "Content-Type: application/json" \\
+  -d '{"destination":"GDWEMA37…SN5I","asset":"XLM","amount":"1.00"}'
+# → 201 {"id":"pay_d8e2437d…a794","status":"completed","amount":"1.0000000",
+#        "hash":"d8e2437d…a794","ledger":6099478,"explorerUrl":"https://stellar.expert/…"}
+
+# 2. ¿Se cortó la red? Repite EXACTAMENTE la misma petición (misma Idempotency-Key)
+# → 200 + Idempotent-Replayed: true, el mismo id y el mismo hash. No sale otro pago.
+#   Con la misma llave y otro monto → 422 idempotency_mismatch.
+
+# 3. Consulta el pago cuando quieras (se reconstruye desde Horizon)
+curl "${API_BASE}/payments/pay_d8e2437d…a794" -H "Authorization: Bearer $MONGLI_SECRET_KEY"
+
+# 4. «Te mandé dinero, reclámalo»: saldo reclamable por 7 días
+curl -X POST "${API_BASE}/claims" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: regalo-ana-1" \\
+  -H "Content-Type: application/json" \\
+  -d '{"destination":"GDWEMA37…SN5I","asset":"XLM","amount":"1.00","expiresInDays":7}'
+# → 201 {"id":"clm_02110fa0…cd2a","status":"pending","balanceId":"00000000eeefa2e9…a9dc",
+#        "expiresAt":"2026-12-13T01:37:23Z","claimPage":"/reclamar/clm_02110fa0…cd2a"}
+
+curl "${API_BASE}/claims/clm_02110fa0…cd2a" -H "Authorization: Bearer $MONGLI_SECRET_KEY"
+# → 200 {"status":"claimed","claimHash":"a04b131d…c4ca",…}   (pending · expired · claimed · reclaimed)`;
+
+const PAYMENTS_RETRY = `// Paga una vez aunque la red se corte: la Idempotency-Key sale de TU id de pedido.
+const REINTENTABLES = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "horizon_unavailable"]);
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function pagar(pedidoId: string, destino: string, monto: string) {
+  let pausa = 2_000;
+  for (let intento = 0; intento < 6; intento++) {
+    const res = await fetch("${API_BASE}/payments", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${process.env.MONGLI_SECRET_KEY}\`,
+        "Idempotency-Key": \`pedido-\${pedidoId}\`, // la MISMA en cada reintento
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ destination: destino, asset: "XLM", amount: monto }),
+    }).catch(() => null); // corte de red: reintentar con la misma llave es seguro
+    if (res) {
+      const data = await res.json();
+      if (res.ok) return data; // 201 nuevo o 200 con Idempotent-Replayed: true
+      if (!REINTENTABLES.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
+      pausa = Math.max(pausa, Number(res.headers.get("Retry-After")) * 1000 || 0);
+    }
+    await espera(pausa);
+    pausa = Math.min(pausa * 2, 30_000);
+  }
+  throw new Error("Testnet no respondió a tiempo. Reintenta más tarde con la misma llave: no se pagará dos veces.");
 }`;
 
 const AUTH_HEADER = `GET /api/v1/me HTTP/1.1
@@ -451,6 +511,66 @@ export function DocsBody() {
               <CodeBlock code={RAMP_FLOW} lang="bash" title="Del pedido al hash, con curl (respuestas reales, abreviadas)" maxHeight="28rem" />
               <div className="mt-4">
                 <CodeBlock code={RAMP_CONFIRM} lang="ts" title="Esperar la confirmación respetando Retry-After" maxHeight="28rem" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Pagos en testnet ───────── */}
+        <section id="pagos-testnet-guia" aria-labelledby="pagos-testnet-guia-title" className="scroll-mt-36 border-t border-line py-12 lg:scroll-mt-24">
+          <SectionTitle
+            id="pagos-testnet-guia"
+            eyebrow="Guía · testnet"
+            title="Pagos y saldos reclamables en testnet"
+            icon={<Send className="size-4" aria-hidden />}
+          />
+          <div className="grid gap-8 xl:grid-cols-2">
+            <Prose>
+              <p>
+                Con tu <code>sk_test</code> puedes mover <strong>XLM y USDC de prueba reales en la testnet de Stellar</strong> desde
+                nuestra cuenta pública: cada respuesta trae hash, ledger y enlace a stellar.expert. No tienen valor real y mainnet no
+                está disponible.
+              </p>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>
+                  <code>POST /payments</code> paga directo a una cuenta G…. Si la cuenta no existe y mandas 1 XLM o más, el pago la
+                  crea. En USDC la cuenta necesita trustline al USDC de prueba de Circle; lo compramos en el DEX de testnet con XLM.
+                </li>
+                <li>
+                  <code>POST /claims</code> deja un <strong>saldo reclamable</strong>: la persona lo reclama desde testnet (por ejemplo,
+                  Stellar Laboratory con Freighter) antes de N días (7 por omisión, hasta 30). No necesita cuenta ni trustline
+                  para que lo creemos. Después del plazo solo nuestra cuenta lo puede recuperar.
+                </li>
+                <li>
+                  <code>GET /payments/{"{id}"}</code> y <code>GET /claims/{"{id}"}</code> reconstruyen todo desde Horizon. Solo responden a
+                  la app que creó el movimiento.
+                </li>
+              </ol>
+              <p>
+                <strong>Idempotency-Key obligatoria y sin base de datos.</strong> Convertimos tu llave (con HMAC y tu app) en una marca de
+                32 bytes que viaja en el memo hash de la transacción, y esa misma transacción crea una <strong>cuenta marcador</strong>{" "}
+                de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar buscamos esa cuenta: si ya existe, respondemos{" "}
+                <code>200</code> con <code>Idempotent-Replayed: true</code>; si el cuerpo es otro, <code>422 idempotency_mismatch</code>.
+                No hay ventana de 24 h: la llave vale mientras exista la testnet, y si dos envíos con la misma llave compiten, la red
+                rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio.
+              </p>
+              <p>
+                <strong>Topes y límites:</strong> 100 XLM o 100 USDC por movimiento (para USDC gastamos hasta 150 XLM en el DEX), 20 por
+                hora por app, 40 por IP y 200 en total; además, 60 intentos por hora por app y 120 por IP, contando los rechazados por
+                destino o trustline (<code>429 attempts_limited</code>). Los reintentos idempotentes no gastan límite. Contratos <code>C…</code> y cuentas{" "}
+                <code>M…</code> llegan en la siguiente fase (<code>400 unsupported_destination</code>).
+              </p>
+              <p>
+                <strong>Webhooks:</strong> manda <code>webhookUrl</code> en el cuerpo y, al terminar, te llega{" "}
+                <code>payment.completed</code> o <code>claim.created</code> firmado con tu <code>whsec_</code> (Standard Webhooks, hasta 3
+                intentos en ~15 s). Sin base de datos no hay registro de URLs ni reintentos posteriores; un reintento idempotente no lo
+                reenvía, salvo que el primer intento respondiera <code>503 payment_pending</code> en la misma instancia. Para probar tu receptor sin mover dinero usa <code>POST /webhooks/test</code> con esos tipos.
+              </p>
+            </Prose>
+            <div className="min-w-0">
+              <CodeBlock code={PAYMENTS_FLOW} lang="bash" title="Pago y saldo reclamable con curl (respuestas reales, abreviadas)" maxHeight="28rem" />
+              <div className="mt-4">
+                <CodeBlock code={PAYMENTS_RETRY} lang="ts" title="Reintentar sin pagar dos veces" maxHeight="28rem" />
               </div>
             </div>
           </div>

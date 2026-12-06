@@ -23,7 +23,13 @@ export const WEBHOOK_BUDGET_MS = 14_000;
 export const WEBHOOK_ATTEMPT_TIMEOUT_MS = 5_000;
 export const WEBHOOK_EXCERPT_BYTES = 300;
 
-export const EVENT_TYPES = ["ramp.order.created", "ramp.order.completed", "verification.completed"] as const;
+export const EVENT_TYPES = [
+  "ramp.order.created",
+  "ramp.order.completed",
+  "verification.completed",
+  "payment.completed",
+  "claim.created",
+] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 export function isEventType(v: unknown): v is EventType {
@@ -129,9 +135,45 @@ export function verifyWebhook(
 const rid = (prefix: string) => `${prefix}_${randomBytes(9).toString("base64url").replace(/[-_]/g, "x")}`;
 export const newMessageId = () => rid("msg");
 
+/** Ejemplo fijo con la misma forma que POST /payments y POST /claims (hash y cuentas de muestra). */
+const SAMPLE_HASH = "5f0c1d7e9a8b3c2d4e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5";
+const SAMPLE_FROM = "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K";
+const SAMPLE_TO = "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ";
+
+function sampleMovement(type: "payment.completed" | "claim.created", at: string) {
+  const common = {
+    mode: "test",
+    network: "testnet",
+    real: false,
+    asset: "XLM",
+    amount: "1.0000000",
+    destination: SAMPLE_TO,
+    from: SAMPLE_FROM,
+    hash: SAMPLE_HASH,
+    ledger: 1234567,
+    createdAt: at,
+    explorerUrl: `https://stellar.expert/explorer/testnet/tx/${SAMPLE_HASH}`,
+  };
+  if (type === "payment.completed") {
+    return { object: "payment", id: `pay_${SAMPLE_HASH}`, status: "completed", operation: "payment", ...common };
+  }
+  return {
+    object: "claim",
+    id: `clm_${SAMPLE_HASH}`,
+    status: "pending",
+    ...common,
+    balanceId: `00000000${SAMPLE_HASH}`,
+    expiresInDays: 7,
+    expiresAt: new Date(Date.parse(at) + 7 * 86_400_000).toISOString(),
+  };
+}
+
 export function buildSampleEvent(type: EventType, app: string, now = Date.now()) {
   const at = new Date(now).toISOString();
   const common = { app, livemode: false, simulated: true };
+  if (type === "payment.completed" || type === "claim.created") {
+    return { type, timestamp: at, data: { ...sampleMovement(type, at), ...common } };
+  }
   const order = rid("ord_test");
   const data =
     type === "verification.completed"

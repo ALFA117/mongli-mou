@@ -22,7 +22,7 @@ const PRACTICES = [
   {
     icon: KeyRound,
     t: "Idempotencia en el esquema",
-    d: "Cada operación que mueva dinero exigirá Idempotency-Key, y la base ya guarda la respuesta para que un reintento no cobre dos veces. La API pública de hoy todavía no mueve dinero.",
+    d: "Cada operación que mueve dinero exige Idempotency-Key. Hoy ya aplica en los pagos y saldos reclamables de prueba en testnet: la llave se convierte en una marca dentro de la transacción y un reintento devuelve el mismo pago; una cuenta marcador en la misma transacción hace que la red rechace un segundo envío con esa llave. Con dinero real, la base guardará la respuesta; el esquema ya lo tiene.",
   },
   {
     icon: Webhook,

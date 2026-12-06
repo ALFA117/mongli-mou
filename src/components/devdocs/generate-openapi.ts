@@ -354,6 +354,80 @@ const schemas: Record<string, object> = {
     },
   },
   OrderId: { type: "string", pattern: "^onr_test_[a-z2-9]{12}$", examples: ["onr_test_aqgdrf2b7zqf"] },
+  PaymentId: {
+    type: "string",
+    pattern: "^pay_[0-9a-f]{64}$",
+    description: "pay_ + el hash de la transacción en testnet.",
+    examples: ["pay_d8e2437d85ce5ba1416d0ee7a091ac2f670e05916e95e6ecd68b3b4d9604a794"],
+  },
+  ClaimId: {
+    type: "string",
+    pattern: "^clm_[0-9a-f]{64}$",
+    description: "clm_ + el hash de la transacción que creó el saldo reclamable.",
+    examples: ["clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a"],
+  },
+  PaymentResponse: {
+    type: "object",
+    description: "Pago real en la testnet de Stellar. Mismo cuerpo en POST /payments (201, o 200 con Idempotent-Replayed: true) y GET /payments/{id}.",
+    required: ["ok", "object", "mode", "network", "real", "id", "status", "asset", "amount", "destination", "from", "operation", "hash", "ledger", "createdAt", "explorerUrl", "note"],
+    properties: {
+      ok: { const: true },
+      object: { const: "payment" },
+      mode: { const: "test" },
+      network: { const: "testnet" },
+      real: { const: true },
+      id: ref("PaymentId"),
+      status: { const: "completed", description: "Solo respondemos cuando la transacción ya está en un ledger." },
+      asset: { enum: ["XLM", "USDC"] },
+      amount: { type: "string", pattern: "^[0-9]+\\.[0-9]{7}$", description: "Decimal en texto con 7 decimales (formato de Horizon)." },
+      destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      from: { type: "string", description: "Cuenta de Mongli.mou en testnet (ACCOUNTS de /.well-known/stellar.toml)." },
+      operation: { enum: ["payment", "create_account", "path_payment_strict_receive"], description: "create_account: el destino no existía y este pago lo creó." },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      createdAt: { type: "string", format: "date-time" },
+      explorerUrl: { type: "string", format: "uri" },
+      note: { type: "string" },
+      webhook: {
+        type: "object",
+        description: "Solo en el POST que creó el pago y si mandaste webhookUrl: el evento payment.completed se envía después de responder.",
+        required: ["id", "type", "url", "scheduled", "note"],
+        properties: { id: { type: "string" }, type: { const: "payment.completed" }, url: { type: "string" }, scheduled: { const: true }, note: { type: "string" } },
+      },
+    },
+  },
+  ClaimResponse: {
+    type: "object",
+    description: "Saldo reclamable real en la testnet de Stellar. Mismo cuerpo en POST /claims y GET /claims/{id}; status se lee de Horizon en cada consulta.",
+    required: ["ok", "object", "mode", "network", "real", "id", "status", "statusText", "asset", "amount", "destination", "from", "balanceId", "expiresInDays", "expiresAt", "hash", "ledger", "createdAt", "explorerUrl", "claimedAt", "claimHash", "claimExplorerUrl", "claimPage", "note"],
+    properties: {
+      ok: { const: true },
+      object: { const: "claim" },
+      mode: { const: "test" },
+      network: { const: "testnet" },
+      real: { const: true },
+      id: ref("ClaimId"),
+      status: { enum: ["pending", "expired", "claimed", "reclaimed"] },
+      statusText: { type: "string" },
+      asset: { enum: ["XLM", "USDC"] },
+      amount: { type: "string" },
+      destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      from: { type: "string" },
+      balanceId: { type: ["string", "null"], pattern: "^[0-9a-f]{72}$", description: "Id del claimable balance (lo usa la operación Claim Claimable Balance)." },
+      expiresInDays: { type: ["integer", "null"] },
+      expiresAt: { type: ["string", "null"], format: "date-time" },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      createdAt: { type: "string", format: "date-time" },
+      explorerUrl: { type: "string", format: "uri" },
+      claimedAt: { type: ["string", "null"], format: "date-time" },
+      claimHash: { type: ["string", "null"] },
+      claimExplorerUrl: { type: ["string", "null"], format: "uri" },
+      claimPage: { type: "string", description: "Página pública con el estado y cómo reclamarlo." },
+      note: { type: "string" },
+      webhook: { type: "object", description: "Solo en el POST que lo creó y si mandaste webhookUrl (evento claim.created)." },
+    },
+  },
   RampSettlement: {
     type: "object",
     description: "Pago real en la testnet de Stellar (status completed).",
@@ -439,6 +513,10 @@ const RESPONSE_SCHEMA: Record<string, string> = {
   "ramp-orders-simulate-deposit": "RampOrderResponse",
   "ramp-orders-get": "RampOrderResponse",
   "ramp-evidence": "RampEvidenceResponse",
+  "payments-create": "PaymentResponse",
+  "payments-get": "PaymentResponse",
+  "claims-create": "ClaimResponse",
+  "claims-get": "ClaimResponse",
 };
 
 const TAGS: Record<string, string> = {
@@ -446,6 +524,7 @@ const TAGS: Record<string, string> = {
   "red-y-precios": "Red, precios y estado",
   "llaves-y-webhooks": "Llaves de prueba y webhooks",
   "rampa-testnet": "Rampa de prueba (testnet)",
+  "pagos-testnet": "Pagos en testnet",
   beta: "Beta",
 };
 
@@ -455,6 +534,8 @@ const TAG_DESCRIPTIONS: Record<string, string> = {
   "Llaves de prueba y webhooks": "Llaves sk_test/pk_test sin estado y webhooks de ejemplo firmados con Standard Webhooks.",
   "Rampa de prueba (testnet)":
     "Órdenes de depósito sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago real en la testnet de Stellar con memo «mongli:<id>», idempotente por memo.",
+  "Pagos en testnet":
+    "Pagos y saldos reclamables reales en la testnet de Stellar con sk_test e Idempotency-Key obligatoria. Sin base de datos: el id es el hash de la transacción y la llave viaja como marca en el memo hash, junto con una cuenta marcador de 1 XLM que la hace única en la red (sin ventana de tiempo).",
   Beta: "Dinero en movimiento: planeado, todavía no responde.",
 };
 
@@ -465,7 +546,14 @@ for (const g of GROUPS) {
   if (!TAG_DESCRIPTIONS[tag]) throw new Error(`Falta la descripción de la etiqueta «${tag}».`);
 }
 
-const PATH_PARAM_SCHEMA: Record<string, object> = { id: ref("OrderId") };
+/** Esquema del parámetro de ruta según la ruta (el «id» de /ramp, /payments y /claims tiene formas distintas). */
+function pathParamSchema(path: string, name: string): object | undefined {
+  if (name !== "id") return undefined;
+  if (path.startsWith("/payments/")) return ref("PaymentId");
+  if (path.startsWith("/claims/")) return ref("ClaimId");
+  if (path.startsWith("/ramp/")) return ref("OrderId");
+  return undefined;
+}
 
 /** Respuestas de error reales agrupadas por código HTTP, con un ejemplo por cada mensaje. */
 function errorResponses(errors: ErrorSpec[]): Record<string, object> {
@@ -514,7 +602,12 @@ function typeToSchema(t: string): object {
   return { type: "string" };
 }
 
-const withDefault = (schema: object, def?: string) => (def === undefined ? schema : { ...schema, default: def });
+/** El default va con el tipo del esquema (un entero como número, no como texto). */
+const withDefault = (schema: { type?: string }, def?: string) => {
+  if (def === undefined) return schema;
+  const value = schema.type === "integer" || schema.type === "number" ? Number(def) : schema.type === "boolean" ? def === "true" : def;
+  return { ...schema, default: value };
+};
 
 const errorResp = (d: string) => ({ description: d, content: { "application/json": { schema: ref("Error") } } });
 
@@ -538,7 +631,7 @@ for (const ep of ENDPOINTS) {
       // OpenAPI exige required: true en los parámetros de ruta.
       required: p.in === "path" ? true : p.required,
       description: p.description,
-      schema: p.in === "path" && PATH_PARAM_SCHEMA[p.name] ? PATH_PARAM_SCHEMA[p.name] : withDefault(typeToSchema(p.type), p.default),
+      schema: (p.in === "path" && pathParamSchema(ep.path, p.name)) || withDefault(typeToSchema(p.type), p.default),
     }));
   for (const name of ep.path.match(/\{([^}]+)\}/g)?.map((m) => m.slice(1, -1)) ?? []) {
     if (!ep.params.some((p) => p.in === "path" && p.name === name)) throw new Error(`${ep.id}: falta declarar el parámetro de ruta «${name}».`);
@@ -599,13 +692,21 @@ for (const ep of ENDPOINTS) {
   if (ep.status === "live") responses["405"] = errorResp(`Método no permitido; usa ${ep.method} (method_not_allowed). Trae el encabezado Allow.`);
   if (ep.status === "beta") responses["401"] = errorResp("Llave ausente o inválida.");
   if (ep.auth === "secret") {
-    responses["401"] = errorResp("missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.");
-    responses["403"] = errorResp("Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).");
+    responses["401"] ??= errorResp("missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.");
+    responses["403"] ??= errorResp("Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).");
   }
   if (ep.auth === "optional") responses["401"] = errorResp("Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key).");
   if (ep.idempotent) {
-    responses["409"] = errorResp("Otra petición con la misma Idempotency-Key sigue en curso.");
-    responses["422"] = errorResp("Idempotency-Key reutilizada con otro cuerpo.");
+    // Con errores declarados (endpoints en vivo), 409 y 422 ya traen sus ejemplos reales: no los pisamos.
+    responses["409"] ??= errorResp("Otra petición con la misma Idempotency-Key sigue en curso.");
+    responses["422"] ??= errorResp("Idempotency-Key reutilizada con otro cuerpo.");
+    if (ep.status === "live" && ep.responseStatus === 201) {
+      responses["200"] = {
+        description: "Reintento con la misma Idempotency-Key: el mismo recurso, sin mover dinero otra vez.",
+        headers: { ...rateHeaders, "Idempotent-Replayed": { schema: { const: "true" }, description: "Esta respuesta es de un movimiento que ya existía." } },
+        content: { "application/json": { schema: okSchema } },
+      };
+    }
   }
   // Con errores declarados, el 429 ya viene en ep.errors (rate_limited y los límites propios).
   if (!ep.errors?.some((e) => e.http === 429)) {
@@ -635,7 +736,7 @@ const doc = {
     version: "1.0.0-beta",
     summary: "Infraestructura de dinero en pesos sobre Stellar.",
     description:
-      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
+      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 100 por movimiento); mainnet no existe aquí. Endpoints con x-status: beta están planeados y todavía no responden; su forma puede cambiar. Documentación legible: /desarrolladores.",
     contact: { name: "Mongli.mou", url: API_BASE.replace(/\/api\/v1$/, "/desarrolladores") },
   },
   servers: [{ url: API_BASE, description: "Producción (demo pública)" }, { url: "/api/v1", description: "Mismo origen (local o vista previa)" }],
@@ -648,8 +749,9 @@ const doc = {
         name: "Idempotency-Key",
         in: "header",
         required: true,
-        description: "UUID tuyo. Se guarda 24 h; reintentar con la misma llave devuelve la misma respuesta.",
-        schema: { type: "string", format: "uuid" },
+        description:
+          "Valor único tuyo (un UUID funciona). En /payments y /claims, sin base de datos: la llave se convierte con HMAC en una marca que va en el memo hash de la transacción de testnet, y esa transacción crea una cuenta marcador de 1 XLM que solo el servidor puede calcular: se reconoce mientras exista la testnet y la red rechaza un segundo envío con la misma llave. Reintentar con la misma llave devuelve el mismo movimiento (200 + Idempotent-Replayed: true); con otro cuerpo, 422.",
+        schema: { type: "string", minLength: 1, maxLength: 255, pattern: "^[\\x21-\\x7e](?:[\\x20-\\x7e]*[\\x21-\\x7e])?$" },
       },
     },
     securitySchemes: {

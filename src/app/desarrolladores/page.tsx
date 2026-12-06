@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Nav } from "@/components/layout/Nav";
 import { Footer } from "@/components/sections/Closing";
 import { DocsBody } from "@/components/devdocs/DocsBody";
+import { SdkSection } from "@/components/devdocs/sdk/SdkSection";
 
 const DESCRIPTION =
   "Documentación de la API de Mongli.mou: verificación de correo, CLABE, RFC, CURP y direcciones Stellar, cotización de depósito y retiro en pesos, estado de la red, llaves de prueba y webhooks firmados, en vivo. Más la referencia beta de pagos, rampas, dispersiones y ledger.";
@@ -49,6 +50,12 @@ export default function DesarrolladoresPage() {
       <Nav />
       <main id="contenido" className="mx-auto max-w-7xl px-5 pb-20 pt-8 sm:px-6">
         <DocsBody />
+        {/* Misma columna que el contenido de DocsBody (a la derecha del índice en escritorio). */}
+        <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10">
+          <div className="min-w-0 lg:col-start-2">
+            <SdkSection />
+          </div>
+        </div>
       </main>
       <Footer />
     </>

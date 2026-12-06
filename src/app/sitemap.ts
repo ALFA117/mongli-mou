@@ -6,6 +6,7 @@ const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][
   ["/rampas", 0.9, "weekly"],
   ["/wallets", 0.8, "weekly"],
   ["/desarrolladores", 0.9, "weekly"],
+  ["/desarrolladores/sdk", 0.7, "monthly"],
   ["/precios", 0.7, "monthly"],
   ["/seguridad", 0.7, "monthly"],
   ["/estado", 0.6, "daily"],

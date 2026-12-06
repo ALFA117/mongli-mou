@@ -32,6 +32,8 @@ const EVENT_TYPES = [
   { value: "ramp.order.created", label: "ramp.order.created · orden creada" },
   { value: "ramp.order.completed", label: "ramp.order.completed · orden completada" },
   { value: "verification.completed", label: "verification.completed · verificación lista" },
+  { value: "payment.completed", label: "payment.completed · pago en testnet" },
+  { value: "claim.created", label: "claim.created · saldo reclamable" },
 ] as const;
 
 type ApiErr = { status: number; code: string; message: string };

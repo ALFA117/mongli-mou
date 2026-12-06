@@ -80,6 +80,7 @@ export const ROADMAP = [
       "Llaves de prueba y webhooks firmados (hecho, modo prueba)",
       "Retiro USDC/XLM → pesos con cotización real (hecho; SPEI simulado)",
       "Depósito con liquidación real en testnet: SPEI simulado, pago de prueba en Stellar con memo y hash públicos en /evidencia (hecho)",
+      "API de pagos y saldos reclamables en testnet con Idempotency-Key, sin base de datos (hecho, modo prueba)",
       "Interest Form del SCF + capítulo Stellar México",
       "On-ramp MXN→USDC con Etherfuse sandbox",
     ],

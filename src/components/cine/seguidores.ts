@@ -9,7 +9,9 @@
    - Nunca dos títulos a la vez: un título no puede ganar visibilidad mientras otro (de la otra escena
      de la mezcla, o el que se va en un salto) se vea todavía.
    - Sin "fantasmas": en pleno flick, o si al avanzar el título ya debería irse, no empieza a entrar;
-     y ningún título gana visibilidad por encima de la que pide su objetivo.
+     y ningún título gana visibilidad por encima de la que pide su objetivo. Un título oculto tampoco
+     empieza a entrar si va de salida en cualquier sentido: si su objetivo cae (al subir por su franja
+     de entrada o al bajar por la de salida), entraría para irse enseguida.
      Igual con las tarjetas: una tarjeta oculta cuya ventana ya pasó se salta (no entra para irse).
    - Tarjetas: nunca dos a la vista a la vez (aunque sean de escenas distintas), y cada una se apaga
      con su escena (factor de la escena).
@@ -35,6 +37,12 @@ const NC = CARDS.length;
 const MUEVE = 0.05;
 const FLICK = 0.25;
 const VEL_FLICK = 4;
+/** Visibilidad por debajo de la cual un título cuenta como oculto. */
+const OCULTO = 0.01;
+/** Caída del objetivo (unidades de e o de sal por segundo) a partir de la cual un título va de salida. */
+const CAE = 0.5;
+/** Objetivo por debajo del cual cualquier caída (por lenta que sea) frena la entrada de un título oculto. */
+const BAJO = 0.3;
 
 export type Seg = {
   eF: Float64Array;
@@ -48,6 +56,9 @@ export type Seg = {
   /** Tarjeta saltada en un flick: 1 = se quedó oculta "después" (p = 2), −1 = "antes" (p = 0). */
   salto: Int8Array;
   drawnPrev: Uint8Array;
+  /** Objetivo (e, sal) de cada título en el cuadro anterior (NaN al inicio): para saber si cae. */
+  eT: Float64Array;
+  salT: Float64Array;
   prohibida: boolean;
   /** Todo llegó a su objetivo. */
   conv: boolean;
@@ -62,6 +73,8 @@ export const nuevoSeg = (): Seg => ({
   cardA: new Float64Array(NC),
   salto: new Int8Array(NC),
   drawnPrev: new Uint8Array(NS),
+  eT: new Float64Array(NS).fill(NaN),
+  salT: new Float64Array(NS).fill(NaN),
   prohibida: false,
   conv: true,
 });
@@ -126,6 +139,22 @@ export function pasoSeg(S: Seg, E: Entrada) {
         if (eN[j] > S.eF[j]) eN[j] = S.eF[j];
         if (sN[j] < S.salF[j]) sN[j] = S.salF[j];
       }
+      // oculto y de salida (en cualquier sentido, sin depender de `dir` ni del flick): no empieza a
+      // entrar. Si no, al terminar la inercia hacia arriba el título "se asomaba" (~0.1–0.4 de
+      // opacidad durante 150–220 ms) y se iba con su franja de entrada.
+      if (vO < OCULTO && visT(eN[j], sN[j]) > vO + 1e-9) {
+        // con el objetivo ya bajo, cualquier caída cuenta: un título que reaparece tarde (su imagen llegó
+        // tarde y el motor sostenía la vecina) alcanzaría ese objetivo y se iría con él aunque caiga lento
+        const k = (CAE * dt) / 1000;
+        const vT = visT(T.e, T.sal);
+        // también cuenta la caída de la visibilidad que pide el objetivo (la entrada letra por letra la
+        // hace más empinada que la de `e`), y con el objetivo ya bajo cualquier caída cuenta
+        const vCae = visT(S.eT[j], S.salT[j]) - vT;
+        if (S.eT[j] - T.e > k || T.sal - S.salT[j] > k || vCae > k || (vT < BAJO && vCae > 1e-6)) {
+          if (eN[j] > S.eF[j]) eN[j] = S.eF[j];
+          if (sN[j] < S.salF[j]) sN[j] = S.salF[j];
+        }
+      }
     }
     S.mgF[j] = seguir(S.mgF[j], T.mongli, dt, MS.mongli);
   }
@@ -151,6 +180,8 @@ export function pasoSeg(S: Seg, E: Entrada) {
   for (let j = 0; j < NS; j++) {
     S.eF[j] = eN[j];
     S.salF[j] = sN[j];
+    S.eT[j] = obj[j].e;
+    S.salT[j] = obj[j].sal;
     if (drawn[j] && piso) {
       const T = obj[j];
       if (Math.abs(S.eF[j] - T.e) > 0.001 || Math.abs(S.salF[j] - T.sal) > 0.001 || Math.abs(S.mgF[j] - T.mongli) > 0.001) ok = false;

@@ -35,15 +35,15 @@ export const SETTLEMENT_CAPS = { XLM: 50, USDC: 25 } as const;
 /** Debajo de este saldo recargamos la cuenta caliente (Friendbot + merge de una cuenta temporal). */
 export const REFILL_BELOW_XLM = 1_000;
 export const TX_WINDOW_SEC = 30;
-const BASE_FEE_STROOPS = "10000";
-const HORIZON_TIMEOUT_MS = 8_000;
+export const BASE_FEE_STROOPS = "10000";
+export const HORIZON_TIMEOUT_MS = 8_000;
 const FRIENDBOT_TIMEOUT_MS = 25_000;
 /** Páginas de 200 registros que revisamos para idempotencia y evidencia. */
-const MAX_PAGES = 10;
+export const MAX_PAGES = 10;
 /** Antes de pagar, la historia de Horizon no puede ir más atrasada que esto (testnet cierra un ledger cada ~5 s). */
 export const HISTORY_MAX_LAG_MS = 45_000;
 /** Tras una respuesta ambigua, cuánto más allá de la ventana esperamos a que Horizon se ponga al día. */
-const AMBIGUOUS_GRACE_MS = 90_000;
+export const AMBIGUOUS_GRACE_MS = 90_000;
 
 export const explorerTx = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 export const explorerAccount = (id: string) => `https://stellar.expert/explorer/testnet/account/${id}`;
@@ -122,7 +122,7 @@ export function readSettlementConfig(env: Record<string, string | undefined>): (
 /* Horizon                                                             */
 /* ------------------------------------------------------------------ */
 
-async function hget<T>(deps: SettlementDeps, url: string, timeoutMs = HORIZON_TIMEOUT_MS): Promise<{ status: number; data: T | null }> {
+export async function hget<T>(deps: SettlementDeps, url: string, timeoutMs = HORIZON_TIMEOUT_MS): Promise<{ status: number; data: T | null }> {
   let response: Response;
   try {
     response = await deps.fetch(url, {
@@ -144,7 +144,7 @@ async function hget<T>(deps: SettlementDeps, url: string, timeoutMs = HORIZON_TI
   }
 }
 
-type HorizonBalance = {
+export type HorizonBalance = {
   asset_type: string;
   asset_code?: string;
   asset_issuer?: string;
@@ -152,14 +152,14 @@ type HorizonBalance = {
   limit?: string;
   is_authorized?: boolean;
 };
-type HorizonAccount = { id: string; sequence: string; balances: HorizonBalance[] };
+export type HorizonAccount = { id: string; sequence: string; balances: HorizonBalance[] };
 
 export async function loadAccount(deps: SettlementDeps, horizon: string, id: string): Promise<HorizonAccount | null> {
   const { data } = await hget<HorizonAccount>(deps, `${horizon}/accounts/${encodeURIComponent(id)}`);
   return data;
 }
 
-const xlmBalance = (a: HorizonAccount) => Number(a.balances.find((b) => b.asset_type === "native")?.balance ?? 0);
+export const xlmBalance = (a: HorizonAccount) => Number(a.balances.find((b) => b.asset_type === "native")?.balance ?? 0);
 
 /** Espacio que le queda a la trustline de USDC de prueba; null = no tiene trustline (o no está autorizada). */
 export function usdcRoom(a: HorizonAccount): number | null {
@@ -183,12 +183,12 @@ async function friendbot(deps: SettlementDeps, address: string): Promise<boolean
   }
 }
 
-type SubmitResult =
+export type SubmitResult =
   | { kind: "ok"; hash: string; ledger: number }
   | { kind: "rejected"; tx: string | null; ops: string[] }
   | { kind: "unknown"; detail: string };
 
-async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string): Promise<SubmitResult> {
+export async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string): Promise<SubmitResult> {
   let response: Response;
   try {
     response = await deps.fetch(`${horizon}/transactions`, {
@@ -303,7 +303,7 @@ export function getHotAccount(deps: SettlementDeps = defaultSettlementDeps): Pro
 }
 
 /** Recarga con Friendbot: fondea una cuenta temporal y la fusiona (account merge) con la caliente (~10,000 XLM). */
-async function refill(deps: SettlementDeps, hot: HotAccount): Promise<boolean> {
+export async function refill(deps: SettlementDeps, hot: HotAccount): Promise<boolean> {
   const exists = await loadAccount(deps, hot.horizon, hot.publicKey);
   if (!exists) return friendbot(deps, hot.publicKey); // testnet se reinició: Friendbot crea la cuenta de nuevo.
   const tmp = Keypair.random();
@@ -593,8 +593,11 @@ const inflight = new Map<string, Promise<SettleResult>>();
 const pending = new Map<string, number>();
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Un envío a la vez por proceso: evita choques de número de secuencia y dobles pagos. */
-function serial<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * Un envío a la vez por proceso: evita choques de número de secuencia y dobles pagos.
+ * La comparten la rampa y los pagos (payments.ts): todos firman con la misma cuenta caliente.
+ */
+export function serial<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn, fn);
   queue = run.catch(() => {});
   return run;
@@ -664,7 +667,7 @@ const USDC_OP_FAILURES = new Set([
 ]);
 
 /** Espera (hasta ~20 s) a que Horizon muestre la cuenta caliente con secuencia >= `seq`. */
-async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq: bigint): Promise<void> {
+export async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq: bigint): Promise<void> {
   const until = deps.now() + 20_000;
   for (;;) {
     const acc = await loadAccount(deps, hot.horizon, hot.publicKey);

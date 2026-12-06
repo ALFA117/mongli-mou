@@ -74,6 +74,13 @@ export function isCrossSiteBrowserRequest(request: Request): boolean {
   return request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site";
 }
 
+/** ¿Queda cupo en la cubeta? No la gasta (para revisar varios límites antes de gastar alguno). */
+export function peekRateLimit(key: string, limit: number, now = Date.now()): { allowed: boolean; resetAt: number } {
+  const bucket = buckets.get(key);
+  if (!bucket || bucket.resetAt <= now) return { allowed: true, resetAt: now };
+  return { allowed: bucket.count < limit, resetAt: bucket.resetAt };
+}
+
 export function takeRateLimit(
   key: string,
   limit = RATE_LIMIT_PER_MINUTE,
@@ -180,6 +187,14 @@ export function handle(
         : options.cacheSeconds && options.cacheSeconds > 0
           ? `public, max-age=0, s-maxage=${options.cacheSeconds}, stale-while-revalidate=${options.cacheSeconds}`
           : "no-store";
+      // Una ruta puede devolver su propia Response (por ejemplo 201 con Idempotent-Replayed): le sumamos los
+      // encabezados de límite y de caché sin pisar los que ya trae.
+      if (body instanceof Response) {
+        for (const [k, v] of Object.entries({ ...rlHeaders, "Cache-Control": cache })) {
+          if (!body.headers.has(k)) body.headers.set(k, v);
+        }
+        return body;
+      }
       return Response.json(body, { headers: { ...rlHeaders, "Cache-Control": cache } });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -227,11 +242,8 @@ async function readBodyText(request: Request, maxBytes = MAX_BODY_BYTES): Promis
   return new TextDecoder().decode(bytes);
 }
 
-/** Lee el cuerpo JSON y devuelve el campo de texto pedido (o lanza 400/413/415). */
-export async function readStringField(request: Request, field: string, label: string): Promise<{
-  value: string;
-  body: Record<string, unknown>;
-}> {
+/** Lee el cuerpo como objeto JSON (o lanza 400/413/415). */
+export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
   const type = request.headers.get("content-type") ?? "";
   if (type && !type.toLowerCase().includes("application/json")) {
     throw new ApiError(415, "unsupported_media_type", "Envía el cuerpo como JSON (Content-Type: application/json).");
@@ -246,7 +258,16 @@ export async function readStringField(request: Request, field: string, label: st
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new ApiError(400, "invalid_body", "El cuerpo debe ser un objeto JSON.");
   }
-  const raw = (body as Record<string, unknown>)[field];
+  return body as Record<string, unknown>;
+}
+
+/** Lee el cuerpo JSON y devuelve el campo de texto pedido (o lanza 400/413/415). */
+export async function readStringField(request: Request, field: string, label: string): Promise<{
+  value: string;
+  body: Record<string, unknown>;
+}> {
+  const body = await readJsonObject(request);
+  const raw = body[field];
   if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
     throw new ApiError(400, `missing_${field}`, `Falta el campo «${field}» (${label}).`);
   }
@@ -256,7 +277,7 @@ export async function readStringField(request: Request, field: string, label: st
   if (raw.length > 320) {
     throw new ApiError(400, `invalid_${field}`, `El campo «${field}» es demasiado largo.`);
   }
-  return { value: raw, body: body as Record<string, unknown> };
+  return { value: raw, body };
 }
 
 /* ------------------------------------------------------------------ */

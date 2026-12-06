@@ -50,6 +50,12 @@ const LIVE: Live[] = [
     body: "Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simular SPEI recibido”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM) with memo mongli:<order id>, idempotent by memo. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.",
   },
   {
+    href: "/desarrolladores#pagos-testnet-guia",
+    title: "Payments and claimable balances API",
+    tag: "Testnet",
+    body: "POST /api/v1/payments sends real test XLM or USDC on Stellar testnet from our public account (creating the account if needed); POST /api/v1/claims creates a claimable balance the recipient can claim within N days. sk_test and Idempotency-Key are required; with no database, the key becomes an HMAC tag in the transaction's hash memo, plus a marker account created in the same transaction, so a retry returns the same payment and the network itself rejects a second send with that key (no time window). The id is the transaction hash and GET rebuilds it from Horizon. Caps: 100 per movement. Mainnet is rejected.",
+  },
+  {
     href: "/.well-known/stellar.toml",
     title: "stellar.toml (SEP-1)",
     tag: "Testnet",

@@ -115,6 +115,10 @@ type Entry = {
   /** Momento en que se subió cada capa: entra con un fundido corto (nunca aparece de golpe). */
   tAt: number;
   sAt: number;
+  /** Cuánto pedía verse el título (sin el fundido de carga) y en qué dibujo (`nDibujo`): si al
+      subirlo no se estaba pidiendo en el último dibujo, no hace falta el fundido. */
+  tPide: number;
+  tPideN: number;
 };
 
 const FUNDIDO_CAPA = 350;
@@ -380,6 +384,8 @@ export class Motor {
   drawnB: string | null = null;
   drawnM = 0;
   readonly efectivo = new Float32Array(4);
+  /** Número de dibujos hechos (para saber qué capas se pedían en el último). */
+  private nDibujo = 0;
   /** El último cuadro llevaba alguna capa a medio fundido de carga. */
   private partial = false;
   /** Contexto perdido a propósito por el montaje anterior, aún sin despachar el evento: se restaura después. */
@@ -558,6 +564,8 @@ export class Motor {
         sprState: w.sprite ? "loading" : undefined,
         tAt: 0,
         sAt: 0,
+        tPide: 0,
+        tPideN: -1,
       };
       this.entries.set(w.key, en);
     }
@@ -824,8 +832,15 @@ export class Motor {
       en.titleTex = this.upload(t.cv, "titulo", en.key, true);
       t.liberar();
       this.borrar(old);
-      // un título re-rasterizado (más nítido) reemplaza al viejo sin volver a fundirse
-      if (!en.titleStale) en.tAt = performance.now();
+      // un título re-rasterizado (más nítido) reemplaza al viejo sin volver a fundirse. Y el fundido
+      // solo hace falta si el título ya se estaba pidiendo a la vista (llegó tarde: aparecería de
+      // golpe). Si estaba oculto (escena sin dibujar o título por entrar), sus seguidores ya lo hacen
+      // entrar a su paso: fundirlo además retrasaba ~200 ms la primera letra al volver a una escena.
+      if (!en.titleStale) {
+        const now = performance.now();
+        const pide = en.tPide > 0.001 && en.tPideN === this.nDibujo;
+        en.tAt = pide ? now : now - FUNDIDO_CAPA;
+      }
       en.titleStale = false;
       return true;
     }
@@ -883,6 +898,7 @@ export class Motor {
     this.drawnB = null;
     this.drawnM = 0;
     this.partial = false;
+    this.nDibujo++;
     const B = d.b && d.m > 0 ? this.entries.get(d.b) : undefined;
     const useB = !!B && B.state === "ready";
     const W = this.cv.width;
@@ -956,6 +972,10 @@ export class Motor {
     const sA = on && en.sprTex ? o.sA * ks : 0;
     // lo que de verdad se ve del título: su opacidad por la de la primera letra
     this.efectivo[slot] = tA * visTitulo(o.tE);
+    if (on) {
+      en.tPide = o.tA * visTitulo(o.tE);
+      en.tPideN = this.nDibujo;
+    }
     this.efectivo[slot + 1] = sA;
     if (on && ((en.titleTex && kt < 1) || (en.sprTex && ks < 1))) this.partial = true;
     gl.uniformMatrix3fv(U.uTH, false, o.tH);

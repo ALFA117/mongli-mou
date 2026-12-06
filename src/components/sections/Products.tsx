@@ -228,7 +228,14 @@ export function Products() {
           </Card>
         </StaggerItem>
         <StaggerItem className="min-w-0">
-          <Card icon={IconBunch} name="Pagos y dispersión" line="Paga a muchas personas en una llamada." endpoint="POST /api/v1/payouts · planeado" status="pronto">
+          <Card
+            icon={IconBunch}
+            name="Pagos y dispersión"
+            line="Pagos y saldos reclamables reales en la testnet de Stellar con tu sk_test e Idempotency-Key. La dispersión a muchas personas en una llamada viene después."
+            endpoint="POST /api/v1/payments · /claims · testnet"
+            status="testnet"
+            cta={{ href: "/desarrolladores#pagos-testnet-guia", label: "Ver la guía" }}
+          >
             <PayoutMini />
           </Card>
         </StaggerItem>

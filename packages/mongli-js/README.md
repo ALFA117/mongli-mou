@@ -1,0 +1,309 @@
+# @mongli/sdk
+
+SDK oficial de TypeScript para la API de [Mongli.mou](https://mongli-mou.vercel.app/desarrolladores).
+Verifica datos mexicanos (correo, CLABE, RFC, CURP), cotiza pesos contra USDC y XLM, crea órdenes de
+rampa, paga en la testnet de Stellar y verifica webhooks firmados.
+
+> **Todo es testnet.** Los datos SPEI de la rampa son **simulados** (la CLABE no existe; no
+> transfieras dinero). Las liquidaciones y los pagos son **reales en la testnet de Stellar**: se ven
+> en el explorador, pero no tienen valor. Las llaves `*_live_` no existen y el SDK las rechaza.
+
+- Sin dependencias: usa `fetch` y WebCrypto nativos. Node 20 o más reciente, Deno, Bun, Vercel Edge y
+  Cloudflare Workers.
+- Tipado completo de cada respuesta.
+- Montos siempre como texto decimal (`"25.00"`), nunca como número.
+- `Idempotency-Key` automática en los POST que mueven dinero.
+- Reintentos con espera exponencial solo cuando repetir es seguro.
+- Errores con `status`, `code` estable y mensaje en español (RFC 9457).
+- Licencia Apache-2.0.
+
+## Inicio rápido (menos de 15 minutos)
+
+### 1. Instala el SDK desde el repositorio (3 min)
+
+El paquete todavía no está en npm. Compílalo y empaquétalo desde el repositorio de Mongli.mou:
+
+```bash
+# En el repositorio de Mongli.mou
+pnpm install
+pnpm exec tsc -p packages/mongli-js/tsconfig.json   # genera packages/mongli-js/dist
+cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.1.0.tgz
+
+# En tu proyecto
+pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-0.1.0.tgz
+# o con npm: npm install /ruta/a/…/mongli-sdk-0.1.0.tgz
+```
+
+### 2. Crea tus llaves de prueba (2 min)
+
+Entra a [/consola](https://mongli-mou.vercel.app/consola) y crea un par de llaves:
+
+- `sk_test_…` es **secreta**: va solo en tu servidor, en una variable de entorno.
+- `pk_test_…` es pública: puede ir en el navegador y solo identifica tu app.
+
+```bash
+# .env.local de tu servidor (nunca en el repositorio ni en el navegador)
+MONGLI_SECRET_KEY=sk_test_...
+```
+
+También puedes crearlas desde código (5 pares por hora por IP). La `sk_test` no se vuelve a mostrar:
+
+```ts
+import { Mongli } from "@mongli/sdk";
+
+const { secretKey, publishableKey, expiresAt } = await new Mongli().keys.create();
+```
+
+Las llaves de prueba vencen a los 30 días y todavía no se pueden revocar. Si se filtra una, deja de
+usarla y crea otra.
+
+### 3. Una cuenta de la testnet de Stellar (1 min)
+
+La rampa paga a una cuenta `G…` que ya exista en testnet. Fondéala con Friendbot (XLM de prueba):
+
+```bash
+curl "https://friendbot.stellar.org/?addr=TU_CUENTA_G"
+```
+
+### 4. Tu primera orden de rampa (5 min)
+
+```ts
+import { Mongli, MongliError } from "@mongli/sdk";
+
+// Sin apiKey, el SDK lee MONGLI_SECRET_KEY del entorno.
+const mongli = new Mongli();
+
+// 1. Orden de PRUEBA: cotización real, SPEI simulado. Montos como texto.
+const orden = await mongli.ramp.orders.create({
+  amountMxn: "200.00",
+  asset: "XLM", // o "USDC": sin trustline al USDC de prueba de Circle, llega XLM de prueba
+  destination: "TU_CUENTA_G",
+});
+console.log(orden.id, orden.status); // onr_test_…  awaiting_deposit
+console.log(orden.payment.note); // «Datos de pago SIMULADOS…»
+
+// Guarda orden.token: sin base de datos, es la única forma de consultar o liquidar la orden.
+
+// 2. Simula el SPEI: sale un pago REAL en la testnet de Stellar.
+//    Lleva Idempotency-Key automática y el servidor nunca paga dos veces la misma orden.
+try {
+  const liquidada = await mongli.ramp.orders.simulateDeposit(orden.id, orden.token);
+  if (liquidada.settlement.hash) {
+    console.log(liquidada.settlement.amount, liquidada.settlement.asset);
+    console.log(liquidada.settlement.explorerUrl); // stellar.expert, testnet
+  }
+} catch (err) {
+  if (err instanceof MongliError && err.code === "settlement_pending") {
+    // Horizon de testnet todavía no confirma. Consulta en un momento: no se pagará dos veces.
+    const estado = await mongli.ramp.orders.get(orden.id, orden.token);
+    console.log(estado.status);
+  } else {
+    throw err;
+  }
+}
+```
+
+### 5. Verifica un webhook (3 min)
+
+Pide tu secreto `whsec_…` una vez y guárdalo como variable de entorno:
+
+```ts
+const { secret } = await mongli.webhooks.secret();
+// MONGLI_WEBHOOK_SECRET=whsec_...
+```
+
+Recibe y verifica los eventos. Ejemplo con un route handler de Next.js (`app/webhooks/mongli/route.ts`):
+
+```ts
+import { verifyWebhook, WebhookVerificationError } from "@mongli/sdk";
+
+export async function POST(request: Request) {
+  const cuerpo = await request.text(); // CRUDO: re-serializar el JSON rompe la firma
+  try {
+    const evento = await verifyWebhook(cuerpo, request.headers, process.env.MONGLI_WEBHOOK_SECRET!);
+    // Deduplica con request.headers.get("webhook-id"): es el mismo en cada reintento.
+    console.log(evento.type, evento.data);
+    return new Response(null, { status: 204 });
+  } catch (err) {
+    if (err instanceof WebhookVerificationError) return new Response(err.code, { status: 400 });
+    throw err;
+  }
+}
+```
+
+Con tu receptor publicado en una URL `https`, pide un evento de ejemplo (simulado y firmado):
+
+```ts
+const prueba = await mongli.webhooks.test({ url: "https://tuapp.mx/webhooks/mongli", type: "ramp.order.completed" });
+console.log(prueba.delivered, prueba.attempts);
+```
+
+Para probar tu receptor sin red, firma tú mismo un evento con el mismo algoritmo:
+
+```ts
+import { signWebhook } from "@mongli/sdk";
+
+const cuerpo = JSON.stringify({ type: "ramp.order.created", timestamp: new Date().toISOString(), data: {} });
+const ts = Math.floor(Date.now() / 1000);
+const firma = await signWebhook(process.env.MONGLI_WEBHOOK_SECRET!, "msg_prueba", ts, cuerpo);
+// Manda cuerpo con webhook-id: msg_prueba, webhook-timestamp: ts y webhook-signature: firma.
+```
+
+La verificación sigue [Standard Webhooks v1](https://www.standardwebhooks.com/): exige
+`webhook-id`, `webhook-timestamp` y `webhook-signature`, rechaza envíos de hace más de 5 minutos (o
+del futuro) y compara las firmas en tiempo constante.
+
+## Referencia
+
+| Método | Endpoint | Llave |
+|---|---|---|
+| `verify.email(email)` | `POST /verify/email` | opcional |
+| `verify.clabe(clabe)` | `POST /verify/clabe` | opcional |
+| `verify.rfc(rfc)` | `POST /verify/rfc` | opcional |
+| `verify.curp(curp)` | `POST /verify/curp` | opcional |
+| `verify.stellar(address, { network })` | `POST /verify/stellar` | opcional |
+| `quote({ amount, to })` · `quote({ amount, from })` | `GET /quote` | opcional |
+| `status()` | `GET /status` | no |
+| `network()` | `GET /network` | no |
+| `keys.create()` | `POST /keys` | no |
+| `me()` | `GET /me` | `sk_test` |
+| `webhooks.secret()` | `GET /webhooks/secret` | `sk_test` |
+| `webhooks.test({ url, type })` | `POST /webhooks/test` | `sk_test` |
+| `webhooks.verify(payload, headers, whsec)` | local | no |
+| `ramp.orders.create({ amountMxn, asset, destination })` | `POST /ramp/orders` | no (token `ord_`) |
+| `ramp.orders.get(id, token)` | `GET /ramp/orders/{id}` | no (token `ord_`) |
+| `ramp.orders.simulateDeposit(id, token)` | `POST /ramp/orders/{id}/simulate-deposit` | no (token `ord_`) |
+| `ramp.evidence()` | `GET /ramp/evidence` | no |
+| `payments.create({ destination, asset, amount, webhookUrl })` | `POST /payments` | `sk_test` |
+| `payments.get(id)` | `GET /payments/{id}` | `sk_test` |
+| `claims.create({ destination, asset, amount, expiresInDays, webhookUrl })` | `POST /claims` | `sk_test` |
+| `claims.get(id)` | `GET /claims/{id}` | `sk_test` |
+
+«Opcional»: con `sk_test` el límite sube de 60 a 300 peticiones por minuto. Una `pk_test` solo
+identifica tu app. El token de la orden viaja en el encabezado `X-Order-Token`, no en la URL.
+
+### Pagos y saldos reclamables (reales en testnet)
+
+Salen de la cuenta de Mongli.mou en testnet: XLM o USDC de prueba, sin valor. Tope de la beta: 100
+por movimiento.
+
+```ts
+const pago = await mongli.payments.create({ destination: "G…", asset: "XLM", amount: "12.50" });
+console.log(pago.id, pago.status, pago.explorerUrl); // pay_…  completed  stellar.expert (testnet)
+
+const saldo = await mongli.claims.create({ destination: "G…", asset: "XLM", amount: "5.00", expiresInDays: 7 });
+console.log(saldo.balanceId, saldo.status); // pending hasta que el destino lo reclame
+
+// Más tarde: estado leído de Horizon de testnet (solo ves los de tu app)
+await mongli.payments.get(pago.id);
+await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
+```
+
+- Si la cuenta `G…` no existe y el activo es XLM, el pago la crea (mínimo 1 XLM).
+- En USDC, el destino necesita trustline al USDC de prueba de Circle (`409 no_trustline` si no la tiene).
+- Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`.
+- Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
+
+### Opciones
+
+```ts
+const mongli = new Mongli({
+  apiKey: process.env.MONGLI_SECRET_KEY, // sk_test_… o pk_test_…
+  baseUrl: "http://localhost:3000",      // por omisión https://mongli-mou.vercel.app/api/v1
+  timeoutMs: 90_000,                      // por intento; sin él: 130 s al mover dinero, 60 s lo demás
+  maxRetries: 2,                          // 0 los apaga
+  webhookSecret: process.env.MONGLI_WEBHOOK_SECRET,
+  fetch: miFetch,                         // opcional: pruebas o proxies
+});
+```
+
+`baseUrl` exige `https` (o `http` solo en `localhost`). Cada método acepta un último argumento
+`{ idempotencyKey, timeoutMs, maxRetries, signal }`.
+
+### Idempotencia
+
+`ramp.orders.simulateDeposit`, `payments.create` y `claims.create` mandan una `Idempotency-Key`
+nueva (`crypto.randomUUID()`) en cada llamada y la reutilizan en sus reintentos. Si quieres poder
+reintentar más tarde (por ejemplo, después de que se cayó tu proceso), pasa la tuya:
+
+```ts
+const pago = await mongli.payments.create(
+  { destination: "G…", asset: "USDC", amount: "25.00" },
+  { idempotencyKey: `pedido-${pedido.id}` },
+);
+pago.replayed; // true si esa llave ya había pagado: no se volvió a pagar
+```
+
+Reusar una llave con el **mismo** cuerpo devuelve el movimiento original (`replayed: true`). Con otro
+destino, activo, monto o días (en saldos reclamables), la API responde `422 idempotency_mismatch` y el
+SDK lanza un `MongliError` con ese `code`: usa una llave nueva por cada pago distinto. Mientras la
+primera petición sigue en curso, la API responde `409 idempotency_in_progress` (con `Retry-After: 2`);
+vuelve a intentar con la misma llave.
+
+La `idempotencyKey` solo protege los métodos que mueven dinero (`payments.create`, `claims.create` y
+`ramp.orders.simulateDeposit`). En los demás `POST` (`keys.create`, `ramp.orders.create`,
+`webhooks.test`, `verify.*`) se envía, pero el servidor la ignora, así que el SDK no los reintenta.
+
+### Errores
+
+Todo error es un `MongliError`:
+
+```ts
+try {
+  await mongli.verify.clabe("123");
+} catch (err) {
+  if (err instanceof MongliError) {
+    err.status;         // 400 (0 si no hubo respuesta: validación local, red, tiempo agotado)
+    err.code;           // "invalid_clabe_format": estable, compáralo en tu código
+    err.message;        // "La CLABE debe tener exactamente 18 dígitos (solo números)."
+    err.retryAfter;     // segundos de Retry-After, o null
+    err.idempotencyKey; // la llave que se usó, para reintentar sin mover dinero dos veces
+    err.toProblem();    // { type, title, status, detail, code } (RFC 9457)
+  }
+}
+```
+
+El SDK entiende el formato actual de la API (`{ "error": { "code", "message" } }`) y el de RFC 9457
+(`application/problem+json`).
+
+Errores del cliente (`status: 0`): `missing_api_key`, `publishable_key_not_allowed`,
+`secret_key_in_browser`, `live_key_rejected`, `invalid_api_key`, `invalid_amount`, `invalid_asset`,
+`invalid_pair`, `invalid_network`, `invalid_order_token`, `invalid_expires_in_days`,
+`secret_key_detected`, `invalid_idempotency_key`, `invalid_option`, `invalid_base_url`,
+`insecure_base_url`, `fetch_unavailable`, `webcrypto_unavailable`, `invalid_response`, `timeout`,
+`aborted`, `network_error` y `missing_<campo>` (por ejemplo `missing_destination`, `missing_amount`,
+`missing_token`).
+
+Errores del servidor que conviene manejar en pagos: `422 idempotency_mismatch`,
+`409 idempotency_in_progress`, `409 no_liquidity`, `400 destination_not_found`, `400 no_trustline`,
+`429 payment_limited` y `429 attempts_limited` (límites por hora), y `503 payment_pending` o
+`503 movements_busy` (reintenta con la misma llave).
+
+### Reintentos
+
+Solo se reintenta ante `429` o `5xx`, y solo si repetir es seguro: un `GET`, o un `POST` que mueve
+dinero con su `Idempotency-Key`. La espera es exponencial (0.5 s, 1 s, 2 s… con variación aleatoria) y respeta
+`Retry-After`. Si el servidor pide esperar más de 30 s (por ejemplo, un límite por hora), el SDK no
+espera: lanza el error con `retryAfter` para que decidas. Un tiempo agotado o una red caída no se
+reintentan solos; el error trae la `idempotencyKey` para que repitas sin riesgo.
+
+Cada intento tiene un tiempo máximo: 130 s en los métodos que mueven dinero (el servidor puede tardar
+hasta ~2 min en confirmar un envío ambiguo) y 60 s en los demás. `timeoutMs` lo cambia para todos
+(de 1 ms a 2,147,483,647 ms).
+
+### Navegador
+
+Tu `sk_test_` nunca debe llegar al navegador. Si el SDK detecta una página (`window`) o un Web Worker
+y la llave empieza con `sk_`, lanza `secret_key_in_browser`. En el navegador usa la `pk_test_`, que sirve para verificar y
+cotizar. La API no tiene CORS para otros sitios: lo normal es llamarla desde tu servidor.
+
+## Desarrollo
+
+```bash
+pnpm exec tsc -p packages/mongli-js/tsconfig.json --noEmit  # tipos
+pnpm exec tsx --test tests/sdk.test.ts                      # pruebas con fetch simulado
+```
+
+## Licencia
+
+Apache-2.0. Consulta [LICENSE](./LICENSE).

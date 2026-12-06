@@ -1,0 +1,397 @@
+/**
+ * Tipos de las respuestas de /api/v1. Salen de las respuestas reales de la API (ver
+ * /desarrolladores y /openapi.json). La API puede agregar campos nuevos sin aviso; nunca quita
+ * ni renombra campos dentro de v1.
+ */
+
+/** Monto decimal en texto, por ejemplo "25.00". Nunca un número: así no se pierden centavos. */
+export type DecimalString = string;
+export type Asset = "USDC" | "XLM";
+export type StellarNetwork = "testnet" | "mainnet";
+
+/* ------------------------------------------------------------------ */
+/* Verificación                                                        */
+/* ------------------------------------------------------------------ */
+
+export type EmailVerification = {
+  ok: boolean;
+  email: string;
+  checks: { syntax: boolean; mx: boolean; disposable: boolean; role: boolean };
+  mx: string[];
+  suggestion?: string | null;
+};
+
+export type ClabeVerification = {
+  ok: boolean;
+  clabe: string;
+  bank?: { code: string; name: string } | null;
+  plaza?: string;
+  account?: string;
+  checkDigit?: { expected: number; got: number };
+};
+
+export type RfcVerification = {
+  ok: boolean;
+  rfc: string;
+  type?: "fisica" | "moral";
+  checks: { format: boolean; date: boolean; checkDigit: boolean };
+  birthOrIncorporation?: string | null;
+};
+
+export type CurpVerification = {
+  ok: boolean;
+  curp: string;
+  checks: { format: boolean; date: boolean; state: boolean; checkDigit: boolean };
+  data?: { birthdate: string; sex: string; state: string } | null;
+};
+
+export type StellarVerification = {
+  ok: boolean;
+  address: string;
+  kind: "G" | "M" | "C" | null;
+  valid: boolean;
+  exists: boolean | null;
+  network: StellarNetwork;
+};
+
+/* ------------------------------------------------------------------ */
+/* Cotización                                                          */
+/* ------------------------------------------------------------------ */
+
+type QuoteSource = { source: string; at: string };
+
+export type OnrampQuote = {
+  ok: true;
+  direction: "onramp";
+  amountMxn: number;
+  to: Asset;
+  fx: QuoteSource & { usdMxn: number };
+  dex: QuoteSource & { xlmPerUsdc: number };
+  fees: { mongliBps: number; fxBps: number; totalMxn: number };
+  amountOut: number;
+  expiresAt: string;
+  live: boolean;
+};
+
+export type OfframpQuote = {
+  ok: true;
+  direction: "offramp";
+  from: Asset;
+  to: "MXN";
+  amountIn: number;
+  assetIn: Asset;
+  fx: QuoteSource & { usdMxn: number };
+  dex: QuoteSource & { xlmPerUsdc: number; usdcOut: number };
+  grossMxn: number;
+  fees: { mongliBps: number; fxBps: number; totalMxn: number };
+  amountOutMxn: number;
+  amountOut: number;
+  limits: { minMxn: number; maxMxn: number; minIn: number; maxIn: number };
+  expiresAt: string;
+  live: boolean;
+};
+
+export type Quote = OnrampQuote | OfframpQuote;
+
+/** Depósito: pesos → activo. `amount` en MXN. */
+export type OnrampQuoteParams = { amount: DecimalString; to?: Asset; from?: "MXN" };
+/** Retiro: activo → pesos. `amount` en el activo de origen. */
+export type OfframpQuoteParams = { amount: DecimalString; from: Asset; to?: "MXN" };
+
+/* ------------------------------------------------------------------ */
+/* Red y estado                                                        */
+/* ------------------------------------------------------------------ */
+
+export type LedgerSnapshot =
+  | { ok: true; ledger: number; closedAt: string; protocol: number; baseFeeStroops: number; baseReserveXlm: number }
+  | { ok: false; error: string };
+
+export type NetworkInfo = { mainnet: LedgerSnapshot; testnet: LedgerSnapshot; fetchedAt: string };
+
+export type ServiceStatus = {
+  ok: boolean;
+  checkedAt: string;
+  components: { id: string; name: string; ok: boolean; latencyMs: number | null; detail: string }[];
+};
+
+/* ------------------------------------------------------------------ */
+/* Llaves y cuenta                                                     */
+/* ------------------------------------------------------------------ */
+
+export type TestLimits = {
+  requestsPerMinute: number;
+  webhookTestsPerMinute: number;
+  keysPerHourPerIp: number;
+  keyLifetimeDays: number;
+};
+
+export type KeyPair = {
+  ok: true;
+  mode: "test";
+  app: string;
+  /** sk_test_…: solo en tu servidor. No se vuelve a mostrar. */
+  secretKey: string;
+  /** pk_test_…: puede ir en el navegador (solo identifica tu app). */
+  publishableKey: string;
+  createdAt: string;
+  expiresAt: string;
+  limits: TestLimits;
+  devSecret: boolean;
+  warning: string;
+  note: string;
+};
+
+export type Me = {
+  ok: true;
+  app: string;
+  mode: "test";
+  createdAt: string;
+  expiresAt: string;
+  revocable: boolean;
+  limits: TestLimits;
+};
+
+/* ------------------------------------------------------------------ */
+/* Webhooks                                                            */
+/* ------------------------------------------------------------------ */
+
+export type WebhookEventType =
+  | "ramp.order.created"
+  | "ramp.order.completed"
+  | "verification.completed"
+  | "payment.completed"
+  | "claim.created"
+  | (string & {});
+
+export type WebhookSecret = {
+  ok: true;
+  app: string;
+  mode: "test";
+  /** whsec_…: guárdalo en una variable de entorno de tu servidor. */
+  secret: string;
+  scheme: string;
+  headers: string[];
+  toleranceSeconds: number;
+  eventTypes: string[];
+  note: string;
+};
+
+export type WebhookAttempt = {
+  attempt: number;
+  sentAt: string;
+  status: number | null;
+  ok: boolean;
+  latencyMs: number;
+  excerpt: string;
+  error?: string;
+};
+
+export type WebhookTestResult = {
+  ok: true;
+  mode: "test";
+  simulated: true;
+  delivered: boolean;
+  url: string;
+  event: { id: string; type: WebhookEventType };
+  /** El cuerpo exacto que se firmó y se envió. */
+  payload: string;
+  headers: Record<string, string>;
+  attempts: WebhookAttempt[];
+};
+
+/** Evento que llega a tu receptor. `data` depende de `type`. */
+export type WebhookEvent<D = Record<string, unknown>> = {
+  type: WebhookEventType;
+  timestamp: string;
+  data: D & { app?: string; livemode?: boolean; simulated?: boolean; id?: string };
+};
+
+/* ------------------------------------------------------------------ */
+/* Rampa de prueba (SPEI simulado, liquidación real en testnet)         */
+/* ------------------------------------------------------------------ */
+
+export type RampOrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
+
+export type RampSettlement =
+  | {
+      network: "testnet";
+      real: true;
+      asset: Asset;
+      /** Monto entregado en testnet, como texto. */
+      amount: DecimalString;
+      hash: string;
+      ledger: number;
+      createdAt: string;
+      memo: string;
+      from: string;
+      to: string;
+      explorerUrl: string;
+      note: string;
+    }
+  | {
+      network: "testnet";
+      real: true;
+      from: string;
+      fromExplorerUrl: string;
+      caps: Record<Asset, number>;
+      usdcIssuer: string;
+      note: string;
+      hash?: undefined;
+    };
+
+export type RampOrder = {
+  ok: true;
+  mode: "test";
+  id: string;
+  status: RampOrderStatus;
+  statusText: string;
+  createdAt: string;
+  expiresAt: string;
+  amountMxn: number;
+  feesMxn: number;
+  asset: Asset;
+  amountOut: number;
+  destination: string;
+  memo: string;
+  /** Datos SPEI SIMULADOS: la CLABE no existe. No transfieras dinero. */
+  payment: {
+    simulated: true;
+    rail: "spei";
+    clabe: string;
+    reference: string;
+    beneficiary: string;
+    amountMxn: number;
+    note: string;
+  };
+  settlement: RampSettlement;
+  spei?: { simulated: true; receivedAt?: string };
+  /** true si la liquidación ya existía (un reintento no paga dos veces). */
+  reused?: boolean;
+};
+
+export type CreatedRampOrder = RampOrder & {
+  /** ord_…: guárdalo; sin base de datos, es la única forma de consultar o liquidar la orden. */
+  token: string;
+  quote: {
+    fx: QuoteSource & { usdMxn: number };
+    dex: QuoteSource & { xlmPerUsdc: number };
+    fees: { mongliBps: number; fxBps: number; totalMxn: number };
+    amountOut: number;
+    live: boolean;
+  };
+  links: { status: string; simulateDeposit: string };
+  warning: string;
+};
+
+export type CreateRampOrderParams = {
+  /** Pesos como texto con hasta 2 decimales, por ejemplo "500" o "500.00" (50 a 20,000). */
+  amountMxn: DecimalString;
+  /** Por omisión USDC. Sin trustline al USDC de prueba de Circle, llega XLM de prueba. */
+  asset?: Asset;
+  /** Cuenta G… que ya exista en la testnet de Stellar. */
+  destination: string;
+};
+
+export type RampEvidence = {
+  ok: true;
+  account: string;
+  network: "testnet";
+  horizon: string;
+  explorerAccountUrl: string;
+  total: number;
+  complete: boolean;
+  scanned: number;
+  totals: Record<Asset, DecimalString>;
+  items: {
+    orderId: string;
+    memo: string;
+    hash: string;
+    ledger: number;
+    createdAt: string;
+    to: string;
+    asset: Asset;
+    amount: DecimalString;
+    sourceAmountXlm: DecimalString | null;
+    explorerUrl: string;
+  }[];
+  updatedAt: string;
+};
+
+/* ------------------------------------------------------------------ */
+/* Pagos y saldos reclamables (reales en testnet)                       */
+/* ------------------------------------------------------------------ */
+
+export type CreatePaymentParams = {
+  /** Cuenta G… de la testnet de Stellar. Si no existe y el activo es XLM, el pago la crea (mínimo 1 XLM). */
+  destination: string;
+  asset: Asset;
+  /** Monto como texto, por ejemplo "12.50" (hasta 7 decimales; tope de la beta: 100 por pago). */
+  amount: DecimalString;
+  /** URL https que recibe el evento payment.completed, firmado con tu whsec_. */
+  webhookUrl?: string;
+};
+
+export type CreateClaimParams = {
+  /** Cuenta G… que podrá reclamar el saldo (puede no existir todavía en testnet). */
+  destination: string;
+  asset: Asset;
+  /** Monto como texto, por ejemplo "5.00" (hasta 7 decimales). */
+  amount: DecimalString;
+  /** Días para reclamarlo, de 1 a 30 (por omisión 7). Después solo Mongli.mou lo puede recuperar. */
+  expiresInDays?: number;
+  /** URL https que recibe el evento claim.created, firmado con tu whsec_. */
+  webhookUrl?: string;
+};
+
+/** Aviso del webhook programado al crear el movimiento (solo si mandaste webhookUrl). */
+export type ScheduledWebhook = { id: string; type: WebhookEventType; url: string; scheduled: true; note: string };
+
+type MovementBase = {
+  ok: true;
+  mode: "test";
+  network: "testnet";
+  /** true: movimiento real en la testnet de Stellar (sin valor). */
+  real: true;
+  asset: Asset;
+  amount: DecimalString;
+  destination: string;
+  from: string;
+  hash: string;
+  ledger: number | null;
+  createdAt: string;
+  explorerUrl: string;
+  note: string;
+  webhook?: ScheduledWebhook;
+  /**
+   * Lo agrega el SDK: true si el servidor respondió con Idempotent-Replayed (la misma
+   * Idempotency-Key ya había movido el dinero y no se volvió a mover). Solo en create().
+   */
+  replayed?: boolean;
+};
+
+export type Payment = MovementBase & {
+  object: "payment";
+  /** pay_ + 64 caracteres hexadecimales (el hash de la transacción). */
+  id: string;
+  status: "completed";
+  operation: "payment" | "create_account" | "path_payment_strict_receive";
+};
+
+export type ClaimStatus = "pending" | "expired" | "claimed" | "reclaimed";
+
+export type Claim = MovementBase & {
+  object: "claim";
+  /** clm_ + 64 caracteres hexadecimales. */
+  id: string;
+  status: ClaimStatus;
+  statusText: string;
+  /** Id del saldo reclamable en Stellar. */
+  balanceId: string | null;
+  expiresInDays: number | null;
+  expiresAt: string | null;
+  claimedAt: string | null;
+  claimHash: string | null;
+  claimExplorerUrl: string | null;
+  /** Página pública para reclamarlo (relativa al sitio). */
+  claimPage: string;
+};

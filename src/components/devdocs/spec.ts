@@ -110,11 +110,18 @@ export const GROUPS: Group[] = [
       "Órdenes de depósito MXN → USDC/XLM sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago REAL en la testnet de Stellar desde nuestra cuenta pública, con memo «mongli:<id>» y hash verificable. Idempotente por memo: reintentar nunca paga dos veces.",
   },
   {
+    id: "pagos-testnet",
+    title: "Pagos en testnet",
+    status: "live",
+    description:
+      "Pagos y saldos reclamables REALES en la testnet de Stellar desde nuestra cuenta pública, con tu sk_test. Sin base de datos: el id sale del hash de la transacción y la Idempotency-Key viaja como marca en el memo hash, así que reintentar nunca paga dos veces. XLM y USDC de prueba, sin valor real. Topes: 100 por movimiento.",
+  },
+  {
     id: "beta",
     title: "Dinero en movimiento (beta)",
     status: "beta",
     description:
-      "Clientes, wallets por API, pagos, órdenes de rampa, dispersiones, links de pago, registro de webhooks y ledger. Así quedará la API; hoy estas rutas todavía no responden.",
+      "Clientes, wallets por API, órdenes de rampa, dispersiones, links de pago, registro de webhooks y ledger. Así quedará la API; hoy estas rutas todavía no responden.",
   },
 ];
 
@@ -247,6 +254,311 @@ export const RAMP_ERRORS = {
     message: "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET).",
   },
 } satisfies Record<string, ErrorSpec>;
+
+/**
+ * Errores de pagos y saldos reclamables (src/lib/server/payments.ts, idempotency.ts y movement-route.ts), con el texto que
+ * devuelve el servidor. Los 400/401/403/404/405/422 se comprobaron contra el servidor local el 5-dic-2026; los
+ * 409/429/502/503 salen del código y de las pruebas con Horizon simulado (tests/payments.test.ts).
+ */
+export const PAYMENT_ERRORS = {
+  missing_idempotency_key: {
+    http: 400,
+    code: "missing_idempotency_key",
+    message: "Falta el encabezado Idempotency-Key. Manda un valor único por pago (por ejemplo un UUID): si reintentas con el mismo, no se paga dos veces.",
+  },
+  invalid_idempotency_key: {
+    http: 400,
+    code: "invalid_idempotency_key",
+    message: "El encabezado Idempotency-Key debe tener de 1 a 255 caracteres ASCII visibles (un UUID funciona).",
+  },
+  missing_destination: RAMP_ERRORS.missing_destination,
+  invalid_destination: RAMP_ERRORS.invalid_destination,
+  invalid_destination_hot: RAMP_ERRORS.invalid_destination_hot,
+  secret_key_detected: RAMP_ERRORS.secret_key_detected,
+  unsupported_destination: {
+    http: 400,
+    code: "unsupported_destination",
+    message: "Por ahora el pago de prueba solo llega a cuentas G…. Los contratos C… (wallets con passkey) y las cuentas M… llegan en la siguiente fase.",
+  },
+  missing_asset: { http: 400, code: "missing_asset", message: 'Falta el campo «asset»: "XLM" o "USDC" (de prueba).' },
+  invalid_asset: RAMP_ERRORS.invalid_asset,
+  missing_amount: { http: 400, code: "missing_amount", message: 'Falta el campo «amount»: el monto como texto decimal, por ejemplo "12.50".' },
+  invalid_amount: {
+    http: 400,
+    code: "invalid_amount",
+    message: 'El monto va como texto decimal entre comillas, por ejemplo "12.50" (hasta 7 decimales).',
+  },
+  amount_too_high: { http: 400, code: "amount_too_high", message: "El tope de la beta es de 100 XLM de prueba por pago." },
+  mainnet_not_supported: {
+    http: 400,
+    code: "mainnet_not_supported",
+    message: "Mongli.mou solo mueve dinero de prueba en la testnet de Stellar: mainnet no está disponible.",
+  },
+  memo_not_supported: {
+    http: 400,
+    code: "memo_not_supported",
+    message:
+      "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia (no hay base de datos). Llega en la siguiente fase.",
+  },
+  use_claims_endpoint: { http: 400, code: "use_claims_endpoint", message: "Para mandar un saldo reclamable usa POST /api/v1/claims." },
+  invalid_expires_in_days: {
+    http: 400,
+    code: "invalid_expires_in_days",
+    message: "«expiresInDays» debe ser un número entero de días entre 1 y 30.",
+  },
+  destination_not_found_xlm: {
+    http: 400,
+    code: "destination_not_found",
+    message: "Esa cuenta no existe en la testnet de Stellar. Para crearla con este pago manda al menos 1 XLM, o fondéala antes con Friendbot.",
+  },
+  no_trustline: {
+    http: 400,
+    code: "no_trustline",
+    message:
+      "La cuenta destino no tiene trustline al USDC de prueba de Circle (emisor GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5). Agrégala en tu wallet, o usa POST /api/v1/claims, que no la necesita para crear el saldo.",
+  },
+  trustline_full: {
+    http: 400,
+    code: "trustline_full",
+    message: "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite).",
+  },
+  invalid_webhook_url: { http: 400, code: "invalid_webhook_url", message: "«webhookUrl» debe ser una URL https de hasta 320 caracteres." },
+  invalid_network: { http: 400, code: "invalid_network", message: 'El campo «network» solo acepta "testnet".' },
+  invalid_mode: { http: 400, code: "invalid_mode", message: 'El campo «mode» solo acepta "direct". Para un saldo reclamable usa POST /api/v1/claims.' },
+  invalid_body: { http: 400, code: "invalid_body", message: "El cuerpo debe ser un objeto JSON." },
+  // La URL del webhook se revisa contra SSRF ANTES de mover dinero (mismas reglas que POST /webhooks/test).
+  webhook_invalid_url: { http: 400, code: "invalid_url", message: "«webhookUrl»: La URL no es válida. Usa la forma https://tu-dominio.com/webhooks." },
+  webhook_url_scheme: { http: 400, code: "url_scheme", message: "«webhookUrl»: Solo enviamos webhooks a URLs https://." },
+  webhook_url_port: { http: 400, code: "url_port", message: "«webhookUrl»: Solo enviamos al puerto 443 (quita el «:puerto» de la URL)." },
+  webhook_url_credentials: { http: 400, code: "url_credentials", message: "«webhookUrl»: La URL no puede llevar usuario ni contraseña (user:pass@host)." },
+  webhook_url_numeric_host: { http: 400, code: "url_numeric_host", message: "«webhookUrl»: Escribe la IP en formato normal (a.b.c.d) o, mejor, usa un dominio." },
+  webhook_url_host_encoded: { http: 400, code: "url_host_encoded", message: "«webhookUrl»: El host de la URL no puede ir %-codificado." },
+  webhook_url_internal_host: { http: 400, code: "url_internal_host", message: "«webhookUrl»: Ese nombre apunta a una red interna; usa un dominio público." },
+  webhook_url_blocked_ip: { http: 400, code: "url_blocked_ip", message: "«webhookUrl»: No enviamos a esa dirección: red privada (10.0.0.0/8)." },
+  webhook_dns_failed: { http: 400, code: "dns_failed", message: "«webhookUrl»: No encontramos el dominio tu-dominio.invalid." },
+  webhook_dns_timeout: { http: 400, code: "dns_timeout", message: "«webhookUrl»: El DNS de tu-dominio.com no respondió en 3 s." },
+  missing_api_key: { http: 401, code: "missing_api_key", message: "Falta la llave de API. Envía el encabezado Authorization: Bearer sk_test_…" },
+  invalid_api_key: {
+    http: 401,
+    code: "invalid_api_key",
+    message: "La llave de API no es válida. Revisa que la copiaste completa (empieza con sk_test_).",
+  },
+  publishable_key: {
+    http: 403,
+    code: "publishable_key_not_allowed",
+    message: "Una llave pública (pk_test_) no puede usar este endpoint privado. Usa tu llave secreta sk_test_ desde tu servidor.",
+  },
+  cross_site_forbidden: {
+    http: 403,
+    code: "cross_site_forbidden",
+    message: "Mueve dinero de prueba desde tu servidor con tu sk_test, no desde otra página web.",
+  },
+  payment_not_found: {
+    http: 404,
+    code: "payment_not_found",
+    message: "No encontramos un pago con ese id para esta app (tiene la forma pay_ + 64 caracteres hexadecimales).",
+  },
+  claim_not_found: {
+    http: 404,
+    code: "claim_not_found",
+    message: "No encontramos un saldo reclamable con ese id para esta app (tiene la forma clm_ + 64 caracteres hexadecimales).",
+  },
+  idempotency_in_progress: {
+    http: 409,
+    code: "idempotency_in_progress",
+    message: "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave.",
+    retryAfter: 2,
+  },
+  no_liquidity: {
+    http: 409,
+    code: "no_liquidity",
+    message:
+      "El DEX de testnet no tiene liquidez suficiente para comprar ese monto de USDC de prueba con hasta 150 XLM. Prueba con un monto menor o con XLM.",
+  },
+  destination_gone: {
+    http: 409,
+    code: "destination_not_found",
+    message: "La cuenta destino ya no existe en testnet (la testnet se reinicia cada cierto tiempo). Fondéala con Friendbot y vuelve a intentar.",
+  },
+  idempotency_mismatch: {
+    http: 422,
+    code: "idempotency_mismatch",
+    message: "Ya usaste esta Idempotency-Key con otro cuerpo (destino, activo, monto o días distintos). Para un movimiento nuevo usa una llave nueva.",
+  },
+  payment_limited: {
+    http: 429,
+    code: "payment_limited",
+    message: "Ya hiciste 20 pagos o saldos reclamables de prueba en la última hora con esta app. Intenta en 37 min.",
+    retryAfter: "variable",
+  },
+  attempts_limited: {
+    http: 429,
+    code: "attempts_limited",
+    message:
+      "Ya hiciste 60 intentos de pago de prueba en la última hora con esta app (cuentan también los rechazados por destino o trustline). Intenta en 12 min.",
+    retryAfter: "variable",
+  },
+  rate_limited: RAMP_ERRORS.rate_limited,
+  payment_failed: {
+    http: 502,
+    code: "payment_failed",
+    message: "Horizon no confirmó el envío y la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se pagará dos veces.",
+  },
+  payment_pending: {
+    http: 503,
+    code: "payment_pending",
+    message:
+      "Enviamos la transacción pero Horizon de testnet todavía no la confirma. Reintenta en un minuto con la misma Idempotency-Key: no se pagará dos veces.",
+    retryAfter: 30,
+  },
+  horizon_lagging: {
+    http: 503,
+    code: "horizon_lagging",
+    message: "Horizon de testnet va atrasado y no podemos confirmar que esta Idempotency-Key no se haya usado ya. Intenta en un minuto.",
+    retryAfter: 30,
+  },
+  idempotency_lookup_incomplete: {
+    http: 503,
+    code: "idempotency_lookup_incomplete",
+    message:
+      "Esta Idempotency-Key ya tiene su marca en la red, pero Horizon de testnet todavía no muestra su transacción. Por seguridad no enviamos nada; reintenta con la misma llave en unos segundos.",
+    retryAfter: 5,
+  },
+  movements_busy: {
+    http: 503,
+    code: "movements_busy",
+    message: "Hay demasiados pagos de prueba en curso en este momento. Reintenta en unos segundos con la misma Idempotency-Key.",
+    retryAfter: 5,
+  },
+  claim_lookup_incomplete: {
+    http: 503,
+    code: "claim_lookup_incomplete",
+    message: "El saldo ya no está en Horizon de testnet pero todavía no vemos quién lo reclamó. Intenta en unos segundos.",
+    retryAfter: 10,
+  },
+  horizon_unavailable: RAMP_ERRORS.horizon_unavailable,
+  hot_account_empty: {
+    http: 503,
+    code: "hot_account_empty",
+    message: "La cuenta de testnet de Mongli.mou no tiene saldo y Friendbot no respondió. Intenta en un minuto.",
+  },
+  not_configured_keys: RAMP_ERRORS.not_configured_keys,
+  not_configured_testnet: RAMP_ERRORS.not_configured_testnet,
+} satisfies Record<string, ErrorSpec>;
+
+const E = PAYMENT_ERRORS;
+const POST_MOVEMENT_ERRORS: ErrorSpec[] = [
+  E.missing_idempotency_key,
+  E.invalid_idempotency_key,
+  RAMP_ERRORS.invalid_json,
+  E.invalid_body,
+  E.missing_destination,
+  E.invalid_destination,
+  E.invalid_destination_hot,
+  E.secret_key_detected,
+  E.unsupported_destination,
+  E.missing_asset,
+  E.invalid_asset,
+  E.missing_amount,
+  E.invalid_amount,
+  E.amount_too_high,
+  E.mainnet_not_supported,
+  E.invalid_network,
+  E.invalid_mode,
+  E.use_claims_endpoint,
+  E.memo_not_supported,
+  E.destination_not_found_xlm,
+  E.no_trustline,
+  E.trustline_full,
+  E.invalid_webhook_url,
+  E.webhook_invalid_url,
+  E.webhook_url_scheme,
+  E.webhook_url_port,
+  E.webhook_url_credentials,
+  E.webhook_url_numeric_host,
+  E.webhook_url_host_encoded,
+  E.webhook_url_internal_host,
+  E.webhook_url_blocked_ip,
+  E.webhook_dns_failed,
+  E.webhook_dns_timeout,
+  E.missing_api_key,
+  E.invalid_api_key,
+  E.publishable_key,
+  E.cross_site_forbidden,
+  E.idempotency_in_progress,
+  E.no_liquidity,
+  E.destination_gone,
+  RAMP_ERRORS.payload_too_large,
+  RAMP_ERRORS.unsupported_media_type,
+  E.idempotency_mismatch,
+  E.rate_limited,
+  E.payment_limited,
+  E.attempts_limited,
+  E.payment_failed,
+  E.payment_pending,
+  E.horizon_lagging,
+  E.idempotency_lookup_incomplete,
+  E.movements_busy,
+  E.horizon_unavailable,
+  E.hot_account_empty,
+  E.not_configured_keys,
+  E.not_configured_testnet,
+];
+
+const PAY_DEST = "GDWEMA37XKIX6L4CGWWJSGG3WY7QFQK4SEPQKRY567HCL5HYFILQSN5I";
+const HOT_ACCOUNT = "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K";
+const PAY_HASH = "d8e2437d85ce5ba1416d0ee7a091ac2f670e05916e95e6ecd68b3b4d9604a794";
+const CLAIM_HASH = "02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a";
+const CLAIMED_HASH = "a04b131dff618ca8e6d6385edb1c66dec930d6f20ddd1b7381590ddcf0e7c4ca";
+
+/** Respuesta real de POST /payments (localhost → testnet, 5-dic-2026, hora de México). */
+const PAYMENT_EXAMPLE = {
+  ok: true,
+  object: "payment",
+  mode: "test",
+  network: "testnet",
+  real: true,
+  id: `pay_${PAY_HASH}`,
+  status: "completed",
+  asset: "XLM",
+  amount: "1.0000000",
+  destination: PAY_DEST,
+  from: HOT_ACCOUNT,
+  operation: "payment",
+  hash: PAY_HASH,
+  ledger: 6099478,
+  createdAt: "2026-12-06T01:37:18Z",
+  explorerUrl: `https://stellar.expert/explorer/testnet/tx/${PAY_HASH}`,
+  note: "Pago real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real.",
+};
+
+/** Respuesta real de POST /claims (mismo día). */
+const CLAIM_EXAMPLE = {
+  ok: true,
+  object: "claim",
+  mode: "test",
+  network: "testnet",
+  real: true,
+  id: `clm_${CLAIM_HASH}`,
+  status: "pending",
+  statusText: "Esperando a que el destino lo reclame.",
+  asset: "XLM",
+  amount: "1.0000000",
+  destination: PAY_DEST,
+  from: HOT_ACCOUNT,
+  balanceId: "00000000eeefa2e914632bdeced984810323477367976e0acc5c7dc488300008f49ea9dc",
+  expiresInDays: 7,
+  expiresAt: "2026-12-13T01:37:23Z",
+  hash: CLAIM_HASH,
+  ledger: 6099479,
+  createdAt: "2026-12-06T01:37:23Z",
+  explorerUrl: `https://stellar.expert/explorer/testnet/tx/${CLAIM_HASH}`,
+  claimedAt: null,
+  claimHash: null,
+  claimExplorerUrl: null,
+  claimPage: `/reclamar/clm_${CLAIM_HASH}`,
+  note: "Saldo reclamable real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter).",
+};
 
 export const ENDPOINTS: Endpoint[] = [
   /* ───────────── En vivo: verificación ───────────── */
@@ -644,7 +956,7 @@ export const ENDPOINTS: Endpoint[] = [
       {
         name: "type",
         in: "body",
-        type: '"ramp.order.created" | "ramp.order.completed" | "verification.completed"',
+        type: '"ramp.order.created" | "ramp.order.completed" | "verification.completed" | "payment.completed" | "claim.created"',
         required: false,
         default: "ramp.order.created",
         description: "Tipo de evento de ejemplo.",
@@ -690,6 +1002,8 @@ export const ENDPOINTS: Endpoint[] = [
           { value: "ramp.order.created", label: "ramp.order.created" },
           { value: "ramp.order.completed", label: "ramp.order.completed" },
           { value: "verification.completed", label: "verification.completed" },
+          { value: "payment.completed", label: "payment.completed" },
+          { value: "claim.created", label: "claim.created" },
         ],
       },
     ],
@@ -1082,6 +1396,119 @@ export const ENDPOINTS: Endpoint[] = [
     tryFields: [],
   },
 
+  /* ───────────── En vivo: pagos y saldos reclamables reales en testnet ───────────── */
+  /* Ejemplos copiados de respuestas reales de localhost contra la testnet (5-dic-2026). */
+  {
+    id: "payments-create",
+    method: "POST",
+    path: "/payments",
+    title: "Enviar pago en testnet",
+    summary:
+      "Envía XLM o USDC de prueba desde la cuenta de Mongli.mou a una cuenta G… de la testnet de Stellar. Es un pago REAL en testnet (hash y ledger verificables), sin valor real. XLM a una cuenta que no existe (1 XLM o más) la crea; USDC exige trustline al USDC de prueba de Circle y se compra en el DEX de testnet con XLM.",
+    status: "live",
+    group: "pagos-testnet",
+    auth: "secret",
+    idempotent: true,
+    params: [
+      { name: "Authorization", in: "header", type: "string", required: true, description: "Bearer sk_test_…" },
+      { name: "destination", in: "body", type: "string", required: true, description: "Cuenta G… de testnet (alias: to). Contratos C… y cuentas M… todavía no (400 unsupported_destination)." },
+      { name: "asset", in: "body", type: '"XLM" | "USDC"', required: true, description: "XLM de prueba o USDC de prueba de Circle (emisor GBBD47IF…LFLA5)." },
+      { name: "amount", in: "body", type: "string", required: true, description: 'Monto como decimal en texto, hasta 7 decimales, por ejemplo "12.50". Tope: 100 por pago.' },
+      { name: "webhookUrl", in: "body", type: "string", required: false, description: "URL https que recibe el evento payment.completed firmado con tu whsec_, después de responder." },
+      { name: "network", in: "body", type: '"testnet"', required: false, default: "testnet", description: 'Solo "testnet": "mainnet" responde 400 mainnet_not_supported.' },
+    ],
+    body: { destination: PAY_DEST, asset: "XLM", amount: "1.00" },
+    responseStatus: 201,
+    response: PAYMENT_EXAMPLE,
+    extraResponses: [
+      { title: "Reintento con la misma Idempotency-Key · encabezado Idempotent-Replayed: true", status: 200, body: PAYMENT_EXAMPLE },
+      { title: "Misma Idempotency-Key con otro monto", status: 422, body: errorBody(PAYMENT_ERRORS.idempotency_mismatch) },
+      { title: "USDC a una cuenta sin trustline", status: 400, body: errorBody(PAYMENT_ERRORS.no_trustline) },
+    ],
+    errors: POST_MOVEMENT_ERRORS,
+    notes: [
+      "Idempotency-Key es obligatoria. No hay base de datos: la llave se convierte (con HMAC y tu app) en una marca de 32 bytes que va en el memo hash de la transacción, y la misma transacción crea una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar basta con buscar esa cuenta en Horizon. Si ya existe con el mismo cuerpo respondemos 200 con Idempotent-Replayed: true; con otro cuerpo, 422.",
+      "Sin ventana: la llave se reconoce mientras exista la testnet (se reinicia cada cierto tiempo), sin importar cuánta historia tenga nuestra cuenta. Si dos envíos con la misma llave compiten, la red rechaza el segundo: nunca se paga dos veces. Por eso verás en el explorador una operación create_account de 1 XLM extra.",
+      "El id es pay_ + el hash de la transacción: GET /payments/{id} lo reconstruye desde Horizon. Por eso no aceptamos «memo» propio todavía (400 memo_not_supported).",
+      "Límites (en la memoria de cada instancia del servidor): 20 pagos o saldos reclamables por hora por app, 40 por IP y 200 en total (429 payment_limited con Retry-After); 60 intentos por hora por app y 120 por IP, contando los rechazados por destino o trustline (429 attempts_limited); 16 movimientos en curso a la vez (503 movements_busy); y 60 peticiones por minuto. Los reintentos idempotentes no gastan límite y funcionan aunque el límite se haya agotado.",
+      "Para USDC gastamos como máximo 150 XLM de prueba en el DEX de testnet; si no alcanza, 409 no_liquidity.",
+      "Webhook: el evento sale una vez, después de responder. Un reintento idempotente no lo reenvía, salvo que el primer intento respondiera 503 payment_pending en la misma instancia. Si dudas, consulta GET /payments/{id}.",
+    ],
+  },
+  {
+    id: "payments-get",
+    method: "GET",
+    path: "/payments/{id}",
+    title: "Consultar pago",
+    summary:
+      "Reconstruye el pago consultando Horizon de testnet: verifica que la transacción salió de nuestra cuenta y que lleva la marca de tu app. Devuelve el mismo cuerpo que POST /payments. Otra app recibe 404.",
+    status: "live",
+    group: "pagos-testnet",
+    auth: "secret",
+    params: [
+      { name: "id", in: "path", type: "string", required: true, description: "pay_ + 64 caracteres hexadecimales (el hash de la transacción)." },
+      { name: "Authorization", in: "header", type: "string", required: true, description: "Bearer sk_test_… de la app que creó el pago." },
+    ],
+    responseStatus: 200,
+    response: PAYMENT_EXAMPLE,
+    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.payment_not_found, E.rate_limited, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
+    notes: ["Un pago recién enviado puede tardar unos segundos en aparecer en Horizon; mientras tanto responde 404."],
+  },
+  {
+    id: "claims-create",
+    method: "POST",
+    path: "/claims",
+    title: "Crear saldo reclamable",
+    summary:
+      "«Te mandé dinero, reclámalo»: crea un claimable balance REAL en la testnet de Stellar. El destino lo reclama con su wallet antes de N días; después solo la cuenta de Mongli.mou lo puede recuperar. El destino no necesita existir ni tener trustline para que se cree el saldo.",
+    status: "live",
+    group: "pagos-testnet",
+    auth: "secret",
+    idempotent: true,
+    params: [
+      { name: "Authorization", in: "header", type: "string", required: true, description: "Bearer sk_test_…" },
+      { name: "destination", in: "body", type: "string", required: true, description: "Cuenta G… que podrá reclamarlo (alias: to, claimant). Puede no existir todavía." },
+      { name: "asset", in: "body", type: '"XLM" | "USDC"', required: true, description: "En USDC compramos el USDC de prueba en el DEX de testnet y lo dejamos en el saldo, en la misma transacción." },
+      { name: "amount", in: "body", type: "string", required: true, description: 'Decimal en texto, hasta 7 decimales. Tope: 100 por saldo.' },
+      { name: "expiresInDays", in: "body", type: "integer", required: false, default: "7", description: "Días para reclamarlo, de 1 a 30 (entero)." },
+      { name: "webhookUrl", in: "body", type: "string", required: false, description: "URL https que recibe el evento claim.created firmado con tu whsec_." },
+    ],
+    body: { destination: PAY_DEST, asset: "XLM", amount: "1.00", expiresInDays: 7 },
+    responseStatus: 201,
+    response: CLAIM_EXAMPLE,
+    extraResponses: [{ title: "Reintento con la misma Idempotency-Key (status puede haber cambiado)", status: 200, body: { ...CLAIM_EXAMPLE, status: "claimed", statusText: "El destino ya lo reclamó.", claimedAt: "2026-12-06T01:37:31Z", claimHash: CLAIMED_HASH, claimExplorerUrl: `https://stellar.expert/explorer/testnet/tx/${CLAIMED_HASH}` } }],
+    // En /claims no aplican: mode (use_claims_endpoint, invalid_mode), trustline del destino ni que el destino exista.
+    errors: [
+      ...POST_MOVEMENT_ERRORS.filter((e) => !["no_trustline", "trustline_full", "use_claims_endpoint", "invalid_mode"].includes(e.code) && e !== E.destination_not_found_xlm),
+      E.invalid_expires_in_days,
+      E.claim_lookup_incomplete,
+    ],
+    notes: [
+      "Mismas reglas que POST /payments: Idempotency-Key obligatoria (la misma llave en /payments y en /claims son dos llaves distintas), topes de 100, límites por hora y 422 si cambias el cuerpo (los días cuentan).",
+      "Dos reclamantes: el destino con «antes de N días» y nuestra cuenta con «no antes de N días». Hoy nadie recupera los saldos vencidos de forma automática: quedan en estado expired hasta que lo hagamos a mano.",
+      "La persona lo reclama firmando la operación Claim Claimable Balance con el balanceId en testnet (por ejemplo, Stellar Laboratory con Freighter en modo Testnet). Página pública con el estado y los pasos: /reclamar/{id}.",
+    ],
+  },
+  {
+    id: "claims-get",
+    method: "GET",
+    path: "/claims/{id}",
+    title: "Consultar saldo reclamable",
+    summary:
+      "Estado del saldo consultando Horizon de testnet: pending (el destino lo puede reclamar), expired (venció; solo nuestra cuenta lo puede recuperar), claimed (lo reclamó el destino, con el hash) o reclaimed (lo recuperó nuestra cuenta).",
+    status: "live",
+    group: "pagos-testnet",
+    auth: "secret",
+    params: [
+      { name: "id", in: "path", type: "string", required: true, description: "clm_ + 64 caracteres hexadecimales (el hash de la transacción que lo creó)." },
+      { name: "Authorization", in: "header", type: "string", required: true, description: "Bearer sk_test_… de la app que lo creó." },
+    ],
+    responseStatus: 200,
+    response: { ...CLAIM_EXAMPLE, status: "claimed", statusText: "El destino ya lo reclamó.", claimedAt: "2026-12-06T01:37:31Z", claimHash: CLAIMED_HASH, claimExplorerUrl: `https://stellar.expert/explorer/testnet/tx/${CLAIMED_HASH}` },
+    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.claim_not_found, E.rate_limited, E.claim_lookup_incomplete, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
+    notes: ["El ejemplo es real: la cuenta destino reclamó el saldo con su propia llave segundos después de crearlo."],
+  },
+
   /* ───────────── Beta: planeados en el plan maestro ───────────── */
   {
     id: "customers-create",
@@ -1126,25 +1553,6 @@ export const ENDPOINTS: Endpoint[] = [
       status: "pending_activation",
       createdAt: "2026-12-04T18:22:45Z",
     },
-  },
-  {
-    id: "payments-create",
-    method: "POST",
-    path: "/payments",
-    title: "Enviar pago",
-    summary: "Envía USDC o XLM de una wallet a otra dirección o a un correo (saldo reclamable). Los montos siempre van como decimal en texto.",
-    status: "beta",
-    group: "beta",
-    idempotent: true,
-    params: [
-      { name: "from", in: "body", type: "string", required: true, description: "Wallet de origen (wal_…)." },
-      { name: "to", in: "body", type: "string", required: true, description: "Dirección G/C/M, wal_… o correo." },
-      { name: "asset", in: "body", type: '"USDC" | "XLM"', required: true, description: "Activo a enviar." },
-      { name: "amount", in: "body", type: "string", required: true, description: 'Monto como decimal en texto, por ejemplo "25.00".' },
-    ],
-    body: { from: "wal_01JF8Z5QHT", to: "ana@ejemplo.mx", asset: "USDC", amount: "25.00" },
-    responseStatus: 201,
-    response: { id: "pay_01JF8ZA1XC", status: "pending", asset: "USDC", amount: "25.00", fee: "0.00", txHash: null, createdAt: "2026-12-04T18:22:45Z" },
   },
   {
     id: "ramp-orders-create",
@@ -1272,7 +1680,7 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 401, code: "missing_api_key", when: "El endpoint pide llave y no mandaste Authorization: Bearer sk_test_…", live: true },
   { http: 401, code: "invalid_api_key · expired_api_key", when: "La llave está incompleta, alterada, es sk_live_ (todavía no existen) o ya pasó de sus 30 días.", live: true },
   { http: 401, code: "missing_order_token · invalid_order_token", when: "Falta el token de la orden de prueba o está alterado, incompleto o es de otra orden.", live: true },
-  { http: 403, code: "publishable_key_not_allowed", when: "Usaste una pk_test_ en un endpoint privado (/me, /webhooks/*).", live: true },
+  { http: 403, code: "publishable_key_not_allowed", when: "Usaste una pk_test_ en un endpoint privado (/me, /webhooks/*, /payments, /claims).", live: true },
   { http: 403, code: "cross_site_forbidden", when: "Otra página web intentó crear llaves u órdenes, o simular un depósito, desde el navegador de quien la visita (Sec-Fetch-Site: cross-site). curl y los servidores no se ven afectados.", live: true },
   { http: 404, code: "order_not_found", when: "El id de la orden no tiene la forma onr_test_ + 12 caracteres.", live: true },
   { http: 405, code: "method_not_allowed", when: "Usaste un método que la ruta no acepta (por ejemplo GET en /verify/*). El encabezado Allow dice cuál usar.", live: true },
@@ -1290,8 +1698,19 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 503, code: "horizon_unavailable · friendbot_unavailable · hot_account_empty", when: "Horizon de testnet o Friendbot no respondieron, o la cuenta de liquidación se quedó sin saldo y Friendbot no la recargó.", live: true },
   { http: 503, code: "fx_unavailable · dex_unavailable", when: "El tipo de cambio u Horizon no respondieron en 6 s o respondieron con error.", live: true },
   { http: 503, code: "not_configured · mainnet_account_rejected", when: "Falta configuración en el servidor: el secreto de las llaves (MONGLI_KEY_SECRET: llaves, webhooks y órdenes de prueba) o la cuenta de testnet (MONGLI_TESTNET_SECRET: liquidación). mainnet_account_rejected: la llave de testnet configurada existe en mainnet y por seguridad no se usa.", live: true },
-  { http: 409, code: "idempotency_in_progress", when: "Otra petición con la misma Idempotency-Key sigue en curso.", live: false },
-  { http: 422, code: "idempotency_mismatch", when: "Reusaste una Idempotency-Key con un cuerpo distinto.", live: false },
+  { http: 400, code: "missing_idempotency_key · invalid_idempotency_key", when: "POST /payments y POST /claims exigen el encabezado Idempotency-Key: de 1 a 255 caracteres ASCII visibles (un UUID funciona).", live: true },
+  { http: 400, code: "mainnet_not_supported · invalid_network · memo_not_supported · use_claims_endpoint · invalid_mode", when: "Pediste mainnet u otra red (solo hay testnet), mandaste un «memo» propio (el memo guarda la marca de idempotencia) o un mode distinto de \"direct\" en /payments (para saldos reclamables usa /claims).", live: true },
+  { http: 400, code: "destination_not_found", when: "POST /payments a una cuenta que no existe en testnet con menos de 1 XLM (o en USDC). Mándale 1 XLM o más para crearla, o usa /claims.", live: true },
+  { http: 400, code: "invalid_webhook_url · invalid_url · url_* · dns_failed · dns_timeout", when: "«webhookUrl» no es texto https de hasta 320 caracteres, o no pasa la revisión anti-SSRF (mismas reglas que POST /webhooks/test). Se revisa antes de mover dinero.", live: true },
+  { http: 400, code: "no_trustline · trustline_full", when: "Un pago en USDC a una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
+  { http: 404, code: "payment_not_found · claim_not_found", when: "El id no tiene la forma pay_/clm_ + 64 hex, la transacción no salió de nuestra cuenta o es de otra app.", live: true },
+  { http: 409, code: "idempotency_in_progress", when: "Otra petición con la misma Idempotency-Key sigue en curso en el servidor. Trae Retry-After: 2; reintenta con la misma llave.", live: true },
+  { http: 409, code: "no_liquidity", when: "El DEX de testnet no alcanza para comprar ese USDC de prueba con hasta 150 XLM.", live: true },
+  { http: 422, code: "idempotency_mismatch", when: "Reusaste una Idempotency-Key con otro destino, activo, monto o días. En pagos se compara contra la transacción que ya está en testnet.", live: true },
+  { http: 429, code: "payment_limited", when: "Más de 20 pagos o saldos reclamables por hora por app, 40 por IP o 200 en total. Trae Retry-After.", live: true },
+  { http: 429, code: "attempts_limited", when: "Más de 60 intentos de pago por hora por app o 120 por IP, contando los rechazados por destino o trustline. Trae Retry-After.", live: true },
+  { http: 502, code: "payment_failed", when: "La testnet rechazó el pago o la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se paga dos veces.", live: true },
+  { http: 503, code: "payment_pending · idempotency_lookup_incomplete · movements_busy · claim_lookup_incomplete", when: "El pago pudo salir y Horizon aún no lo muestra (Retry-After: 30), la cuenta marcador de la llave ya existe pero Horizon todavía no muestra su transacción (Retry-After: 5, no se envió nada), hay demasiados pagos en curso (Retry-After: 5) o un saldo reclamado todavía no muestra quién lo reclamó. Reintenta con la misma Idempotency-Key.", live: true },
 ];
 
 export function endpointUrl(ep: Pick<Endpoint, "path" | "query">, base = API_BASE) {

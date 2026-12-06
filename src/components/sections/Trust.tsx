@@ -13,7 +13,7 @@ const GUARANTEES = [
   {
     icon: KeyRound,
     t: "Idempotencia obligatoria",
-    d: "En el esquema, cada operación que mueve dinero exige Idempotency-Key y guarda la respuesta: si tu servidor reintenta, se procesa una sola vez. La API de hoy todavía no mueve dinero.",
+    d: "Cada operación que mueve dinero exige Idempotency-Key: si tu servidor reintenta, se procesa una sola vez. Ya funciona en los pagos de prueba en testnet (POST /payments y /claims), sin base de datos: la llave viaja como marca en la propia transacción. Con dinero real, la base guardará la respuesta.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
