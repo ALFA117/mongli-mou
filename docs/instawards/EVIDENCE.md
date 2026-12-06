@@ -97,6 +97,19 @@ Source account (our testnet settlement account, declared in `stellar.toml`): `GD
 | 37 | 2026-12-06 03:25:08 | Ramp (test on-ramp) (memo `mongli:onr_test_hkt95mfjmbp9`) | 50 XLM | `GCEC…STDH` | [`c3878f0f526110e1ac7fbff42300ce1ce871a82ebb7d9e3e80666c0f4efbef6b`](https://stellar.expert/explorer/testnet/tx/c3878f0f526110e1ac7fbff42300ce1ce871a82ebb7d9e3e80666c0f4efbef6b) |
 | 38 | 2026-12-06 03:25:13 | Payment | 0.5 XLM | `GCEC…STDH` | [`95e7c7b3d5b4f2eeb6bc00fdcefa4dac9804288491377555aa9dcd29ba2d23b2`](https://stellar.expert/explorer/testnet/tx/95e7c7b3d5b4f2eeb6bc00fdcefa4dac9804288491377555aa9dcd29ba2d23b2) |
 
+### 2.1 Quickstart dry run (December 5, 2026, 11:17 p.m. Mexico City time)
+
+The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as written against production, using Stellar CLI 30.0.1 for the account and the USDC trustline (Option A). Total time: 26 seconds of commands.
+
+| Step | Result |
+|---|---|
+| 1 · Test API keys | `sk_test` / `pk_test` issued |
+| 2 · `stellar keys generate … --fund` | Testnet account created and funded by Friendbot |
+| 3 · `stellar tx new change-trust … --line "USDC:<issuer>"` | Trustline to Circle's test USDC added |
+| 4 · Live quote | USD/MXN and Horizon DEX price returned |
+| 5 · Ramp order + simulated SPEI | `completed`; 10.03 test USDC delivered on testnet: https://stellar.expert/explorer/testnet/tx/40214e3aa08742a2f27d1e15b181a570eb56a9b7fc84039acbf22aefbe1299a1 (repeating simulate-deposit returned the same hash, `reused: true`) |
+| 6 · Payment and claimable balance | Payment `completed`: https://stellar.expert/explorer/testnet/tx/15e3dd30968f2c9c498b88e08446d2fd0609d21beacc489de53ad23b86c32e24 · Claim `pending`: https://stellar.expert/explorer/testnet/tx/f687034a098bf3625617400d62e2b8e71d4e8c4bf3d3e2a0d0f5a54bdc0d5adb |
+
 ## 3. Code and tests (local repo; public once pushed to GitHub)
 
 | What | Where | Result on December 5, 2026 |
