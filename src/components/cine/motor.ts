@@ -1,24 +1,28 @@
-/* Motor WebGL del recorrido: UN canvas, una malla de pantalla completa y un shader que dibuja la
-   escena activa (imagen + profundidad) con "cover", avance de cámara, paralaje por profundidad
-   muy sutil (con tope) y la disolvencia guiada por profundidad hacia la siguiente escena.
-   Mantiene solo las texturas que se le piden (actual, anterior y siguiente) y sobrevive a la
-   pérdida del contexto. Sin dependencias.
-   Capas 3D (también dentro del shader, así nunca se desfasan de la imagen): por escena, un título
-   grande en un plano a profundidad dT que se oculta donde la escena está más cerca que dT, y Mongli
-   de plastilina a profundidad dS con sombra de contacto. Ambos se mueven con el mismo paralaje que
-   la imagen y se disuelven con su escena.
+/* Motor WebGL del recorrido: UN canvas, una malla de pantalla completa y un shader.
+   Imagen (v3 «selva continua»): una CADENA de cuadros encajados (escenas.ts). En la posición t, el
+   cuadro floor(t) llena la pantalla ampliado Z^(t mod 1) y, dentro de su centro, se dibuja el
+   siguiente (Z veces más chico) con un borde fundido: la cámara se mete en la selva sin cortes. Solo
+   en un salto largo (menú, tecla Fin) se disuelven dos posiciones de la cadena, guiado por profundidad.
+   Paralaje del puntero y empuje por velocidad: el MISMO desplazamiento en pantalla para los dos
+   cuadros (calculado con su profundidad combinada), así nunca se ven dobles.
+   Mantiene solo las texturas que se le piden y sobrevive a la pérdida del contexto. Sin dependencias.
+   Capas 3D (también dentro del shader): por escena, un título grande en un plano a profundidad dT
+   que se oculta donde la selva está más cerca que dT, y Mongli de plastilina a profundidad dS con
+   sombra de contacto. Se colocan con la cámara de su escena (camA/camB) y se ocultan con la
+   profundidad de lo que se ve.
    Efectos (todos se apagan con movimiento reducido): títulos que entran letra por letra (suben, se
    despliegan desde la línea base y pasan de borrosos a nítidos), cambio de enfoque guiado por
-   profundidad con aberración cromática leve durante el paso de cámara, y un destello banana desde la
-   fuente de luz de cada imagen. */
+   profundidad con aberración cromática leve en el paso entre escenas, y un destello banana desde el
+   fondo del camino (el centro de la cadena). */
 
-import type { Cam } from "./camara";
+import { nivelesCadena, type Cam } from "./camara";
 import { visTitulo, type Titulo } from "./capas";
 
 export type Want = {
   key: string;
-  img: string;
-  dep: string;
+  /** Cuadro de la cadena (imagen + profundidad). Las capas de una escena (título, Mongli) no llevan. */
+  img?: string;
+  dep?: string;
   /** Rasteriza el título (canvas 2D) o devuelve null si aún no se puede (fuentes sin cargar). */
   title?: () => Titulo | null;
   /** PNG/WebP con alfa de Mongli para esta escena. */
@@ -63,9 +67,15 @@ export const newOver = (): Over => ({
 });
 
 export type DrawArgs = {
+  /** Capas (título y Mongli) de la escena a y, si m > 0, de la b. */
   a: string;
   b: string | null;
   m: number;
+  /** Posición en la cadena de lo que se ve. En un salto, tb es el destino y m la disolvencia de ta a tb. */
+  ta: number;
+  tb?: number | null;
+  /** Empuje por velocidad (cuadros de cadena por cuadro de animación, suavizado): lo cercano se abre. */
+  vel?: number;
   camA: Cam;
   camB: Cam;
   ptr: [number, number];
@@ -73,6 +83,16 @@ export type DrawArgs = {
   oB?: Over | null;
   /** Apertura del paso de cámara (0–1, = sin(π·m); 0 apaga enfoque, aberración y destello). */
   ap?: number;
+};
+
+/** Cuadros de la cadena: cuántos hay, factor de zoom entre uno y el siguiente y su clave en el motor. */
+export type Cadena = {
+  n: number;
+  z: number;
+  /** Claves del cuadro i: la de la banda actual y la de la otra (respaldo al girar la pantalla). */
+  claves: (i: number) => readonly [string, string];
+  /** Niveles (s, o) con que se guardó cada cuadro respecto al centro del anterior (tono.ts). */
+  tono: readonly (readonly [number, number])[];
 };
 
 type Pix = ImageBitmap | HTMLImageElement;
@@ -114,6 +134,8 @@ type Entry = {
   sprTex?: WebGLTexture | null;
   /** Momento en que se subió cada capa: entra con un fundido corto (nunca aparece de golpe). */
   tAt: number;
+  /** Cuándo quedó lista la imagen (un cuadro que llega tarde entra fundido, nunca de golpe). */
+  listoAt?: number;
   sAt: number;
   /** Cuánto pedía verse el título (sin el fundido de carga) y en qué dibujo (`nDibujo`): si al
       subirlo no se estaba pidiendo en el último dibujo, no hace falta el fundido. */
@@ -122,6 +144,12 @@ type Entry = {
 };
 
 const FUNDIDO_CAPA = 350;
+const smooth = (a: number, b: number, x: number) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+/** Capas de una escena que aún no se piden: ninguna textura (solo para fijar los uniformes). */
+const SIN_CAPAS = { tAt: 0, sAt: 0, tLE: new Float32Array(9).fill(2), tLP: [1, 0.5, 0.5] } as unknown as Entry;
 
 /* Con WebGL2 los shaders se compilan como GLSL ES 3.00 (textureGrad y derivadas sin extensiones):
    el título se muestrea con las derivadas de su plano SIN el desplazamiento de cada letra, así el
@@ -140,7 +168,16 @@ const FS1 = (hi: boolean, gl2: boolean) => `precision ${hi ? "highp" : "mediump"
 ${gl2 ? "#define TGRAD vec2 gx=dFdx(t0),gy=dFdy(t0);\n#define TIT(s,p,b) textureGrad(s,p,gx*exp2(b),gy*exp2(b))" : "#define TGRAD\n#define TIT(s,p,b) texture2D(s,p,b)"}
 varying vec2 vUv;
 uniform sampler2D uImgA,uDepA,uImgB,uDepB,uTitA,uTitB,uSprA,uSprB;
-uniform vec2 uCovA,uCovB,uPanA,uPanB,uPtr,uTexA,uTexB,uLzA,uLzB;
+/* Cadena: uCad = (zoom del cuadro A, zoom del B o factor de encaje Z, 1 = encajado / 0 = salto,
+   presencia del B). uCov/uCovB = "cover" de cada cuadro (en un salto pueden ser de bandas distintas); uBor = ancho del borde fundido del encajado. */
+uniform vec4 uCad;
+uniform vec2 uCov,uCovB,uTexA,uTexB,uPtr;
+/* Niveles de cada cuadro en la exposición de la cámara (escala, desplazamiento): la "exposición" pasa
+   de un cuadro al siguiente poco a poco y el encajado no deja costura. */
+uniform vec2 uGrA,uGrB;
+uniform float uBor,uVel;
+/* Cámaras de las capas de cada escena (título y Mongli) y su mezcla. */
+uniform vec2 uPanA,uPanB;
 uniform float uZoomA,uZoomB,uDollyA,uDollyB,uMix,uAsp,uZ0;
 uniform mat3 uTHA,uTHB,uSHA,uSHB,uLEA,uLEB;
 uniform vec4 uTLA,uTLB,uSLA,uSLB,uSEA,uSEB,uLPA,uLPB,uAux;
@@ -165,23 +202,29 @@ float depthAt(sampler2D d,vec2 c,vec2 t){
   return s;
 }
 vec2 lim(vec2 o){float L=length(o);return L>MAXOFF?o*(MAXOFF/L):o;}
-/* Desplazamiento de paralaje para algo a profundidad d (el mismo que usa la imagen). */
+/* Desplazamiento de paralaje de las capas para algo a profundidad d (coordenadas de su cámara). */
 vec2 par(vec2 c,vec2 pan,float dolly,float d){return lim(uPtr*(d-.45)-(c-.5-pan)*dolly*(d-.5));}
 /* Coordenadas del plano "en reposo" (alto de pantalla = 1, centro = 0) de un punto de la imagen. */
 vec2 plano(vec2 q,vec2 cov){return (q-.5)/cov*uZ0*vec2(uAsp,1.);}
 float dentro(vec2 t){vec2 b=step(vec2(0.),t)*step(t,vec2(1.));return b.x*b.y;}
+/* Cuadro encajado: 1 adentro, 0 afuera, con un borde fundido de ancho b (coordenadas de textura). */
+float nido(vec2 c,float b){
+  if(b<=0.)return dentro(c);
+  vec2 e=smoothstep(vec2(0.),vec2(b),c)*smoothstep(vec2(0.),vec2(b),1.-c);
+  return e.x*e.y;
+}
 /* Índice de la letra bajo x (8 bordes interiores; los que no se usan valen 2). */
 float letra(mat3 E,float x){
   return step(E[0][1],x)+step(E[0][2],x)+step(E[1][0],x)+step(E[1][1],x)+step(E[1][2],x)+step(E[2][0],x)+step(E[2][1],x)+step(E[2][2],x);
 }
-/* Color de la imagen. En el paso de cámara (uAux.z > 0): enfoque guiado por profundidad (centro + 3
+/* Color de un cuadro. En el paso de cámara (uAux.z > 0): enfoque guiado por profundidad (centro + 3
    lecturas a 120°, rotadas con IGN) y aberración cromática leve hacia las orillas. */
-vec3 foto(sampler2D img,vec2 uv,float d,float foc,vec2 cov,float zoom,float n){
+vec3 foto(sampler2D img,vec2 uv,float d,float foc,float zoom,float n){
   if(uAux.z<=0.)return texture2D(img,uv,-.5).rgb;
   float coc=clamp(abs(d-foc)*uAux.z*2.2,0.,1.);
-  vec2 r=coc*.005*vec2(1./uAsp,1.)*cov/zoom;
+  vec2 r=coc*.005*vec2(1./uAsp,1.)*uCov/zoom;
   float b=-.5+2.5*coc;
-  vec2 o=(vUv-.5)*.004*uAux.z*cov/zoom;
+  vec2 o=(vUv-.5)*.004*uAux.z*uCov/zoom;
   vec3 c=vec3(texture2D(img,uv+o,b).r,texture2D(img,uv,b).g,texture2D(img,uv-o,b).b);
   float a=n*6.2831853;
   c+=texture2D(img,uv+vec2(cos(a),sin(a))*r,b).rgb;
@@ -189,87 +232,107 @@ vec3 foto(sampler2D img,vec2 uv,float d,float foc,vec2 cov,float zoom,float n){
   c+=texture2D(img,uv+vec2(cos(a+4.1887902),sin(a+4.1887902))*r,b).rgb;
   return c*.25;
 }
-vec3 scene(sampler2D img,sampler2D dep,sampler2D tit,sampler2D spr,vec2 cov,float zoom,vec2 pan,float dolly,vec2 tx,
-  mat3 TH,vec4 TL,mat3 SH,vec4 SL,vec4 SE,vec3 ST,mat3 LE,vec4 LP,float blur,float foc,float n,out float d){
-  vec2 c=(vUv-.5)*cov/zoom+.5+pan;
-  d=depthAt(dep,c,tx);
-  vec2 uv=clamp(c+par(c,pan,dolly,d),vec2(.001),vec2(.999));
-  vec3 col=foto(img,uv,d,foc,cov,zoom,n);
-  if(TL.y>0.||SL.y>0.){
-    // profundidad de lo que se ve en este píxel (nítida: el borde de la oclusión cae en el borde del
-    // objeto), tramada para que el borde no haga escalones de 8 bits
-    float ds=texture2D(dep,uv).r+(n-.5)/255.;
-    if(TL.y>0.){
-      vec3 h=TH*vec3(plano(c+par(c,pan,dolly,TL.x),cov),1.);
-      vec2 t0=h.xy/(abs(h.z)>1e-5?h.z:1e-5);
-      TGRAD
-      if(h.z>0.){
-        vec2 t=t0;
-        float vis=TL.y*(1.-smoothstep(TL.x-.04,TL.x+.04,ds));
-        float lb=blur;
-        if(LP.x<1.){
-          // letra i: entra con retraso, sube, se despliega desde la línea base (como un giro en X)
-          // y pasa de borrosa a nítida
-          float ei=clamp((LP.x-letra(LE,t.x)*.4/max(1.,LP.y-1.))/.6,0.,1.);
-          float q=1.-ei;
-          float ee=1.-q*q*q;
-          float ys=t.y-.3*LP.w*(1.-ee);
-          t.y=LP.z+(ys-LP.z)/max(.08,cos(1.25*(1.-ee)));
-          vis*=smoothstep(0.,.6,ei);
-          lb+=3.*(1.-ee);
-        }
-        // halo oscuro muy suave, un poco por debajo de las letras: las despega del fondo
-        vec2 ts=t-vec2(0.,.035);
-        col*=1.-dentro(ts)*TIT(tit,ts,3.).a*TL.w*vis;
-        vec4 tc=dentro(t)*TIT(tit,t,lb);
-        // (sin pow: con base negativa es indefinido en GLSL ES y algunos GPU de Android dan NaN)
-        float q2=(t.x+t.y*.3-TL.z)*5.;
-        float br=exp(-q2*q2)*.4;
-        col=col*(1.-tc.a*vis)+(tc.rgb+tc.a*br*vec3(1.,.84,.4))*vis;
+/* Título y Mongli de una escena sobre el color ya hecho. ds = profundidad nítida de lo que se ve. */
+vec3 capas(vec3 col,sampler2D tit,sampler2D spr,float zoom,vec2 pan,float dolly,
+  mat3 TH,vec4 TL,mat3 SH,vec4 SL,vec4 SE,vec3 ST,mat3 LE,vec4 LP,float blur,float ds){
+  vec2 c=(vUv-.5)*uCov/zoom+.5+pan;
+  if(TL.y>0.){
+    vec3 h=TH*vec3(plano(c+par(c,pan,dolly,TL.x),uCov),1.);
+    vec2 t0=h.xy/(abs(h.z)>1e-5?h.z:1e-5);
+    TGRAD
+    if(h.z>0.){
+      vec2 t=t0;
+      float vis=TL.y*(1.-smoothstep(TL.x-.04,TL.x+.04,ds));
+      float lb=blur;
+      if(LP.x<1.){
+        // letra i: entra con retraso, sube, se despliega desde la línea base (como un giro en X)
+        // y pasa de borrosa a nítida
+        float ei=clamp((LP.x-letra(LE,t.x)*.4/max(1.,LP.y-1.))/.6,0.,1.);
+        float q=1.-ei;
+        float ee=1.-q*q*q;
+        float ys=t.y-.3*LP.w*(1.-ee);
+        t.y=LP.z+(ys-LP.z)/max(.08,cos(1.25*(1.-ee)));
+        vis*=smoothstep(0.,.6,ei);
+        lb+=3.*(1.-ee);
       }
+      // halo oscuro muy suave, un poco por debajo de las letras: las despega del fondo
+      vec2 ts=t-vec2(0.,.035);
+      col*=1.-dentro(ts)*TIT(tit,ts,3.).a*TL.w*vis;
+      vec4 tc=dentro(t)*TIT(tit,t,lb);
+      // (sin pow: con base negativa es indefinido en GLSL ES y algunos GPU de Android dan NaN)
+      float q2=(t.x+t.y*.3-TL.z)*5.;
+      float br=exp(-q2*q2)*.4;
+      col=col*(1.-tc.a*vis)+(tc.rgb+tc.a*br*vec3(1.,.84,.4))*vis;
     }
-    if(SL.y>0.){
-      vec2 P=plano(c+par(c,pan,dolly,SL.x),cov);
-      float vis=SL.y*(1.-smoothstep(SL.x-.04,SL.x+.04,ds));
-      if(SL.z>0.){
-        float e=length((P-SE.xy)/SE.zw);
-        col*=1.-(1.-smoothstep(.15,1.,e))*SL.z*SL.y*(1.-smoothstep(SL.x,SL.x+.08,ds));
-      }
-      vec3 h=SH*vec3(P,1.);
-      if(h.z>0.){
-        vec2 t=h.xy/h.z;
-        vec4 sc=dentro(t)*texture2D(spr,t);
-        col=col*(1.-sc.a*vis)+sc.rgb*ST*vis;
-      }
+  }
+  if(SL.y>0.){
+    vec2 P=plano(c+par(c,pan,dolly,SL.x),uCov);
+    float vis=SL.y*(1.-smoothstep(SL.x-.04,SL.x+.04,ds));
+    if(SL.z>0.){
+      float e=length((P-SE.xy)/SE.zw);
+      col*=1.-(1.-smoothstep(.15,1.,e))*SL.z*SL.y*(1.-smoothstep(SL.x,SL.x+.08,ds));
+    }
+    vec3 h=SH*vec3(P,1.);
+    if(h.z>0.){
+      vec2 t=h.xy/h.z;
+      vec4 sc=dentro(t)*texture2D(spr,t);
+      col=col*(1.-sc.a*vis)+sc.rgb*ST*vis;
     }
   }
   return col;
 }
 void main(){
   float n=ign();
-  float dA;
-  vec3 col=scene(uImgA,uDepA,uTitA,uSprA,uCovA,uZoomA,uPanA,uDollyA,uTexA,uTHA,uTLA,uSHA,uSLA,uSEA,uSTA,uLEA,uLPA,uAux.x,mix(.45,.85,uMix),n,dA);
-  if(uMix>0.){
-    float dB;
-    vec3 b=scene(uImgB,uDepB,uTitB,uSprB,uCovB,uZoomB,uPanB,uDollyB,uTexB,uTHB,uTLB,uSHB,uSLB,uSEB,uSTB,uLEB,uLPB,uAux.y,mix(.1,.45,uMix),n,dB);
-    float d=mix(dA,dB,.3);
-    const float soft=.24;
-    float th=uMix*(1.+2.*soft)-soft;
-    float k=smoothstep(d-soft,d+soft,th);
+  vec2 q=vUv-.5;
+  bool nest=uCad.z>0.;
+  float zA=uCad.x;
+  // zoom efectivo del cuadro B: encajado, Z veces más chico que A; en un salto, el suyo
+  float zB=nest?zA/uCad.y:uCad.y;
+  vec2 cA=q*uCov/zA+.5;
+  vec2 cB=q*uCovB/zB+.5;
+  float wB=uCad.w>0.?uCad.w:0.;
+  // profundidad combinada con el encajado sin desplazar (de ella sale el desplazamiento)
+  float wD=nest?wB*nido(cB,uBor):wB;
+  float dA=depthAt(uDepA,cA,uTexA);
+  float dB=wD>0.?depthAt(uDepB,cB,uTexB):dA;
+  float d=nest?mix(dA,dB,wD):dA;
+  // paralaje del puntero y empuje por velocidad en PANTALLA (el mismo para los dos cuadros)
+  vec2 o=lim(uPtr*(d-.45)-q*uVel*(d-.5));
+  vec2 uvA=clamp(cA+o*uCov*uZ0/zA,vec2(.001),vec2(.999));
+  vec2 cBo=cB+o*uCovB*uZ0/zB;
+  // el borde fundido del encajado va con lo que de verdad se muestra (ya desplazado)
+  if(nest&&wB>0.)wB*=nido(cBo,uBor);
+  vec2 uvB=clamp(cBo,vec2(.001),vec2(.999));
+  float foc=mix(.45,.85,uMix);
+  vec3 col=foto(uImgA,uvA,d,foc,zA,n)*uGrA.x+uGrA.y;
+  float k=0.;
+  if(wB>0.){
+    vec3 b=foto(uImgB,uvB,nest?d:dB,foc,zB,n)*uGrB.x+uGrB.y;
+    if(nest)k=wB;
+    else{
+      // salto: disolvencia guiada por profundidad entre dos lugares del camino
+      const float soft=.24;
+      float th=wB*(1.+2.*soft)-soft;
+      k=smoothstep(mix(dA,dB,.3)-soft,mix(dA,dB,.3)+soft,th);
+    }
     col=mix(col,b,k);
   }
+  col=clamp(col,0.,1.);
+  // profundidad nítida de lo que se ve (el borde de la oclusión cae en el borde del objeto), tramada
+  // para que el borde no haga escalones de 8 bits
+  float ds=mix(texture2D(uDepA,uvA).r,k>0.?texture2D(uDepB,uvB).r:0.,k)+(n-.5)/255.;
+  if(uTLA.y>0.||uSLA.y>0.)col=capas(col,uTitA,uSprA,uZoomA,uPanA,uDollyA,uTHA,uTLA,uSHA,uSLA,uSEA,uSTA,uLEA,uLPA,uAux.x,ds);
+  if(uMix>0.&&(uTLB.y>0.||uSLB.y>0.))col=capas(col,uTitB,uSprB,uZoomB,uPanB,uDollyB,uTHB,uTLB,uSHB,uSLB,uSEB,uSTB,uLEB,uLPB,uAux.y,ds);
   if(uAux.z>0.){
-    // destello banana desde la fuente de luz de cada imagen (aditivo tipo "screen")
-    vec2 LA=(uLzA-.5-uPanA)*uZoomA/uCovA+.5;
-    vec2 LB=(uLzB-.5-uPanB)*uZoomB/uCovB+.5;
-    vec2 dq=(vUv-mix(LA,LB,uMix))*vec2(uAsp,1.);
+    // destello banana desde el fondo del camino (el centro de la cadena; aditivo tipo "screen")
+    vec2 dq=(vUv-vec2(.5,.47))*vec2(uAsp,1.);
     float g=.7*exp(-dot(dq,dq)/.09)+.5*exp(-dq.y*dq.y/.0009)*exp(-dq.x*dq.x/.6);
     col=1.-(1.-col)*(1.-.2*uAux.z*g*vec3(1.,.8,.38));
   }
   if(uGr.x>0.){
     // grano: mezcla "overlay" (como mix-blend-overlay) con ruido cromático en px CSS
-    vec2 q=gl_FragCoord.xy*uGr2.x*uGr.y+uGr.zw;
-    vec3 gn=clamp(vn3(q)*.6667+vn3(q*2.03+vec2(5.1,9.3))*.3333+uGr2.y,0.,1.);
+    vec2 qg=gl_FragCoord.xy*uGr2.x*uGr.y+uGr.zw;
+    vec3 gn=clamp(vn3(qg)*.6667+vn3(qg*2.03+vec2(5.1,9.3))*.3333+uGr2.y,0.,1.);
     col=clamp(col,0.,1.);
     vec3 ov=mix(2.*col*gn,1.-2.*(1.-col)*(1.-gn),step(.5,col));
     col=mix(col,ov,uGr.x*(1.+uGr2.z*smoothstep(.35,.85,dot(col,vec3(.2126,.7152,.0722)))));
@@ -321,7 +384,7 @@ const PRESUPUESTO = 19e6;
 /** Bytes estimados del bitmap de un trabajo (antes de decodificarlo), por el nivel en la clave. */
 const estimar = (key: string, job: Job) => {
   if (job === "spr") return 567 * 720 * 4;
-  const px = 2560 * 1456;
+  const px = 2048 * 1152;
   return job === "img" ? px * 4 : px; // profundidad: la mitad por lado
 };
 /** Subidas de precarga solo si el cuadro lleva menos de esto (ms). */
@@ -384,6 +447,14 @@ export class Motor {
   drawnB: string | null = null;
   drawnM = 0;
   readonly efectivo = new Float32Array(4);
+  /** La cadena de cuadros (la pone el controlador; la clave depende de la banda h/v). */
+  cadena: Cadena = { n: 1, z: 2, claves: (i) => [`c${i}`, `c${i}`], tono: [] };
+  /** Peso del encajado (0–1): se apaga poco a poco antes de un salto y vuelve después, así el centro
+      nunca cambia de golpe (en el salto cada lado se dibuja sin su encajado). */
+  private encaje = 1;
+  private encajeT = 0;
+  /** Cuadros de la cadena del último dibujo: exterior, encajado (−1 = ninguno), sus claves y posición. */
+  readonly drawnCad = { a: -1, b: -1, ka: "", kb: "", t: 0 };
   /** Número de dibujos hechos (para saber qué capas se pedían en el último). */
   private nDibujo = 0;
   /** El último cuadro llevaba alguna capa a medio fundido de carga. */
@@ -508,8 +579,8 @@ export class Motor {
     const lp = gl.getAttribLocation(pr, "p");
     gl.enableVertexAttribArray(lp);
     gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
-    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCovA", "uCovB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0", "uAux", "uGr", "uGr2"];
-    for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST", "uLE", "uLP", "uLz"]) names.push(n + x);
+    const names = ["uImgA", "uDepA", "uImgB", "uDepB", "uTitA", "uTitB", "uSprA", "uSprB", "uCad", "uCov", "uCovB", "uBor", "uVel", "uGrA", "uGrB", "uPanA", "uPanB", "uPtr", "uTexA", "uTexB", "uZoomA", "uZoomB", "uDollyA", "uDollyB", "uMix", "uAsp", "uZ0", "uAux", "uGr", "uGr2"];
+    for (const x of ["A", "B"]) for (const n of ["uTH", "uTL", "uSH", "uSL", "uSE", "uST", "uLE", "uLP"]) names.push(n + x);
     this.U = {};
     for (const n of names) this.U[n] = gl.getUniformLocation(pr, n);
     const capa = (x: string) => ({ uTH: this.U["uTH" + x], uTL: this.U["uTL" + x], uLE: this.U["uLE" + x], uLP: this.U["uLP" + x], uSH: this.U["uSH" + x], uSL: this.U["uSL" + x], uSE: this.U["uSE" + x], uST: this.U["uST" + x] });
@@ -547,12 +618,14 @@ export class Motor {
     }
     for (const w of list) {
       if (this.entries.has(w.key)) continue;
+      // las capas de una escena (título y Mongli) no llevan imagen: quedan "listas" desde ya
+      const foto = !!w.img && !!w.dep;
       const en: Entry = {
         key: w.key,
-        state: "loading",
+        state: foto ? "loading" : "ready",
         ac: new AbortController(),
         url: { img: w.img, dep: w.dep, spr: w.sprite },
-        st: { img: "espera", dep: "espera", spr: w.sprite ? "espera" : "no" },
+        st: { img: foto ? "espera" : "no", dep: foto ? "espera" : "no", spr: w.sprite ? "espera" : "no" },
         w: 1,
         h: 1,
         luz: w.luz ?? [0.5, 0.3],
@@ -803,7 +876,10 @@ export class Motor {
       close(en.dep);
       en.dep = undefined;
     } else return false;
-    if (en.tex && en.depTex) en.state = "ready";
+    if (en.tex && en.depTex) {
+      en.state = "ready";
+      en.listoAt = performance.now();
+    }
     this.programar();
     return true;
   }
@@ -889,55 +965,125 @@ export class Motor {
     return false;
   }
 
+  /** Cuadro de la cadena listo para la posición t: el suyo o, si aún no llega, el ancestro más cercano
+      (hasta 2 pasos: se ve más ampliado, nunca un hueco). null si no hay ninguno. */
+  private cuadro(t: number): { i: number; en: Entry; b: 0 | 1 } | null {
+    const C = this.cadena;
+    const i = Math.max(0, Math.min(C.n - 1, Math.floor(t)));
+    // primero la banda actual (el cuadro o un ancestro); si no hay, la otra (se acaba de girar)
+    for (const b of [0, 1] as const)
+      for (let j = i; j >= Math.max(0, i - 2); j--) {
+        const en = this.entries.get(C.claves(j)[b]);
+        if (en && en.state === "ready" && en.tex && en.depTex) return { i: j, en, b };
+      }
+    return null;
+  }
+
+  /** ¿Se puede dibujar la posición t de la cadena? (su cuadro o un ancestro cercano está en la GPU) */
+  listoT(t: number) {
+    return this.ok && !!this.cuadro(t);
+  }
+
   draw(d: DrawArgs): boolean {
     if (!this.ok) return false;
     const gl = this.gl!;
-    const A = this.entries.get(d.a);
-    if (!A || A.state !== "ready") return false;
+    const C = this.cadena;
+    const fA = this.cuadro(d.ta);
+    if (!fA) return false;
+    const salto = d.tb != null && d.m > 0;
+    let llegando = false;
+    {
+      const now = performance.now();
+      const paso = this.encajeT ? Math.min(100, now - this.encajeT) / 220 : 1;
+      this.encajeT = now;
+      // con un salto pedido (tb) el encajado se va; sin salto, vuelve
+      this.encaje = d.tb != null ? Math.max(0, this.encaje - paso) : Math.min(1, this.encaje + paso);
+      if (this.encaje > 0 && this.encaje < 1) llegando = true;
+    }
+    let fB: { i: number; en: Entry; b: 0 | 1 } | null = null;
+    // posición dentro del cuadro exterior (con un ancestro de respaldo puede pasar de 1)
+    const u = Math.max(0, d.ta - fA.i);
+    const zA = this.z0 * Math.pow(C.z, u);
+    let zB = C.z;
+    let wB = 0;
+    let bor = 0;
+    if (salto) {
+      fB = this.cuadro(d.tb!);
+      if (fB) {
+        zB = this.z0 * Math.pow(C.z, Math.max(0, d.tb! - fB.i));
+        wB = d.m;
+      }
+    } else if (fA.i + 1 < C.n) {
+      // el encajado, de la misma banda que el exterior (misma geometría)
+      const en = this.entries.get(C.claves(fA.i + 1)[fA.b]);
+      if (en && en.state === "ready" && en.tex && en.depTex) {
+        fB = { i: fA.i + 1, en, b: fA.b };
+        const f = Math.min(1, u);
+        // el encajado entra fundido al empezar el cuadro (si viene de un respaldo, ya está completo)
+        // y su borde fundido se cierra al final: al cambiar de cuadro, el nuevo ya cubre la pantalla
+        wB = (u > 1 ? 1 : smooth(0, 0.3, f)) * this.encaje;
+        // si acaba de llegar (la cámara ya iba adentro), entra con un fundido corto
+        const kl = Math.min(1, (performance.now() - (en.listoAt ?? 0)) / FUNDIDO_CAPA);
+        if (kl < 1) {
+          wB *= kl;
+          llegando = true;
+        }
+        bor = 0.12 * (1 - smooth(0.75, 1, f));
+      }
+    }
+    const Ao = this.entries.get(d.a);
+    const Bo = d.b && d.m > 0 ? this.entries.get(d.b) : undefined;
+    const useB = !!Bo;
     this.drawnA = d.a;
     this.drawnB = null;
     this.drawnM = 0;
-    this.partial = false;
+    this.drawnCad.a = fA.i;
+    this.drawnCad.b = wB > 0 && fB ? fB.i : -1;
+    this.drawnCad.ka = fA.en.key;
+    this.drawnCad.kb = wB > 0 && fB ? fB.en.key : "";
+    this.drawnCad.t = d.ta;
+    this.partial = llegando;
     this.nDibujo++;
-    const B = d.b && d.m > 0 ? this.entries.get(d.b) : undefined;
-    const useB = !!B && B.state === "ready";
     const W = this.cv.width;
     const H = this.cv.height;
-    const cov = (e: Entry): [number, number] => {
-      const ca = W / H;
-      const ia = e.w / e.h;
-      return ca > ia ? [1, ia / ca] : [ca / ia, 1];
-    };
-    // paso del filtro de profundidad a la resolución NOMINAL (1280×728 / 728×1280)
-    const tx = (e: Entry): [number, number] => (e.w < e.h ? [2.4 / 728, 2.4 / 1280] : [2.4 / 1280, 2.4 / 728]);
+    const e = fA.en;
+    const ca = W / H;
+    const ia = e.w / e.h;
+    const cov: [number, number] = ca > ia ? [1, ia / ca] : [ca / ia, 1];
+    // paso del filtro de profundidad a su resolución NOMINAL (1024×576 / 576×1024)
+    const tx = (en: Entry): [number, number] => (en.w < en.h ? [2.4 / 576, 2.4 / 1024] : [2.4 / 1024, 2.4 / 576]);
     const bind = (unit: number, t: WebGLTexture | null | undefined) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t ?? null);
     };
     const U = this.U;
-    bind(0, A.tex);
-    bind(1, A.depTex);
-    const Bx = useB ? B! : A;
-    bind(2, Bx.tex);
-    bind(3, Bx.depTex);
-    const oA = d.oA ?? this.none;
+    const Fb = fB && wB > 0 ? fB.en : e;
+    bind(0, e.tex);
+    bind(1, e.depTex);
+    bind(2, Fb.tex);
+    bind(3, Fb.depTex);
+    const oA = (Ao && d.oA) || this.none;
     const oB = (useB && d.oB) || this.none;
-    bind(4, A.titleTex ?? this.empty);
-    bind(5, (useB && Bx.titleTex) || this.empty);
-    bind(6, A.sprTex ?? this.empty);
-    bind(7, (useB && Bx.sprTex) || this.empty);
-    this.lay("A", oA, A, true, 0);
-    this.lay("B", oB, Bx, useB, 2);
-    const ap = useB ? (d.ap ?? 0) : 0;
+    bind(4, Ao?.titleTex ?? this.empty);
+    bind(5, (useB && Bo!.titleTex) || this.empty);
+    bind(6, Ao?.sprTex ?? this.empty);
+    bind(7, (useB && Bo!.sprTex) || this.empty);
+    this.lay("A", oA, Ao, !!Ao, 0);
+    this.lay("B", oB, Bo, useB, 2);
+    const ap = d.ap ?? 0;
     gl.uniform4f(U.uAux, this.gl2 ? 2 * oA.tSal : 0, this.gl2 && useB ? 2 * oB.tSal : 0, ap, 0);
-    gl.uniform2fv(U.uLzA, A.luz);
-    gl.uniform2fv(U.uLzB, Bx.luz);
+    gl.uniform4f(U.uCad, zA, salto ? zB : C.z, salto ? 0 : 1, fB ? wB : 0);
+    gl.uniform2fv(U.uCov, cov);
+    const ib = Fb.w / Fb.h;
+    gl.uniform2fv(U.uCovB, ca > ib ? [1, ib / ca] : [ca / ib, 1]);
+    gl.uniform1f(U.uBor, bor);
+    gl.uniform1f(U.uVel, d.vel ?? 0);
+    gl.uniform2fv(U.uGrA, nivelesCadena(C.tono, C.n, d.ta, fA.i));
+    gl.uniform2fv(U.uGrB, fB ? nivelesCadena(C.tono, C.n, salto ? d.tb! : d.ta, fB.i) : [1, 0]);
     gl.uniform1f(U.uAsp, W / H);
     gl.uniform1f(U.uZ0, this.z0);
-    gl.uniform2fv(U.uCovA, cov(A));
-    gl.uniform2fv(U.uCovB, cov(Bx));
-    gl.uniform2fv(U.uTexA, tx(A));
-    gl.uniform2fv(U.uTexB, tx(Bx));
+    gl.uniform2fv(U.uTexA, tx(e));
+    gl.uniform2fv(U.uTexB, tx(Fb));
     gl.uniform1f(U.uZoomA, d.camA.zoom);
     gl.uniform1f(U.uZoomB, d.camB.zoom);
     gl.uniform2fv(U.uPanA, d.camA.pan);
@@ -962,9 +1108,11 @@ export class Motor {
   }
 
   /** Uniformes de las capas (título y Mongli) de una escena (x = "A" o "B"). */
-  private lay(x: "A" | "B", o: Over, en: Entry, on: boolean, slot: number) {
+  private lay(x: "A" | "B", o: Over, en0: Entry | undefined, on0: boolean, slot: number) {
     const gl = this.gl!;
     const U = this.L[x];
+    const on = on0 && !!en0;
+    const en = en0 ?? SIN_CAPAS;
     const now = performance.now();
     const kt = Math.min(1, (now - en.tAt) / FUNDIDO_CAPA);
     const ks = Math.min(1, (now - en.sAt) / FUNDIDO_CAPA);
@@ -972,7 +1120,7 @@ export class Motor {
     const sA = on && en.sprTex ? o.sA * ks : 0;
     // lo que de verdad se ve del título: su opacidad por la de la primera letra
     this.efectivo[slot] = tA * visTitulo(o.tE);
-    if (on) {
+    if (on && en0) {
       en.tPide = o.tA * visTitulo(o.tE);
       en.tPideN = this.nDibujo;
     }

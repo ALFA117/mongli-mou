@@ -7,7 +7,7 @@
    así que no dependen del número de tarjetas (antes una escena de 1 tarjeta pasaba en 1.64 pantallas y
    una de 2 en 2.64). La disolvencia entre escenas se mide en px (±TR·P alrededor del límite). */
 
-import { CARDS, SCENES } from "./escenas";
+import { CADENA, CARDS, PARADA, SCENES } from "./escenas";
 
 /** Media anchura (en pantallas) de la disolvencia entre dos escenas, centrada en el límite. */
 export const TR = 0.35;
@@ -74,6 +74,34 @@ export function sceneY(s: number, tops: number[]): number {
 export function uDe(j: number, y: number, tops: number[]): number {
   if (tops.length < j + 2) return 0;
   return (y - tops[j]) / Math.max(1, tops[j + 1] - tops[j]);
+}
+
+/* ---------- cadena «selva continua» ---------- */
+
+/** Frenado de la cámara a media escena (0 = avance parejo; 0.75 = a media escena va a 1/4 de la
+    velocidad media y en el paso entre escenas a 1.75×): da tiempo de leer y luego se mete. */
+export const FRENO = 0.75;
+/** A media escena la cámara va un poco pasada de su parada (en cuadros). */
+const ANTES = 0.75;
+
+/**
+ * Posición t en la cadena (en cuadros: el cuadro floor(t) llena la pantalla ampliado CADENA.z^(t mod 1))
+ * para la coordenada de escena s = j + u. Continua y creciente: la cámara nunca salta ni retrocede.
+ * Portada: sale casi quieta y acelera hacia las lianas. Escena j: de PARADA[j] − 0.75 a PARADA[j+1] − 0.75,
+ * lenta a media escena (tarjetas) y rápida en el paso a la siguiente.
+ */
+export function cadenaT(s: number): number {
+  const N = SCENES.length;
+  const fin = CADENA.n - 1 - 1e-3;
+  if (!(s > 0)) return 0;
+  const j = Math.floor(s);
+  const u = s - j;
+  if (j === 0) return (PARADA[1] - ANTES) * u * u;
+  if (j >= N) return Math.min(fin, PARADA[N - 1] + 2 - ANTES + 0.5 * (s - N));
+  const a = PARADA[j] - ANTES;
+  const b = (j + 1 < N ? PARADA[j + 1] : PARADA[j] + 2) - ANTES;
+  const h = u + (FRENO / (2 * Math.PI)) * Math.sin(2 * Math.PI * u);
+  return Math.min(fin, a + (b - a) * h);
 }
 
 /* ---------- cámara ---------- */
@@ -235,3 +263,36 @@ export function faseDe(j: number, u: number): string {
 
 /** Índice global de la primera tarjeta de cada escena (−1 si no tiene). */
 export const PRIMERA = SCENES.map((_, j) => CARDS.findIndex((c) => c.scene === j));
+
+/**
+ * Niveles (escala, desplazamiento) con que se muestra el cuadro k de la cadena cuando la cámara está
+ * en t. El cuadro j se guardó como s_j·x + o_j del centro del j−1 (tono[j]); acumulados, el cuadro k
+ * está en la "exposición" N_k = n_k∘…∘n_1 del cuadro 0. La cámara en t usa la exposición del cuadro
+ * i = ⌊t⌋ y pasa a la del i+1 con f = t − i: G(t) = n_{i+1}^(f)∘N_i, y el cuadro k se ve con
+ * G(t)∘N_k⁻¹. Así, en cualquier t, el encajado y el exterior coinciden en su borde.
+ */
+export function nivelesCadena(tono: readonly (readonly [number, number])[], n: number, t: number, k: number): [number, number] {
+  let Si = 1;
+  let Oi = 0;
+  let Sk = 1;
+  let Ok = 0;
+  const tt = Math.max(0, Math.min(n - 1, t));
+  const i = Math.min(n - 1, Math.floor(tt));
+  let S = 1;
+  let O = 0;
+  for (let j = 0; j <= Math.max(i, k); j++) {
+    if (j > 0) {
+      const [s, o] = tono[j] ?? [1, 0];
+      S = s * S;
+      O = s * O + o;
+    }
+    if (j === i) [Si, Oi] = [S, O];
+    if (j === k) [Sk, Ok] = [S, O];
+  }
+  const f = tt - i;
+  const [s1, o1] = i + 1 < n ? (tono[i + 1] ?? [1, 0]) : [1, 0];
+  const sf = 1 + (s1 - 1) * f;
+  const of = o1 * f;
+  return [(sf * Si) / Sk, sf * (Oi - (Si * Ok) / Sk) + of];
+}
+

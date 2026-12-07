@@ -1,0 +1,3 @@
+# cuadros maestros (pesados): no se versionan; lo publicado está en public/cine/v3
+gen/
+*.log

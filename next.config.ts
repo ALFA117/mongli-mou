@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: SEGURIDAD },
       { source: "/cine/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
-      { source: "/cine/v2/:archivo(.*-r\\d+-.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+      { source: "/cine/v3/:archivo(.*-s\\d+-.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       { source: "/brand/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
     ];
   },

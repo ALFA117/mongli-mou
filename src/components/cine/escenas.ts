@@ -1,12 +1,16 @@
-/* Datos del recorrido: escenas (imagen + profundidad), sus tarjetas, títulos, Mongli y luz.
+/* Datos del recorrido: escenas (paradas del camino), sus tarjetas, títulos, Mongli y la cadena de imágenes.
    Cada escena mide lo mismo en el scroll (--cine-L; la portada --cine-L0): los tiempos van en u ∈ [0, 1)
    dentro de la escena (ver RITMO en camara.ts), no dependen del número de tarjetas.
-   Imágenes en public/cine/v2, UNA URL por escena y nivel (urlImg / urlProf), con la revisión en el
-   nombre (-r3-): nunca se sobrescriben, así que llevan caché inmutable (next.config.ts).
-     h2560  {id}-r3-h2560.webp  2560×1456  · profundidad {id}-r3-h2560-prof.webp 1280×728
-     v1456  {id}-r3-v1456.webp  1456×2560  · profundidad {id}-r3-v1456-prof.webp 728×1280
+
+   Imagen (v3 «selva continua»): UNA cadena de cuadros encajados en public/cine/v3, hecha con
+   arte/cine3/cadena.py. Cada cuadro es el centro del anterior ampliado CADENA.z veces y redibujado, así
+   la cámara se mete en la selva sin cortes: el motor dibuja el cuadro actual y, dentro de su centro, el
+   siguiente. Cada escena tiene su PARADA (el cuadro donde su lugar se ve encuadrado).
+     h  c{NN}-s1-h.webp  2048×1152  · profundidad c{NN}-s1-h-prof.webp 1024×576
+     v  c{NN}-s1-v.webp  1152×2048  · profundidad c{NN}-s1-v-prof.webp 576×1024
    La profundidad es WebP sin pérdida en gris (blanco = cerca); el motor la sube en un solo canal.
-   Una nueva exportación sube la revisión (-r4-) en vez de reescribir estos archivos.
+   La revisión va en el nombre (-s1-): nunca se sobrescriben (caché inmutable, next.config.ts); una
+   cadena nueva sube a -s2-.
    Mongli: import estático (URL con hash y caché inmutable automáticos). */
 
 import monoSaluda from "../../../public/brand/mono-saluda.webp";
@@ -65,22 +69,33 @@ export type Scene = {
   luz: { h: Pt; v: Pt };
 };
 
-export const DIR = "/cine/v2";
-
-/** Nivel de imagen: horizontal 2560, vertical 1456 o vertical 1280 (DPR ≤ 1.5). */
+/** Nivel de imagen: banda horizontal (escritorio) o vertical (celular) de la cadena. */
 export type Nivel = "h2560" | "v1456";
 export const NIVELES: readonly Nivel[] = ["h2560", "v1456"];
-/** Revisión de los archivos del recorrido (en el nombre: caché inmutable). */
-export const REV = "r3";
 
-export const urlImg = (id: string, n: Nivel) => `${DIR}/${id}-${REV}-${n}.webp`;
-export const urlProf = (id: string, n: Nivel) => `${DIR}/${id}-${REV}-${n}-prof.webp`;
+/** Cadena de cuadros encajados: carpeta, revisión, número de cuadros y factor de zoom entre cuadros. */
+export const CADENA = { dir: "/cine/v3", rev: "s1", n: 15, z: 2 } as const;
+/** Cuadro de la cadena en que cada escena está en su parada (portada, lianas, verifica, puente, red, API, cuadra). */
+export const PARADA: readonly number[] = [0, 2, 4, 6, 8, 10, 12];
+export type Banda = "h" | "v";
+export const bandaDe = (n: Nivel): Banda => (n === "h2560" ? "h" : "v");
+const dd = (i: number) => (i < 10 ? `0${i}` : `${i}`);
+export const urlCuadro = (i: number, b: Banda) => `${CADENA.dir}/c${dd(i)}-${CADENA.rev}-${b}.webp`;
+export const urlCuadroProf = (i: number, b: Banda) => `${CADENA.dir}/c${dd(i)}-${CADENA.rev}-${b}-prof.webp`;
+/** Clave del cuadro i en una banda (la usan el controlador y el motor). */
+export const claveCuadro = (i: number, b: Banda) => `c${dd(i)}-${b}`;
+
+/** Imagen fija de la escena (respaldo sin WebGL y portada en el HTML): el cuadro de su parada. */
+export const urlImg = (id: string, n: Nivel) => {
+  const j = Math.max(0, SCENES.findIndex((s) => s.id === id));
+  return urlCuadro(PARADA[j] ?? 0, bandaDe(n));
+};
 
 export const SCENES: Scene[] = [
   {
     id: "hero",
     luz: { h: [0.45, 0.25], v: [0.62, 0.24] },
-    alt: "Una banana cuelga de una liana sobre la selva al anochecer",
+    alt: "Orilla de una selva enorme al atardecer: una banana cuelga de una liana y un sendero con musgo entra hacia una luz dorada",
     deriva: [0, -1],
     rotulo: { palabra: "MONGLI", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.62, h: 0.26 }, v: { x: 0.5, y: 0.2, w: 0.86, h: 0.14 }, b: { x: 0.68, y: 0.3, w: 0.36, h: 0.2 } },
     mongli: {
@@ -100,7 +115,7 @@ export const SCENES: Scene[] = [
   {
     id: "e1",
     luz: { h: [0.52, 0.3], v: [0.54, 0.37] },
-    alt: "Lianas viejas y cadenas oxidadas en una selva oscura",
+    alt: "Más adentro de la selva, lianas gruesas y cadenas viejas cuelgan a los lados del sendero",
     deriva: [1, 0],
     rotulo: { palabra: "LIANAS", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.66, h: 0.26 }, v: { x: 0.5, y: 0.24, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     mongli: {
@@ -125,7 +140,7 @@ export const SCENES: Scene[] = [
   {
     id: "e2",
     luz: { h: [0.44, 0.08], v: [0.4, 0.07] },
-    alt: "Disco de piedra cubierto de musgo con glifos dorados que brillan, frente a un templo en la selva",
+    alt: "Claro de la selva al anochecer con un disco de piedra cubierto de musgo y glifos dorados que brillan",
     deriva: [0, 1],
     rotulo: { palabra: "VERIFICA", d: 0.28, h: { x: 0.5, y: 0.33, w: 0.7, h: 0.24 }, v: { x: 0.5, y: 0.36, w: 0.88, h: 0.12 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
@@ -136,7 +151,7 @@ export const SCENES: Scene[] = [
   {
     id: "e3",
     luz: { h: [0.7, 0.08], v: [0.49, 0.07] },
-    alt: "Puente colgante de cuerda que cruza un cañón con neblina al atardecer",
+    alt: "El sendero sigue por un puente colgante de cuerda que cruza un cañón con neblina, a la hora azul",
     deriva: [-1, 0],
     rotulo: { palabra: "PUENTE", d: 0.13, h: { x: 0.55, y: 0.49, w: 0.68, h: 0.26 }, v: { x: 0.5, y: 0.3, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
@@ -147,7 +162,7 @@ export const SCENES: Scene[] = [
   {
     id: "e4",
     luz: { h: [0.53, 0.56], v: [0.6, 0.51] },
-    alt: "Cielo estrellado sobre la selva con luciérnagas unidas como una constelación",
+    alt: "Selva de noche bajo las estrellas, con luciérnagas unidas por hilos de luz como una red",
     deriva: [0, -1],
     rotulo: { palabra: "LA RED", d: 0.2, h: { x: 0.5, y: 0.42, w: 0.72, h: 0.28 }, v: { x: 0.5, y: 0.29, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
@@ -158,7 +173,7 @@ export const SCENES: Scene[] = [
   {
     id: "e5",
     luz: { h: [0.72, 0.32], v: [0.74, 0.26] },
-    alt: "Racimo de bananas maduras que brillan entre hojas grandes",
+    alt: "Platanar de noche: racimos de bananas maduras que brillan a los lados del sendero",
     deriva: [1, 0],
     rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.17, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
     mongli: {
@@ -181,7 +196,7 @@ export const SCENES: Scene[] = [
   {
     id: "e6",
     luz: { h: [0.44, 0.57], v: [0.52, 0.64] },
-    alt: "Cueva dorada detrás de una cascada",
+    alt: "Al final del sendero, una cascada con una cueva dorada detrás",
     deriva: [0, 1],
     rotulo: { palabra: "CUADRA", d: 0.12, h: { x: 0.5, y: 0.4, w: 0.62, h: 0.26 }, v: { x: 0.58, y: 0.26, w: 0.68, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [

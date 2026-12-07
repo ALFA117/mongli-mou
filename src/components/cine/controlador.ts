@@ -14,9 +14,10 @@
    - Títulos grandes y Mongli (capas.ts) se componen DENTRO del shader con el mismo valor suavizado. */
 
 import { anchoPorPx, lugarMongli as lugarM, lugarRotulo as lugarR, poseCapas, rasterizar, TITULO_A, visTitulo, type CapaStats, type Forma } from "./capas";
-import { LARGO, PRIMERA, Z0, camaraEscena, clamp, faseDe, mezclaAt, nuevoRitmo, paso, ritmo, sceneCoord, sceneY, smooth, uDe, type Cam, type Mix, type Ritmo } from "./camara";
-import { CARDS, NIVELES, SCENES, urlImg, urlProf, type Nivel } from "./escenas";
+import { LARGO, PRIMERA, Z0, cadenaT, camaraEscena, clamp, faseDe, mezclaAt, nuevoRitmo, paso, ritmo, sceneCoord, sceneY, smooth, uDe, type Cam, type Mix, type Ritmo } from "./camara";
+import { CADENA, CARDS, NIVELES, PARADA, SCENES, bandaDe, claveCuadro, urlCuadro, urlCuadroProf, urlImg, type Nivel } from "./escenas";
 import { Motor, newOver, type Over, type Want } from "./motor";
+import { TONO } from "./tono";
 import { MS, mezclaQuieta, nuevaMezcla, nuevoSeg, pasoMezcla, pasoSeg, visT } from "./seguidores";
 
 export type Els = {
@@ -226,6 +227,13 @@ export function iniciar(el: Els): () => void {
       onCarga: () => wake(),
       esperar,
     }, Z0);
+    // la cadena de cuadros de la selva: su clave sigue a la banda (h/v) del nivel actual
+    motor.cadena = {
+      n: CADENA.n,
+      z: CADENA.z,
+      claves: (i) => (bandaDe(nivel) === "h" ? [claveCuadro(i, "h"), claveCuadro(i, "v")] : [claveCuadro(i, "v"), claveCuadro(i, "h")]),
+      tono: TONO,
+    };
     if (motor.ok) mode = "gl";
     else if (!motor.waiting) {
       motor.dispose();
@@ -458,10 +466,31 @@ export function iniciar(el: Els): () => void {
   const wPrev: string[] = [];
   const tl: string[] = [];
   const tPrev: string[] = [];
-  const urg: (string | null)[] = [null, null, null];
+  const urg: (string | null)[] = [null, null, null, null, null];
+  /** Capas de escena pedidas (máx. 3) y cuadros de la cadena pedidos (máx. 6) en este cuadro. */
+  let nCapas = 0;
+  let nCuadros = 0;
   const pedir = (k: string | null) => {
-    if (k && wl.length < 3 && !wl.includes(k)) wl.push(k);
+    if (k && nCapas < 3 && !wl.includes(k)) {
+      wl.push(k);
+      nCapas++;
+    }
   };
+  const pedirK = (k: string) => {
+    if (!k || nCuadros >= 6 || wl.includes(k)) return;
+    wl.push(k);
+    nCuadros++;
+  };
+  const pedirC = (i: number) => {
+    if (i >= 0 && i < CADENA.n) pedirK(claveCuadro(i, bandaDe(nivel)));
+  };
+  /** Posición en la cadena de lo que toca (tC), de lo último dibujado (shownT) y su velocidad suavizada. */
+  let tC = 0;
+  let shownT = 0;
+  let tPrevC = -1;
+  let velC = 0;
+  /** La cámara de la cadena está alcanzando su lugar tras un cambio brusco (el bucle no se duerme). */
+  let deslizando = false;
   /** Dirección del scroll (se queda con la última mientras está quieto). */
   let dirS = 1;
   /** La vecina de la primera carga ya se puede pedir (después de un momento ocioso). */
@@ -471,7 +500,7 @@ export function iniciar(el: Els): () => void {
   let shownCam: Cam | null = null;
   let held: string | null = null; // escena que se sostiene mientras llega la que toca
   /** Salto: d0 = ms que la imagen espera (el título viejo ya casi se fue) antes de disolverse. */
-  let jump: { from: string; fromJ: number; cam: Cam; t0: number; to: number; d0: number; dur: number } | null = null;
+  let jump: { from: string; fromJ: number; tFrom: number; cam: Cam; t0: number; to: number; d0: number; dur: number } | null = null;
   /** Escena mostrada como coordenada continua: lo + mezcla (sigue al objetivo con piso de tiempo). */
   const M = nuevaMezcla();
   /** Modo CSS: escena de la que se salió de golpe (su título y sus tarjetas se apagan a su paso). */
@@ -512,14 +541,19 @@ export function iniciar(el: Els): () => void {
   const idx = new Map<string, number>(SCENES.flatMap((sc, j) => NIVELES.map((n) => [`${sc.id}-${n}`, j] as const)));
   const raster = { ultimo: 0, max: 0, ancho: 0 };
   const wantOf = (key: string): Want => {
+    const mc = /^c(\d\d)-([hv])$/.exec(key);
+    if (mc) {
+      // cuadro de la cadena: imagen + profundidad (sin capas)
+      const i = Number(mc[1]);
+      const b = mc[2] as "h" | "v";
+      return { key, img: urlCuadro(i, b), dep: urlCuadroProf(i, b) };
+    }
     const j = idx.get(key) ?? 0;
     const n = key.slice(key.lastIndexOf("-") + 1) as Nivel;
     const v = n !== "h2560";
     const sc = SCENES[j];
     return {
       key,
-      img: urlImg(sc.id, n),
-      dep: urlProf(sc.id, n),
       // el título se rasteriza cuando ya cargó la fuente del sitio (si no, saldría con otra letra), al
       // ancho con el que se verá (más un margen para la salida hacia la cámara)
       title: () => {
@@ -807,7 +841,7 @@ export function iniciar(el: Els): () => void {
     // el título que se va se apaga a su paso (MS.sal) y la imagen espera a que vaya en un 30 % antes
     // de disolverse: el título nunca se corta con la imagen
     const d0 = 0.7 * (jumpTA / TITULO_A) * MS.sal;
-    jump = { from, fromJ: idx.get(from) ?? 0, cam, t0: now, to, d0, dur: d0 + FUNDIDO_SALTO };
+    jump = { from, fromJ: idx.get(from) ?? 0, tFrom: shownT, cam, t0: now, to, d0, dur: d0 + FUNDIDO_SALTO };
   };
   /** Mezcla de la imagen en un salto, a t ms de empezar. */
   const mezclaSalto = (t: number) => (jump ? ease(clamp((t - jump.d0) / FUNDIDO_SALTO)) : 1);
@@ -911,7 +945,7 @@ export function iniciar(el: Els): () => void {
     if (!glOn) jump = null;
     const D = pasoMezcla(M, xT, dt, snapped, piso, !!jump, lag, S, obj);
     if (D >= 0) {
-      if (glOn && shownKey && shownCam && motor!.ready(shownKey) && shownKey !== keyOf(D)) startJump(shownKey, shownCam, now, D);
+      if (glOn && shownKey && shownCam && motor!.listoT(shownT) && shownKey !== keyOf(D)) startJump(shownKey, shownCam, now, D);
       else if (!glOn && domPrev >= 0 && domPrev !== D) {
         const v = visT(S.eF[domPrev], S.salF[domPrev]);
         cssFuera = { j: domPrev, t0: now, dur: Math.max(MS.tarjeta, v * MS.sal) };
@@ -922,6 +956,22 @@ export function iniciar(el: Els): () => void {
     if (mS < 1e-4) mS = 0;
     let hi = mS > 0 && lo + 1 < NS ? lo + 1 : -1;
     if (hi < 0) mS = 0;
+    /* posición en la cadena: sigue al scroll suavizado, sin salirse de las escenas que se muestran
+       (así la selva nunca va por delante de sus títulos) */
+    /* (con movimiento reducido la selva no hace zoom: cada escena se queda en su cuadro de parada y
+       entre escenas solo se disuelve) */
+    const quieta = (j: number) => Math.min(CADENA.n - 1 - 1e-3, PARADA[j] + 0.25);
+    /* (si el tope cambia de golpe, porque empieza o termina una transición o el scroll brincó, la
+       cámara alcanza su lugar rápido pero sin cortes; en un salto va directo: lo cubre la disolvencia) */
+    const tAnt = tC;
+    deslizando = false;
+    const cadT = () => {
+      const obj = quiet ? quieta(lo) : clamp(cadenaT(s), cadenaT(lo), cadenaT((hi >= 0 ? hi : lo) + 1));
+      if (quiet || jump || tPrevC < 0 || Math.abs(obj - tAnt) < 0.12) return obj;
+      deslizando = true;
+      return tAnt + (obj - tAnt) * (1 - Math.pow(0.8, dt / 16.667));
+    };
+    tC = cadT();
 
     if (glOn) {
       const m = motor!;
@@ -945,12 +995,27 @@ export function iniciar(el: Els): () => void {
           wake();
         });
       }
-      const vecinas = vecinaOk && !jump && !held && m.ready(kLo) && (!kHi || m.ready(kHi));
+      const vecinas = vecinaOk && !jump && !held && m.listoT(tC);
       wl.length = 0;
+      nCapas = 0;
+      nCuadros = 0;
+      /* cuadros de la cadena primero: los que están en pantalla (con su clave exacta: aunque sea un
+         ancestro de respaldo o de la banda de antes de girar, no se borran hasta que llegue lo nuevo),
+         el que toca, el que entra encajado y el anterior */
+      const iC = Math.floor(tC);
+      pedirK(m.drawnCad.ka);
+      pedirK(m.drawnCad.kb);
+      pedirC(iC);
+      pedirC(iC + 1);
+      if (quiet && hi >= 0) pedirC(Math.floor(quieta(hi)));
+      pedirC(iC - 1);
       pedir(enPantalla);
       pedir(kLo);
       pedir(kHi);
       if (vecinas) {
+        // precarga en la dirección del scroll (adelante dos: la cámara entra rápido)
+        pedirC(iC + 2 * dirS);
+        if (dirS > 0) pedirC(iC + 3);
         pedir(kSig);
         pedir(kAnt);
       }
@@ -965,9 +1030,11 @@ export function iniciar(el: Els): () => void {
         copiar(tPrev, tl);
         m.titulos(tl);
       }
-      urg[0] = enPantalla;
-      urg[1] = kLo;
-      urg[2] = kHi;
+      urg[0] = claveCuadro(iC, bandaDe(nivel));
+      urg[1] = iC + 1 < CADENA.n ? claveCuadro(iC + 1, bandaDe(nivel)) : null;
+      urg[2] = enPantalla;
+      urg[3] = kLo;
+      urg[4] = kHi;
       if (m.pump(now, urg)) dirty = true;
       // la escena que entra aún no llega: se muestra solo la otra y la mezcla espera (luego entra suave)
       const kl = keyOf(lo);
@@ -982,8 +1049,9 @@ export function iniciar(el: Els): () => void {
         hi = -1;
         mS = 0;
       }
-      // la escena que toca aún no llega: se sostiene la última que se vio (sus capas se van a su paso)
-      if (stageVisible && !m.ready(keyOf(lo)) && shownKey && shownCam && m.ready(shownKey)) {
+      tC = cadT();
+      // la selva que toca aún no llega: se sostiene lo último que se vio (sus capas se van a su paso)
+      if (stageVisible && !m.listoT(tC) && shownKey && shownCam && m.listoT(shownT)) {
         if (held !== shownKey) {
           held = shownKey;
           holdT0 = now;
@@ -1001,7 +1069,7 @@ export function iniciar(el: Els): () => void {
     /* qué escenas se dibujan en este cuadro (con sus capas y seguidores) y con cuánto peso */
     drawnNow.fill(0);
     fac.fill(0);
-    if (stageVisible && (!glOn || motor!.ready(keyOf(lo)))) {
+    if (stageVisible && (!glOn || (motor!.ready(keyOf(lo)) && motor!.listoT(tC)))) {
       drawnNow[lo] = 1;
       if (hi >= 0) drawnNow[hi] = 1;
     }
@@ -1131,8 +1199,18 @@ export function iniciar(el: Els): () => void {
         const ptr: [number, number] = quiet ? [0, 0] : [-pt[0] * PUNTERO, -pt[1] * PUNTERO];
         const kl = keyOf(lo);
         const kh = hi >= 0 ? keyOf(hi) : null;
-        if (m.ready(kl)) {
-          if (held && held !== kl && m.ready(held) && !jump && shownCam && piso) {
+        // velocidad de la cámara en la cadena (cuadros por cuadro de 60 Hz, suavizada): empuja lo cercano
+        // (un salto largo o un brinco del scroll no es velocidad de cámara: no empuja)
+        const dC = tPrevC >= 0 && dt > 0 && !jump && !snapped && Math.abs(tC - tPrevC) < 0.3 ? ((tC - tPrevC) * 16.667) / dt : 0;
+        if (jump || snapped) velC = 0;
+        tPrevC = tC;
+        velC += (dC - velC) * (1 - Math.pow(0.88, dt / 16.667));
+        if (Math.abs(velC) < 1e-4) velC = 0;
+        const vel = quiet ? 0 : clamp(velC * 2.5, -0.16, 0.16);
+        if (vel !== 0) anim = true;
+        if (m.ready(kl) && m.listoT(tC)) {
+          // (una escena cubre dos cuadros: soltar lo sostenido dentro de la misma escena también se disuelve)
+          if (held && (held !== kl || Math.abs(tC - shownT) > 0.05) && m.listoT(shownT) && !jump && shownCam && piso) {
             // la escena sostenida sale con un salto, desde como se veía (sus capas ya a medio irse)
             capMongli(lastO, held, holdSA, holdShS, 1 - clamp((now - holdT0) / MS.mongli));
             startJump(held, shownCam, now, lo);
@@ -1140,7 +1218,7 @@ export function iniciar(el: Els): () => void {
           held = null;
           if (jump) {
             const p = (now - jump.t0) / jump.dur;
-            if (p >= 1 || !m.ready(jump.from)) {
+            if (p >= 1 || !m.listoT(jump.tFrom)) {
               // termina el fundido: seguimos desde lo mostrado y, si hay transición, entra suave
               jump = null;
               dirty = true;
@@ -1150,7 +1228,7 @@ export function iniciar(el: Els): () => void {
               jumpO.tA = Math.max(0, jumpTA - (TITULO_A * (now - jump.t0)) / MS.sal);
               capMongli(jumpO, jump.from, jumpSA, jumpShS, 1);
               const mj = mezclaSalto(now - jump.t0);
-              drew = m.draw({ a: jump.from, b: kl, m: mj, camA: jump.cam, camB: camL, ptr, oA: jumpO, oB: oA, ap: quiet ? 0 : Math.sin(Math.PI * mj) });
+              drew = m.draw({ a: jump.from, b: kl, m: mj, ta: jump.tFrom, tb: tC, camA: jump.cam, camB: camL, ptr, oA: jumpO, oB: oA, ap: quiet ? 0 : Math.sin(Math.PI * mj) });
               dirty = true;
             }
           }
@@ -1160,7 +1238,7 @@ export function iniciar(el: Els): () => void {
             const qm = Math.round(mS * 1e4);
             const qx = Math.round(ptr[0] * 1e5);
             const qp = Math.round(ptr[1] * 1e5);
-            const igual = kl === lastKl && kh === lastKh && qy === lastY && qm === lastM && qx === lastPx && qp === lastPy;
+            const igual = kl === lastKl && kh === lastKh && qy === lastY && qm === lastM && qx === lastPx && qp === lastPy && tC === shownT;
             if (dirty || anim || !conv || granoCambio || !igual) {
               lastKl = kl;
               lastKh = kh;
@@ -1168,8 +1246,11 @@ export function iniciar(el: Els): () => void {
               lastM = qm;
               lastPx = qx;
               lastPy = qp;
-              drew = m.draw({ a: kl, b: kh, m: mS, camA: camL, camB: camH, ptr, oA, oB, ap: quiet ? 0 : Math.sin(Math.PI * mS) });
+              // en el camino continuo el enfoque solo respira un poco al pasar de escena
+              const tQ = quiet && kh && hi >= 0 ? quieta(hi) : -1;
+              drew = m.draw({ a: kl, b: kh, m: mS, ta: tC, tb: tQ >= 0 && m.listoT(tQ) ? tQ : null, vel, camA: camL, camB: camH, ptr, oA, oB, ap: quiet ? 0 : 0.45 * Math.sin(Math.PI * mS) });
               if (drew) {
+                shownT = tC;
                 const showB = kh && mS > 0.5;
                 shownKey = showB ? kh : kl;
                 shownCam = showB ? camH : camL;
@@ -1177,7 +1258,7 @@ export function iniciar(el: Els): () => void {
               }
             }
           }
-        } else if (held && shownKey === held && m.ready(held) && shownCam) {
+        } else if (held && shownKey === held && m.listoT(shownT) && shownCam) {
           // la escena que toca aún no llega: sostenemos la última (nunca negro) y sus capas se van a su
           // paso (el título ya se apagó arriba, con MS.sal)
           const keepM = 1 - clamp((now - holdT0) / MS.mongli);
@@ -1185,7 +1266,7 @@ export function iniciar(el: Els): () => void {
           const hk2 = Math.round(lastO.tA * 1000) + (lastO.sA > 0 ? 2000 + Math.round(lastO.sA * 100) : 0);
           if (dirty || granoCambio || hk2 !== holdK) {
             holdK = hk2;
-            drew = m.draw({ a: held, b: null, m: 0, camA: shownCam, camB: shownCam, ptr, oA: lastO });
+            drew = m.draw({ a: held, b: null, m: 0, ta: shownT, camA: shownCam, camB: shownCam, ptr, oA: lastO });
           }
           if (lastO.tA > 0 || keepM > 0) anim = true;
           if (stats) stats.held++;
@@ -1251,11 +1332,12 @@ export function iniciar(el: Els): () => void {
             }
           }
         }
-      } else if (shownKey !== keyOf(lo) && m.ready(keyOf(lo)) && m.draw({ a: keyOf(lo), b: null, m: 0, camA: camL, camB: camL, ptr: [0, 0], oA })) {
+      } else if ((shownKey !== keyOf(lo) || shownT !== tC) && m.listoT(tC) && m.draw({ a: keyOf(lo), b: null, m: 0, ta: tC, camA: camL, camB: camL, ptr: [0, 0], oA })) {
         // Escenario oculto (final): se deja dibujada, una vez, la escena que toca. Si no, tras saltar
         // al final (tecla Fin) y subir, al reaparecer se disolvía desde una escena vieja (la portada).
         shownKey = keyOf(lo);
         shownCam = camL;
+        shownT = tC;
         copyOver(lastO, oA);
         held = null;
         jump = null;
@@ -1319,7 +1401,7 @@ export function iniciar(el: Els): () => void {
       stats.tops = tops.map((t) => Math.round(t));
     }
 
-    return Math.abs(y - ySm) > 0.25 || anim || !conv || !!jump || !!cssFuera || Math.abs(ptT[0] - pt[0]) + Math.abs(ptT[1] - pt[1]) > 0.002 || (motor?.porSubir() ?? false);
+    return Math.abs(y - ySm) > 0.25 || anim || deslizando || !conv || !!jump || !!cssFuera || Math.abs(ptT[0] - pt[0]) + Math.abs(ptT[1] - pt[1]) > 0.002 || (motor?.porSubir() ?? false);
   };
 
   /* ---------- bucle ---------- */
