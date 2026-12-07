@@ -49,3 +49,8 @@ arte/cine/log.txt
 arte/cine2/raw/
 arte/cine2/hd/
 arte/cine2/log*.txt
+
+# arte local pesado y cachés (no van al repo)
+/arte/cine2/noche/
+/arte/cine2/selva/
+__pycache__/
