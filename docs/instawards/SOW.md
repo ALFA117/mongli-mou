@@ -17,7 +17,7 @@
 | Date Submitted | December 7, 2026 |
 | Suggested Sprint Start Date | January 4, 2027 (30 calendar days, ends February 2, 2027). Alternative: December 14, 2026 |
 | Requested Amount | USD 5,000 (paid in XLM) |
-| GitHub Repository | [FILL IN: GitHub repo URL] (Apache-2.0) |
+| GitHub Repository | https://github.com/ALFA117/mongli-mou (Apache-2.0) |
 | Team Stellar Wallet | [FILL IN: G… mainnet wallet] |
 | Public beta (testnet) | https://mongli-mou.vercel.app/en · live evidence: https://mongli-mou.vercel.app/evidencia |
 
@@ -57,15 +57,15 @@ Consumer wallet SDKs exist; we did not find an open, self-hostable server-side A
 - `@mongli/sdk` 0.1.0, a TypeScript API client (Apache-2.0, not published on npm yet).
 - `stellar.toml` (SEP-1) and an OpenAPI 3.1 spec (`/openapi.json`).
 - A Postgres schema with a double-entry ledger, idempotency keys, an order state machine and a hash-chained audit log, with 40 database tests (in memory; not deployed).
-- 330+ unit/API tests; Apache-2.0 license; a GitHub Actions CI workflow (it runs once the repository is public).
+- 330+ unit/API tests; Apache-2.0 license; a GitHub Actions CI workflow that runs on every push and pull request.
 
-**What is missing.** No ramp provider (deposit simulated, settlement from our own test account); nothing persisted in a database; wallet fees paid by a throwaway in-browser account; outbound webhooks are retried only in-process (up to 3 attempts in about 15 s, nothing persisted); the code is not public yet.
+**What is missing.** No ramp provider (deposit simulated, settlement from our own test account); nothing persisted in a database; wallet fees paid by a throwaway in-browser account; outbound webhooks are retried only in-process (up to 3 attempts in about 15 s, nothing persisted).
 
 ### Objective of This Instaward
 
 At the end of 30 days, a developer can create an MXN → Stellar on-ramp order through the Mongli.mou API against the Etherfuse API v2 sandbox and see the delivery on stellar.expert; end users can create passkey wallets without holding XLM for fees; and every sprint order is persisted in a double-entry ledger and reconciled against Horizon on a public page.
 
-**Why now, and how this differs.** Etherfuse retires its v1 ramp API on January 17, 2027 (https://docs.etherfuse.com/migration-guide), so integrations must move to v2. Good open building blocks exist and we build on them: the community Regional Starter Pack (https://github.com/ElliotFriend/regional-starter-pack, Apache-2.0) provides portable client code for Etherfuse and other anchors, and we will port its Etherfuse client pattern to v2. Accesly (https://accesly.xyz) and Pollar (https://docs.pollar.xyz) give consumer apps embedded wallets with social or passkey login and fiat ramps. Mongli.mou is a different layer: a server-side API that a Mexican fintech or marketplace runs behind any wallet, with idempotent payouts, Standard Webhooks, Mexican identity and bank validation, an auditable ledger, and an Apache-2.0 codebase anyone can self-host once the repository is public.
+**Why now, and how this differs.** Etherfuse retires its v1 ramp API on January 17, 2027 (https://docs.etherfuse.com/migration-guide), so integrations must move to v2. Good open building blocks exist and we build on them: the community Regional Starter Pack (https://github.com/ElliotFriend/regional-starter-pack, Apache-2.0) provides portable client code for Etherfuse and other anchors, and we will port its Etherfuse client pattern to v2. Accesly (https://accesly.xyz) and Pollar (https://docs.pollar.xyz) give consumer apps embedded wallets with social or passkey login and fiat ramps. Mongli.mou is a different layer: a server-side API that a Mexican fintech or marketplace runs behind any wallet, with idempotent payouts, Standard Webhooks, Mexican identity and bank validation, an auditable ledger, and an Apache-2.0 codebase anyone can self-host (https://github.com/ALFA117/mongli-mou).
 
 ## 4. Scope of Work (30-Day Deliverables)
 

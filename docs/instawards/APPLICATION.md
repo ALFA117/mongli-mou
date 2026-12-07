@@ -35,7 +35,7 @@ Mongli.mou is a Stripe-style API for Mexican apps on Stellar: CLABE, RFC and CUR
 https://mongli-mou.vercel.app/en
 ```
 
-**Fill in (optional):** once the repo is public you can append `, [FILL IN: GitHub repo URL]`.
+**Optional:** you can append `, https://github.com/ALFA117/mongli-mou`.
 
 ---
 
@@ -107,10 +107,10 @@ Select: `[FILL IN: choose truthfully]`
 ### GitHub repository (max 300)
 
 ```
-[FILL IN: GitHub repo URL]
+https://github.com/ALFA117/mongli-mou
 ```
 
-**Fill in:** the repo has no remote yet. It must be pushed from a **personal** GitHub account (never a company account), public, and scanned for secrets first (CHECKLIST-ES.md §3).
+Public since December 7, 2026, on the personal account ALFA117; the full history was scanned for secrets before publishing (none found).
 
 ### Team Stellar wallet (starts with G, max 80)
 

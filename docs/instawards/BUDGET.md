@@ -27,7 +27,7 @@ Everything below is live on https://mongli-mou.vercel.app (testnet) or in the re
 - `stellar.toml` (SEP-1) and the OpenAPI 3.1 spec (`/openapi.json`).
 - `/evidencia` (testnet settlements read live from Horizon) and `/estado`.
 - Postgres schema (double-entry ledger, idempotency keys, order state machine, hash-chained audit log) with 40 database tests in memory (not deployed).
-- 330+ unit/API tests, Apache-2.0 `LICENSE`, GitHub Actions CI workflow (runs once the repository is public).
+- 330+ unit/API tests, Apache-2.0 `LICENSE`, GitHub Actions CI workflow (runs on every push and pull request).
 - Also not funded: legal work, company formation, audits, marketing, paid incentives, bounties.
 
 ## 2. Budget per deliverable

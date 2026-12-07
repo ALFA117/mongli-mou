@@ -5,10 +5,10 @@ export const SITE = {
 };
 
 /**
- * Public repository URL. [REPO URL]: the team fills this in once the repository is public on a
- * PERSONAL GitHub account. While it is null, no page links to a repository.
+ * Public repository URL (personal GitHub account ALFA117, public since December 7, 2026).
+ * Set it to null to hide every link to the repository.
  */
-export const REPO_URL: string | null = null;
+export const REPO_URL: string | null = "https://github.com/ALFA117/mongli-mou";
 
 /**
  * Test counts shown on /en and in the docs. Keep the verifiable floor while work is in progress;

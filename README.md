@@ -1,8 +1,6 @@
 # Mongli.mou
 
-<!-- CI badge: the team replaces [GITHUB_USER] with the PERSONAL GitHub account that hosts the public repository, then uncomments it.
-[![CI](https://github.com/[GITHUB_USER]/mongli-mou/actions/workflows/ci.yml/badge.svg)](https://github.com/[GITHUB_USER]/mongli-mou/actions/workflows/ci.yml)
--->
+[![CI](https://github.com/ALFA117/mongli-mou/actions/workflows/ci.yml/badge.svg)](https://github.com/ALFA117/mongli-mou/actions/workflows/ci.yml)
 
 **Peso (MXN) infrastructure for apps, built on Stellar.** One API to verify users (CLABE, RFC, CURP, email and Stellar addresses), open passkey wallets, and move between Mexican pesos and USDC or XLM over SPEI (simulated in this testnet beta; settlement on Stellar testnet is real), with public prices in pesos. The name comes from *mono* (monkey): the brand is a monkey with a banana.
 

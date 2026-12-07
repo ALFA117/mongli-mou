@@ -47,7 +47,7 @@
   <tr><td class="k">Date Submitted</td><td>December 7, 2026</td></tr>
   <tr><td class="k">Suggested Sprint Start Date</td><td>January 4, 2027 (30 calendar days, ends February 2, 2027). Alternative: December 14, 2026</td></tr>
   <tr><td class="k">Requested Amount</td><td>USD 5,000 (paid in XLM)</td></tr>
-  <tr><td class="k">GitHub Repository</td><td><span class="ph">[FILL IN: GitHub repo URL]</span> (Apache-2.0)</td></tr>
+  <tr><td class="k">GitHub Repository</td><td>https://github.com/ALFA117/mongli-mou (Apache-2.0)</td></tr>
   <tr><td class="k">Team Stellar Wallet</td><td><span class="ph">[FILL IN: G&hellip; mainnet wallet]</span></td></tr>
   <tr><td class="k">Public beta (testnet)</td><td>https://mongli-mou.vercel.app/en &middot; live evidence: https://mongli-mou.vercel.app/evidencia</td></tr>
 </table>
@@ -81,13 +81,13 @@
   <li>@mongli/sdk 0.1.0, a TypeScript API client (Apache-2.0, not published on npm yet).</li>
   <li>stellar.toml (SEP-1) and an OpenAPI 3.1 spec (/openapi.json).</li>
   <li>A Postgres schema with a double-entry ledger, idempotency keys, an order state machine and a hash-chained audit log, with 40 database tests (in memory; not deployed).</li>
-  <li>330+ unit/API tests; Apache-2.0 license; a GitHub Actions CI workflow (it runs once the repository is public).</li>
+  <li>330+ unit/API tests; Apache-2.0 license; a GitHub Actions CI workflow that runs on every push and pull request.</li>
 </ul>
-<p><b>What is missing.</b> No ramp provider (deposit simulated, settlement from our own test account); nothing persisted in a database; wallet fees paid by a throwaway in-browser account; outbound webhooks are retried only in-process (up to 3 attempts in about 15 s, nothing persisted); the code is not public yet.</p>
+<p><b>What is missing.</b> No ramp provider (deposit simulated, settlement from our own test account); nothing persisted in a database; wallet fees paid by a throwaway in-browser account; outbound webhooks are retried only in-process (up to 3 attempts in about 15 s, nothing persisted).</p>
 
 <h3>Objective of This Instaward</h3>
 <p>At the end of 30 days, a developer can create an MXN &rarr; Stellar on-ramp order through the Mongli.mou API against the Etherfuse API v2 sandbox and see the delivery on stellar.expert; end users can create passkey wallets without holding XLM for fees; and every sprint order is persisted in a double-entry ledger and reconciled against Horizon on a public page.</p>
-<p><b>Why now, and how this differs.</b> Etherfuse retires its v1 ramp API on January 17, 2027 (docs.etherfuse.com/migration-guide), so integrations must move to v2. Good open building blocks exist and we build on them: the community Regional Starter Pack (github.com/ElliotFriend/regional-starter-pack, Apache-2.0) provides portable client code for Etherfuse and other anchors, and we will port its Etherfuse client pattern to v2. Accesly (accesly.xyz) and Pollar (docs.pollar.xyz) give consumer apps embedded wallets with social or passkey login and fiat ramps. Mongli.mou is a different layer: a server-side API that a Mexican fintech or marketplace runs behind any wallet, with idempotent payouts, Standard Webhooks, Mexican identity and bank validation, an auditable ledger, and an Apache-2.0 codebase anyone can self-host once the repository is public.</p>
+<p><b>Why now, and how this differs.</b> Etherfuse retires its v1 ramp API on January 17, 2027 (docs.etherfuse.com/migration-guide), so integrations must move to v2. Good open building blocks exist and we build on them: the community Regional Starter Pack (github.com/ElliotFriend/regional-starter-pack, Apache-2.0) provides portable client code for Etherfuse and other anchors, and we will port its Etherfuse client pattern to v2. Accesly (accesly.xyz) and Pollar (docs.pollar.xyz) give consumer apps embedded wallets with social or passkey login and fiat ramps. Mongli.mou is a different layer: a server-side API that a Mexican fintech or marketplace runs behind any wallet, with idempotent payouts, Standard Webhooks, Mexican identity and bank validation, an auditable ledger, and an Apache-2.0 codebase anyone can self-host (github.com/ALFA117/mongli-mou).</p>
 
 <h2>4. Scope of Work (30-Day Deliverables)</h2>
 <p class="note" style="-pdf-keep-with-next: true;">The scope fits in 30 calendar days: 125 engineering hours, about 30 hours per week.</p>

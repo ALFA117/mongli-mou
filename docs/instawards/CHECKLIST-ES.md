@@ -39,7 +39,7 @@ Están en `APPLICATION.md`, `SOW.md`, `SOW.html` (y en `EVIDENCE.md` los del rep
 | `[FILL IN: Telegram]` | Formulario y SOW §1 | Cada miembro (`@usuario` público) |
 | `[FILL IN: role]` | Formulario y SOW §1 | *Founder or CEO*, *Engineering / technical*, *Product / design*, *Business / growth* u *Other* |
 | `[FILL IN: G… mainnet wallet]` | Formulario y SOW §1 | H4 |
-| `[FILL IN: GitHub repo URL]` | Formulario, SOW §1, EVIDENCE.md | H3 |
+| ~~`[FILL IN: GitHub repo URL]`~~ ✅ https://github.com/ALFA117/mongli-mou | Formulario, SOW §1, EVIDENCE.md | H3 |
 | `[FILL IN: Chapter Lead name, only with their permission]` | Formulario y SOW §1 | H1 (solo con su permiso) |
 | `[FILL IN: choose truthfully]` (3 veces) | Participación en el capítulo, ¿hablaron con usuarios?, dedicación | El equipo, con la guía de la sección 4 |
 | `[FILL IN: 2-min video link]` / *Other documents* | Formulario y EVIDENCE.md | H8 (opcional; si no hay, dejar vacío) |
@@ -65,7 +65,7 @@ El formulario pide la dirección **pública** (empieza con **G**, 56 caracteres)
 - [ ] **Escanear secretos en todo el historial** antes de subir (lo corre una persona del equipo): `gitleaks detect --source . --log-opts="--all"` o `trufflehog git file://. --only-verified`. Además: `git ls-files | grep -i env` solo debe mostrar `.env.example`.
 - [ ] Si un secreto se subió alguna vez, **rotarlo** en Vercel o en el proveedor; borrarlo del repo no basta.
 - [ ] Crear el repo público y subirlo. Abrir la URL en una ventana privada para confirmar que se ve sin iniciar sesión.
-- [ ] Pasar la URL para llenar `[FILL IN: GitHub repo URL]`, `REPO_URL` en `src/lib/site.ts` y la insignia de CI del README.
+- [x] Pasar la URL para llenar `[FILL IN: GitHub repo URL]`, `REPO_URL` en `src/lib/site.ts` y la insignia de CI del README (hecho el 7-dic-2026: https://github.com/ALFA117/mongli-mou, público).
 - [ ] **No publicar en npm.** El SOW dice que `@mongli/sdk` no está en npm y que el scope está por confirmar.
 
 ## 4. Capítulo Stellar México y opciones del formulario

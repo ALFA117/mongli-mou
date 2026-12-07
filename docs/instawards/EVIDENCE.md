@@ -118,7 +118,7 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 | Database schema: double-entry ledger (deferred zero-sum trigger, immutable entries), idempotency keys, `ramp_orders` state machine, hash-chained audit log, RLS, least-privilege `mongli_api` role | `supabase/migrations/`, `docs/BASE-DE-DATOS.md` | `node scripts/test-db.mjs` → **40/40 pass** (Postgres in memory via PGlite). **Not deployed**: the live API is stateless |
 | TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0) | `packages/mongli-js` | In the repo; **not published on npm** |
 | Passkey wallet code | `src/lib/passkey/*`, `src/components/live/PasskeyWallet.tsx` | Runs on testnet from `/wallets` |
-| License and CI | `LICENSE` (Apache-2.0), `.github/workflows/ci.yml` | Committed; the workflow has not run yet because the repository has no public remote |
+| License and CI | `LICENSE` (Apache-2.0), `.github/workflows/ci.yml` | Public at https://github.com/ALFA117/mongli-mou; the CI workflow passed on `main` (run 47925041191, December 7, 2026) |
 | Architecture | `docs/ARCHITECTURE.md`, `docs/PLAN.md` | Docs |
 
 ## 4. What does **not** exist yet (be explicit with reviewers)
@@ -128,7 +128,6 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 - No server-side fee sponsor: passkey wallet fees come from a throwaway browser account.
 - Outbound webhooks have no persisted retries: each event gets up to 3 attempts in about 15 seconds inside the request. The only ramp event is `ramp.order.completed` from our own test settlement; Etherfuse-driven `ramp.order.*` events with persisted retries are part of Deliverable 1.
 - `@mongli/sdk` is not on npm.
-- No public GitHub repo yet: [FILL IN: GitHub repo URL].
 - No users or pilot sessions yet; no chapter contributions yet.
 - No mainnet transactions and no custom Soroban contracts.
 - Video walkthrough: [FILL IN: 2-min video link].
@@ -142,7 +141,7 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 | D1 | External developers completing an order from the quickstart | Closing report: GitHub handle (with consent) + order ID + hash | ≥ 2 developers |
 | D1 | Idempotency and webhook-signature tests | CI in the public repo | Pass |
 | D1 | Demo video | Link in the repo README | 2 minutes |
-| D2 · Passkey + sponsor module | Module source, tagged release, example app | [FILL IN: GitHub repo URL] (+ npm page if published) | Release tag |
+| D2 · Passkey + sponsor module | Module source, tagged release, example app | https://github.com/ALFA117/mongli-mou (+ npm page if published) | Release tag |
 | D2 | Sponsored wallet deployments and transactions | Sponsor account history on `https://stellar.expert/explorer/testnet/account/<sponsor G address>`; count on `/evidencia` | ≥ 30 wallets (≥ 5 by pilot users outside the team), ≥ 30 sponsored tx |
 | D3 · Persistence and reconciliation | Every sprint order in the ledger matched to its on-chain delivery | `/evidencia` + published SQL query | 100 % matched; 0 unmatched between ledger and Horizon |
 | D3 | Uptime history (5-minute probes from a GitHub Actions schedule) | `https://mongli-mou.vercel.app/estado` | ≥ 14 days of data |
