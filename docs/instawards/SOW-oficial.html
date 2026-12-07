@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mongli.mou — Instawards Statement of Work (official template)</title>
+<style>
+  @page { size: Letter; margin: 18mm 16mm 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #1a1a1a; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 2pt; }
+  h2 { font-size: 13.5pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 2pt solid #E0B020; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul { margin: 0 0 6pt 16pt; padding: 0; }
+  li { margin: 0 0 2pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 9.5pt; }
+  th, td { border: 0.75pt solid #9a9a9a; padding: 4pt 5pt; vertical-align: top; text-align: left; }
+  th { background: #F4E7B8; font-weight: bold; }
+  tr { page-break-inside: avoid; }
+  td.k { width: 30%; font-weight: bold; background: #FAF6E8; }
+  .ph { background: #FFF1B8; }
+  .guide { font-size: 9pt; color: #555; }
+  .sub { font-size: 12pt; color: #444; margin-bottom: 8pt; }
+</style>
+</head>
+<body>
+
+<h1>Instawards Statement of Work (SOW)</h1>
+<p class="sub">30-Day Scoped Engagement</p>
+
+<h2>1. Project &amp; Team Information</h2>
+<table>
+  <tr><td class="k">Project Name:</td><td>Mongli.mou &mdash; open server-side API for peso (MXN) on-ramps, payouts and passkey wallets on Stellar</td></tr>
+  <tr><td class="k">Builder / Team Name:</td><td>Mongli.mou team: <span class="ph">[FILL IN: full name]</span> (<span class="ph">[FILL IN: role]</span>), <span class="ph">[FILL IN: full name]</span> (<span class="ph">[FILL IN: role]</span>)</td></tr>
+  <tr><td class="k">Primary Contact (Name + Email):</td><td><span class="ph">[FILL IN: full name]</span> &middot; <span class="ph">[FILL IN: email]</span></td></tr>
+  <tr><td class="k">Ambassador Chapter:</td><td>Stellar Mexico</td></tr>
+  <tr><td class="k">Ambassador Chapter Lead:</td><td><span class="ph">[FILL IN: Chapter Lead name, with their permission]</span></td></tr>
+  <tr><td class="k">Date Submitted:</td><td>December 7, 2026</td></tr>
+  <tr><td class="k">Suggested Sprint Start Date:</td><td>January 4, 2027 (30 calendar days, ends February 2, 2027). Alternative: December 14, 2026</td></tr>
+</table>
+<p class="guide">Requested amount: USD 5,000 (paid in XLM) &middot; Public testnet beta: https://mongli-mou.vercel.app/en &middot; Live on-chain evidence: https://mongli-mou.vercel.app/evidencia &middot; Repository (Apache-2.0): <span class="ph">[FILL IN: GitHub repo URL]</span></p>
+
+<h2>2. Instawards Overview &amp; Intent</h2>
+<h3>2.1 Instawards Purpose (for Builder Context)</h3>
+<p>Instawards are designed to support short, clearly scoped, execution-focused work that helps a project make tangible progress toward building on Stellar. Instawards are meant to fund specific, achievable outcomes that can be completed and demonstrated within 30 days or less.</p>
+<p>This SOW represents a shared commitment between the Builder and the Ambassador Chapter Lead on what will be delivered, why it matters, and how success will be verified.</p>
+
+<h2>3. Problem Statement &amp; Objective</h2>
+<h3>Problem Being Addressed</h3>
+<p class="guide">What specific problem, gap, or blocker is this Instaward intended to solve?</p>
+<p>Every Mexican app that wants to take pesos and settle in Stellar assets rebuilds the same plumbing: a ramp-provider integration (verification, CLABE accounts, quotes, signed webhooks, claimable balances for wallets without a trustline); payouts that never pay twice when a request is retried; Mexican identity and bank checks (CLABE, RFC, CURP); wallets that ordinary users can use without a seed phrase or buying XLM for fees; and reconciliation between bank, provider and chain. Consumer wallet SDKs exist, but we did not find an open, self-hostable server-side API for this plumbing focused on Mexican apps.</p>
+<p><b>Why now.</b> Etherfuse, the MXN ramp that already delivers on Stellar, retires its v1 ramp API on January 17, 2027, so integrations must move to v2. We build on open pieces (the Apache-2.0 Regional Starter Pack&rsquo;s Etherfuse client, OpenZeppelin <i>stellar-accounts</i>) instead of starting from zero.</p>
+<p><b>What already exists (built before this sprint, not billed), verifiable today on testnet:</b> MXN&harr;USDC/XLM quotes from the Stellar DEX; validation API for CLABE, RFC, CURP and Stellar addresses; a test on-ramp whose SPEI deposit is <b>simulated</b> and whose settlement is a <b>real</b> testnet payment; real testnet payments and claimable balances with Idempotency-Key and a public claim page; passkey smart accounts; test API keys and Standard Webhooks; <i>@mongli/sdk</i> 0.1.0; stellar.toml and OpenAPI 3.1; a Postgres double-entry ledger schema with 40 tests; 330+ unit/API tests. <b>What is missing:</b> a real ramp provider, persistence in a database, a fee sponsor for wallets, and the public repository.</p>
+
+<h3>Objective of This Instaward</h3>
+<p class="guide">In one or two sentences, what will be true at the end of 30 days if this Instaward is successful?</p>
+<p>At the end of 30 days, a developer can create an MXN &rarr; Stellar on-ramp order through the Mongli.mou API against the Etherfuse API v2 sandbox and see the delivery on stellar.expert; end users can create passkey wallets without holding XLM for fees; and every sprint order is persisted in a double-entry ledger and reconciled against Horizon on a public page.</p>
+
+<h2>4. Scope of Work (30-Day Deliverables)</h2>
+<p class="guide">Important guidance: This scope must be achievable within 30 calendar days. If the work feels larger, it should be reduced or split into more achievable phases. (Our plan: 125 engineering hours, about 30 hours per week.)</p>
+<h3>4.1 In-Scope Deliverables</h3>
+<table>
+  <tr><th style="width:18%">Deliverable</th><th style="width:56%">Description (What will be built or produced?)</th><th>Why this matters</th></tr>
+  <tr><td><b>Deliverable 1</b><br>Etherfuse v2 sandbox on-ramp through the Mongli.mou API</td>
+      <td>Replace the simulated deposit in <i>POST /api/v1/ramp/orders</i> with real Etherfuse v2 sandbox orders: (1) Etherfuse v2 client (customer organization with the sandbox KYC test persona, CLABE and wallet payment accounts, quotes), porting the Starter Pack&rsquo;s client pattern to v2; (2) orders persisted with a mandatory Idempotency-Key and a state machine; (3) inbound Etherfuse webhooks verified (HMAC-SHA256), deduplicated and confirmed; (4) outbound <i>ramp.order.*</i> events with retries persisted; (5) claimable-balance deliveries shown on <i>/reclamar</i>; (6) widget relabeled &ldquo;Etherfuse sandbox &middot; testnet&rdquo;; quickstart and demo video.<br><b>Targets:</b> &ge; 20 completed sandbox orders (100&ndash;500 MXN) with a delivery hash on stellar.expert; &ge; 2 external developers complete an order from the quickstart; a repeated Idempotency-Key returns the same order; an invalid signature returns 401.</td>
+      <td>Replaces our simulated deposit with a real ramp provider&rsquo;s flow that any Mexican app can call through one API, ahead of the Etherfuse v1 shutdown.</td></tr>
+  <tr><td><b>Deliverable 2</b><br>Passkey + fee-sponsor module for <i>@mongli/sdk</i></td>
+      <td>(1) Extract the passkey wallet code already running on <i>/wallets</i> into a reusable browser module (smart-account-kit + OpenZeppelin stellar-accounts) and add reconnecting from a second synced device; (2) server-side testnet fee sponsor with per-wallet rate limit, allowlisted contract calls and a maximum fee per transaction; (3) example Next.js app, docs, sponsor-policy tests in CI and a tagged release.<br><b>Targets:</b> &ge; 30 passkey wallets created through the sponsor (&ge; 5 by pilot users outside the team, reported separately); &ge; 30 sponsored transactions; example app runs from the README in under 15 minutes.</td>
+      <td>Users get a Stellar wallet with Face ID or a fingerprint, no seed phrase and no XLM to buy first. Other Stellar builders can reuse the module.</td></tr>
+  <tr><td><b>Deliverable 3</b><br>Persistence, reconciliation, uptime and pilot</td>
+      <td>(1) Deploy the existing Postgres schema to Supabase with a least-privilege role; (2) database tests in CI against real Postgres plus a race test; (3) ledger postings per order with a per-asset zero-sum check; (4) reconciliation job matching every sprint order to its on-chain delivery in Horizon, with the SQL published; (5) persistent, revocable test API keys; (6) 5-minute uptime probes with history on <i>/estado</i>; (7) 5 documented pilot sessions with developers or small businesses.<br><b>Targets:</b> 100 % of sprint orders matched to an on-chain hash; 0 unmatched records; CI green; &ge; 14 days of uptime history; 5 pilot sessions.</td>
+      <td>Makes the beta auditable by anyone: every order and hash can be checked, and real user feedback shapes the next phase.</td></tr>
+</table>
+
+<h3>Out-of-Scope (Explicitly Not Included)</h3>
+<p class="guide">List anything that might be assumed but is not included in this Instaward scope.</p>
+<ul>
+  <li>Mainnet and any real money; custody of user funds (Etherfuse is the counterparty; passkey wallets are controlled by the user).</li>
+  <li>Mexican licenses, regulatory filings or legal opinions; production KYC/KYB (the sandbox uses Etherfuse&rsquo;s test persona).</li>
+  <li>Off-ramp through Etherfuse (our withdrawal flow stays simulated and labeled).</li>
+  <li>SEP-24 / SEP-38 Anchor Platform, custom Soroban contracts and security audits, CoDi, native mobile apps, marketing and paid incentives.</li>
+  <li>Work completed before the sprint (website, verification API, quotes, test on-ramp, testnet payments and claims, passkey accounts, webhooks, SDK 0.1.0, database schema and tests) is not billed.</li>
+</ul>
+
+<h3>4.2 Deliverable-Aligned Budget Request</h3>
+<table>
+  <tr><td class="k">Requested Budget Amount</td><td><b>USD 5,000</b> (paid in XLM)</td></tr>
+  <tr><td class="k">Rationale for Budget Request</td><td>125 engineering hours at a blended estimate of USD 40/h (mid-level full-stack rate in Mexico):<br>
+    &bull; Deliverable 1 &mdash; 55 h &middot; USD 2,200 (Etherfuse client 12 h, orders + idempotency + state machine 12 h, webhook verification 8 h, outbound events 5 h, claimable-balance deliveries 5 h, widget 4 h, quickstart + developer sessions + demo 9 h)<br>
+    &bull; Deliverable 2 &mdash; 35 h &middot; USD 1,400 (passkey module 8 h, fee sponsor 10 h, example app + docs 7 h, tests 5 h, pilot wallets + release 5 h)<br>
+    &bull; Deliverable 3 &mdash; 35 h &middot; USD 1,400 (CI on real Postgres 4 h, Supabase + role 6 h, API keys 3 h, uptime 2 h, ledger postings 5 h, reconciliation 8 h, evidence page 4 h, pilot 3 h)<br>
+    Infrastructure runs on free tiers (Vercel, Supabase, Etherfuse sandbox, Stellar testnet); any overage is paid by the team. If a smaller first award is preferred, a reduced plan of USD 3,600 (Deliverables 1 and 3, 90 h) is ready.</td></tr>
+</table>
+
+<h2>5. 30-Day Execution Plan &amp; Timeline</h2>
+<h3>5.1 Weekly Breakdown</h3>
+<table>
+  <tr><th style="width:16%">Week</th><th style="width:54%">Planned Work</th><th>Expected Output</th></tr>
+  <tr><td><b>Week 1</b><br>Jan 4&ndash;10 &middot; 27 h</td><td>Etherfuse sandbox organization and API key; v2 client (customer, KYC test persona, payment accounts, quotes); Supabase with the existing schema and least-privilege role; database tests in CI on real Postgres; persistent test API keys; uptime probes.</td><td>First Etherfuse sandbox quote through the Mongli.mou API; CI green against real Postgres.</td></tr>
+  <tr><td><b>Week 2</b><br>Jan 11&ndash;17 &middot; 33 h</td><td>Order endpoints rebuilt on Etherfuse (persisted, mandatory Idempotency-Key, state machine); inbound webhook verification; ledger postings with zero-sum check; reconciliation job ledger &harr; Horizon.</td><td>First completed sandbox order with a delivery hash on stellar.expert, matched by the reconciliation job.</td></tr>
+  <tr><td><b>Week 3</b><br>Jan 18&ndash;24 &middot; 32 h</td><td>Outbound <i>ramp.order.*</i> events with persisted retries; claimable-balance deliveries on <i>/reclamar</i>; widget relabeled; passkey module in <i>@mongli/sdk</i>; testnet fee sponsor with limits.</td><td>First sponsored passkey wallets on testnet.</td></tr>
+  <tr><td><b>Week 4</b><br>Jan 25 &ndash; Feb 2 &middot; 33 h</td><td>Quickstart and webhook example; sessions with &ge; 2 external developers; SDK example app, docs, tests and release; evidence page extended; 5 pilot sessions; demo video; closing report.</td><td>All targets measured and published; closing report with every order ID, hash and metric.</td></tr>
+</table>
+
+<h2>6. Evidence of Completion (Required)</h2>
+<p class="guide">Important guidance: Evidence should be clear, verifiable, and easy to review by the Ambassador Chapter Lead with minimal technical expertise.</p>
+<h3>6.1 Planned Evidence to Be Submitted</h3>
+<table>
+  <tr><th style="width:16%">Deliverable</th><th style="width:24%">Evidence Type<br>(link, repo, demo, screenshot, doc, tx hash, etc.)</th><th>Description</th></tr>
+  <tr><td>Deliverable 1</td><td>Repo, tx hashes, demo video, doc</td><td>Public repo with the ramp code and CI; &ge; 20 Etherfuse sandbox orders listed on https://mongli-mou.vercel.app/evidencia (order ID, amount, asset), each linked to its transaction on stellar.expert (testnet); quickstart; 2-minute demo video; external developers&rsquo; order IDs (with consent) in the closing report.</td></tr>
+  <tr><td>Deliverable 2</td><td>Repo, release, tx history, demo</td><td>Module source and tagged release; example app; sponsor account address with its history on stellar.expert showing &ge; 30 wallet deployments and sponsored transactions; wallet count on <i>/evidencia</i> (team and pilot users counted separately).</td></tr>
+  <tr><td>Deliverable 3</td><td>Repo, live pages, doc, query</td><td>CI runs in the repo; <i>/evidencia</i> with the reconciliation result (matched / unmatched) and the published SQL; <i>/estado</i> with &ge; 14 days of uptime history; anonymized pilot summary in the repo.</td></tr>
+</table>
+
+<h3>6.2 Evidence Verification Checklist (For Ambassador Use)</h3>
+<p class="guide">For each deliverable, the Ambassador Chapter Lead will assess whether evidence is present and sufficient.</p>
+<table>
+  <tr><th>Deliverable</th><th>Evidence Present</th><th>Evidence Partial</th><th>Evidence Missing</th><th>Comments</th></tr>
+  <tr><td>Deliverable 1</td><td>&#9744;</td><td>&#9744;</td><td>&#9744;</td><td></td></tr>
+  <tr><td>Deliverable 2</td><td>&#9744;</td><td>&#9744;</td><td>&#9744;</td><td></td></tr>
+  <tr><td>Deliverable 3</td><td>&#9744;</td><td>&#9744;</td><td>&#9744;</td><td></td></tr>
+</table>
+
+<h2>7. Next-Step Alignment</h2>
+<h3>7.1 Anticipated Next Step After Completion</h3>
+<p>After this Instaward, the most likely next step is:</p>
+<p>&#9746; Apply to SCF Build Award (Integration Track: Etherfuse, Stellar Wallets Kit)<br>
+&#9744; Continue development independently<br>
+&#9746; Apply for a follow-on Instaward (if eligible): tiered KYC with the provider, three-way reconciliation (provider &harr; ledger &harr; Horizon), threat model<br>
+&#9744; Seek other ecosystem support<br>
+&#9744; Other:</p>
+
+<h2>8. Instawards Constraints Acknowledgement</h2>
+<p>By submitting this SOW, the Builder acknowledges:</p>
+<p>&#9746; This scope will be completed within 30 days or less.<br>
+&#9746; Instawards support execution, not open-ended exploration.<br>
+&#9746; A project may receive no more than two follow-on Instawards.<br>
+&#9746; Each Instaward is capped at $5,000.<br>
+&#9746; Total Instawards funding may not exceed $15,000.</p>
+
+<h2>9. Submission Confirmation</h2>
+<p>Once finalized, this Statement of Work will be submitted by the Ambassador Chapter Lead via the Instawards Airtable submission form for review and approval.</p>
+
+</body>
+</html>
