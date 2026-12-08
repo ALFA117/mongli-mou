@@ -1,8 +1,12 @@
 /* Referencia de la API de Mongli.mou: una sola fuente para la página /desarrolladores y /openapi.json.
    «live» = endpoint real, responde hoy en /api/v1/… (los ejemplos salen de respuestas reales).
-   «beta» = endpoint planeado en el plan maestro (docs/PLAN.md §5); todavía no responde. */
+   «beta» = endpoint planeado en el plan maestro (docs/PLAN.md §5); todavía no responde.
+   Idiomas: ENDPOINTS, GROUPS y ERROR_CODES están en español; el inglés vive al final del archivo en mapas paralelos
+   (mismos ids, mismo orden de notas) y se elige con endpoints(lang), groups(lang) y errorCodes(lang). Lo que devuelve
+   la API (respuestas de ejemplo y mensajes de error) no se traduce: es el texto real del servidor. */
 
 import { SITE } from "@/lib/site";
+import type { Lang } from "@/lib/i18n";
 
 export const API_BASE = `${SITE.url.replace(/\/$/, "")}/api/v1`;
 
@@ -1827,6 +1831,623 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 502, code: "payment_failed", when: "La testnet rechazó el pago o la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se paga dos veces.", live: true },
   { http: 503, code: "payment_pending · idempotency_lookup_incomplete · movements_busy · claim_lookup_incomplete", when: "El pago pudo salir y Horizon aún no lo muestra (Retry-After: 30), la cuenta marcador de la llave ya existe pero Horizon todavía no muestra su transacción (Retry-After: 5, no se envió nada), hay demasiados pagos en curso (Retry-After: 5) o un saldo reclamado todavía no muestra quién lo reclamó. Reintenta con la misma Idempotency-Key.", live: true },
 ];
+
+/* ───────────────────────── Inglés ─────────────────────────
+   Textos en inglés de la referencia, en mapas paralelos a los de arriba (el español queda tal cual). Cada endpoint
+   lleva su título, resumen, descripción de cada parámetro (por nombre), notas en el MISMO orden y cantidad que en
+   español (la página decide cuáles van a la vista con el texto en español), etiquetas del panel «Probar» y títulos de
+   las respuestas extra. Las respuestas de ejemplo y los mensajes de error no se traducen: son lo que responde la API. */
+
+type TryFieldEn = { label: string; placeholder?: string; hint?: string; options?: Record<string, string> };
+
+type EndpointEn = {
+  title: string;
+  summary: string;
+  /** Descripción de cada parámetro, por nombre. */
+  params?: Record<string, string>;
+  /** Mismo orden y cantidad que notes en español. */
+  notes?: string[];
+  tryFields?: Record<string, TryFieldEn>;
+  /** Títulos de extraResponses, en el mismo orden. */
+  extraResponses?: string[];
+  /** Cuerpo de ejemplo en inglés (solo donde el de español trae texto libre). */
+  body?: Record<string, unknown>;
+  /** Respuesta de ejemplo en inglés: SOLO en endpoints beta (diseño, no salida real de la API) cuyo cuerpo se tradujo,
+   *  para que la respuesta repita lo que manda la petición. Las respuestas de endpoints en vivo nunca se traducen. */
+  response?: unknown;
+};
+
+const BEARER_EN = "Bearer sk_test_…";
+
+const GROUPS_EN: Record<string, Pick<Group, "title" | "description">> = {
+  verificacion: {
+    title: "Verification",
+    description:
+      "Validate data before moving money: email with real MX records, CLABE with its check digit, RFC, CURP and Stellar addresses looked up on Horizon.",
+  },
+  "red-y-precios": {
+    title: "Network, pricing and status",
+    description:
+      "Live reads from the Stellar network (mainnet and testnet), deposit quotes (MXN → USDC/XLM) and withdrawal quotes (USDC/XLM → MXN) with real exchange rates and order book, and the status of each component.",
+  },
+  "llaves-y-webhooks": {
+    title: "Test keys and webhooks",
+    description:
+      "Test mode, already live: create an sk_test / pk_test pair, look up your app and send your server a sample webhook signed with Standard Webhooks. Events are simulated and no money is involved.",
+  },
+  "rampa-testnet": {
+    title: "Test ramp with testnet settlement",
+    description:
+      "MXN → USDC/XLM deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a REAL payment on the Stellar testnet from our public account, with memo “mongli:<id>” and a verifiable hash. Idempotent by memo: retrying never pays twice.",
+  },
+  "pagos-testnet": {
+    title: "Testnet payments",
+    description:
+      "REAL payments and claimable balances on the Stellar testnet, with your sk_test. Test XLM and USDC, no real value. Caps: 10 XLM or 10 USDC per movement. They come from our public account. No database: the id comes from the transaction hash. The Idempotency-Key travels as a marker in the memo hash, so retrying never pays twice.",
+  },
+  beta: {
+    title: "Money movement (beta)",
+    description:
+      "Customers, wallets via API, ramp orders, payouts, payment links, webhook registration and ledger. This is how the API will look; today these routes return 501 not_implemented (JSON).",
+  },
+};
+
+const ENDPOINTS_EN: Record<string, EndpointEn> = {
+  /* ───────────── Live: verification ───────────── */
+  "verify-email": {
+    title: "Verify email",
+    summary:
+      "Checks the syntax, looks up the domain's MX records, detects disposable and role addresses (sales@, support@) and suggests a fix for misspelled domains (outlok.com → outlook.com). It doesn't send any email.",
+    params: { email: "Email to check. Up to 254 characters." },
+    tryFields: { email: { label: "Email", placeholder: "name@domain.com" } },
+    notes: [
+      "ok is true only if the syntax is valid, the domain has MX records and it isn't disposable. role (hello@, sales@, support@…) is informational and doesn't change ok.",
+    ],
+  },
+  "verify-clabe": {
+    title: "Validate CLABE",
+    summary:
+      "Validates the 18 digits of a Mexican interbank CLABE: check digit (weights 3-7-1), issuing bank from the Banxico catalog, branch (plaza) and account number. It's a format check; it doesn't confirm that the account is open.",
+    params: { clabe: "18 digits. Spaces and dashes are ignored." },
+    tryFields: { clabe: { label: "CLABE", placeholder: "18 digits" } },
+  },
+  "verify-rfc": {
+    title: "Validate RFC",
+    summary:
+      "Validates the format of a Mexican tax ID (RFC) for individuals (13 characters) or companies (12), the birth or incorporation date and the homoclave check digit. It doesn't query the SAT.",
+    params: { rfc: "RFC with homoclave. Normalized to uppercase." },
+    tryFields: { rfc: { label: "RFC", placeholder: "13 characters (individual) or 12 (company)" } },
+  },
+  "verify-curp": {
+    title: "Validate CURP",
+    summary:
+      "Validates the 18 characters of a CURP (Mexican population ID): official format, real date, state code and check digit. Returns birth date, sex and state. It doesn't query RENAPO.",
+    params: { curp: "18-character CURP." },
+    tryFields: { curp: { label: "CURP", placeholder: "18 characters" } },
+  },
+  "verify-stellar": {
+    title: "Verify Stellar address",
+    summary:
+      "Validates the checksum of a G (account), C (contract) or M (muxed) address and queries the chosen network to see whether it already exists: Horizon for G and M accounts (for M, its base G account is checked) and Stellar RPC for C contracts.",
+    params: { address: "G…, C… or M… address", network: 'Network to query. Defaults to "testnet".' },
+    tryFields: {
+      address: { label: "Address", placeholder: "G…, C… or M…" },
+      network: { label: "Network", options: { testnet: "Testnet", mainnet: "Mainnet" } },
+    },
+    notes: [
+      "ok is true if the address is valid and it wasn't found to be missing on the network: a valid address that doesn't exist returns ok:false with exists:false.",
+      "exists is null when it couldn't be determined: the network didn't respond within 6 s, or it's a C contract on mainnet (there's no public mainnet RPC).",
+    ],
+  },
+
+  /* ───────────── Live: network, pricing and status ───────────── */
+  network: {
+    title: "Stellar network status",
+    summary:
+      "Latest closed ledger, protocol version, base fee and base reserve for mainnet and testnet, read live from Horizon. If a network fails, that key comes back with ok:false and the reason.",
+  },
+  quote: {
+    title: "Quote a deposit or withdrawal",
+    summary:
+      "Deposit: converts pesos to USDC or XLM. Withdrawal: converts USDC or XLM to pesos. It uses the live USD/MXN exchange rate and, for XLM, the Stellar order book (SDEX) on mainnet. It breaks down the Mongli fee (50 bps) and the FX fee (20 bps), calculated on the peso value. It's an informational quote: it doesn't create an order yet and the withdrawal's SPEI transfer is simulated.",
+    params: {
+      amount:
+        "Deposit: amount in MXN, from 50 to 20,000. Withdrawal: amount in the source asset; it must be worth 50–20,000 MXN at the current price (the error tells you how much that is in USDC or XLM).",
+      amountMxn:
+        "Alias of amount for deposits (same name as in the body of POST /ramp/orders). If you send both with different values, 400 conflicting_amount.",
+      from: "Source asset. MXN = deposit; USDC or XLM = withdrawal to pesos.",
+      to: 'Target asset. For deposits, USDC or XLM (defaults to "USDC"). For withdrawals only MXN, and you can omit it.',
+      Authorization: "Optional: Bearer sk_test_… raises your limit to 300 per minute. An invalid key returns 401.",
+    },
+    extraResponses: ["Withdrawal · GET /quote?from=XLM&to=MXN&amount=500"],
+    tryFields: {
+      amount: { label: "Amount", hint: "In the source asset." },
+      from: { label: "You send", options: { MXN: "MXN (deposit)", USDC: "USDC (withdrawal)", XLM: "XLM (withdrawal)" } },
+      to: { label: "You receive" },
+    },
+    notes: [
+      "Per-operation limit: 50 to 20,000 MXN. For withdrawals, the equivalent in USDC or XLM at the current price (limits.minIn and limits.maxIn). Out of range: 400 amount_too_low or amount_too_high.",
+      'A withdrawal returns direction:"offramp" with amountOutMxn (what you would receive in pesos) and limits with the minimum and maximum also expressed in the asset (minIn, maxIn). amountOut repeats amountOutMxn for generic clients.',
+      "For a USDC withdrawal, dex.xlmPerUsdc and dex.usdcOut are null: the order book isn't needed.",
+      "Invalid combinations: from=MXN with to=MXN and from=USDC with to=XLM return invalid_pair; to=MXN without from returns invalid_asset. The pair is checked before the amount.",
+      "Parameters that /quote doesn't use (such as direction or asset) aren't silently ignored: the response includes warnings[] with one notice for each.",
+      "Open CORS without credentials (Access-Control-Allow-Origin: *): you can quote from the browser on any site, with no key. The preflight only allows Content-Type, so no key ever travels over CORS. The same applies to /verify/*.",
+    ],
+  },
+  status: {
+    title: "Service status",
+    summary:
+      "Checks every dependency live and returns its latency. Dependencies: Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and two exchange-rate sources. It also checks the balance of the testnet hot account (treasury). ok is true if all of Stellar responds, the hot account is above its 300 XLM floor and at least one exchange-rate source responds.",
+  },
+
+  /* ───────────── Live: test keys and webhooks ───────────── */
+  "keys-create": {
+    title: "Create test keys",
+    summary:
+      "Creates a key pair for a new app: sk_test_ (secret, only on your server) and pk_test_ (publishable). No account or email required. Keys are signed and stateless: they expire after 30 days and can't be revoked yet because there's no database.",
+    notes: [
+      "The keys in this example are shortened; the real response includes them in full, only once.",
+      "Its own limit: 5 pairs per hour from the same IP (429 key_creation_limited with Retry-After), on top of the general 60 per minute.",
+      "devSecret is true only on a local server without MONGLI_KEY_SECRET: those keys are signed with a public development secret and don't work in production.",
+    ],
+  },
+  me: {
+    title: "Look up my key",
+    summary:
+      "Tells you which app the secret key belongs to, when it expires and what limits it has. Useful to check that your server sends the Authorization header correctly.",
+    params: { Authorization: "Bearer sk_test_… A pk_test_ returns 403." },
+  },
+  "webhooks-secret": {
+    title: "Webhook verification secret",
+    summary:
+      "Returns the whsec_ we use to sign your app's webhooks, the scheme and the event types. The secret is derived from your app: it's the same with any key of that app and can't be rotated yet.",
+    params: { Authorization: BEARER_EN },
+    notes: ["The secret in this example is shortened. Store it in an environment variable on your server, just like the sk_test."],
+  },
+  "webhooks-test": {
+    title: "Send a test webhook",
+    summary:
+      "Sends a sample event to your URL, signed with Standard Webhooks, and returns the attempt log: HTTP status, latency and an excerpt of what your server replied. Up to 3 attempts with waits of 0.8 s and 2 s, all within 14 s.",
+    params: {
+      Authorization: BEARER_EN,
+      url: "HTTPS URL (port 443) of your receiver. IPs, internal hosts and redirects aren't accepted.",
+      type: "Sample event type.",
+    },
+    tryFields: {
+      url: {
+        label: "Your receiver URL",
+        placeholder: "https://your-server.com/webhooks/mongli",
+        hint: "A public HTTPS URL of yours. We'll send it a simulated event.",
+      },
+      type: { label: "Event" },
+    },
+    notes: [
+      "Returns 200 even if your server fails: check delivered and attempts. A 3xx counts as a failure (we don't follow redirects); a 4xx other than 408 and 429 isn't retried.",
+      "The event body always includes simulated:true and livemode:false: these are sample events, not real orders.",
+      "A blocked URL returns 400 with url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip or dns_failed. Limit: 10 sends per minute per key (429 webhook_test_limited).",
+      "This example was sent to a local receiver; the url field shows the sample public address.",
+    ],
+  },
+
+  /* ───────────── Live: test ramp with testnet settlement ───────────── */
+  "ramp-orders-create-test": {
+    title: "Create test order",
+    summary:
+      "Creates a deposit order from a real quote (public exchange rate + SDEX). Returns a signed token (there's no database: save it) and SIMULATED SPEI payment details. The destination must be a G account that exists on testnet.",
+    params: {
+      amountMxn: "Pesos to deposit (50–20,000, up to 2 decimals).",
+      asset: "Asset you want to receive.",
+      destination: "G… account on the Stellar testnet (not C… contracts or M… accounts). Fund it first with Friendbot.",
+      network: "Testnet only. “mainnet” returns 400 mainnet_not_supported; any other value, invalid_network.",
+      webhookUrl:
+        "HTTPS URL (up to 320 characters once encoded, checked against SSRF) that receives ramp.order.completed on settlement, signed with Standard Webhooks and your whsec_. Requires Authorization: Bearer sk_test_… (without a key, 401). It travels signed inside the token.",
+    },
+    extraResponses: ["Destination that doesn't exist on testnet", "Hourly order limit (includes Retry-After)"],
+    notes: [
+      "Per-order limit: 50 to 20,000 MXN (amountMxn, up to 2 decimals). Out of range: 400 amount_too_low or amount_too_high.",
+      "Its own limit: 20 orders per hour per IP (429 order_creation_limited, with Retry-After in seconds), on top of the general 60 per minute.",
+      "The token is ~300 characters long (~750 with webhookUrl) and encodes id, amount, asset, destination and quote; tampering with it breaks the signature (401 invalid_order_token). It's shortened in the example.",
+      "The CLABE and the reference are for demo only (derived from the id): bank 999, which doesn't exist, and a deliberately invalid check digit, so POST /verify/clabe rejects it and no bank would accept a SPEI transfer. Don't send money.",
+      "With webhookUrl and your sk_test, settling (POST …/simulate-deposit) sends ramp.order.completed with the real hash, simulatedDeposit: true and simulated: false. The body has the same shape as the POST /webhooks/test example (source, destination { amount, asset, network, address }, completedAt, settlement { hash, ledger, explorerUrl }). It's sent after the response (up to 3 attempts in ~15 s; with no database there are no later retries) and the response includes webhook: { id, type, url, scheduled }.",
+    ],
+  },
+  "ramp-orders-simulate-deposit": {
+    title: "Simulate SPEI and settle on testnet",
+    summary:
+      "Marks the SPEI transfer as simulated and sends a REAL payment on the Stellar testnet to the order's destination, with memo “mongli:<id>”. Circle's test USDC if your account has a trustline and the testnet DEX has liquidity; otherwise, test XLM at a symbolic equivalent (settlement.note says so).",
+    params: {
+      id: "Order id (onr_test_ + 12 characters).",
+      token: "The order's ord_… token. Without a JSON body, send it in the X-Order-Token header or as ?token=…",
+      "X-Order-Token": "Alternative to the token field when you don't send a JSON body.",
+    },
+    extraResponses: [
+      "No USDC trustline: test XLM (account just funded with Friendbot)",
+      "Horizon hasn't confirmed yet: check GET /ramp/orders/{id} (Retry-After: 30)",
+    ],
+    notes: [
+      "Idempotent with no database: before paying we look on Horizon for a payment from our account with that memo; if it exists we return that hash with reused: true, without using up the limit. Two simultaneous clicks share the same payment.",
+      "Per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 40 per hour in total (429 settlement_limited, with Retry-After).",
+      "If the testnet hot account would fall below its 300 XLM floor and Friendbot doesn't top it up, it returns 503 treasury_low (Retry-After: 300) without sending anything.",
+      "If the order was created with webhookUrl (and sk_test), the first settlement schedules ramp.order.completed signed with your whsec_: the body includes the real hash and simulatedDeposit: true, and this response includes webhook: { id, type, url, scheduled }. An order that was already settled (reused: true) doesn't resend it.",
+      "503 settlement_pending or horizon_lagging (Retry-After: 30) aren't payment failures: the payment may have gone out and Horizon doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Wait as long as Retry-After says and check GET /ramp/orders/{id}; if it's still awaiting_deposit, call this endpoint again: it never pays twice.",
+      "503 settlement_lookup_incomplete (Retry-After: 60): we couldn't check the account's full recent history, so for safety we didn't send anything.",
+      "With XLM, amount comes with 7 decimals; with USDC, this POST's response rounds it to 2 and GET /ramp/orders/{id} returns it with 7 (as Horizon stores it).",
+    ],
+  },
+  "ramp-orders-get": {
+    title: "Look up test order",
+    summary:
+      "Status derived from Horizon testnet, using the names from ramp_orders.status: awaiting_deposit, sending, completed (with hash, ledger and explorer link) or expired. The token works for lookups for 30 days.",
+    params: {
+      id: "Order id (onr_test_ + 12 characters).",
+      token: "The order's ord_… token. Required here or in the X-Order-Token header.",
+      "X-Order-Token": "Alternative to ?token=… (it doesn't end up in URL logs).",
+    },
+    extraResponses: ["Token from another order"],
+    notes: [
+      "To wait for a pending settlement, poll with increasing delays (for example 2, 4, 8… s, never less than the Retry-After you got) until you see completed. sending only shows up while the payment is still in progress on the same server.",
+      "An expired order can still show as completed if the payment did go through: the hash on Horizon is what counts.",
+    ],
+  },
+  "ramp-evidence": {
+    title: "On-chain evidence",
+    summary:
+      "Real test-ramp settlements read from Horizon: public account, total, sum per asset and the last 25 payments with hash, memo and a stellar.expert link. You can see the same thing at /evidencia.",
+    notes: ["In the example, items is trimmed to 2. complete: false means there's more history than was checked and total is a minimum."],
+  },
+  evidence: {
+    title: "Full testnet evidence",
+    summary:
+      "Everything that actually left the Mongli.mou public account on the Stellar testnet, read from Horizon: ramp settlements (memo “mongli:onr_test_…”; the SPEI transfer was simulated), payments (pay_…) and claimable balances (clm_…), with a count per type and a stellar.expert link. You can see the same thing at /evidencia.",
+    params: { limit: "How many items to return, from 1 to 200 (the counts always cover all the history checked)." },
+    notes: [
+      "Real response from localhost against testnet (Dec 6, 2026, UTC time). It checks up to 5 pages of 200 transactions; if the history is longer, truncated: true and the counts are a minimum.",
+      "The testnet resets every so often and wipes its history: hashes from before a reset no longer exist on Horizon or on stellar.expert.",
+    ],
+  },
+
+  /* ───────────── Live: testnet payments ───────────── */
+  "payments-create": {
+    title: "Send a testnet payment",
+    summary:
+      "Sends test XLM or USDC from the Mongli.mou account to a G… account on the Stellar testnet. It's a REAL payment on testnet (verifiable hash and ledger), with no real value. XLM to an account that doesn't exist (1 XLM or more) creates it. USDC requires a trustline to Circle's test USDC and is bought on the testnet DEX with XLM.",
+    params: {
+      Authorization: BEARER_EN,
+      destination: "Testnet G… account (alias: to). C… contracts and M… accounts aren't supported yet (400 unsupported_destination).",
+      asset: "Test XLM or Circle's test USDC (issuer GBBD47IF…LFLA5).",
+      amount: 'Amount as a decimal string, up to 7 decimals, for example "1.50". Cap: 10 XLM or 10 USDC per payment.',
+      webhookUrl: "HTTPS URL that receives the payment.completed event signed with your whsec_, after the response.",
+      network: 'Only "testnet": "mainnet" returns 400 mainnet_not_supported.',
+    },
+    extraResponses: [
+      "Retry with the same Idempotency-Key · Idempotent-Replayed: true header",
+      "Same Idempotency-Key with a different amount",
+      "USDC to an account without a trustline",
+    ],
+    notes: [
+      "Idempotency-Key is required. There's no database: the key is turned (with HMAC and your app) into a 32-byte marker that goes in the transaction's memo hash, and the same transaction creates a 1 test XLM “marker account” that only our server can compute. Before sending, all we need is to look up that account on Horizon. If it already exists with the same body we return 200 with Idempotent-Replayed: true; with a different body, 422.",
+      "No time window: the key is recognized as long as the testnet exists (it resets every so often), no matter how much history our account has. If two sends with the same key race each other, the network rejects the second one: it never pays twice. That's why you'll see an extra 1 XLM create_account operation in the explorer.",
+      "The id is pay_ + the transaction hash: GET /payments/{id} rebuilds it from Horizon. That's why we don't accept your own “memo” yet (400 memo_not_supported).",
+      "Movement limit: 20 payments or claimable balances per hour per app, 40 per IP and 60 in total (429 payment_limited with Retry-After).",
+      "Attempt limit: 60 per hour per app and 120 per IP, counting those rejected for destination or trustline (429 attempts_limited).",
+      "Concurrency limit: 16 movements in progress at once (503 movements_busy), on top of the general 60 requests per minute.",
+      "Limits live in the memory of each server instance. Idempotent retries don't use up the limit and work even when the limit has run out.",
+      "For USDC we spend at most 150 test XLM on the testnet DEX; if that's not enough, 409 no_liquidity.",
+      "Webhook: the event goes out once, after the response. An idempotent retry doesn't resend it, unless the first attempt returned 503 payment_pending on the same instance. If in doubt, check GET /payments/{id}.",
+    ],
+  },
+  "payments-get": {
+    title: "Look up payment",
+    summary:
+      "Rebuilds the payment by querying Horizon testnet: it verifies that the transaction came from our account and carries your app's marker. Returns the same body as POST /payments. Another app gets 404.",
+    params: {
+      id: "pay_ + 64 hex characters (the transaction hash).",
+      Authorization: "Bearer sk_test_… of the app that created the payment.",
+    },
+    notes: ["A payment that was just sent can take a few seconds to show up on Horizon; until then it returns 404."],
+  },
+  "claims-create": {
+    title: "Create claimable balance",
+    summary:
+      "“I sent you money, claim it”: creates a REAL claimable balance on the Stellar testnet. The destination claims it with their wallet within N days; after that, only the Mongli.mou account can reclaim it. The destination doesn't need to exist or have a trustline for the balance to be created.",
+    params: {
+      Authorization: BEARER_EN,
+      destination: "G… account that can claim it (alias: to, claimant). It may not exist yet.",
+      asset: "For USDC we buy the test USDC on the testnet DEX and put it in the balance, in the same transaction.",
+      amount: "Decimal string, up to 7 decimals. Cap: 10 XLM or 10 USDC per balance.",
+      expiresInDays: "Days to claim it, from 1 to 30 (integer).",
+      webhookUrl: "HTTPS URL that receives the claim.created event signed with your whsec_.",
+    },
+    extraResponses: ["Retry with the same Idempotency-Key (status may have changed)"],
+    notes: [
+      "Same rules as POST /payments: Idempotency-Key required (the same key on /payments and on /claims counts as two different keys), caps of 10 XLM or 10 USDC, hourly limits and 422 if you change the body (the days count).",
+      "Two claimants: the destination with “before N days” and our account with “not before N days”. Today nobody reclaims expired balances automatically: they stay expired until we do it by hand.",
+      "The person claims it by signing the Claim Claimable Balance operation with the balanceId on testnet (for example, Stellar Laboratory with Freighter in Testnet mode). Public page with the status and the steps: /reclamar/{id}.",
+    ],
+  },
+  "claims-get": {
+    title: "Look up claimable balance",
+    summary:
+      "Balance status from Horizon testnet: pending (the destination can claim it), expired (it lapsed; only our account can reclaim it), claimed (the destination claimed it, with the hash) or reclaimed (our account took it back).",
+    params: {
+      id: "clm_ + 64 hex characters (the hash of the transaction that created it).",
+      Authorization: "Bearer sk_test_… of the app that created it.",
+    },
+    notes: ["The example is real: the destination account claimed the balance with its own key seconds after it was created."],
+  },
+
+  /* ───────────── Beta: money movement ───────────── */
+  "customers-create": {
+    title: "Create customer",
+    summary: "Registers an end user of your app. KYC level starts at 0 (email only) and goes up with /kyc_sessions.",
+    params: { email: "Customer email.", name: "Display name.", metadata: "Up to 20 key-value pairs of your own." },
+    body: { email: "ana@example.com", name: "Ana López", metadata: { plan: "pro" } },
+    response: { id: "cus_01JF8Z3K2M", email: "ana@example.com", name: "Ana López", kycLevel: 0, createdAt: "2026-12-04T18:22:45Z", livemode: false },
+  },
+  "wallets-create": {
+    title: "Create wallet",
+    summary:
+      "Creates a Soroban smart account with a passkey signer for a customer, from your server. The passkey wallet already works on testnet today, but it's created from the browser with smart-account-kit (demo at /wallets); this server endpoint doesn't exist yet.",
+    params: {
+      customer: "Customer ID (cus_…).",
+      network: 'Defaults to "testnet" with sk_test keys.',
+      "policies.dailyLimit": 'Daily limit in USDC as a decimal string, for example "500.00".',
+    },
+  },
+  "ramp-orders-create": {
+    title: "Create ramp order",
+    summary:
+      "Opens an MXN → USDC (on) or USDC → MXN (off) order from a valid quote. For on-ramp it returns the CLABE and the SPEI reference to deposit to.",
+    params: {
+      direction: "Pesos in or out.",
+      quote: "ID of a valid quote (rq_…).",
+      customer: "Customer ID (cus_…) with KYC level 1 or higher.",
+      wallet: "Wallet that receives or sends (wal_…).",
+    },
+    notes: [
+      "States (the same ones the database validates): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; also expired, failed, refund_pending and refunded.",
+      "A test version without a database already responds today: POST /ramp/orders (simulated SPEI, real settlement on testnet). This version with customers, wallets and Idempotency-Key arrives with the database.",
+    ],
+  },
+  "payouts-create": {
+    title: "Create payout",
+    summary: "Pay many people in a single call (payroll, incentives, remittances). Every row is validated before a single cent moves.",
+    params: { from: "Funding wallet (wal_…).", items: "Up to 1,000 rows with to, asset and amount." },
+    body: {
+      from: "wal_01JF8Z5QHT",
+      items: [
+        { to: "ana@example.com", asset: "USDC", amount: "40.00" },
+        { to: "GBX7…Q2LM", asset: "USDC", amount: "15.50" },
+      ],
+    },
+  },
+  "payment-links-create": {
+    title: "Create payment link",
+    summary: "Generates a URL your customer opens to pay in pesos (SPEI or CoDi) or in USDC. The money lands in the wallet you specify.",
+    params: {
+      amount: "Amount in MXN as a decimal string.",
+      description: "Description shown to the payer.",
+      wallet: "Receiving wallet (wal_…).",
+    },
+    body: { amount: "349.00", description: "Monthly subscription", wallet: "wal_01JF8Z5QHT" },
+  },
+  "webhooks-create": {
+    title: "Register webhook",
+    summary:
+      "Registers a URL to receive your app's real events. Signing already works: try it today with POST /webhooks/test and verify it with the secret from GET /webhooks/secret. What's missing is persistent registration and ~3 days of retries with exponential backoff, which need a database.",
+    params: { url: "HTTPS URL that receives the events.", events: 'Events to listen to, for example "ramp.order.completed" or "*".' },
+    body: { url: "https://yourapp.com/webhooks/mongli", events: ["ramp.order.completed", "verification.completed"] },
+    response: { id: "we_01JF8ZHM4E", url: "https://yourapp.com/webhooks/mongli", events: ["ramp.order.completed", "verification.completed"], status: "enabled" },
+  },
+  "ledger-entries-list": {
+    title: "List ledger entries",
+    summary: "Queries the double-entry records: every movement has a debit and a credit that add up to zero. Cursor-based pagination.",
+    params: {
+      account: "Filter by account, for example customer:cus_…:available.",
+      limit: "From 1 to 100. Defaults to 25.",
+      starting_after: "Cursor: ID of the last entry on the previous page.",
+    },
+  },
+};
+
+/** Explicación de cada código de error en inglés, por «http code» (el mismo código puede ir con dos estados). */
+const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
+  "400 invalid_json": { when: "The body isn't valid JSON." },
+  "400 invalid_body": { when: "The body is JSON but not an object." },
+  "400 missing_<campo>": {
+    code: "missing_<field>",
+    when: "A required field is missing: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination or missing_token.",
+  },
+  "400 invalid_<campo>": {
+    code: "invalid_<field>",
+    when: "The field isn't a string, is too long or has an impossible value: invalid_email, invalid_clabe_format, invalid_network, invalid_amount, invalid_asset, invalid_source_asset, invalid_type, invalid_destination.",
+  },
+  "400 invalid_pair": {
+    when: "The pair doesn't exist: in a withdrawal the target has to be MXN (from=USDC&to=MXN), and source and target can't be the same asset.",
+  },
+  "400 amount_too_low · amount_too_high": {
+    when: "The quote and the test order accept the equivalent of 50–20,000 MXN; for withdrawals the message says how much that is in USDC or XLM.",
+  },
+  "400 url_* · dns_failed": {
+    when: "POST /webhooks/test won't send to that URL: it isn't https:443, includes a user, is an IP or an internal host, resolves to a private network or the domain doesn't exist.",
+  },
+  "400 secret_key_detected · unsupported_destination": {
+    when: "In POST /ramp/orders you pasted an S… secret key instead of your G… address, or a C… contract or an M… account (test settlement only reaches G accounts).",
+  },
+  "401 missing_api_key": { when: "The endpoint needs a key and you didn't send Authorization: Bearer sk_test_…" },
+  "401 invalid_api_key · expired_api_key": {
+    when: "The key is incomplete, tampered with, is an sk_live_ (those don't exist yet) or is past its 30 days.",
+  },
+  "401 missing_order_token · invalid_order_token": {
+    when: "The test order token is missing, or it's tampered with, incomplete or from another order.",
+  },
+  "403 publishable_key_not_allowed": { when: "You used a pk_test_ on a private endpoint (/me, /webhooks/*, /payments, /claims)." },
+  "403 cross_site_forbidden": {
+    when: "Another website tried to create keys or orders, or simulate a deposit, from its visitor's browser (Sec-Fetch-Site: cross-site). curl and servers aren't affected.",
+  },
+  "404 order_not_found": { when: "The order id doesn't have the shape onr_test_ + 12 characters." },
+  "405 method_not_allowed": {
+    when: "You used a method the route doesn't accept (for example GET on /verify/*). The Allow header tells you which one to use.",
+  },
+  "409 destination_not_found": {
+    when: "The destination account doesn't exist on testnet: when creating the order it returns 400; when settling, 409 (the testnet was reset). Fund it with Friendbot and create another order.",
+  },
+  "410 order_expired": {
+    when: "The test order's 25 minutes passed without simulating the deposit, or 30 days have passed since it was created (it can't even be looked up anymore).",
+  },
+  "413 payload_too_large": { when: "The JSON body is larger than 8 KB." },
+  "415 unsupported_media_type": { when: "You sent the body with a Content-Type other than application/json." },
+  "429 rate_limited": {
+    when: "You went over 60 requests per minute from the same IP (300 per minute per app with sk_test). Includes Retry-After.",
+  },
+  "429 key_creation_limited · webhook_test_limited": {
+    when: "More than 5 key pairs per hour from one IP, or more than 10 test webhooks per minute with one key. Includes Retry-After.",
+  },
+  "429 order_creation_limited · settlement_limited": {
+    when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (40 in total). Includes Retry-After.",
+  },
+  "500 internal_error": { when: "Our fault. Retry; if it keeps happening, let us know the time." },
+  "502 settlement_failed": {
+    when: "The testnet rejected the payment or the transaction can no longer get in. Retrying is safe: it never pays twice.",
+  },
+  "503 settlement_pending · horizon_lagging": {
+    when: "The payment may have gone out but Horizon testnet doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Includes Retry-After: 30. Check GET /ramp/orders/{id} and, if it's still awaiting_deposit, simulate again: it never pays twice.",
+  },
+  "503 settlement_lookup_incomplete": {
+    when: "We couldn't check the settlement account's full recent history on Horizon; for safety we didn't send anything. Includes Retry-After: 60.",
+  },
+  "503 horizon_unavailable · friendbot_unavailable · hot_account_empty": {
+    when: "Horizon testnet or Friendbot didn't respond, or the testnet settlement account doesn't exist and Friendbot didn't create it.",
+  },
+  "503 treasury_low": {
+    when: "The testnet hot account (the one that pays the ramp, payments and claimable balances) would fall below its 300 XLM floor and Friendbot didn't top it up. Nothing is sent. Includes Retry-After: 300. Its balance shows in GET /status (treasury component).",
+  },
+  "400 conflicting_amount": { when: "GET /quote with “amount” and “amountMxn” (alias) set to different values. Use only one." },
+  "404 not_found": { when: "The route doesn't exist under /api/v1 (JSON response, not the site's 404 page)." },
+  "501 not_implemented": {
+    when: "A planned endpoint (x-status: beta in /openapi.json) that isn't implemented yet: /customers, /wallets, /ramps/orders, /payouts, /payment-links, /webhooks and /ledger/entries.",
+  },
+  "503 fx_unavailable · dex_unavailable": { when: "The exchange rate or Horizon didn't respond within 6 s, or responded with an error." },
+  "503 not_configured · mainnet_account_rejected": {
+    when: "Server configuration is missing: the key secret (MONGLI_KEY_SECRET: keys, webhooks and test orders) or the testnet account (MONGLI_TESTNET_SECRET: settlement). mainnet_account_rejected: the configured testnet key exists on mainnet, so for safety it isn't used.",
+  },
+  "400 missing_idempotency_key · invalid_idempotency_key": {
+    when: "POST /payments and POST /claims require the Idempotency-Key header: 1 to 255 visible ASCII characters (a UUID works).",
+  },
+  "400 mainnet_not_supported · invalid_network · memo_not_supported · use_claims_endpoint · invalid_mode": {
+    when: 'You asked for mainnet or another network (there\'s only testnet), sent your own “memo” (the memo holds the idempotency marker) or a mode other than "direct" on /payments (for claimable balances use /claims).',
+  },
+  "400 destination_not_found": {
+    when: "POST /payments to an account that doesn't exist on testnet with less than 1 XLM (or in USDC). Send it 1 XLM or more to create it, or use /claims.",
+  },
+  "400 invalid_webhook_url · invalid_url · url_* · dns_failed · dns_timeout": {
+    when: "“webhookUrl” isn't an https string of up to 320 characters, or it fails the anti-SSRF check (same rules as POST /webhooks/test). It's checked before any money moves.",
+  },
+  "400 no_trustline · trustline_full": {
+    when: "A USDC payment to an account without a trustline to Circle's test USDC, or with no room left in it. POST /claims doesn't need it to create the balance.",
+  },
+  "404 payment_not_found · claim_not_found": {
+    when: "The id doesn't have the shape pay_/clm_ + 64 hex, the transaction didn't come from our account, or it belongs to another app.",
+  },
+  "409 idempotency_in_progress": {
+    when: "Another request with the same Idempotency-Key is still in progress on the server. Includes Retry-After: 2; retry with the same key.",
+  },
+  "409 no_liquidity": { when: "The testnet DEX can't buy that much test USDC with up to 25 XLM." },
+  "422 idempotency_mismatch": {
+    when: "You reused an Idempotency-Key with a different destination, asset, amount or days. For payments it's compared against the transaction already on testnet.",
+  },
+  "429 payment_limited": {
+    when: "More than 20 payments or claimable balances per hour per app, 40 per IP or 60 in total. Includes Retry-After.",
+  },
+  "429 attempts_limited": {
+    when: "More than 60 payment attempts per hour per app or 120 per IP, counting those rejected for destination or trustline. Includes Retry-After.",
+  },
+  "502 payment_failed": {
+    when: "The testnet rejected the payment or the transaction can no longer get in. Retry with the same Idempotency-Key: it never pays twice.",
+  },
+  "503 payment_pending · idempotency_lookup_incomplete · movements_busy · claim_lookup_incomplete": {
+    when: "The payment may have gone out and Horizon doesn't show it yet (Retry-After: 30), the key's marker account already exists but Horizon doesn't show its transaction yet (Retry-After: 5, nothing was sent), there are too many payments in progress (Retry-After: 5) or a claimed balance doesn't show yet who claimed it. Retry with the same Idempotency-Key.",
+  },
+};
+
+/** El endpoint en el idioma pedido. En español devuelve el mismo objeto; en inglés cambia solo los textos (ids,
+ *  rutas, campos, ejemplos y respuestas quedan iguales). También acepta un endpoint ya traducido. */
+export function localizeEndpoint(ep: Endpoint, lang: Lang): Endpoint {
+  if (lang === "es") return ENDPOINTS.find((e) => e.id === ep.id) ?? ep;
+  const en = ENDPOINTS_EN[ep.id];
+  if (!en) return ep;
+  return {
+    ...ep,
+    title: en.title,
+    summary: en.summary,
+    params: ep.params.map((p) => ({ ...p, description: en.params?.[p.name] ?? p.description })),
+    notes: ep.notes && (en.notes ?? ep.notes),
+    body: ep.body && (en.body ?? ep.body),
+    response: ep.status === "beta" && en.response !== undefined ? en.response : ep.response,
+    extraResponses: ep.extraResponses?.map((r, i) => ({ ...r, title: en.extraResponses?.[i] ?? r.title })),
+    tryFields: ep.tryFields?.map((f) => {
+      const tf = en.tryFields?.[f.name];
+      if (!tf) return f;
+      return {
+        ...f,
+        label: tf.label,
+        placeholder: tf.placeholder ?? f.placeholder,
+        hint: tf.hint ?? f.hint,
+        options: f.options?.map((o) => ({ ...o, label: tf.options?.[o.value] ?? o.label })),
+      };
+    }),
+  };
+}
+
+const ENDPOINTS_BY_LANG: Record<Lang, Endpoint[]> = {
+  es: ENDPOINTS,
+  en: ENDPOINTS.map((e) => localizeEndpoint(e, "en")),
+};
+
+/** Todos los endpoints en el idioma de la página (mismo orden e ids en los dos). */
+export const endpoints = (lang: Lang): Endpoint[] => ENDPOINTS_BY_LANG[lang];
+
+/** Los grupos de la referencia en el idioma de la página. */
+export const groups = (lang: Lang): Group[] =>
+  lang === "es" ? GROUPS : GROUPS.map((g) => ({ ...g, ...(GROUPS_EN[g.id] ?? {}) }));
+
+/** La tabla de códigos de error en el idioma de la página (los códigos no cambian, salvo el marcador <field>). */
+export const errorCodes = (lang: Lang): typeof ERROR_CODES =>
+  lang === "es"
+    ? ERROR_CODES
+    : ERROR_CODES.map((e) => {
+        const en = ERROR_CODES_EN[`${e.http} ${e.code}`];
+        return en ? { ...e, code: en.code ?? e.code, when: en.when } : e;
+      });
+
+/** Textos en inglés que faltan o no cuadran con el español (para pruebas y para el generador de OpenAPI). */
+export function missingEnglish(): string[] {
+  const out: string[] = [];
+  for (const g of GROUPS) if (!GROUPS_EN[g.id]) out.push(`group ${g.id}`);
+  for (const e of ERROR_CODES) if (!ERROR_CODES_EN[`${e.http} ${e.code}`]) out.push(`error ${e.http} ${e.code}`);
+  for (const ep of ENDPOINTS) {
+    const en = ENDPOINTS_EN[ep.id];
+    if (!en) {
+      out.push(`endpoint ${ep.id}`);
+      continue;
+    }
+    for (const p of ep.params) if (!en.params?.[p.name]) out.push(`${ep.id} param ${p.name}`);
+    if ((ep.notes?.length ?? 0) !== (en.notes?.length ?? 0)) out.push(`${ep.id} notes (${ep.notes?.length ?? 0} vs ${en.notes?.length ?? 0})`);
+    if ((ep.extraResponses?.length ?? 0) !== (en.extraResponses?.length ?? 0)) out.push(`${ep.id} extraResponses`);
+    if (en.response !== undefined && ep.status !== "beta") out.push(`${ep.id} response (live responses are never translated)`);
+    for (const f of ep.tryFields ?? []) {
+      const tf = en.tryFields?.[f.name];
+      if (!tf) out.push(`${ep.id} tryField ${f.name}`);
+      else {
+        if (f.placeholder && !tf.placeholder && /[a-záéíóúñ]{3}/i.test(f.placeholder)) out.push(`${ep.id} tryField ${f.name} placeholder`);
+        if (f.hint && !tf.hint) out.push(`${ep.id} tryField ${f.name} hint`);
+        for (const o of f.options ?? []) if (o.label !== o.value && !tf.options?.[o.value]) out.push(`${ep.id} tryField ${f.name} option ${o.value}`);
+      }
+    }
+  }
+  for (const id of Object.keys(ENDPOINTS_EN)) if (!ENDPOINTS.some((e) => e.id === id)) out.push(`extra endpoint ${id}`);
+  return out;
+}
 
 export function endpointUrl(ep: Pick<Endpoint, "path" | "query">, base = API_BASE) {
   const qs = ep.query ? `?${new URLSearchParams(ep.query).toString()}` : "";

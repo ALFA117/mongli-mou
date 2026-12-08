@@ -9,6 +9,8 @@ import { StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 import { Detalle } from "@/components/compacto/Detalle";
 import { QuoteCard } from "@/components/hero/Hero";
 import { IconBridge, IconBunch, IconPaw, IconShield, IconVineHook } from "@/components/brand/icons";
+import { useLang, useRuta } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 
 /* Bento de 5 productos. Cada tarjeta dice en una línea qué hace y qué funciona hoy (En vivo, Testnet, Modo prueba,
    Simulado o En construcción) y enlaza a su página. La mini-interfaz de ejemplo y la letra chica van plegadas en
@@ -16,12 +18,12 @@ import { IconBridge, IconBunch, IconPaw, IconShield, IconVineHook } from "@/comp
 
 type Status = "vivo" | "testnet" | "prueba" | "simulado" | "pronto";
 
-const STATUS: Record<Status, { tone: string; label: string }> = {
-  vivo: { tone: "bg-leaf-soft text-leaf-fg", label: "En vivo" },
-  testnet: { tone: "bg-banana-soft text-banana-fg", label: "Testnet" },
-  prueba: { tone: "bg-banana-soft text-banana-fg", label: "Modo prueba" },
-  simulado: { tone: "bg-surface-3 text-muted", label: "Simulado" },
-  pronto: { tone: "bg-surface-3 text-subtle", label: "En construcción" },
+const STATUS: Record<Status, { tone: string; label: Record<Lang, string> }> = {
+  vivo: { tone: "bg-leaf-soft text-leaf-fg", label: { en: "Live", es: "En vivo" } },
+  testnet: { tone: "bg-banana-soft text-banana-fg", label: { en: "Testnet", es: "Testnet" } },
+  prueba: { tone: "bg-banana-soft text-banana-fg", label: { en: "Test mode", es: "Modo prueba" } },
+  simulado: { tone: "bg-surface-3 text-muted", label: { en: "Simulated", es: "Simulado" } },
+  pronto: { tone: "bg-surface-3 text-subtle", label: { en: "In progress", es: "En construcción" } },
 };
 
 /* true en pantallas anchas (lg). En el servidor y en la hidratación vale false: las tarjetas nacen plegadas. */
@@ -64,7 +66,9 @@ function Card({
   children: React.ReactNode;
   className?: string;
 }) {
-  const { tone, label } = STATUS[status];
+  const lang = useLang();
+  const { tone } = STATUS[status];
+  const label = STATUS[status].label[lang];
   return (
     <motion.article
       whileHover={{ y: -3 }}
@@ -84,10 +88,10 @@ function Card({
       </div>
       {/* «Ver ejemplo» y el enlace comparten renglón: el enlace va fijo abajo a la derecha y, con el ejemplo
           abierto, el <details> le deja su espacio (pb). */}
-      <Detalle resumen="Ver ejemplo" abierto={abierto} className={`mt-2 flex-1 ${cta ? "[&[open]]:pb-12" : ""}`}>
+      <Detalle resumen={lang === "en" ? "See example" : "Ver ejemplo"} abierto={abierto} className={`mt-2 flex-1 ${cta ? "[&[open]]:pb-12" : ""}`}>
         {more && <p className="mb-3">{more}</p>}
         {children}
-        <p className="mt-3 truncate font-mono text-xs text-subtle">{endpoint}</p>
+        <p className="mt-3 break-words font-mono text-xs text-subtle">{endpoint}</p>
       </Detalle>
       {cta && (
         <Link
@@ -102,19 +106,28 @@ function Card({
   );
 }
 
-const RAMP_STEPS = [
-  { t: "Cotización", d: "500.00 MXN · válida 2 min", at: "0 s" },
-  { t: "SPEI recibido", d: "ref. 7731 · conciliado", at: "~40 s" },
-  { t: "Conversión", d: "MXN → USDC", at: "+3 s" },
-  { t: "USDC en la wallet", d: "1 ledger de Stellar", at: "+5 s" },
-];
+const RAMP_STEPS: Record<Lang, { t: string; d: string; at: string }[]> = {
+  en: [
+    { t: "Quote", d: "500.00 MXN · valid for 2 min", at: "0 s" },
+    { t: "SPEI received", d: "ref. 7731 · reconciled", at: "~40 s" },
+    { t: "Conversion", d: "MXN → USDC", at: "+3 s" },
+    { t: "USDC in the wallet", d: "1 Stellar ledger", at: "+5 s" },
+  ],
+  es: [
+    { t: "Cotización", d: "500.00 MXN · válida 2 min", at: "0 s" },
+    { t: "SPEI recibido", d: "ref. 7731 · conciliado", at: "~40 s" },
+    { t: "Conversión", d: "MXN → USDC", at: "+3 s" },
+    { t: "USDC en la wallet", d: "1 ledger de Stellar", at: "+5 s" },
+  ],
+};
 
 function RampMini() {
+  const pasos = RAMP_STEPS[useLang()];
   return (
     <ol className="relative grid gap-3 sm:grid-cols-4 sm:gap-2">
       <div aria-hidden className="absolute left-[11px] top-3 bottom-3 w-px bg-line sm:left-3 sm:right-3 sm:top-[11px] sm:bottom-auto sm:h-px sm:w-auto" />
-      {RAMP_STEPS.map((s, i) => {
-        const last = i === RAMP_STEPS.length - 1;
+      {pasos.map((s, i) => {
+        const last = i === pasos.length - 1;
         return (
           <motion.li
             key={s.t}
@@ -143,17 +156,25 @@ function RampMini() {
   );
 }
 
-const CHECKS = [
-  ["CLABE", "002 · Banamex · dígito ok"],
-  ["RFC", "persona física · fecha ok"],
-  ["CURP", "entidad y dígito ok"],
-  ["Correo", "MX ok · no desechable"],
-];
+const CHECKS: Record<Lang, [string, string][]> = {
+  en: [
+    ["CLABE", "002 · Banamex · check digit ok"],
+    ["RFC", "individual · date ok"],
+    ["CURP", "state and check digit ok"],
+    ["Email", "MX ok · not disposable"],
+  ],
+  es: [
+    ["CLABE", "002 · Banamex · dígito ok"],
+    ["RFC", "persona física · fecha ok"],
+    ["CURP", "entidad y dígito ok"],
+    ["Correo", "MX ok · no desechable"],
+  ],
+};
 
 function VerifyMini() {
   return (
     <ul className="grid gap-2">
-      {CHECKS.map(([k, v]) => (
+      {CHECKS[useLang()].map(([k, v]) => (
         <li key={k} className="flex items-center gap-3 rounded-lg bg-surface-2 px-3 py-2">
           <span className="w-14 font-mono text-xs text-subtle">{k}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-ink">{v}</span>
@@ -165,6 +186,7 @@ function VerifyMini() {
 }
 
 function WalletMini() {
+  const en = useLang() === "en";
   return (
     <div className="rounded-xl bg-surface-2 p-4">
       <div className="flex items-center gap-3">
@@ -172,11 +194,13 @@ function WalletMini() {
           <Fingerprint className="size-5" aria-hidden />
         </span>
         <span className="min-w-0">
-          <span className="block text-sm font-medium text-ink">Firmado con passkey</span>
+          <span className="block text-sm font-medium text-ink">{en ? "Signed with a passkey" : "Firmado con passkey"}</span>
           <span className="block truncate font-mono text-xs text-subtle">CBWM…EVJR · secp256r1</span>
         </span>
       </div>
-      <p className="mt-3 text-xs text-muted">Sin frase semilla. Smart account de OpenZeppelin en Soroban.</p>
+      <p className="mt-3 text-xs text-muted">
+        {en ? "No seed phrase. OpenZeppelin smart account on Soroban." : "Sin frase semilla. Smart account de OpenZeppelin en Soroban."}
+      </p>
     </div>
   );
 }
@@ -200,42 +224,98 @@ function PayoutMini() {
 }
 
 function WebhookMini() {
+  const en = useLang() === "en";
   return (
     <div className="rounded-xl bg-code p-3.5 font-mono text-[12.5px] leading-relaxed text-[#e8e4d6]">
       <p>
-        <span className="text-[#ffd23f]">POST</span> /tu-servidor/webhooks
+        <span className="text-[#ffd23f]">POST</span> {en ? "/your-server/webhooks" : "/tu-servidor/webhooks"}
       </p>
       <p className="truncate text-[#8f8a78]">webhook-signature: v1,dOU9…S3A=</p>
       <p>
         {"{ "}
         <span className="text-[#7db6ff]">&quot;type&quot;</span>: &quot;ramp.order.completed&quot;{" }"}
       </p>
-      <p className="mt-1 text-[#4cd08a]">← 200 OK · 1 intento · evento de ejemplo</p>
+      <p className="mt-1 text-[#4cd08a]">{en ? "← 200 OK · 1 attempt · sample event" : "← 200 OK · 1 intento · evento de ejemplo"}</p>
     </div>
   );
 }
 
+const TEXTOS = {
+  en: {
+    eyebrow: "Products",
+    title: "Five building blocks. One API.",
+    lead: "Use them together or on their own. Each card says what works today.",
+    rampa: {
+      name: "MXN ↔ USDC ramps",
+      line: "Pesos sent by SPEI come in as USDC or XLM and go back out to your CLABE. Real quotes and deposits that actually settle on Stellar testnet; SPEI and withdrawals are still simulated.",
+      more: "Every deposit leaves a public hash on /evidencia. SPEI and withdrawals will stay simulated until the provider's sandbox arrives.",
+      cta: "Try the ramp",
+    },
+    verif: { name: "Verification", line: "CLABE, RFC, CURP, email and Stellar addresses, validated against the official rules.", cta: "Try the API" },
+    wallet: { name: "Passkey wallets", line: "They open with a fingerprint or Face ID. Already working on Stellar testnet, right from the browser.", cta: "Create a wallet" },
+    pagos: {
+      name: "Payments and payouts",
+      line: "Real payments and claimable balances on Stellar testnet. Paying many people in a single call comes later.",
+      more: "Use them with your sk_test and an Idempotency-Key.",
+      cta: "Read the guide",
+    },
+    hooks: {
+      name: "Webhooks and ledger",
+      line: "Signed webhooks are already live, with sample events. The double-entry ledger only exists in the database schema for now.",
+      more: "Signatures follow the Standard Webhooks spec.",
+      cta: "Try webhooks",
+    },
+  },
+  es: {
+    eyebrow: "Productos",
+    title: "Cinco bloques. Una sola API.",
+    lead: "Se usan juntos o por separado. Cada tarjeta dice qué funciona hoy.",
+    rampa: {
+      name: "Rampas MXN ↔ USDC",
+      line: "Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. Cotización real y depósito liquidado de verdad en la testnet de Stellar; el SPEI y el retiro siguen simulados.",
+      more: "Cada depósito deja un hash público en /evidencia. El SPEI y el retiro seguirán simulados mientras llega el sandbox del proveedor.",
+      cta: "Probar la rampa",
+    },
+    verif: { name: "Verificación", line: "CLABE, RFC, CURP, correo y direcciones de Stellar, validados con reglas oficiales.", cta: "Probar la API" },
+    wallet: { name: "Wallets con passkey", line: "Se abren con huella o Face ID. Ya funcionan en la testnet de Stellar, desde el navegador.", cta: "Crear una wallet" },
+    pagos: {
+      name: "Pagos y dispersión",
+      line: "Pagos y saldos reclamables reales en la testnet de Stellar. La dispersión a muchas personas en una llamada viene después.",
+      more: "Se usan con tu sk_test y una Idempotency-Key.",
+      cta: "Ver la guía",
+    },
+    hooks: {
+      name: "Webhooks y ledger",
+      line: "Webhooks firmados ya en vivo, con eventos de ejemplo. El ledger de doble partida hoy solo existe en el esquema de la base de datos.",
+      more: "La firma sigue el estándar Standard Webhooks.",
+      cta: "Probar webhooks",
+    },
+  },
+} satisfies Record<Lang, unknown>;
+
 export function Products() {
   const abierto = useAncho();
+  const x = TEXTOS[useLang()];
+  const r = useRuta();
   return (
     <Section id="productos">
       <SectionHead
-        eyebrow="Productos"
-        title="Cinco bloques. Una sola API."
-        lead="Se usan juntos o por separado. Cada tarjeta dice qué funciona hoy."
+        eyebrow={x.eyebrow}
+        title={x.title}
+        lead={x.lead}
       />
       <StaggerGroup className="grid gap-3 sm:gap-4 lg:grid-cols-3">
         <StaggerItem className="min-w-0 lg:col-span-2">
           <Card
             icon={IconBridge}
-            name="Rampas MXN ↔ USDC"
-            line="Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. Cotización real y depósito liquidado de verdad en la testnet de Stellar; el SPEI y el retiro siguen simulados."
-            more="Cada depósito deja un hash público en /evidencia. El SPEI y el retiro seguirán simulados mientras llega el sandbox del proveedor."
+            name={x.rampa.name}
+            line={x.rampa.line}
+            more={x.rampa.more}
             endpoint="GET /api/v1/quote · POST /api/v1/ramp/orders"
             status="testnet"
             abierto={abierto}
             vivo={<QuoteCard />}
-            cta={{ href: "/rampas", label: "Probar la rampa" }}
+            cta={{ href: r("/rampas"), label: x.rampa.cta }}
           >
             <RampMini />
           </Card>
@@ -243,12 +323,12 @@ export function Products() {
         <StaggerItem className="min-w-0">
           <Card
             icon={IconPaw}
-            name="Verificación"
-            line="CLABE, RFC, CURP, correo y direcciones de Stellar, validados con reglas oficiales."
+            name={x.verif.name}
+            line={x.verif.line}
             endpoint="POST /api/v1/verify/*"
             status="vivo"
             abierto={abierto}
-            cta={{ href: "/desarrolladores#verificacion", label: "Probar la API" }}
+            cta={{ href: r("/desarrolladores#verificacion"), label: x.verif.cta }}
           >
             <VerifyMini />
           </Card>
@@ -256,12 +336,12 @@ export function Products() {
         <StaggerItem className="min-w-0">
           <Card
             icon={IconShield}
-            name="Wallets con passkey"
-            line="Se abren con huella o Face ID. Ya funcionan en la testnet de Stellar, desde el navegador."
+            name={x.wallet.name}
+            line={x.wallet.line}
             endpoint="smart-account-kit · Soroban testnet"
             status="testnet"
             abierto={abierto}
-            cta={{ href: "/wallets", label: "Crear una wallet" }}
+            cta={{ href: r("/wallets"), label: x.wallet.cta }}
           >
             <WalletMini />
           </Card>
@@ -269,13 +349,13 @@ export function Products() {
         <StaggerItem className="min-w-0">
           <Card
             icon={IconBunch}
-            name="Pagos y dispersión"
-            line="Pagos y saldos reclamables reales en la testnet de Stellar. La dispersión a muchas personas en una llamada viene después."
-            more="Se usan con tu sk_test y una Idempotency-Key."
+            name={x.pagos.name}
+            line={x.pagos.line}
+            more={x.pagos.more}
             endpoint="POST /api/v1/payments · /claims · testnet"
             status="testnet"
             abierto={abierto}
-            cta={{ href: "/desarrolladores#pagos-testnet-guia", label: "Ver la guía" }}
+            cta={{ href: r("/desarrolladores#pagos-testnet-guia"), label: x.pagos.cta }}
           >
             <PayoutMini />
           </Card>
@@ -283,13 +363,13 @@ export function Products() {
         <StaggerItem className="min-w-0">
           <Card
             icon={IconVineHook}
-            name="Webhooks y ledger"
-            line="Webhooks firmados ya en vivo, con eventos de ejemplo. El ledger de doble partida hoy solo existe en el esquema de la base de datos."
-            more="La firma sigue el estándar Standard Webhooks."
+            name={x.hooks.name}
+            line={x.hooks.line}
+            more={x.hooks.more}
             endpoint="POST /api/v1/webhooks/test · Standard Webhooks"
             status="prueba"
             abierto={abierto}
-            cta={{ href: "/consola", label: "Probar webhooks" }}
+            cta={{ href: r("/consola"), label: x.hooks.cta }}
           >
             <WebhookMini />
           </Card>

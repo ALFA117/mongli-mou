@@ -5,20 +5,52 @@ import { motion, useInView, useReducedMotion } from "motion/react";
 import { ArrowDown } from "lucide-react";
 import { Section, SectionHead } from "./Section";
 import { Reveal } from "@/components/ui/Reveal";
+import { useLang } from "@/components/i18n/Idioma";
 
 /* Diagrama propio: tu app → API Mongli → (ledger + validaciones) → Stellar / bancos.
    Las líneas llevan "paquetes" que viajan con animateMotion-like vía Motion en offsetDistance.
    Solo se anima mientras se ve: fuera de pantalla las líneas se pausan y los paquetes se desmontan. */
 
 const BOXES = [
-  { id: "app", x: 20, y: 150, w: 150, h: 64, title: "Tu app", sub: "web · móvil · bot" },
-  { id: "api", x: 250, y: 150, w: 170, h: 64, title: "API Mongli", sub: "llaves · idempotencia" },
-  { id: "db", x: 250, y: 290, w: 170, h: 64, title: "Ledger + reglas", sub: "Postgres · CHECK · RLS" },
-  { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: "Stellar", sub: "Soroban · SEPs · DEX" },
-  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: "Anchors", sub: "Etherfuse · SEP-24" },
-  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: "Bancos MX", sub: "SPEI · CoDi" },
-  { id: "hooks", x: 20, y: 290, w: 150, h: 64, title: "Webhooks", sub: "firmados · reintentos" },
+  { id: "app", x: 20, y: 150, w: 150, h: 64, title: { es: "Tu app", en: "Your app" }, sub: { es: "web · móvil · bot", en: "web · mobile · bot" } },
+  { id: "api", x: 250, y: 150, w: 170, h: 64, title: { es: "API Mongli", en: "Mongli API" }, sub: { es: "llaves · idempotencia", en: "keys · idempotency" } },
+  { id: "db", x: 250, y: 290, w: 170, h: 64, title: { es: "Ledger + reglas", en: "Ledger + rules" }, sub: { es: "Postgres · CHECK · RLS", en: "Postgres · CHECK · RLS" } },
+  { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: { es: "Stellar", en: "Stellar" }, sub: { es: "Soroban · SEPs · DEX", en: "Soroban · SEPs · DEX" } },
+  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: { es: "Anclas", en: "Anchors" }, sub: { es: "Etherfuse · SEP-24", en: "Etherfuse · SEP-24" } },
+  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: { es: "Bancos MX", en: "Mexican banks" }, sub: { es: "SPEI · CoDi", en: "SPEI · CoDi" } },
+  { id: "hooks", x: 20, y: 290, w: 150, h: 64, title: { es: "Webhooks", en: "Webhooks" }, sub: { es: "firmados · reintentos", en: "signed · retries" } },
 ];
+
+const TEXTO = {
+  es: {
+    eyebrow: "Arquitectura",
+    title: "Rieles que no se ven, reglas que no se brincan.",
+    lead: "Cada llamada pasa por la API, deja huella en un ledger de doble partida y solo entonces toca Stellar o el banco.",
+    flujo: "Flujo de una llamada",
+    svgTitle: "Diagrama de arquitectura de Mongli.mou",
+    svgDesc:
+      "Tu app llama a la API de Mongli. La API escribe en el ledger con reglas en base de datos, emite webhooks y se conecta con Stellar, con anchors como Etherfuse y con bancos mexicanos por SPEI y CoDi.",
+    reglas: [
+      { t: "Montos en enteros.", d: " Centavos y stroops, nunca flotantes. Una restricción CHECK impide saldos negativos." },
+      { t: "Estados que no se saltan.", d: " Un trigger solo deja pasar transiciones válidas: creada → pagada → acreditada." },
+      { t: "Una llave, una vez.", d: " Índice único por Idempotency-Key: un reintento nunca cobra doble." },
+    ],
+  },
+  en: {
+    eyebrow: "Architecture",
+    title: "Rails you don't see, rules nobody skips.",
+    lead: "Every call goes through the API, leaves a trace in a double-entry ledger, and only then touches Stellar or the bank.",
+    flujo: "How a call flows",
+    svgTitle: "Mongli.mou architecture diagram",
+    svgDesc:
+      "Your app calls the Mongli API. The API writes to the ledger with database rules, emits webhooks and connects to Stellar, to anchors such as Etherfuse and to Mexican banks through SPEI and CoDi.",
+    reglas: [
+      { t: "Amounts as integers.", d: " Cents and stroops, never floats. A CHECK constraint prevents negative balances." },
+      { t: "States can't be skipped.", d: " A trigger only lets valid transitions through: created → paid → credited." },
+      { t: "One key, one time.", d: " A unique index on Idempotency-Key: a retry never charges twice." },
+    ],
+  },
+};
 
 const PATHS = [
   { d: "M170 182 H250", tone: "var(--banana)" },
@@ -33,20 +65,18 @@ const PATHS = [
 const FLUJO = [["app"], ["api"], ["db", "hooks"], ["stellar", "anchor", "bank"]];
 
 export function Architecture() {
+  const lang = useLang();
+  const x = TEXTO[lang];
   const reduce = useReducedMotion();
   const svg = useRef<SVGSVGElement>(null);
   const visto = useInView(svg, { margin: "120px 0px" });
   return (
     <Section id="arquitectura">
-      <SectionHead
-        eyebrow="Arquitectura"
-        title="Rieles que no se ven, reglas que no se brincan."
-        lead="Cada llamada pasa por la API, deja huella en un ledger de doble partida y solo entonces toca Stellar o el banco."
-      />
+      <SectionHead eyebrow={x.eyebrow} title={x.title} lead={x.lead} />
       <Reveal>
         <div className="overflow-hidden rounded-3xl border border-line bg-surface/70 p-3 shadow-2 backdrop-blur-md sm:p-6 lg:grid lg:grid-cols-[1fr_17rem] lg:items-center lg:gap-6">
           {/* Celular: el mismo flujo en pasos verticales (el diagrama ancho obligaba a deslizar de lado). */}
-          <ol aria-label="Flujo de una llamada" className="grid gap-1.5 sm:hidden">
+          <ol aria-label={x.flujo} className="grid gap-1.5 sm:hidden">
             {FLUJO.map((paso, i) => (
               <li key={i} className="flex flex-col items-stretch gap-1.5">
                 {i > 0 && <ArrowDown className="mx-auto size-4 text-subtle" aria-hidden />}
@@ -60,8 +90,8 @@ export function Architecture() {
                           id === "api" ? "border-banana bg-banana-soft" : "border-line-strong bg-surface-2"
                         }`}
                       >
-                        <span className="block text-sm font-semibold text-ink">{b.title}</span>
-                        <span className="block font-mono text-xs text-muted">{b.sub}</span>
+                        <span className="block text-sm font-semibold text-ink">{b.title[lang]}</span>
+                        <span className="block font-mono text-xs text-muted">{b.sub[lang]}</span>
                       </span>
                     );
                   })}
@@ -71,10 +101,8 @@ export function Architecture() {
           </ol>
           <div className="code-scroll hidden min-w-0 overflow-x-auto sm:block">
             <svg ref={svg} viewBox="0 0 700 380" className="mx-auto min-w-[640px] max-w-4xl" role="img" aria-labelledby="arq-title arq-desc" data-pausa={visto ? undefined : ""}>
-              <title id="arq-title">Diagrama de arquitectura de Mongli.mou</title>
-              <desc id="arq-desc">
-                Tu app llama a la API de Mongli. La API escribe en el ledger con reglas en base de datos, emite webhooks y se conecta con Stellar, con anchors como Etherfuse y con bancos mexicanos por SPEI y CoDi.
-              </desc>
+              <title id="arq-title">{x.svgTitle}</title>
+              <desc id="arq-desc">{x.svgDesc}</desc>
               {PATHS.map((p, i) => (
                 <g key={i}>
                   <path d={p.d} fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
@@ -103,25 +131,22 @@ export function Architecture() {
                     stroke={b.id === "api" ? "var(--banana)" : "var(--border-strong)"}
                   />
                   <text x={b.x + 16} y={b.y + 28} fill="var(--text)" fontSize="15" fontWeight="700" fontFamily="var(--ff-display)">
-                    {b.title}
+                    {b.title[lang]}
                   </text>
                   <text x={b.x + 16} y={b.y + 48} fill="var(--muted)" fontSize="12" fontFamily="var(--ff-mono)">
-                    {b.sub}
+                    {b.sub[lang]}
                   </text>
                 </g>
               ))}
             </svg>
           </div>
           <ul className="mt-4 grid gap-2 text-sm text-muted sm:grid-cols-3 sm:gap-3 lg:mt-0 lg:grid-cols-1">
-            <li className="rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
-              <span className="font-semibold text-ink">Montos en enteros.</span> Centavos y stroops, nunca flotantes. Una restricción CHECK impide saldos negativos.
-            </li>
-            <li className="rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
-              <span className="font-semibold text-ink">Estados que no se saltan.</span> Un trigger solo deja pasar transiciones válidas: creada → pagada → acreditada.
-            </li>
-            <li className="rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
-              <span className="font-semibold text-ink">Una llave, una vez.</span> Índice único por Idempotency-Key: un reintento nunca cobra doble.
-            </li>
+            {x.reglas.map((r) => (
+              <li key={r.t} className="rounded-2xl border border-line bg-surface-2/50 px-4 py-3">
+                <span className="font-semibold text-ink">{r.t}</span>
+                {r.d}
+              </li>
+            ))}
           </ul>
         </div>
       </Reveal>

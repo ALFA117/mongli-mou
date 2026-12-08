@@ -1,8 +1,17 @@
-/* Genera public/openapi.json a partir de spec.ts.
+/* Genera public/openapi.json a partir de spec.ts, en INGLÉS (el idioma por omisión del sitio): títulos, resúmenes y
+   parámetros salen de endpoints("en") y groups("en"). Los ejemplos de respuesta y los mensajes de error quedan como
+   los devuelve la API (no se traduce).
    Uso (desde la raíz): pnpm exec tsx src/components/devdocs/generate-openapi.ts */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ENDPOINTS, API_BASE, GROUPS, type ErrorSpec } from "./spec";
+import { API_BASE, endpoints, groups, missingEnglish, type ErrorSpec } from "./spec";
+import { CONTACTO } from "@/lib/i18n";
+
+// El documento sale en inglés: si falta un texto en inglés en spec.ts, mejor fallar que publicar español mezclado.
+const faltan = missingEnglish();
+if (faltan.length) throw new Error(`Faltan textos en inglés en spec.ts: ${faltan.join(", ")}`);
+const ENDPOINTS = endpoints("en");
+const GROUPS = groups("en");
 
 const ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
 const nullable = (s: object) => ({ oneOf: [s, { type: "null" }] });
@@ -35,7 +44,7 @@ const schemas: Record<string, object> = {
         required: ["code", "message"],
         properties: {
           code: { type: "string", pattern: "^[a-z0-9_]+$", examples: ["invalid_json", "missing_clabe", "rate_limited", "fx_unavailable"] },
-          message: { type: "string", description: "Texto en español para mostrar o registrar." },
+          message: { type: "string", description: "Human-readable message to show or log. The API returns it in Spanish (Mexico); use code for program logic." },
         },
       },
     },
@@ -158,7 +167,7 @@ const schemas: Record<string, object> = {
       amountOut: { type: "number" },
       expiresAt: { type: "string", format: "date-time" },
       live: { const: true },
-      warnings: { type: "array", items: { type: "string" }, description: "Solo si mandaste parámetros que /quote no usa (por ejemplo direction o asset)." },
+      warnings: { type: "array", items: { type: "string" }, description: "Only if you sent parameters that /quote doesn't use (for example direction or asset)." },
     },
   },
   OfframpQuote: {
@@ -169,13 +178,13 @@ const schemas: Record<string, object> = {
       direction: { const: "offramp" },
       from: { enum: ["USDC", "XLM"] },
       to: { const: "MXN" },
-      amountIn: { type: "number", description: "Monto en el activo de origen." },
+      amountIn: { type: "number", description: "Amount in the source asset." },
       assetIn: { enum: ["USDC", "XLM"] },
       fx: ref("Fx"),
       dex: {
         type: "object",
         required: ["xlmPerUsdc", "usdcOut", "source", "at"],
-        description: "Con USDC, xlmPerUsdc y usdcOut vienen en null.",
+        description: "With USDC, xlmPerUsdc and usdcOut are null.",
         properties: {
           xlmPerUsdc: { type: ["number", "null"] },
           usdcOut: { type: ["number", "null"] },
@@ -183,10 +192,10 @@ const schemas: Record<string, object> = {
           at: { type: "string", format: "date-time" },
         },
       },
-      grossMxn: { type: "number", description: "Valor en pesos antes de comisiones." },
+      grossMxn: { type: "number", description: "Value in pesos before fees." },
       fees: ref("Fees"),
-      amountOutMxn: { type: "number", description: "Pesos que recibirías." },
-      amountOut: { type: "number", description: "Igual a amountOutMxn." },
+      amountOutMxn: { type: "number", description: "Pesos you would receive." },
+      amountOut: { type: "number", description: "Same as amountOutMxn." },
       limits: {
         type: "object",
         required: ["minMxn", "maxMxn", "minIn", "maxIn"],
@@ -194,7 +203,7 @@ const schemas: Record<string, object> = {
       },
       expiresAt: { type: "string", format: "date-time" },
       live: { const: true },
-      warnings: { type: "array", items: { type: "string" }, description: "Solo si mandaste parámetros que el retiro no usa (por ejemplo amountMxn)." },
+      warnings: { type: "array", items: { type: "string" }, description: "Only if you sent parameters that the withdrawal doesn't use (for example amountMxn)." },
     },
   },
   TestLimits: {
@@ -219,7 +228,7 @@ const schemas: Record<string, object> = {
       createdAt: { type: "string", format: "date-time" },
       expiresAt: { type: "string", format: "date-time" },
       limits: ref("TestLimits"),
-      devSecret: { type: "boolean", description: "true solo en un servidor local sin MONGLI_KEY_SECRET." },
+      devSecret: { type: "boolean", description: "true only on a local server without MONGLI_KEY_SECRET." },
       warning: { type: "string" },
       note: { type: "string" },
     },
@@ -262,7 +271,7 @@ const schemas: Record<string, object> = {
       delivered: { type: "boolean" },
       url: { type: "string", format: "uri" },
       event: { type: "object", required: ["id", "type"], properties: { id: { type: "string" }, type: { type: "string" } } },
-      payload: { type: "string", description: "Cuerpo exacto que se firmó y envió." },
+      payload: { type: "string", description: "Exact body that was signed and sent." },
       headers: { type: "object", additionalProperties: { type: "string" } },
       attempts: {
         type: "array",
@@ -275,7 +284,7 @@ const schemas: Record<string, object> = {
             status: { type: ["integer", "null"] },
             ok: { type: "boolean" },
             latencyMs: { type: "integer" },
-            excerpt: { type: "string", description: "Hasta 300 bytes de lo que respondió tu servidor." },
+            excerpt: { type: "string", description: "Up to 300 bytes of what your server replied." },
             error: { type: "string" },
           },
         },
@@ -306,25 +315,25 @@ const schemas: Record<string, object> = {
   },
   RampOrderResponse: {
     type: "object",
-    description: "Orden de prueba. Mismo cuerpo en POST /ramp/orders, GET /ramp/orders/{id} y POST …/simulate-deposit (cada uno agrega sus campos).",
+    description: "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id} and POST …/simulate-deposit (each one adds its own fields).",
     required: ["ok", "mode", "id", "status", "statusText", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
     properties: {
       ok: { const: true },
       mode: { const: "test" },
       id: ref("OrderId"),
-      status: { enum: ["awaiting_deposit", "sending", "completed", "expired"], description: "Mismos nombres que ramp_orders.status." },
+      status: { enum: ["awaiting_deposit", "sending", "completed", "expired"], description: "Same names as ramp_orders.status." },
       statusText: { type: "string" },
       createdAt: { type: "string", format: "date-time" },
-      expiresAt: { type: "string", format: "date-time", description: "25 minutos después de crearla: hasta entonces se puede simular el depósito." },
+      expiresAt: { type: "string", format: "date-time", description: "25 minutes after creation: until then the deposit can be simulated." },
       amountMxn: { type: "number" },
       feesMxn: { type: "number" },
-      asset: { enum: ["USDC", "XLM"], description: "Activo que pediste (puede llegar XLM de prueba si no hay trustline a USDC)." },
-      amountOut: { type: "number", description: "Lo que dijo la cotización real." },
+      asset: { enum: ["USDC", "XLM"], description: "Asset you asked for (test XLM may arrive if there's no USDC trustline)." },
+      amountOut: { type: "number", description: "What the real quote said." },
       destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
       memo: { type: "string", pattern: "^mongli:onr_test_[a-z2-9]{12}$" },
       payment: {
         type: "object",
-        description: "Datos de pago SPEI SIMULADOS: la CLABE no existe.",
+        description: "SIMULATED SPEI payment details: the CLABE doesn't exist.",
         required: ["simulated", "rail", "clabe", "reference", "beneficiary", "amountMxn", "note"],
         properties: {
           simulated: { const: true },
@@ -337,54 +346,54 @@ const schemas: Record<string, object> = {
           clabeNote: { const: "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI" },
         },
       },
-      webhookUrl: { type: "string", format: "uri", description: "Solo si la orden se creó con webhookUrl (y sk_test)." },
+      webhookUrl: { type: "string", format: "uri", description: "Only if the order was created with webhookUrl (and sk_test)." },
       webhook: {
         type: "object",
-        description: "Solo en POST …/simulate-deposit de una orden con webhookUrl, la primera vez que se liquida: ramp.order.completed programado.",
+        description: "Only in POST …/simulate-deposit for an order with webhookUrl, the first time it settles: ramp.order.completed scheduled.",
         properties: {
           id: { type: "string", pattern: "^msg_" },
           type: { const: "ramp.order.completed" },
           url: { type: "string" },
           scheduled: { type: "boolean" },
           note: { type: "string" },
-          error: { type: "string", description: "Solo si no se pudo programar (la liquidación ya salió de todos modos)." },
+          error: { type: "string", description: "Only if it couldn't be scheduled (the settlement went out anyway)." },
         },
       },
       settlement: { oneOf: [ref("RampSettlement"), ref("RampSettlementPlan")] },
-      token: { type: "string", pattern: "^ord_", description: "Solo en POST /ramp/orders. Guárdalo: es la única forma de consultar o liquidar la orden." },
-      quote: { type: "object", description: "Solo en POST /ramp/orders: fx, dex, fees y amountOut de la cotización usada." },
+      token: { type: "string", pattern: "^ord_", description: "Only in POST /ramp/orders. Save it: it's the only way to look up or settle the order." },
+      quote: { type: "object", description: "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used." },
       links: {
         type: "object",
-        description: "Solo en POST /ramp/orders.",
+        description: "Only in POST /ramp/orders.",
         required: ["status", "simulateDeposit"],
         properties: { status: { type: "string" }, simulateDeposit: { type: "string" } },
       },
       warning: { type: "string" },
       spei: {
         type: "object",
-        description: "Solo en POST …/simulate-deposit.",
+        description: "Only in POST …/simulate-deposit.",
         required: ["simulated"],
-        properties: { simulated: { const: true }, receivedAt: { type: "string", format: "date-time", description: "Falta cuando reused es true." } },
+        properties: { simulated: { const: true }, receivedAt: { type: "string", format: "date-time", description: "Missing when reused is true." } },
       },
-      reused: { type: "boolean", description: "Solo en POST …/simulate-deposit: true si devolvimos un pago que ya existía (no se pagó dos veces)." },
+      reused: { type: "boolean", description: "Only in POST …/simulate-deposit: true if we returned a payment that already existed (it wasn't paid twice)." },
     },
   },
   OrderId: { type: "string", pattern: "^onr_test_[a-z2-9]{12}$", examples: ["onr_test_aqgdrf2b7zqf"] },
   PaymentId: {
     type: "string",
     pattern: "^pay_[0-9a-f]{64}$",
-    description: "pay_ + el hash de la transacción en testnet.",
+    description: "pay_ + the transaction hash on testnet.",
     examples: ["pay_d8e2437d85ce5ba1416d0ee7a091ac2f670e05916e95e6ecd68b3b4d9604a794"],
   },
   ClaimId: {
     type: "string",
     pattern: "^clm_[0-9a-f]{64}$",
-    description: "clm_ + el hash de la transacción que creó el saldo reclamable.",
+    description: "clm_ + the hash of the transaction that created the claimable balance.",
     examples: ["clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a"],
   },
   PaymentResponse: {
     type: "object",
-    description: "Pago real en la testnet de Stellar. Mismo cuerpo en POST /payments (201, o 200 con Idempotent-Replayed: true) y GET /payments/{id}.",
+    description: "Real payment on the Stellar testnet. Same body in POST /payments (201, or 200 with Idempotent-Replayed: true) and GET /payments/{id}.",
     required: ["ok", "object", "mode", "network", "real", "id", "status", "asset", "amount", "destination", "from", "operation", "hash", "ledger", "createdAt", "explorerUrl", "note"],
     properties: {
       ok: { const: true },
@@ -393,12 +402,12 @@ const schemas: Record<string, object> = {
       network: { const: "testnet" },
       real: { const: true },
       id: ref("PaymentId"),
-      status: { const: "completed", description: "Solo respondemos cuando la transacción ya está en un ledger." },
+      status: { const: "completed", description: "We only respond once the transaction is in a ledger." },
       asset: { enum: ["XLM", "USDC"] },
-      amount: { type: "string", pattern: "^[0-9]+\\.[0-9]{7}$", description: "Decimal en texto con 7 decimales (formato de Horizon)." },
+      amount: { type: "string", pattern: "^[0-9]+\\.[0-9]{7}$", description: "Decimal string with 7 decimals (Horizon format)." },
       destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
-      from: { type: "string", description: "Cuenta de Mongli.mou en testnet (ACCOUNTS de /.well-known/stellar.toml)." },
-      operation: { enum: ["payment", "create_account", "path_payment_strict_receive"], description: "create_account: el destino no existía y este pago lo creó." },
+      from: { type: "string", description: "Mongli.mou testnet account (ACCOUNTS in /.well-known/stellar.toml)." },
+      operation: { enum: ["payment", "create_account", "path_payment_strict_receive"], description: "create_account: the destination didn't exist and this payment created it." },
       hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
       ledger: { type: ["integer", "null"] },
       createdAt: { type: "string", format: "date-time" },
@@ -406,7 +415,7 @@ const schemas: Record<string, object> = {
       note: { type: "string" },
       webhook: {
         type: "object",
-        description: "Solo en el POST que creó el pago y si mandaste webhookUrl: el evento payment.completed se envía después de responder.",
+        description: "Only in the POST that created the payment and if you sent webhookUrl: the payment.completed event is sent after the response.",
         required: ["id", "type", "url", "scheduled", "note"],
         properties: { id: { type: "string" }, type: { const: "payment.completed" }, url: { type: "string" }, scheduled: { const: true }, note: { type: "string" } },
       },
@@ -414,7 +423,7 @@ const schemas: Record<string, object> = {
   },
   ClaimResponse: {
     type: "object",
-    description: "Saldo reclamable real en la testnet de Stellar. Mismo cuerpo en POST /claims y GET /claims/{id}; status se lee de Horizon en cada consulta.",
+    description: "Real claimable balance on the Stellar testnet. Same body in POST /claims and GET /claims/{id}; status is read from Horizon on every lookup.",
     required: ["ok", "object", "mode", "network", "real", "id", "status", "statusText", "asset", "amount", "destination", "from", "balanceId", "expiresInDays", "expiresAt", "hash", "ledger", "createdAt", "explorerUrl", "claimedAt", "claimHash", "claimExplorerUrl", "claimPage", "note"],
     properties: {
       ok: { const: true },
@@ -429,7 +438,7 @@ const schemas: Record<string, object> = {
       amount: { type: "string" },
       destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
       from: { type: "string" },
-      balanceId: { type: ["string", "null"], pattern: "^[0-9a-f]{72}$", description: "Id del claimable balance (lo usa la operación Claim Claimable Balance)." },
+      balanceId: { type: ["string", "null"], pattern: "^[0-9a-f]{72}$", description: "Claimable balance id (used by the Claim Claimable Balance operation)." },
       expiresInDays: { type: ["integer", "null"] },
       expiresAt: { type: ["string", "null"], format: "date-time" },
       hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
@@ -439,33 +448,33 @@ const schemas: Record<string, object> = {
       claimedAt: { type: ["string", "null"], format: "date-time" },
       claimHash: { type: ["string", "null"] },
       claimExplorerUrl: { type: ["string", "null"], format: "uri" },
-      claimPage: { type: "string", description: "Página pública con el estado y cómo reclamarlo." },
+      claimPage: { type: "string", description: "Public page with the status and how to claim it." },
       note: { type: "string" },
-      webhook: { type: "object", description: "Solo en el POST que lo creó y si mandaste webhookUrl (evento claim.created)." },
+      webhook: { type: "object", description: "Only in the POST that created it and if you sent webhookUrl (claim.created event)." },
     },
   },
   RampSettlement: {
     type: "object",
-    description: "Pago real en la testnet de Stellar (status completed).",
+    description: "Real payment on the Stellar testnet (status completed).",
     required: ["network", "real", "asset", "amount", "hash", "ledger", "createdAt", "memo", "from", "to", "explorerUrl", "note"],
     properties: {
       network: { const: "testnet" },
       real: { const: true },
       asset: { enum: ["USDC", "XLM"] },
-      amount: { type: "string", description: "Decimal en texto (hasta 7 decimales)." },
+      amount: { type: "string", description: "Decimal string (up to 7 decimals)." },
       hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
       ledger: { type: ["integer", "null"] },
       createdAt: { type: "string", format: "date-time" },
       memo: { type: "string" },
-      from: { type: "string", description: "Cuenta de liquidación de Mongli.mou (está en ACCOUNTS de /.well-known/stellar.toml)." },
+      from: { type: "string", description: "Mongli.mou settlement account (listed in ACCOUNTS in /.well-known/stellar.toml)." },
       to: { type: "string" },
       explorerUrl: { type: "string", format: "uri" },
-      note: { type: "string", description: "Qué se envió y por qué (por ejemplo, XLM de prueba por falta de trustline)." },
+      note: { type: "string", description: "What was sent and why (for example, test XLM because there was no trustline)." },
     },
   },
   RampSettlementPlan: {
     type: "object",
-    description: "Todavía no hay pago: de dónde saldrá y con qué topes.",
+    description: "No payment yet: where it will come from and with what caps.",
     required: ["network", "real", "from", "fromExplorerUrl", "caps", "usdcIssuer", "note"],
     properties: {
       network: { const: "testnet" },
@@ -473,13 +482,13 @@ const schemas: Record<string, object> = {
       from: { type: "string" },
       fromExplorerUrl: { type: "string", format: "uri" },
       caps: { type: "object", required: ["XLM", "USDC"], properties: { XLM: { type: "number" }, USDC: { type: "number" } } },
-      usdcIssuer: { type: "string", description: "Emisor del USDC de prueba de Circle en testnet." },
+      usdcIssuer: { type: "string", description: "Issuer of Circle's test USDC on testnet." },
       note: { type: "string" },
     },
   },
   EvidenceResponse: {
     type: "object",
-    description: "Rampa, pagos y saldos reclamables reales de la cuenta caliente en la testnet de Stellar (GET /evidence).",
+    description: "Real ramp settlements, payments and claimable balances from the hot account on the Stellar testnet (GET /evidence).",
     required: ["ok", "network", "account", "counts", "items", "fetchedAt", "truncated", "scanned", "explorerAccountUrl"],
     properties: {
       ok: { const: true },
@@ -497,18 +506,18 @@ const schemas: Record<string, object> = {
           required: ["type", "id", "hash", "at", "asset", "amount", "destination", "explorerUrl"],
           properties: {
             type: { enum: ["ramp", "payment", "claim"] },
-            id: { type: ["string", "null"], description: "onr_test_… (rampa), pay_<hash> o clm_<hash>." },
+            id: { type: ["string", "null"], description: "onr_test_… (ramp), pay_<hash> or clm_<hash>." },
             hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
             at: { type: "string", format: "date-time" },
             asset: { enum: ["XLM", "USDC"] },
-            amount: { type: "string", description: "Siete decimales, como en Horizon." },
+            amount: { type: "string", description: "Seven decimals, as in Horizon." },
             destination: { type: "string" },
             explorerUrl: { type: "string", format: "uri" },
           },
         },
       },
       fetchedAt: { type: "string", format: "date-time" },
-      truncated: { type: "boolean", description: "true = hay más historia de la revisada (5 páginas de 200): los conteos son un mínimo." },
+      truncated: { type: "boolean", description: "true = there's more history than was checked (5 pages of 200): the counts are a minimum." },
       scanned: { type: "integer" },
       explorerAccountUrl: { type: "string", format: "uri" },
     },
@@ -523,7 +532,7 @@ const schemas: Record<string, object> = {
       horizon: { type: "string", format: "uri" },
       explorerAccountUrl: { type: "string", format: "uri" },
       total: { type: "integer" },
-      complete: { type: "boolean", description: "false = hay más historia de la revisada y total es un mínimo." },
+      complete: { type: "boolean", description: "false = there's more history than was checked and total is a minimum." },
       scanned: { type: "integer" },
       totals: { type: "object", required: ["XLM", "USDC"], properties: { XLM: { type: "string" }, USDC: { type: "string" } } },
       items: { type: "array", maxItems: 25, items: ref("RampEvidenceItem") },
@@ -542,7 +551,7 @@ const schemas: Record<string, object> = {
       to: { type: "string" },
       asset: { enum: ["USDC", "XLM"] },
       amount: { type: "string" },
-      sourceAmountXlm: { type: ["string", "null"], description: "XLM de prueba gastados en el DEX cuando se entregó USDC." },
+      sourceAmountXlm: { type: ["string", "null"], description: "Test XLM spent on the DEX when USDC was delivered." },
       explorerUrl: { type: "string", format: "uri" },
     },
   },
@@ -573,23 +582,23 @@ const RESPONSE_SCHEMA: Record<string, string> = {
 };
 
 const TAGS: Record<string, string> = {
-  verificacion: "Verificación",
-  "red-y-precios": "Red, precios y estado",
-  "llaves-y-webhooks": "Llaves de prueba y webhooks",
-  "rampa-testnet": "Rampa de prueba (testnet)",
-  "pagos-testnet": "Pagos en testnet",
+  verificacion: "Verification",
+  "red-y-precios": "Network, pricing and status",
+  "llaves-y-webhooks": "Test keys and webhooks",
+  "rampa-testnet": "Test ramp (testnet)",
+  "pagos-testnet": "Testnet payments",
   beta: "Beta",
 };
 
 const TAG_DESCRIPTIONS: Record<string, string> = {
-  Verificación: "Validación de correo, CLABE, RFC, CURP y direcciones Stellar.",
-  "Red, precios y estado": "Lecturas en vivo de Stellar, cotización de depósito y retiro en pesos, y estado del servicio.",
-  "Llaves de prueba y webhooks": "Llaves sk_test/pk_test sin estado y webhooks de ejemplo firmados con Standard Webhooks.",
-  "Rampa de prueba (testnet)":
-    "Órdenes de depósito sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago real en la testnet de Stellar con memo «mongli:<id>», idempotente por memo.",
-  "Pagos en testnet":
-    "Pagos y saldos reclamables reales en la testnet de Stellar con sk_test e Idempotency-Key obligatoria. Sin base de datos: el id es el hash de la transacción y la llave viaja como marca en el memo hash, junto con una cuenta marcador de 1 XLM que la hace única en la red (sin ventana de tiempo).",
-  Beta: "Dinero en movimiento: planeado, todavía no implementado. Hoy estas rutas responden 501 not_implemented en JSON.",
+  Verification: "Validation of email, CLABE, RFC, CURP and Stellar addresses.",
+  "Network, pricing and status": "Live Stellar reads, deposit and withdrawal quotes in Mexican pesos, and service status.",
+  "Test keys and webhooks": "Stateless sk_test/pk_test keys and sample webhooks signed with Standard Webhooks.",
+  "Test ramp (testnet)":
+    "Deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a real payment on the Stellar testnet with memo \"mongli:<id>\", idempotent by memo.",
+  "Testnet payments":
+    "Real payments and claimable balances on the Stellar testnet with sk_test and a required Idempotency-Key. No database: the id is the transaction hash and the key travels as a marker in the memo hash, together with a 1 XLM marker account that makes it unique on the network (no time window). Test assets only, with no real value.",
+  Beta: "Money movement: planned, not implemented yet. Today these routes return 501 not_implemented in JSON.",
 };
 
 // Cada grupo de spec.ts necesita su etiqueta: sin esto saldría «tags: [null]».
@@ -619,7 +628,7 @@ function errorResponses(errors: ErrorSpec[]): Record<string, object> {
     for (const e of list) {
       let key = e.code;
       for (let n = 2; key in examples; n++) key = `${e.code}_${n}`;
-      const wait = e.retryAfter === undefined ? "" : e.retryAfter === "variable" ? " · Retry-After: segundos que faltan" : ` · Retry-After: ${e.retryAfter}`;
+      const wait = e.retryAfter === undefined ? "" : e.retryAfter === "variable" ? " · Retry-After: seconds remaining" : ` · Retry-After: ${e.retryAfter}`;
       examples[key] = { summary: `${e.code}${wait}`, value: { error: { code: e.code, message: e.message } } };
     }
     const retry = list.filter((e) => e.retryAfter !== undefined);
@@ -627,14 +636,14 @@ function errorResponses(errors: ErrorSpec[]): Record<string, object> {
     const variable = [...new Set(retry.filter((e) => e.retryAfter === "variable").map((e) => e.code))];
     const retryText = [
       fixed.length ? fixed.join(", ") : "",
-      variable.length ? `${variable.join(", ")}: lo que falta para que se reinicie la ventana` : "",
+      variable.length ? `${variable.join(", ")}: time until the window resets` : "",
     ]
       .filter(Boolean)
       .join("; ");
     out[String(status)] = {
       description: codes.join(", ") + (retryText ? `. Retry-After (${retryText}).` : "."),
       ...(retry.length
-        ? { headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: `Segundos a esperar antes de reintentar (${retryText}).` } } }
+        ? { headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: `Seconds to wait before retrying (${retryText}).` } } }
         : {}),
       content: { "application/json": { schema: ref("Error"), examples } },
     };
@@ -719,13 +728,13 @@ for (const ep of ENDPOINTS) {
   }
   const okSchema = RESPONSE_SCHEMA[ep.id] ? ref(RESPONSE_SCHEMA[ep.id]) : { type: "object" };
   const rateHeaders = {
-    "X-RateLimit-Limit": { schema: { type: "integer" }, description: "Peticiones permitidas por minuto (60 por IP; 300 por app con sk_test en /verify/* y /quote)." },
-    "X-RateLimit-Remaining": { schema: { type: "integer" }, description: "Peticiones que te quedan en la ventana." },
-    "X-RateLimit-Reset": { schema: { type: "integer" }, description: "Época Unix en que se reinicia la ventana." },
+    "X-RateLimit-Limit": { schema: { type: "integer" }, description: "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)." },
+    "X-RateLimit-Remaining": { schema: { type: "integer" }, description: "Requests you have left in the window." },
+    "X-RateLimit-Reset": { schema: { type: "integer" }, description: "Unix epoch when the window resets." },
   };
   const responses: Record<string, object> = {
     [String(ep.responseStatus)]: {
-      description: ep.responseStatus === 201 ? "Creado" : "Correcto",
+      description: ep.responseStatus === 201 ? "Created" : "OK",
       ...(ep.status === "live" ? { headers: rateHeaders } : {}),
       content: { "application/json": { schema: okSchema, example: ep.response } },
     },
@@ -735,24 +744,24 @@ for (const ep of ENDPOINTS) {
   } else if (ep.method === "POST" && bodyParams.length) {
     responses["400"] = errorResp(
       ep.id === "verify-clabe"
-        ? "Cuerpo inválido: invalid_json, invalid_body, missing_clabe o invalid_clabe_format."
+        ? "Invalid body: invalid_json, invalid_body, missing_clabe or invalid_clabe_format."
         : ep.id === "verify-stellar"
-          ? "Cuerpo inválido: invalid_json, invalid_body, missing_address, invalid_network o secret_key_detected (mandaste una llave secreta S…: no la guardamos, pero rótala)."
-          : "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+          ? "Invalid body: invalid_json, invalid_body, missing_address, invalid_network or secret_key_detected (you sent an S… secret key: we don't store it, but rotate it)."
+          : "Invalid body: invalid_json, invalid_body, missing_<field> or invalid_<field>.",
     );
-    responses["413"] = errorResp("El cuerpo pasa de 8 KB (payload_too_large).");
-    responses["415"] = errorResp("Content-Type distinto de application/json (unsupported_media_type).");
+    responses["413"] = errorResp("The body is larger than 8 KB (payload_too_large).");
+    responses["415"] = errorResp("Content-Type other than application/json (unsupported_media_type).");
   }
-  if (ep.id === "quote") responses["400"] = errorResp("missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.");
+  if (ep.id === "quote") responses["400"] = errorResp("missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset or invalid_pair.");
   if (ep.id === "webhooks-test")
     responses["400"] = errorResp(
-      "invalid_json, invalid_body, missing_url, invalid_url, invalid_type o URL rechazada: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
+      "invalid_json, invalid_body, missing_url, invalid_url, invalid_type or a rejected URL: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
     );
-  if (ep.status === "live") responses["405"] = errorResp(`Método no permitido; usa ${ep.method} (method_not_allowed). Trae el encabezado Allow.`);
+  if (ep.status === "live") responses["405"] = errorResp(`Method not allowed; use ${ep.method} (method_not_allowed). Includes the Allow header.`);
   if (ep.status === "beta") {
     // Planeado: la forma de arriba es el diseño. Hoy la ruta existe y responde 501 en JSON.
     responses["501"] = {
-      description: "Todavía no implementado (not_implemented). Es lo que responde hoy esta ruta.",
+      description: "Not implemented yet (not_implemented). This is what the route returns today.",
       content: {
         "application/json": {
           schema: ref("Error"),
@@ -762,21 +771,21 @@ for (const ep of ENDPOINTS) {
     };
   }
   if (ep.auth === "secret") {
-    responses["401"] ??= errorResp("missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.");
-    responses["403"] ??= errorResp("Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).");
+    responses["401"] ??= errorResp("missing_api_key, invalid_api_key or expired_api_key. Includes WWW-Authenticate: Bearer.");
+    responses["403"] ??= errorResp("You used a pk_test_ on a private endpoint (publishable_key_not_allowed).");
   }
   if (ep.auth === "optional" || ep.group === "verificacion") {
-    responses["401"] = errorResp("Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.");
-    responses["503"] ??= errorResp("Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).");
+    responses["401"] = errorResp("You sent Authorization with an invalid key (invalid_api_key, expired_api_key). Without Authorization no key is needed.");
+    responses["503"] ??= errorResp("You sent Authorization but the server has no keys configured (not_configured).");
   }
   if (ep.idempotent) {
     // Con errores declarados (endpoints en vivo), 409 y 422 ya traen sus ejemplos reales: no los pisamos.
-    responses["409"] ??= errorResp("Otra petición con la misma Idempotency-Key sigue en curso.");
-    responses["422"] ??= errorResp("Idempotency-Key reutilizada con otro cuerpo.");
+    responses["409"] ??= errorResp("Another request with the same Idempotency-Key is still in progress.");
+    responses["422"] ??= errorResp("Idempotency-Key reused with a different body.");
     if (ep.status === "live" && ep.responseStatus === 201) {
       responses["200"] = {
-        description: "Reintento con la misma Idempotency-Key: el mismo recurso, sin mover dinero otra vez.",
-        headers: { ...rateHeaders, "Idempotent-Replayed": { schema: { const: "true" }, description: "Esta respuesta es de un movimiento que ya existía." } },
+        description: "Retry with the same Idempotency-Key: the same resource, without moving money again.",
+        headers: { ...rateHeaders, "Idempotent-Replayed": { schema: { const: "true" }, description: "This response is for a movement that already existed." } },
         content: { "application/json": { schema: okSchema } },
       };
     }
@@ -786,17 +795,17 @@ for (const ep of ENDPOINTS) {
     responses["429"] = {
       ...errorResp(
         ep.id === "keys-create"
-          ? "rate_limited o key_creation_limited (5 pares por hora por IP)."
+          ? "rate_limited or key_creation_limited (5 pairs per hour per IP)."
           : ep.id === "webhooks-test"
-            ? "rate_limited o webhook_test_limited (10 envíos por minuto por llave)."
-            : "Límite de peticiones por minuto (rate_limited).",
+            ? "rate_limited or webhook_test_limited (10 sends per minute per key)."
+            : "Per-minute request limit (rate_limited).",
       ),
-      headers: { "Retry-After": { schema: { type: "integer" }, description: "Segundos a esperar." } },
+      headers: { "Retry-After": { schema: { type: "integer" }, description: "Seconds to wait." } },
     };
   }
-  responses["500"] = errorResp("Error inesperado (internal_error).");
-  if (ep.id === "quote") responses["503"] = errorResp("Tipo de cambio u Horizon sin respuesta en 6 s (fx_unavailable, dex_unavailable).");
-  if (ep.group === "llaves-y-webhooks") responses["503"] = errorResp("El servidor no tiene configurado el secreto de llaves (not_configured).");
+  responses["500"] = errorResp("Unexpected error (internal_error).");
+  if (ep.id === "quote") responses["503"] = errorResp("Exchange rate or Horizon didn't respond within 6 s (fx_unavailable, dex_unavailable).");
+  if (ep.group === "llaves-y-webhooks") responses["503"] = errorResp("The server doesn't have the key secret configured (not_configured).");
   op.responses = responses;
   if (ep.cache) op["x-cache-ttl"] = ep.cache;
   (paths[ep.path] ??= {})[ep.method.toLowerCase()] = op;
@@ -808,12 +817,16 @@ const doc = {
     title: "Mongli.mou API (Stellar testnet beta)",
     version: "1.0.0-beta",
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
-    summary: "Infraestructura de dinero en pesos sobre Stellar.",
+    summary: "Mexican peso money infrastructure on Stellar.",
     description:
-      "Endpoints con x-status: live responden hoy. Verificación, red, cotización y estado no piden llave (60/min por IP; una sk_test opcional sube a 300/min en /verify/* y /quote). /me y /webhooks/* exigen Bearer sk_test_, que se crea con POST /keys (modo prueba: vencen a los 30 días, no se pueden revocar, eventos simulados). La rampa de prueba (/ramp/*) no pide llave: crea una orden con token firmado, simula el SPEI y liquida con un pago real en la testnet de Stellar (idempotente por memo; 503 settlement_pending y horizon_lagging traen Retry-After). /payments y /claims mueven XLM o USDC de prueba reales en testnet con sk_test e Idempotency-Key obligatoria (tope 10 XLM o 10 USDC por movimiento; si la cuenta de testnet quedaría debajo de su piso de 300 XLM, 503 treasury_low sin enviar nada); mainnet no existe aquí. GET /evidence lista la rampa, los pagos y los saldos reclamables reales de testnet. /verify/* y /quote tienen CORS abierto sin credenciales. Endpoints con x-status: beta están planeados y hoy responden 501 not_implemented; su forma puede cambiar. Una ruta que no existe responde 404 not_found en JSON. Documentación legible: /desarrolladores.",
-    contact: { name: "Mongli.mou", url: API_BASE.replace(/\/api\/v1$/, "/desarrolladores") },
+      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent by memo; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/* and /quote have open CORS without credentials. Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are returned in Spanish; use error.code in your code. Human-readable docs: /desarrolladores. " +
+      CONTACTO.linea.en +
+      ".",
+    contact: { name: "Mongli.mou team", url: "https://t.me/alfa_edg" },
+    "x-telegram": CONTACTO.telegrams.map((u) => `@${u}`),
+    "x-docs": API_BASE.replace(/\/api\/v1$/, "/desarrolladores"),
   },
-  servers: [{ url: API_BASE, description: "Producción (demo pública)" }, { url: "/api/v1", description: "Mismo origen (local o vista previa)" }],
+  servers: [{ url: API_BASE, description: "Production (public demo)" }, { url: "/api/v1", description: "Same origin (local or preview)" }],
   tags: [...new Set(GROUPS.map((g) => TAGS[g.id]))].map((name) => ({ name, description: TAG_DESCRIPTIONS[name] })),
   paths,
   components: {
@@ -824,12 +837,12 @@ const doc = {
         in: "header",
         required: true,
         description:
-          "Valor único tuyo (un UUID funciona). En /payments y /claims, sin base de datos: la llave se convierte con HMAC en una marca que va en el memo hash de la transacción de testnet, y esa transacción crea una cuenta marcador de 1 XLM que solo el servidor puede calcular: se reconoce mientras exista la testnet y la red rechaza un segundo envío con la misma llave. Reintentar con la misma llave devuelve el mismo movimiento (200 + Idempotent-Replayed: true); con otro cuerpo, 422.",
+          "A unique value of yours (a UUID works). On /payments and /claims, with no database: the key is turned with HMAC into a marker that goes in the testnet transaction's memo hash, and that transaction creates a 1 XLM marker account that only the server can compute: it's recognized as long as the testnet exists, and the network rejects a second send with the same key. Retrying with the same key returns the same movement (200 + Idempotent-Replayed: true); with a different body, 422.",
         schema: { type: "string", minLength: 1, maxLength: 255, pattern: "^[\\x21-\\x7e](?:[\\x20-\\x7e]*[\\x21-\\x7e])?$" },
       },
     },
     securitySchemes: {
-      secretKey: { type: "http", scheme: "bearer", description: "Llave secreta sk_test_… (solo servidor). Se crea con POST /keys; vence a los 30 días." },
+      secretKey: { type: "http", scheme: "bearer", description: "Secret key sk_test_… (server only). Created with POST /keys; expires after 30 days." },
     },
   },
 };

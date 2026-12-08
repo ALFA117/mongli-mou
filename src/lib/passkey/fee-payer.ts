@@ -35,6 +35,10 @@ const TIMEOUT_MS = 30_000;
 /** Tope de comisión por transacción (50 XLM de prueba). Un despliegue cuesta mucho menos. */
 const MAX_FEE_STROOPS = BigInt(50) * STROOPS_PER_XLM;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const PASAJERO = {
+  es: "Suele ser pasajero. Reintenta en unos segundos; aún no se creó ninguna passkey.",
+  en: "It's usually temporary. Retry in a few seconds; no passkey has been created yet.",
+};
 
 export function createRpc() {
   return new rpc.Server(PASSKEY_TESTNET.rpcUrl);
@@ -68,10 +72,15 @@ export class TestnetFeePayer {
     } catch (err) {
       const slow = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
       throw new PasskeyDemoError(
-        slow ? "Friendbot no respondió a tiempo." : "No pudimos conectar con Friendbot, el grifo de la testnet.",
         slow
-          ? "Suele ser pasajero. Reintenta en unos segundos; aún no se creó ninguna passkey."
-          : "Revisa tu conexión o si un bloqueador corta friendbot.stellar.org, y reintenta. Aún no se creó ninguna passkey.",
+          ? { es: "Friendbot no respondió a tiempo.", en: "Friendbot didn't respond in time." }
+          : { es: "No pudimos conectar con Friendbot, el grifo de la testnet.", en: "We couldn't reach Friendbot, the testnet faucet." },
+        slow
+          ? PASAJERO
+          : {
+              es: "Revisa tu conexión o si un bloqueador corta friendbot.stellar.org, y reintenta. Aún no se creó ninguna passkey.",
+              en: "Check your connection, or whether a blocker is cutting off friendbot.stellar.org, and retry. No passkey has been created yet.",
+            },
       );
     }
     if (!res.ok) {
@@ -80,13 +89,19 @@ export class TestnetFeePayer {
       if (!(res.status === 400 && /already|exist/i.test(body))) {
         if (res.status === 429) {
           throw new PasskeyDemoError(
-            "Friendbot está limitando peticiones (429).",
-            "Es el límite del grifo público de la testnet. Espera un minuto y reintenta; aún no se creó ninguna passkey.",
+            { es: "Friendbot está limitando peticiones (429).", en: "Friendbot is rate-limiting requests (429)." },
+            {
+              es: "Es el límite del grifo público de la testnet. Espera un minuto y reintenta; aún no se creó ninguna passkey.",
+              en: "That's the public testnet faucet's limit. Wait a minute and retry; no passkey has been created yet.",
+            },
           );
         }
         throw new PasskeyDemoError(
-          `Friendbot no pudo fondear la cuenta de comisiones (${res.status}).`,
-          "Suele ser pasajero. Reintenta en unos segundos; aún no se creó ninguna passkey.",
+          {
+            es: `Friendbot no pudo fondear la cuenta de comisiones (${res.status}).`,
+            en: `Friendbot couldn't fund the fee account (${res.status}).`,
+          },
+          PASAJERO,
         );
       }
     }

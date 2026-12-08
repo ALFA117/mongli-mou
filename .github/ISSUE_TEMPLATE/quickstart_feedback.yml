@@ -1,6 +1,7 @@
 name: Quickstart feedback
 description: You tried the /en quickstart (or part of it). Tell us how it went; it takes 2 minutes.
 title: "Quickstart feedback: "
+labels: [quickstart-feedback]
 body:
   - type: markdown
     attributes:

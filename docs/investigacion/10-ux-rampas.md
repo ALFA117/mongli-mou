@@ -376,7 +376,7 @@ En móvil (< 768 px), el widget va primero, a lo ancho y sin márgenes laterales
 1. **Monto:** "Retiras" en USDC, con el saldo visible ("Disponible: 120.50 USDC") y el botón **"Máx"**. Como la red la patrocinamos, Máx usa el saldo completo. Si no la patrocináramos, Máx restaría la comisión de red (MoonPay). "Recibes en tu banco": $2,201.15 MXN, con la cuenta regresiva de la cotización.
 2. **Cuenta destino:** CLABE a tu nombre, validada por Mongli Verify (dígito verificador, banco y titular). Aviso: "Solo enviamos a cuentas a tu nombre".
 3. **Revisar:** desglose completo y "Llega en ~minutos por SPEI (días hábiles)".
-4. **Confirma con tu passkey:** "Confirma con Face ID, huella o el PIN de tu dispositivo". La firma **solo** ocurre al presionar el botón ("polling never signs", Pollar). La huella WebAuthn queda amarrada al monto y destino exactos (patrón `transferAuth.js` de KioPay).
+4. **Confirma con tu passkey:** "Confirma con Face ID, huella o el PIN de tu dispositivo". La firma **solo** ocurre al presionar el botón ("polling never signs", Pollar). La huella WebAuthn queda amarrada al monto y destino exactos (patrón de otro proyecto propio (privado)).
 5. **Seguimiento:** "USDC enviado" → "Recibimos tu USDC" → "Enviando SPEI a BBVA •••• 4821" → "Depositado · clave de rastreo …".
 6. **Recibo:** con el enlace "Descargar comprobante SPEI (CEP de Banxico) ↗" y la nota "Tu banco puede tardar unos minutos en reflejarlo".
 

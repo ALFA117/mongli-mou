@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
+import { useLang } from "@/components/i18n/Idioma";
 
 type Tone = "success" | "info" | "error";
 type ToastItem = { id: number; title: string; body?: string; tone: Tone };
@@ -19,6 +20,7 @@ const TONE = {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const cerrar = useLang() === "es" ? "Cerrar aviso" : "Close notice";
   const push = useCallback((t: Omit<ToastItem, "id">) => {
     const id = Date.now() + Math.random();
     setItems((s) => [...s.slice(-2), { ...t, id }]);
@@ -52,7 +54,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 </div>
                 <button
                   type="button"
-                  aria-label="Cerrar aviso"
+                  aria-label={cerrar}
                   onClick={() => setItems((s) => s.filter((x) => x.id !== t.id))}
                   className="-m-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-subtle hover:text-ink"
                 >

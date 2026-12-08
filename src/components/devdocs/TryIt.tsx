@@ -5,8 +5,72 @@ import { AnimatePresence, motion } from "motion/react";
 import { KeyRound, Play, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
+import { useLang } from "@/components/i18n/Idioma";
 import { CodeBlock } from "./CodeBlock";
 import type { Auth, Method, TryField } from "./spec";
+
+/* Textos del panel en los dos idiomas. Las etiquetas de los campos ya llegan traducidas desde spec.ts; lo que
+   responde la API se muestra tal cual. */
+const T = {
+  es: {
+    apiStatus: (s: number) => `La API respondió ${s}.`,
+    noConnection: "No pudimos conectar con la API. Revisa tu conexión y reintenta.",
+    changeKey: "Cambiar llave",
+    secretKey: "Llave secreta de prueba",
+    creating: "Creando…",
+    createKey: "Crear llave de prueba",
+    keyNote: "Solo vive en esta pestaña: no la guardamos y se borra al recargar. Fuera de esta página, la sk_test va solo en tu servidor.",
+    notYet: "Este endpoint todavía no responde en este servidor.",
+    noJson: (s: number) => `El servidor respondió ${s} sin JSON.`,
+    deploying: "Puede estar desplegándose. Espera unos segundos y reintenta.",
+    noBody: "(sin cuerpo)",
+    timeout: "La petición tardó más de 15 s.",
+    cantConnect: "No pudimos conectar con la API.",
+    slow: "Un servicio externo (Horizon o el tipo de cambio) puede estar lento. Reintenta en un momento.",
+    checkInternet: "Revisa tu conexión a internet y reintenta.",
+    tryLive: "Probar en vivo",
+    withKey: "Petición real desde tu navegador, con tu llave de prueba.",
+    noKey: "Petición real desde tu navegador, sin llave.",
+    querying: "Consultando…",
+    send: "Enviar petición",
+    waiting: "Esperando respuesta de la API…",
+    limit: "Llegaste a un límite de la API. Espera lo que dice el mensaje y reintenta.",
+    missingKey: "Falta la llave o no es válida: crea una llave de prueba arriba y reintenta.",
+    apiError: "La API respondió con error; el cuerpo trae el código y el motivo.",
+    retry: "Reintentar",
+    idle: "Cambia los datos y envía la petición.",
+    idleNoParams: "Este endpoint no lleva parámetros: solo envía la petición.",
+  },
+  en: {
+    apiStatus: (s: number) => `The API returned ${s}.`,
+    noConnection: "We couldn't reach the API. Check your connection and try again.",
+    changeKey: "Change key",
+    secretKey: "Secret test key",
+    creating: "Creating…",
+    createKey: "Create test key",
+    keyNote: "It only lives in this tab: we don't store it and it's cleared on reload. Outside this page, the sk_test belongs only on your server.",
+    notYet: "This endpoint doesn't respond on this server yet.",
+    noJson: (s: number) => `The server returned ${s} without JSON.`,
+    deploying: "It may be deploying. Wait a few seconds and try again.",
+    noBody: "(no body)",
+    timeout: "The request took longer than 15 s.",
+    cantConnect: "We couldn't reach the API.",
+    slow: "An external service (Horizon or the exchange rate) may be slow. Try again in a moment.",
+    checkInternet: "Check your internet connection and try again.",
+    tryLive: "Try it live",
+    withKey: "Real request from your browser, with your test key.",
+    noKey: "Real request from your browser, no key.",
+    querying: "Sending…",
+    send: "Send request",
+    waiting: "Waiting for the API to respond…",
+    limit: "You hit an API limit. Wait as long as the message says and try again.",
+    missingKey: "The key is missing or invalid: create a test key above and try again.",
+    apiError: "The API returned an error; the body includes the code and the reason.",
+    retry: "Retry",
+    idle: "Change the values and send the request.",
+    idleNoParams: "This endpoint takes no parameters: just send the request.",
+  },
+} as const;
 
 /* Llave de prueba compartida por todos los paneles «Probar» de la página.
    Vive solo en memoria: no se guarda en localStorage y se pierde al recargar. */
@@ -36,6 +100,7 @@ function maskKey(k: string) {
 
 /** Panel para poner o crear la sk_test que usan los endpoints privados. */
 function KeyPanel() {
+  const t = T[useLang()];
   const key = useSharedKey();
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<{ kind: "idle" | "loading" } | { kind: "error"; message: string }>({ kind: "idle" });
@@ -46,14 +111,14 @@ function KeyPanel() {
       const res = await fetch("/api/v1/keys", { method: "POST", cache: "no-store" });
       const data = (await res.json().catch(() => null)) as { secretKey?: string; error?: { message?: string } } | null;
       if (!res.ok || !data?.secretKey) {
-        setState({ kind: "error", message: data?.error?.message ?? `La API respondió ${res.status}.` });
+        setState({ kind: "error", message: data?.error?.message ?? t.apiStatus(res.status) });
         return;
       }
       setSharedKey(data.secretKey);
       setEditing(false);
       setState({ kind: "idle" });
     } catch {
-      setState({ kind: "error", message: "No pudimos conectar con la API. Revisa tu conexión y reintenta." });
+      setState({ kind: "error", message: t.noConnection });
     }
   };
 
@@ -73,7 +138,7 @@ function KeyPanel() {
             setEditing(true);
           }}
         >
-          <X className="size-4" aria-hidden /> Cambiar llave
+          <X className="size-4" aria-hidden /> {t.changeKey}
         </Button>
       </div>
     );
@@ -83,7 +148,7 @@ function KeyPanel() {
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <Input
-          label="Llave secreta de prueba"
+          label={t.secretKey}
           value={key}
           placeholder="sk_test_…"
           autoComplete="off"
@@ -93,7 +158,7 @@ function KeyPanel() {
           onChange={(e) => setSharedKey(e.target.value.trim())}
         />
         <Button type="button" variant="secondary" loading={state.kind === "loading"} onClick={create}>
-          {state.kind === "loading" ? "Creando…" : "Crear llave de prueba"}
+          {state.kind === "loading" ? t.creating : t.createKey}
         </Button>
       </div>
       {state.kind === "error" ? (
@@ -102,7 +167,7 @@ function KeyPanel() {
         </p>
       ) : (
         <p className="text-sm text-subtle">
-          Solo vive en esta pestaña: no la guardamos y se borra al recargar. Fuera de esta página, la sk_test va solo en tu servidor.
+          {t.keyNote}
         </p>
       )}
     </div>
@@ -174,6 +239,7 @@ function statusTone(http: number) {
 }
 
 export function TryIt({ method, path, fields, auth }: { method: Method; path: string; fields: TryField[]; auth?: Auth }) {
+  const t = T[useLang()];
   const key = useSharedKey();
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.defaultValue])),
@@ -229,21 +295,19 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
       if (!isJson && !res.ok) {
         setResult({
           kind: "failed",
-          cause: res.status === 404 ? "Este endpoint todavía no responde en este servidor." : `El servidor respondió ${res.status} sin JSON.`,
-          fix: "Puede estar desplegándose. Espera unos segundos y reintenta.",
+          cause: res.status === 404 ? t.notYet : t.noJson(res.status),
+          fix: t.deploying,
         });
         return;
       }
-      setResult({ kind: "response", http: res.status, ms, body: body || "(sin cuerpo)", isJson });
+      setResult({ kind: "response", http: res.status, ms, body: body || t.noBody, isJson });
     } catch {
       if (ctrl !== abortRef.current) return; // otra petición la reemplazó
       const timedOut = ctrl.signal.aborted && ctrl.signal.reason === "tiempo";
       setResult({
         kind: "failed",
-        cause: timedOut ? "La petición tardó más de 15 s." : "No pudimos conectar con la API.",
-        fix: timedOut
-          ? "Un servicio externo (Horizon o el tipo de cambio) puede estar lento. Reintenta en un momento."
-          : "Revisa tu conexión a internet y reintenta.",
+        cause: timedOut ? t.timeout : t.cantConnect,
+        fix: timedOut ? t.slow : t.checkInternet,
       });
     } finally {
       clearTimeout(timer);
@@ -259,10 +323,10 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
           <span className="grid size-7 place-items-center rounded-lg bg-banana text-banana-ink">
             <Play className="size-3.5" aria-hidden />
           </span>
-          Probar en vivo
+          {t.tryLive}
         </p>
         <span className="text-xs text-subtle">
-          {auth === "secret" ? "Petición real desde tu navegador, con tu llave de prueba." : "Petición real desde tu navegador, sin llave."}
+          {auth === "secret" ? t.withKey : t.noKey}
         </span>
       </div>
 
@@ -313,7 +377,7 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" loading={false} disabled={loading} className="min-w-36">
             {loading ? <BananaSpinner className="size-4" /> : <Play className="size-4" aria-hidden />}
-            {loading ? "Consultando…" : "Enviar petición"}
+            {loading ? t.querying : t.send}
           </Button>
           <code className="min-w-0 break-all font-mono text-xs text-muted">
             <span className="font-semibold text-banana-fg">{method}</span> {preview.url}
@@ -335,7 +399,7 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
               <span className="text-banana-fg">
                 <BananaSpinner className="size-6" />
               </span>
-              Esperando respuesta de la API…
+              {t.waiting}
             </motion.div>
           )}
 
@@ -362,14 +426,10 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
               {result.http >= 400 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
                   <span>
-                    {result.http === 429
-                      ? "Llegaste a un límite de la API. Espera lo que dice el mensaje y reintenta."
-                      : result.http === 401 && auth === "secret"
-                        ? "Falta la llave o no es válida: crea una llave de prueba arriba y reintenta."
-                        : "La API respondió con error; el cuerpo trae el código y el motivo."}
+                    {result.http === 429 ? t.limit : result.http === 401 && auth === "secret" ? t.missingKey : t.apiError}
                   </span>
                   <Button variant="secondary" onClick={run} type="button">
-                    <RotateCcw className="size-4" aria-hidden /> Reintentar
+                    <RotateCcw className="size-4" aria-hidden /> {t.retry}
                   </Button>
                 </div>
               )}
@@ -394,7 +454,7 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
                 </div>
               </div>
               <Button variant="secondary" onClick={run} type="button" className="shrink-0">
-                <RotateCcw className="size-4" aria-hidden /> Reintentar
+                <RotateCcw className="size-4" aria-hidden /> {t.retry}
               </Button>
             </motion.div>
           )}
@@ -407,7 +467,7 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
               exit={{ opacity: 0 }}
               className="text-sm text-subtle"
             >
-              {fields.length ? "Cambia los datos y envía la petición." : "Este endpoint no lleva parámetros: solo envía la petición."}
+              {fields.length ? t.idle : t.idleNoParams}
             </motion.p>
           )}
         </AnimatePresence>

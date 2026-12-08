@@ -2,19 +2,53 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, Info } from "lucide-react";
 import { Reveal } from "@/components/ui/Reveal";
 import { Button, Input } from "@/components/ui/primitives";
 import { Logo } from "@/components/brand/Logo";
-import { enIngles } from "@/components/layout/Nav";
+import { useLang } from "@/components/i18n/Idioma";
+import { CONTACTO, ruta, type Lang } from "@/lib/i18n";
+import { Send } from "lucide-react";
 import { BananaArt } from "@/components/brand/BananaArt";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
-export function Cta() {
+const CTA = {
+  es: {
+    errorCorreo: "Revisa el correo: debe verse como nombre@dominio.com.",
+    eyebrow: "Beta en testnet · cupo limitado",
+    h2a: "Ten tu propio ",
+    lead: "Abrimos la beta a pocos equipos en México. Aviso honesto: la lista de espera todavía no guarda correos, así que por ahora no podemos escribirte.",
+    gracias: "Gracias por tu interés.",
+    noGuardado: "Tu correo no se guardó ni se envió: la lista de espera todavía no tiene backend. Mientras, sigue los avances en la ",
+    hoja: "hoja de ruta",
+    correo: "Correo de trabajo",
+    placeholder: "tu@empresa.mx",
+    quiero: "Quiero acceso",
+    alt: "Mongli, el mono de la marca, saluda con una banana en la mano",
+  },
+  en: {
+    errorCorreo: "Check the email: it should look like name@domain.com.",
+    eyebrow: "Testnet beta · limited spots",
+    h2a: "Get your own ",
+    lead: "We're opening the beta to a few teams in Mexico. Honest note: the waitlist doesn't store emails yet, so for now we can't write to you.",
+    gracias: "Thanks for your interest.",
+    noGuardado: "Your email was not stored or sent: the waitlist has no backend yet. Meanwhile, follow progress on the ",
+    hoja: "roadmap",
+    correo: "Work email",
+    placeholder: "you@company.com",
+    quiero: "Request access",
+    alt: "Mongli, the brand's monkey, waves with a banana in hand",
+  },
+} satisfies Record<Lang, Record<string, string>>;
+
+/* mascota={false} en páginas con montos o precios (/precios, /rampas, /hoja-de-ruta con su tarjeta de precios):
+   la marca nunca pone al mono junto al dinero (ver /marca). */
+export function Cta({ mascota = true }: { mascota?: boolean }) {
+  const lang = useLang();
+  const x = CTA[lang];
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "done">("idle");
@@ -22,7 +56,7 @@ export function Cta() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!EMAIL_RE.test(email.trim())) {
-      setError("Revisa el correo: debe verse como nombre@dominio.com.");
+      setError(x.errorCorreo);
       return;
     }
     setError("");
@@ -36,16 +70,13 @@ export function Cta() {
       <Reveal>
         <div className="relative overflow-hidden rounded-[1.75rem] border border-line-strong bg-surface p-6 shadow-2 sm:p-10">
           <BananaArt id="cta-bg" className="pointer-events-none absolute -bottom-24 -left-20 size-[26rem] rotate-[-18deg] opacity-[0.07]" />
-          <div className="relative grid items-center gap-4 sm:gap-8 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className={`relative grid items-center gap-4 sm:gap-8 ${mascota ? "lg:grid-cols-[1.1fr_0.9fr]" : ""}`}>
             <div>
-              <p className="text-eyebrow mb-3 pr-24 text-subtle sm:pr-0">Beta en testnet · cupo limitado</p>
-              <h2 className="text-h2 pr-24 text-ink sm:pr-0">
-                Ten tu propio <span className="serif-accent text-banana-fg">Mongli</span>.
+              <p className={`text-eyebrow mb-3 text-subtle ${mascota ? "pr-24 sm:pr-0" : ""}`}>{x.eyebrow}</p>
+              <h2 className={`text-h2 text-ink ${mascota ? "pr-24 sm:pr-0" : ""}`}>
+                {x.h2a}<span className="serif-accent text-banana-fg">Mongli</span>.
               </h2>
-              <p className="text-lead mt-3 max-w-lg">
-                Abrimos la beta a pocos equipos en México. Aviso honesto: la lista de espera todavía no guarda correos, así que por ahora no
-                podemos escribirte.
-              </p>
+              <p className="text-lead mt-3 max-w-lg">{x.lead}</p>
               <AnimatePresence mode="wait">
                 {state === "done" ? (
                   <motion.div
@@ -58,11 +89,11 @@ export function Cta() {
                   >
                     <Info className="mt-0.5 size-6 shrink-0 text-subtle" aria-hidden />
                     <div>
-                      <p className="font-semibold text-ink">Gracias por tu interés.</p>
+                      <p className="font-semibold text-ink">{x.gracias}</p>
                       <p className="text-sm text-muted">
-                        Tu correo no se guardó ni se envió: la lista de espera todavía no tiene backend. Mientras, sigue los avances en la{" "}
-                        <Link href="/hoja-de-ruta" className="inline-flex min-h-11 items-center text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana">
-                          hoja de ruta
+                        {x.noGuardado}
+                        <Link href={ruta(lang, "/hoja-de-ruta")} className="inline-flex min-h-11 items-center text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana">
+                          {x.hoja}
                         </Link>
                         .
                       </p>
@@ -77,39 +108,41 @@ export function Cta() {
                     className="mt-5 grid max-w-lg gap-3 sm:grid-cols-[1fr_auto] sm:items-start"
                   >
                     <Input
-                      label="Correo de trabajo"
+                      label={x.correo}
                       type="email"
                       autoComplete="email"
-                      placeholder="tu@empresa.mx"
+                      placeholder={x.placeholder}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       error={error}
                     />
                     <Button type="submit" loading={state === "loading"} className="sm:mt-7">
-                      Quiero acceso <ArrowRight className="size-4" aria-hidden />
+                      {x.quiero} <ArrowRight className="size-4" aria-hidden />
                     </Button>
                   </motion.form>
                 )}
               </AnimatePresence>
             </div>
-            <div className="absolute right-0 top-0 w-20 sm:relative sm:mx-auto sm:w-48 lg:w-64">
-              <div aria-hidden className="absolute inset-x-6 bottom-2 h-10 rounded-[50%] bg-black/30 blur-xl" />
-              <motion.div
-                initial={{ rotate: -2 }}
-                whileInView={{ rotate: [-2, 3, -2] }}
-                viewport={{ once: true }}
-                transition={{ duration: 1.6, ease: "easeInOut" }}
-              >
-                <Image
-                  src="/brand/mono-saluda.webp"
-                  alt="Mongli, el mono de la marca, saluda con una banana en la mano"
-                  width={567}
-                  height={720}
-                  sizes="(min-width: 1024px) 16rem, (min-width: 640px) 12rem, 5rem"
-                  className="relative h-auto w-full drop-shadow-[0_20px_30px_rgb(0_0_0/0.35)]"
-                />
-              </motion.div>
-            </div>
+            {mascota && (
+              <div className="absolute right-0 top-0 w-20 sm:relative sm:mx-auto sm:w-48 lg:w-64">
+                <div aria-hidden className="absolute inset-x-6 bottom-2 h-10 rounded-[50%] bg-black/30 blur-xl" />
+                <motion.div
+                  initial={{ rotate: -2 }}
+                  whileInView={{ rotate: [-2, 3, -2] }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 1.6, ease: "easeInOut" }}
+                >
+                  <Image
+                    src="/brand/mono-saluda.webp"
+                    alt={x.alt}
+                    width={567}
+                    height={720}
+                    sizes="(min-width: 1024px) 16rem, (min-width: 640px) 12rem, 5rem"
+                    className="relative h-auto w-full drop-shadow-[0_20px_30px_rgb(0_0_0/0.35)]"
+                  />
+                </motion.div>
+              </div>
+            )}
           </div>
         </div>
       </Reveal>
@@ -117,7 +150,7 @@ export function Cta() {
   );
 }
 
-/* en: el texto en la página en inglés (/en); los destinos siguen en español. */
+/* Rutas públicas en inglés; en español ruta() les pone /es delante. */
 const COLS: { title: string; en: string; links: { href: string; label: string; en?: string; ext?: boolean }[] }[] = [
   {
     title: "Productos",
@@ -145,7 +178,7 @@ const COLS: { title: string; en: string; links: { href: string; label: string; e
     title: "Empresa",
     en: "Company",
     links: [
-      { href: "/en", label: "For reviewers (English)", en: "For reviewers" },
+      { href: "/en", label: "Para revisores (en inglés)", en: "For reviewers" },
       { href: "/recorrido", label: "Recorrido", en: "Jungle tour" },
       { href: "/comparativa", label: "Comparativa", en: "Comparison" },
       { href: "/marca", label: "Marca y mascota", en: "Brand and mascot" },
@@ -165,9 +198,10 @@ const COLS: { title: string; en: string; links: { href: string; label: string; e
 ];
 
 export function Footer() {
-  const en = enIngles(usePathname());
+  const lang = useLang();
+  const en = lang === "en";
   return (
-    <footer lang={en ? "en" : undefined} className="border-t border-line bg-surface/60 backdrop-blur-md">
+    <footer className="border-t border-line bg-surface/60 backdrop-blur-md">
       <div className="mx-auto max-w-6xl px-5 pt-10 sm:px-6 md:pt-14">
         <div className="grid grid-cols-2 gap-x-6 gap-y-7 md:grid-cols-[1.3fr_repeat(4,1fr)] md:gap-10">
           <div className="col-span-2 max-w-xs md:col-span-1">
@@ -192,7 +226,7 @@ export function Footer() {
                         {en ? (l.en ?? l.label) : l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
                       </a>
                     ) : (
-                      <Link href={l.href} prefetch={false} className="flex min-h-10 items-center text-sm text-muted transition-colors hover:text-ink md:min-h-11">
+                      <Link href={ruta(lang, l.href)} prefetch={false} className="flex min-h-10 items-center text-sm text-muted transition-colors hover:text-ink md:min-h-11">
                         {en ? (l.en ?? l.label) : l.label}
                       </Link>
                     )}
@@ -202,6 +236,7 @@ export function Footer() {
             </nav>
           ))}
         </div>
+        <Contacto lang={lang} />
         <div className="rule-fade mt-8 md:mt-12" />
         <div className="flex flex-col gap-3 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs text-subtle sm:flex-row sm:items-start sm:justify-between">
           <p>
@@ -217,5 +252,31 @@ export function Footer() {
         </div>
       </div>
     </footer>
+  );
+}
+
+/* Contacto del equipo (también es la «marca de agua» del sitio): Telegram de @alfa_edg y @Onii_Diego. */
+function Contacto({ lang }: { lang: Lang }) {
+  return (
+    <div className="mt-8 flex flex-col gap-3 rounded-2xl border border-line bg-surface-2/60 p-4 sm:flex-row sm:items-center sm:justify-between md:mt-10">
+      <p className="text-sm text-ink">
+        <Send className="mr-2 inline size-4 text-banana-fg" aria-hidden />
+        {CONTACTO.linea[lang]}
+      </p>
+      <ul className="flex flex-wrap gap-2">
+        {CONTACTO.telegrams.map((u) => (
+          <li key={u}>
+            <a
+              href={`https://t.me/${u}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-10 items-center rounded-full border border-line px-4 font-mono text-sm text-ink transition-colors hover:border-banana"
+            >
+              @{u}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

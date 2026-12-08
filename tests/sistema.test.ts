@@ -61,11 +61,40 @@ describe("Raíz de /api/v1", () => {
 });
 
 describe("Idioma", () => {
-  it("solo /en es inglés; un /en/… inexistente es el 404 en español", () => {
+  it("inglés es el idioma por omisión y español va bajo /es", () => {
+    assert.equal(enIngles("/"), true);
+    assert.equal(enIngles("/rampas"), true);
     assert.equal(enIngles("/en"), true);
-    assert.equal(enIngles("/en/algo"), false);
-    assert.equal(enIngles("/"), false);
-    assert.equal(enIngles(null), false);
+    assert.equal(enIngles("/es"), false);
+    assert.equal(enIngles("/es/rampas"), false);
+    assert.equal(enIngles("/estado"), true, "/estado no es /es");
+    assert.equal(enIngles(null), true);
+  });
+  it("ruta() pone /es solo a páginas, no a la API ni a archivos", async () => {
+    const { ruta, partirRuta, otroIdioma, alternos } = await import("../src/lib/i18n");
+    assert.equal(ruta("en", "/rampas"), "/rampas");
+    assert.equal(ruta("es", "/rampas"), "/es/rampas");
+    assert.equal(ruta("es", "/"), "/es");
+    assert.equal(ruta("es", "/#productos"), "/es#productos");
+    assert.equal(ruta("es", "/desarrolladores#quote"), "/es/desarrolladores#quote");
+    assert.equal(ruta("es", "/api/v1/status"), "/api/v1/status");
+    assert.equal(ruta("es", "/openapi.json"), "/openapi.json");
+    assert.equal(ruta("es", "/brand/mono-saluda.webp"), "/brand/mono-saluda.webp");
+    assert.equal(ruta("es", "https://t.me/alfa_edg"), "https://t.me/alfa_edg");
+    assert.equal(ruta("es", "#x"), "#x");
+    assert.equal(ruta("es", "/en"), "/en", "/en solo existe en inglés");
+    assert.equal(ruta("es", "/en#quickstart"), "/en#quickstart");
+    assert.equal(ruta("es", "/estado"), "/es/estado");
+    assert.deepEqual(partirRuta("/es/desarrolladores/sdk"), { lang: "es", path: "/desarrolladores/sdk" });
+    assert.deepEqual(partirRuta("/estado"), { lang: "en", path: "/estado" });
+    assert.deepEqual(otroIdioma("/rampas"), { lang: "es", href: "/es/rampas" });
+    assert.deepEqual(otroIdioma("/es/rampas"), { lang: "en", href: "/rampas" });
+    assert.deepEqual(otroIdioma("/es"), { lang: "en", href: "/" });
+    assert.deepEqual(otroIdioma("/en"), { lang: "es", href: "/es" }, "la página para revisores solo existe en inglés");
+    assert.deepEqual(alternos("es", "/precios"), {
+      canonical: "/es/precios",
+      languages: { en: "/precios", "es-MX": "/es/precios", "x-default": "/precios" },
+    });
   });
 });
 

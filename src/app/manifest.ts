@@ -4,7 +4,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Mongli.mou",
     short_name: "Mongli",
-    description: "Infraestructura de dinero sobre Stellar",
+    description: "Money infrastructure on Stellar",
+    lang: "en",
     start_url: "/",
     display: "standalone",
     background_color: "#0b0e0a",

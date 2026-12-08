@@ -1,14 +1,14 @@
 "use client";
 
+import { useRutaActual } from "@/components/i18n/Idioma";
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 import { motion, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from "motion/react";
 import { Banana3D } from "@/components/brand/BananaArt";
 
 /* Fondo ambiental fijo (z −10): papel/selva con retícula de puntos, dos halos (banana y hoja)
    y unas pocas bananas 3D que flotan en los bordes con parallax al hacer scroll.
    Regla de la marca: un solo efecto ambiental, nada sobre el texto, calma total con movimiento reducido.
-   En /recorrido no se monta (el escenario lo tapa todo). En las demás páginas solo se montan las
+   En /recorrido (y /es/recorrido) no se monta (el escenario lo tapa todo). En las demás páginas solo se montan las
    bananas del tamaño de pantalla actual (antes se montaban las 5 y se ocultaban con CSS: cada una
    con su resorte y su animación). */
 
@@ -44,9 +44,21 @@ function useCorte(): "movil" | "md" | "lg" | "xl" | null {
       ["md", window.matchMedia("(min-width: 48rem)")],
     ] as const;
     const leer = () => setC(qs.find(([, q]) => q.matches)?.[0] ?? "movil");
-    leer();
+    /* Las bananas son decoración de los bordes: se montan en el primer momento ocioso, no en medio de la
+       hidratación de la página (cada una trae su resorte y su animación CSS 3D). */
+    let cancelar: () => void;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(leer, { timeout: 1200 });
+      cancelar = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(leer, 200);
+      cancelar = () => window.clearTimeout(id);
+    }
     for (const [, q] of qs) q.addEventListener("change", leer);
-    return () => qs.forEach(([, q]) => q.removeEventListener("change", leer));
+    return () => {
+      cancelar();
+      qs.forEach(([, q]) => q.removeEventListener("change", leer));
+    };
   }, []);
   return c;
 }
@@ -55,7 +67,8 @@ const RANGO = { movil: 0, md: 1, lg: 2, xl: 3 } as const;
 const visible = (b: B, c: keyof typeof RANGO) => (b.bp === "movil" ? c === "movil" : RANGO[c] >= RANGO[b.bp]);
 
 export function AmbientBackground() {
-  const enRecorrido = usePathname()?.startsWith("/recorrido") ?? false;
+  // /recorrido y /es/recorrido: se compara la ruta sin el prefijo del idioma.
+  const enRecorrido = useRutaActual().path.startsWith("/recorrido");
   if (enRecorrido) return null;
   return <Ambiente />;
 }

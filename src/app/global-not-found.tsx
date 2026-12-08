@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { RaizHtml, VIEWPORT } from "@/components/layout/RaizHtml";
+import { NoEncontrada } from "@/components/paginas/NoEncontrada";
 import { SITE } from "@/lib/site";
-import NoEncontrada from "./(es)/not-found";
 
-/* 404 de las URL que no coinciden con ninguna ruta. Con dos layouts raíz ((es) y en/) no hay un layout
-   común donde montar not-found.tsx, así que Next usa este archivo (experimental.globalNotFound). */
+/* 404 de las URL que no caen en ningún layout (app/[lang] es el único layout raíz y no cubre /api ni archivos).
+   Next usa este archivo con experimental.globalNotFound. Va en inglés, el idioma por omisión. */
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
-  title: "Página no encontrada · Mongli.mou",
+  title: "Page not found · Mongli.mou",
   robots: { index: false, follow: true },
 };
 
@@ -16,7 +16,7 @@ export const viewport = VIEWPORT;
 
 export default function GlobalNotFound() {
   return (
-    <RaizHtml lang="es-MX">
+    <RaizHtml lang="en">
       <NoEncontrada />
     </RaizHtml>
   );

@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SITE } from "@/lib/site";
+import { ruta } from "@/lib/i18n";
 
 const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][] = [
   ["", 1, "weekly"],
@@ -19,6 +20,14 @@ const PAGES: [string, number, MetadataRoute.Sitemap[number]["changeFrequency"]][
   // /consola no va aquí: es noindex. /demo redirige a /consola.
 ];
 
+/* Cada página va en inglés (sin prefijo, el idioma por omisión) y en español (/es/…), con hreflang.
+   /en (para revisores) solo existe en inglés. */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return PAGES.map(([p, priority, changeFrequency]) => ({ url: `${SITE.url}${p}`, priority, changeFrequency }));
+  const abs = (p: string) => `${SITE.url}${p === "/" ? "" : p}`;
+  return PAGES.flatMap(([p, priority, changeFrequency]) => {
+    const path = p || "/";
+    if (path === "/en") return [{ url: abs("/en"), priority, changeFrequency }];
+    const languages = { en: abs(ruta("en", path)), "es-MX": abs(ruta("es", path)), "x-default": abs(ruta("en", path)) };
+    return (["en", "es"] as const).map((l) => ({ url: abs(ruta(l, path)), priority, changeFrequency, alternates: { languages } }));
+  });
 }

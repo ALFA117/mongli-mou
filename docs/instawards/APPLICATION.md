@@ -1,9 +1,11 @@
 # Instawards LATAM (BAF × Stellar): application answers for Mongli.mou
 
+> **Template used to prepare the application submitted on 2026-12-07; the submitted SOW with team details is not in this repo.**
+>
 > Prepared December 5, 2026 for the BAF form at https://www.thebafnetwork.com/stellar/instawards/baf
 > Deadline: **Monday, December 7, 2026, 11:59 p.m. Mexico City time**. Every answer must be in **English**: BAF returns anything in Spanish or Portuguese and cannot send it to SDF.
 > Fields appear **in the same order as the form**. Copy the text inside each code block as-is. Each block shows its length against the form's own `maxLength` (read from the form HTML on December 5, 2026).
-> `[FILL IN: …]` marks data only the team can provide. Lines starting with **Fill in:** or **Recommendation:** are internal notes: do not paste them.
+> `[FILL IN: …]` marks data only the team can provide.
 > **Do not use browser autofill.** The form has a hidden anti-spam field labeled "Company" (`hp_check`); autofill can fill it and get the application discarded. There is no visible Company field.
 > Supporting files: [SOW.pdf](SOW.pdf) (upload this), [SOW.docx](SOW.docx), [SOW.md](SOW.md), [BUDGET.md](BUDGET.md), [EVIDENCE.md](EVIDENCE.md), team checklist in Spanish: [CHECKLIST-ES.md](CHECKLIST-ES.md).
 
@@ -50,8 +52,6 @@ The **first member is the main contact** (the project is registered under this e
 | Telegram (80) | `[FILL IN: Telegram]` | `[FILL IN: Telegram]` | `[FILL IN: Telegram]` |
 | Role | `[FILL IN: role]` | `[FILL IN: role]` | `[FILL IN: role]` |
 
-**Fill in:** legal names exactly as on the ID used for SDF KYC. Telegram must be a public `@username`. Roles available: *Founder or CEO*, *Engineering / technical*, *Product / design*, *Business / growth*, *Other*. Everyone listed must be 18+ and not in a sanctioned jurisdiction. The SCF Official Rules (§1.2) ask for a Representative and at least 2 eligible people; list at least two real members if you can. Never invent a member.
-
 ---
 
 ## 03 · Is your project a fit?
@@ -62,33 +62,23 @@ Exact options in the form: *Actively: meetups, workshops, demos or collaboration
 
 Select: `[FILL IN: choose truthfully]`
 
-**Recommendation:** pick what is true on the day you submit. As of December 5, 2026 the team has no record of chapter participation, so the honest answer today is *We don't take part yet*. Choose *We have attended one or two events* only if that has actually happened before you submit. Do not choose *Actively* unless the Chapter Lead can confirm it: the official rules say active engagement goes beyond joining a Discord or attending one event, the Chapter Lead assesses it and SDF reviews it. This is an eligibility requirement and the weakest point of the application (CHECKLIST-ES.md §0).
-
 ### Chapter Lead or ambassador you have worked with (optional in the form, max 120)
 
 ```
 [FILL IN: Chapter Lead name, only with their permission]
 ```
 
-**Fill in:** the form marks this optional, but the Instawards Official Rules require applicants to identify the Chapter Lead who assists with the submission. Write a name only if that person has actually reviewed the project and agreed to be named. Same name in the SOW (§1).
-
 ### Are you building on Stellar?
 
 Select: `Yes, we already build on Stellar`
-
-**Recommendation:** true and verifiable: real testnet transactions from our settlement account (EVIDENCE.md §2), passkey smart accounts on testnet (`/wallets`), live reads of Horizon mainnet and testnet and Stellar RPC (`/estado`), and a SEP-1 `stellar.toml`.
 
 ### What stage is the project at?
 
 Select: `Idea or prototype`
 
-**Recommendation:** there is a public, working testnet prototype, but no documented users outside the team. Choose *MVP with test users* only if, before submitting, people outside the team have used the beta and you can show it (names with consent, notes or screenshots). Never *Live with users*: nothing runs on mainnet and no real money moves.
-
 ### Have you talked to potential users or customers?
 
 Select: `[FILL IN: choose truthfully]`
-
-**Recommendation:** *Some informal conversations* only if they happened (for example, developers who tried the quickstart and left written notes). Otherwise *Not yet*. *Yes, and we have evidence (interviews, demos, pilots)* only with notes, recordings or agreements you could share.
 
 ### Have you received an Instaward before?
 
@@ -97,8 +87,6 @@ Select: `No, this would be the first`
 ### Can your team dedicate itself to this sprint over the next 30 days?
 
 Select: `[FILL IN: choose truthfully]`
-
-**Recommendation:** *Yes* only if the team can commit about 125 hours (≈ 30 h/week) between January 4 and February 2, 2027. Otherwise *Partially*.
 
 ---
 
@@ -117,8 +105,6 @@ Public since December 7, 2026, on the personal account ALFA117; the full history
 ```
 [FILL IN: G… mainnet wallet]
 ```
-
-**Fill in:** a **mainnet** address the team controls, already activated with a little XLM. Not an exchange deposit address. Never share the secret key (S…) or the recovery phrase.
 
 ### Requested amount (USD, up to 5,000)
 

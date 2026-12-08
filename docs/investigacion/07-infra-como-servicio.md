@@ -240,7 +240,7 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 **Desarrollador**
 11. API REST con OpenAPI 3.1, llaves publicables/secretas, modos **Test (testnet) y Live (mainnet)** con el mismo código.
 12. **Idempotencia obligatoria** en todo POST (`Idempotency-Key`, 24 h, hash del cuerpo, 409/422 en conflicto), respaldada por restricción única en la base de datos.
-13. **Webhooks firmados** (HMAC con marca de tiempo), reintentos con backoff, cola de eventos fallidos y botón "reenviar"; manejo de eventos duplicados, tardíos y dobles pagos (lógica ya resuelta en `kiopay/lib/cobros/core.js`).
+13. **Webhooks firmados** (HMAC con marca de tiempo), reintentos con backoff, cola de eventos fallidos y botón "reenviar"; manejo de eventos duplicados, tardíos y dobles pagos (lógica ya resuelta en otro proyecto propio (privado)).
 14. Sandbox con simuladores: "aprobar KYC", "simular depósito SPEI/CoDi", "simular pago doble", "simular webhook tardío".
 15. SDK TypeScript (`@moni/core`, `@moni/react`) y componentes de UI listos (login, depósito, retiro, pagar).
 16. Dashboard: usuarios, wallets, transacciones, rampas, KYC, webhooks (entregas y reintentos), llaves y bitácora de auditoría.
@@ -340,4 +340,4 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 - Accesly: https://github.com/Accesly/SDKAccesly · https://github.com/Accesly/SmartContracts · https://accesly-landing.vercel.app/
 
 **Interno**
-- KioPay, integración de cobros (idempotencia, pagos tardíos y dobles) (repositorio privado del equipo)/docs/INTEGRACION-COBROS.md
+- KioPay, integración de cobros (idempotencia, pagos tardíos y dobles): otro proyecto propio (privado); no se enlaza.

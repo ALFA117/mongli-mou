@@ -4,6 +4,7 @@ import Link from "next/link";
 import { forwardRef, useId } from "react";
 import { motion, type HTMLMotionProps } from "motion/react";
 import { Loader2, RotateCcw, Inbox, TriangleAlert } from "lucide-react";
+import { useLang } from "@/components/i18n/Idioma";
 
 const SPRING = { type: "spring", stiffness: 400, damping: 22 } as const;
 
@@ -162,6 +163,7 @@ export function EmptyState({ title, body, action }: { title: string; body: strin
 }
 
 export function ErrorState({ cause, fix, onRetry }: { cause: string; fix: string; onRetry: () => void }) {
+  const reintentar = useLang() === "es" ? "Reintentar" : "Try again";
   return (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 py-10 text-center">
       <span className="grid size-12 place-items-center rounded-2xl bg-danger-soft text-danger">
@@ -170,7 +172,7 @@ export function ErrorState({ cause, fix, onRetry }: { cause: string; fix: string
       <p className="font-semibold text-ink">{cause}</p>
       <p className="max-w-sm text-sm text-muted">{fix}</p>
       <Button variant="secondary" onClick={onRetry}>
-        <RotateCcw className="size-4" aria-hidden /> Reintentar
+        <RotateCcw className="size-4" aria-hidden /> {reintentar}
       </Button>
     </div>
   );

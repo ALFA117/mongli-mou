@@ -310,6 +310,12 @@ pnpm exec tsc -p packages/mongli-js/tsconfig.json --noEmit  # tipos
 pnpm exec tsx --test tests/sdk.test.ts                      # pruebas con fetch simulado
 ```
 
+## Contacto
+
+Hola, somos Mongli.mou. Escríbenos por Telegram: [@alfa_edg](https://t.me/alfa_edg) · [@Onii_Diego](https://t.me/Onii_Diego).
+Hi, we're Mongli.mou. Message us on Telegram: [@alfa_edg](https://t.me/alfa_edg) · [@Onii_Diego](https://t.me/Onii_Diego).
+Los problemas de seguridad van por [SECURITY.md](../../SECURITY.md), no por Telegram.
+
 ## Licencia
 
 Apache-2.0. Consulta [LICENSE](./LICENSE).

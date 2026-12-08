@@ -54,3 +54,6 @@ arte/cine2/log*.txt
 /arte/cine2/noche/
 /arte/cine2/selva/
 __pycache__/
+
+# versiones de la solicitud con datos reales del equipo (no van al repo)
+docs/instawards/private/

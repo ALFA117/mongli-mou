@@ -1,9 +1,9 @@
 # Evidence: what exists today and what the sprint will produce
 
-> Checked on **December 5, 2026, 21:36 Mexico City time (2026-12-06 03:36 UTC)** with read-only GET requests to the live deployment (https://mongli-mou.vercel.app) and to Horizon testnet.
+> **Original snapshot:** checked on **December 5, 2026, 21:36 Mexico City time (2026-12-06 03:36 UTC)** with read-only GET requests to the live deployment (https://mongli-mou.vercel.app) and to Horizon testnet. Sections 1, 2 and 2.1 are that December 5 snapshot. Later updates are dated where they appear: the test-count row in §3 is from **December 7, 2026**, and the newer backup in §2 is linked separately.
 > Everything runs on **Stellar testnet** or **reads** public mainnet data. No real money moves and there are no documented users outside the team. Anything simulated is labeled "Simulated" in the product.
 
-## 1. Live pages and API (built before the sprint, not billed)
+## 1. Live pages and API (built before the sprint, not billed; December 5 snapshot)
 
 All URLs answered HTTP 200 at the time above, except where noted.
 
@@ -46,7 +46,7 @@ curl -s https://mongli-mou.vercel.app/.well-known/stellar.toml
 curl -s "https://horizon-testnet.stellar.org/accounts/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K/operations?order=desc&limit=200&join=transactions"
 ```
 
-## 2. Snapshot of real testnet transactions
+## 2. Snapshot of real testnet transactions (December 5 original snapshot)
 
 Source account (our testnet settlement account, declared in `stellar.toml`): `GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K` ([stellar.expert](https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K)).
 
@@ -111,9 +111,9 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 | 5 · Ramp order + simulated SPEI | `completed`; 10.03 test USDC delivered on testnet: https://stellar.expert/explorer/testnet/tx/40214e3aa08742a2f27d1e15b181a570eb56a9b7fc84039acbf22aefbe1299a1 (repeating simulate-deposit returned the same hash, `reused: true`) |
 | 6 · Payment and claimable balance | Payment `completed`: https://stellar.expert/explorer/testnet/tx/15e3dd30968f2c9c498b88e08446d2fd0609d21beacc489de53ad23b86c32e24 · Claim `pending`: https://stellar.expert/explorer/testnet/tx/f687034a098bf3625617400d62e2b8e71d4e8c4bf3d3e2a0d0f5a54bdc0d5adb |
 
-## 3. Code and tests (public repo: https://github.com/ALFA117/mongli-mou)
+## 3. Code and tests (public repo: https://github.com/ALFA117/mongli-mou; test row updated December 7, 2026)
 
-| What | Where | Result on December 5, 2026 |
+| What | Where | Result (December 5, 2026, unless another date is given; the tests row is from December 7, 2026) |
 |---|---|---|
 | Unit and API tests (validators, quotes, HTTP layer, keys, webhooks, test on-ramp, settlement, payments, claims, SDK) | `tests/*.test.ts` | `pnpm exec tsx --test tests/*.test.ts` → **331/331 pass** on December 6, 2026 and **346/346 pass** on December 7, 2026 (stated as "330+" elsewhere) |
 | Database schema: double-entry ledger (deferred zero-sum trigger, immutable entries), idempotency keys, `ramp_orders` state machine, hash-chained audit log, RLS, least-privilege `mongli_api` role | `supabase/migrations/`, `docs/BASE-DE-DATOS.md` | `node scripts/test-db.mjs` → **40/40 pass** (Postgres in memory via PGlite). **Not deployed**: the live API is stateless |
@@ -131,8 +131,8 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 - `@mongli/sdk` is not on npm.
 - No users or pilot sessions yet; no chapter contributions yet.
 - No mainnet transactions and no custom Soroban contracts.
-- Video walkthrough: [FILL IN: 2-min video link].
-- AI assistance: most code and docs were drafted with Claude (Anthropic) via Claude Code. [FILL IN: after a full human review, add "and reviewed by the team"; same condition as the disclosure at the end of the SOW.]
+- Video walkthrough: to be filled by the team.
+- AI assistance: most code and docs were drafted with Claude (Anthropic) via Claude Code. Human review status: to be filled by the team.
 
 ## 5. Evidence the sprint will produce
 

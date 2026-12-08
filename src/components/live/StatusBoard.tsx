@@ -12,8 +12,183 @@ import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { IconBanana, IconCode, IconLedger, IconNetwork } from "@/components/brand/icons";
 import { Detalle } from "@/components/compacto/Detalle";
 import { Pestanas } from "@/components/compacto/Pestanas";
+import { useLang } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 
 const REFRESH_MS = 20_000;
+
+/* Textos del tablero. El español es el original; el inglés dice lo mismo. */
+const TX = {
+  es: {
+    e404: (url: string) => `${url} todavía no está disponible (404).`,
+    e429: "Demasiadas consultas seguidas (429). Espera un minuto.",
+    eStatus: (url: string, n: number) => `${url} respondió ${n}.`,
+    eNoJson: (url: string) => `${url} no respondió JSON.`,
+    eTimeout: "La consulta tardó más de 15 s.",
+    eNet: "No hay conexión con el servidor.",
+    eUnknown: "Error desconocido.",
+    hace: (n: number, u: string) => `hace ${n} ${u}`,
+    caido: "Caído",
+    sinMedir: "Sin medir",
+    rapido: "Rápido",
+    lento: "Lento",
+    muyLento: "Muy lento",
+    noEstado: "No pudimos leer el estado de la infraestructura.",
+    todosOk: "Todos los componentes responden.",
+    conProblemas: (n: number, total: number, nombres: string) => `${n} de ${total} componentes con problemas: ${nombres}.`,
+    noComponentes: "No pudimos leer los componentes.",
+    noRedes: "No pudimos leer las redes de Stellar.",
+    componentes: "Componentes",
+    sinComponentes: "El servidor no reportó componentes en esta revisión.",
+    redes: "Redes de Stellar",
+    publica: "Pública",
+    pruebas: "Pruebas",
+    noRedesT: "No pudimos leer las redes de Stellar",
+    tablero: "Tablero de estado",
+    consultando: "Consultando la red…",
+    actualizado: "Actualizado",
+    siguiente: (n: number) => ` · siguiente en ${n} s`,
+    preparando: "Preparando…",
+    actualizar: "Actualizar ahora",
+    todosOkT: "Todos los componentes responden",
+    conProblemasT: (n: number, total: number) => `${n} de ${total} componente${total === 1 ? "" : "s"} con problemas`,
+    revision: (hace: string) => `Revisión real hecha por nuestro servidor ${hace}.`,
+    noComponentesT: "No pudimos leer el estado de los componentes",
+    detalle: "Detalle del estado",
+    conFallas: "(con fallas)",
+    conFondos: "Con fondos",
+    saldoBajo: "Saldo bajo",
+    noDisponible: "No disponible",
+    saldoPrueba: "Saldo de prueba",
+    piso: ["XLM de prueba, sin valor. Piso: 300 XLM; debajo no envía nada (", ")."],
+    queEs: "Qué es esta cuenta",
+    queEsTexto:
+      "Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. Si un envío la dejaría debajo de su piso y Friendbot no la recarga, responde 503 treasury_low sin enviar nada.",
+    operando: "Operando",
+    conFallasT: "Con fallas",
+    latencia: "Latencia: ",
+    enVivo: "En vivo",
+    sinRespuesta: "Sin respuesta",
+    ultimoLedger: "Último ledger",
+    cerro: "Cerró",
+    protocolo: "Protocolo",
+    comision: "Comisión base",
+    reserva: "Reserva base",
+    reintentar: "Reintentar",
+    cargando: "Cargando estado",
+  },
+  en: {
+    e404: (url: string) => `${url} isn't available yet (404).`,
+    e429: "Too many requests in a row (429). Wait a minute.",
+    eStatus: (url: string, n: number) => `${url} responded ${n}.`,
+    eNoJson: (url: string) => `${url} didn't respond with JSON.`,
+    eTimeout: "The request took longer than 15 s.",
+    eNet: "No connection to the server.",
+    eUnknown: "Unknown error.",
+    hace: (n: number, u: string) => `${n} ${u} ago`,
+    caido: "Down",
+    sinMedir: "Not measured",
+    rapido: "Fast",
+    lento: "Slow",
+    muyLento: "Very slow",
+    noEstado: "We couldn't read the infrastructure status.",
+    todosOk: "All components are responding.",
+    conProblemas: (n: number, total: number, nombres: string) => `${n} of ${total} components with issues: ${nombres}.`,
+    noComponentes: "We couldn't read the components.",
+    noRedes: "We couldn't read the Stellar networks.",
+    componentes: "Components",
+    sinComponentes: "The server reported no components in this check.",
+    redes: "Stellar networks",
+    publica: "Public",
+    pruebas: "Testing",
+    noRedesT: "We couldn't read the Stellar networks",
+    tablero: "Status board",
+    consultando: "Querying the network…",
+    actualizado: "Updated",
+    siguiente: (n: number) => ` · next in ${n} s`,
+    preparando: "Getting ready…",
+    actualizar: "Refresh now",
+    todosOkT: "All components are responding",
+    conProblemasT: (n: number, total: number) => `${n} of ${total} component${total === 1 ? "" : "s"} with issues`,
+    revision: (hace: string) => `Real check run by our server ${hace}.`,
+    noComponentesT: "We couldn't read the component status",
+    detalle: "Status details",
+    conFallas: "(with failures)",
+    conFondos: "Funded",
+    saldoBajo: "Low balance",
+    noDisponible: "Unavailable",
+    saldoPrueba: "Test balance",
+    piso: ["Test XLM, no real value. Floor: 300 XLM; below it nothing is sent (", ")."],
+    queEs: "What this account is",
+    queEsTexto:
+      "Testnet account that pays for the test ramp, payments and claimable balances. If a transfer would leave it below its floor and Friendbot doesn't top it up, it responds 503 treasury_low without sending anything.",
+    operando: "Operational",
+    conFallasT: "Failing",
+    latencia: "Latency: ",
+    enVivo: "Live",
+    sinRespuesta: "No response",
+    ultimoLedger: "Latest ledger",
+    cerro: "Closed",
+    protocolo: "Protocol",
+    comision: "Base fee",
+    reserva: "Base reserve",
+    reintentar: "Retry",
+    cargando: "Loading status",
+  },
+} satisfies Record<Lang, unknown>;
+
+type Tx = (typeof TX)[Lang];
+
+/* Nombres de los componentes por idioma. En español se usa el nombre que manda el servidor (salvo la tesorería). */
+const NOMBRES: Record<Lang, Record<string, string>> = {
+  es: { treasury: "Tesorería de testnet (cuenta caliente)" },
+  en: {
+    horizon_mainnet: "Horizon mainnet",
+    horizon_testnet: "Horizon testnet",
+    rpc_testnet: "Stellar RPC testnet",
+    friendbot: "Friendbot (testnet)",
+    fx_primary: "Exchange rate (open.er-api.com)",
+    fx_fallback: "Backup exchange rate (Frankfurter)",
+    treasury: "Testnet treasury (hot account)",
+  },
+};
+
+/* El detalle llega del servidor en español (la API no se traduce). En inglés se muestra traducido solo para
+   la pantalla; lo que no reconocemos se deja igual. */
+const DETALLE_EN: [RegExp, (...m: string[]) => string][] = [
+  [/^Ledger ([\d,.]+) · protocolo (\d+) · cerró hace (\d+) s$/, (_, l, p, s) => `Ledger ${l} · protocol ${p} · closed ${s} s ago`],
+  [/^Último ledger (\d+) cerró hace (\d+) s \(atrasado\)$/, (_, l, s) => `Latest ledger ${l} closed ${s} s ago (behind)`],
+  [/^Saludable · ledger (.+)$/, (_, l) => `Healthy · ledger ${l}`],
+  [/^Estado «(.+)»$/, (_, e) => `Status "${e}"`],
+  [/^Responde \(HTTP (\d+), sin fondear\)$/, (_, n) => `Responding (HTTP ${n}, nothing funded)`],
+  [/^Respondió HTTP (\d+)$/, (_, n) => `Responded HTTP ${n}`],
+  [/^Sin respuesta en (\d+) s$/, (_, n) => `No response in ${n} s`],
+  [/^No se pudo conectar$/, () => "Couldn't connect"],
+  [/^Respuesta no es JSON$/, () => "Response is not JSON"],
+  [/^Respuesta RPC sin resultado$/, () => "RPC response without a result"],
+  [/^Respuesta sin MXN$/, () => "Response without MXN"],
+  [/^Horizon no devolvió ledgers$/, () => "Horizon returned no ledgers"],
+  [/^Error desconocido$/, () => "Unknown error"],
+  [/^Cuenta de testnet no configurada en este servidor$/, () => "Testnet account not configured on this server"],
+  [
+    /^La cuenta no existe en testnet \(se recrea con Friendbot en el siguiente envío\)$/,
+    () => "The account doesn't exist on testnet (it's recreated with Friendbot on the next transfer)",
+  ],
+  [
+    /^\(?debajo del piso de (\d+) XLM: los envíos responden treasury_low\)?$/,
+    (_, n) => `below the ${n} XLM floor: transfers respond treasury_low`,
+  ],
+  [/^Horizon (mainnet|testnet): (.+)$/, (_, net, rest) => `Horizon ${net}: ${detalle("en", rest)}`],
+];
+
+function detalle(lang: Lang, d: string): string {
+  if (lang === "es") return d;
+  for (const [re, f] of DETALLE_EN) {
+    const m = re.exec(d);
+    if (m) return f(...m);
+  }
+  return d;
+}
 
 /* latencyMs puede faltar: el componente «treasury» (saldo de la cuenta caliente) no mide latencia. */
 type Component = { id: string; name: string; ok: boolean; latencyMs?: number | null; detail: string };
@@ -31,7 +206,7 @@ type NetworkRes = { mainnet: NetInfo; testnet: NetInfo; fetchedAt: string };
 
 type Result<T> = { data: T; error: null } | { data: null; error: string };
 
-async function getJson<T>(url: string): Promise<T> {
+async function getJson<T>(url: string, tx: Tx): Promise<T> {
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   let body: unknown = null;
   try {
@@ -40,37 +215,38 @@ async function getJson<T>(url: string): Promise<T> {
     /* respuesta no JSON (p. ej. 404 en HTML) */
   }
   if (!res.ok) {
-    const msg = (body as { error?: { message?: string } } | null)?.error?.message;
-    if (res.status === 404) throw new Error(`${url} todavía no está disponible (404).`);
-    if (res.status === 429) throw new Error(msg ?? "Demasiadas consultas seguidas (429). Espera un minuto.");
-    throw new Error(msg ?? `${url} respondió ${res.status}.`);
+    // El mensaje de la API viene en español (la API no se traduce): en inglés usamos el nuestro.
+    const msg = tx === TX.es ? (body as { error?: { message?: string } } | null)?.error?.message : undefined;
+    if (res.status === 404) throw new Error(tx.e404(url));
+    if (res.status === 429) throw new Error(msg ?? tx.e429);
+    throw new Error(msg ?? tx.eStatus(url, res.status));
   }
-  if (body === null) throw new Error(`${url} no respondió JSON.`);
+  if (body === null) throw new Error(tx.eNoJson(url));
   return body as T;
 }
 
-async function settle<T>(p: Promise<T>): Promise<Result<T>> {
+async function settle<T>(p: Promise<T>, tx: Tx): Promise<Result<T>> {
   try {
     return { data: await p, error: null };
   } catch (e) {
     const err = e as Error;
     const msg =
-      err?.name === "TimeoutError" ? "La consulta tardó más de 15 s." : err instanceof TypeError ? "No hay conexión con el servidor." : err?.message;
-    return { data: null, error: msg || "Error desconocido." };
+      err?.name === "TimeoutError" ? tx.eTimeout : err instanceof TypeError ? tx.eNet : err?.message;
+    return { data: null, error: msg || tx.eUnknown };
   }
 }
 
-const nf = new Intl.NumberFormat("es-MX");
+const NF: Record<Lang, Intl.NumberFormat> = { es: new Intl.NumberFormat("es-MX"), en: new Intl.NumberFormat("en-US") };
 
-function ago(iso: string | number | undefined, now: number) {
+function ago(iso: string | number | undefined, now: number, tx: Tx) {
   if (!iso || !now) return "—";
   const t = typeof iso === "number" ? iso : Date.parse(iso);
   if (Number.isNaN(t)) return "—";
   const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return `hace ${s} s`;
+  if (s < 60) return tx.hace(s, "s");
   const m = Math.round(s / 60);
-  if (m < 60) return `hace ${m} min`;
-  return `hace ${Math.round(m / 60)} h`;
+  if (m < 60) return tx.hace(m, "min");
+  return tx.hace(Math.round(m / 60), "h");
 }
 
 function ComponentIcon({ id, className }: { id: string; className?: string }) {
@@ -85,15 +261,17 @@ function ComponentIcon({ id, className }: { id: string; className?: string }) {
   return <IconNetwork className={className} />;
 }
 
-function latencyTone(ms: number | null, ok: boolean) {
-  if (!ok) return { text: "text-danger", bar: "bg-danger", label: "Caído" };
-  if (ms === null) return { text: "text-muted", bar: "bg-line-strong", label: "Sin medir" };
-  if (ms < 500) return { text: "text-leaf-fg", bar: "bg-leaf", label: "Rápido" };
-  if (ms < 1500) return { text: "text-banana-fg", bar: "bg-banana", label: "Lento" };
-  return { text: "text-danger", bar: "bg-danger", label: "Muy lento" };
+function latencyTone(ms: number | null, ok: boolean, tx: Tx) {
+  if (!ok) return { text: "text-danger", bar: "bg-danger", label: tx.caido };
+  if (ms === null) return { text: "text-muted", bar: "bg-line-strong", label: tx.sinMedir };
+  if (ms < 500) return { text: "text-leaf-fg", bar: "bg-leaf", label: tx.rapido };
+  if (ms < 1500) return { text: "text-banana-fg", bar: "bg-banana", label: tx.lento };
+  return { text: "text-danger", bar: "bg-danger", label: tx.muyLento };
 }
 
 export function StatusBoard() {
+  const lang = useLang();
+  const tx = TX[lang];
   const [status, setStatus] = useState<Result<StatusRes> | null>(null);
   const [network, setNetwork] = useState<Result<NetworkRes> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -108,15 +286,15 @@ export function StatusBoard() {
     inflight.current = true;
     setLoading(true);
     const [s, n] = await Promise.all([
-      settle(getJson<StatusRes>("/api/v1/status")),
-      settle(getJson<NetworkRes>("/api/v1/network")),
+      settle(getJson<StatusRes>("/api/v1/status", tx), tx),
+      settle(getJson<NetworkRes>("/api/v1/network", tx), tx),
     ]);
     setStatus(s);
     setNetwork(n);
     setLastAt(Date.now());
     setLoading(false);
     inflight.current = false;
-  }, []);
+  }, [tx]);
 
   // Primera carga + refresco cada 20 s (solo con la pestaña visible).
   useEffect(() => {
@@ -171,14 +349,14 @@ export function StatusBoard() {
   const summary = first
     ? ""
     : bothFailed
-      ? "No pudimos leer el estado de la infraestructura."
+      ? tx.noEstado
       : [
           status.data
             ? allOk
-              ? "Todos los componentes responden."
-              : `${down.length} de ${comps.length} componentes con problemas: ${down.map((c) => c.name).join(", ")}.`
-            : "No pudimos leer los componentes.",
-          network.data ? "" : "No pudimos leer las redes de Stellar.",
+              ? tx.todosOk
+              : tx.conProblemas(down.length, comps.length, down.map((c) => nombre(lang, c)).join(", "))
+            : tx.noComponentes,
+          network.data ? "" : tx.noRedes,
         ]
           .filter(Boolean)
           .join(" ");
@@ -188,10 +366,10 @@ export function StatusBoard() {
   const componentsSection = status?.data ? (
     <section aria-labelledby="componentes">
       <h2 id="componentes" className="sr-only scroll-mt-40">
-        Componentes
+        {tx.componentes}
       </h2>
       {comps.length === 0 ? (
-        <Card className="p-6 text-sm text-muted">El servidor no reportó componentes en esta revisión.</Card>
+        <Card className="p-6 text-sm text-muted">{tx.sinComponentes}</Card>
       ) : (
         <ul className="grid gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
           <AnimatePresence initial={false}>
@@ -216,21 +394,21 @@ export function StatusBoard() {
   const networkSection = (
     <section aria-labelledby="redes">
       <h2 id="redes" className={status?.data ? "sr-only scroll-mt-40" : "text-eyebrow mb-3 text-muted"}>
-        Redes de Stellar
+        {tx.redes}
       </h2>
       {network?.data ? (
         <div className="grid gap-3 md:grid-cols-2">
-          <NetworkCard name="Mainnet" tag="Pública" info={network.data.mainnet} now={now} />
-          <NetworkCard name="Testnet" tag="Pruebas" info={network.data.testnet} now={now} />
+          <NetworkCard name="Mainnet" tag={tx.publica} info={network.data.mainnet} now={now} />
+          <NetworkCard name="Testnet" tag={tx.pruebas} info={network.data.testnet} now={now} />
         </div>
       ) : (
-        <InlineError title="No pudimos leer las redes de Stellar" detail={network?.error ?? ""} onRetry={() => void retry()} />
+        <InlineError title={tx.noRedesT} detail={network?.error ?? ""} onRetry={() => void retry()} />
       )}
     </section>
   );
 
   return (
-    <div ref={boardRef} tabIndex={-1} className="space-y-4 outline-none" aria-label="Tablero de estado">
+    <div ref={boardRef} tabIndex={-1} className="space-y-4 outline-none" aria-label={tx.tablero}>
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {summary}
       </p>
@@ -242,14 +420,14 @@ export function StatusBoard() {
             <span className={`relative inline-flex size-2.5 rounded-full ${loading ? "bg-banana" : "bg-leaf"}`} />
           </span>
           {loading ? (
-            <span>Consultando la red…</span>
+            <span>{tx.consultando}</span>
           ) : lastAt ? (
             <span>
-              Actualizado {ago(lastAt, now)}
-              {nextIn !== null && <span className="text-subtle"> · siguiente en {nextIn} s</span>}
+              {tx.actualizado} {ago(lastAt, now, tx)}
+              {nextIn !== null && <span className="text-subtle">{tx.siguiente(nextIn)}</span>}
             </span>
           ) : (
-            <span>Preparando…</span>
+            <span>{tx.preparando}</span>
           )}
         </div>
         <Button
@@ -263,7 +441,7 @@ export function StatusBoard() {
         >
           {loading ? <BananaSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden />}
           {/* En celular solo el ícono (44 × 44) para que quepa en la misma fila; el nombre sigue para lectores de pantalla. */}
-          <span className="sr-only sm:not-sr-only">Actualizar ahora</span>
+          <span className="sr-only sm:not-sr-only">{tx.actualizar}</span>
         </Button>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
@@ -283,7 +461,7 @@ export function StatusBoard() {
       ) : bothFailed ? (
         <Card>
           <ErrorState
-            cause="No pudimos leer el estado de la infraestructura."
+            cause={tx.noEstado}
             fix={`${status.error} ${network.error}`}
             onRetry={() => void retry()}
           />
@@ -308,31 +486,27 @@ export function StatusBoard() {
               )}
               <div className="min-w-0">
                 <p className="font-semibold text-ink">
-                  {allOk
-                    ? "Todos los componentes responden"
-                    : `${down.length} de ${comps.length} componente${comps.length === 1 ? "" : "s"} con problemas`}
+                  {allOk ? tx.todosOkT : tx.conProblemasT(down.length, comps.length)}
                 </p>
-                <p className="text-sm text-muted">
-                  Revisión real hecha por nuestro servidor {ago(status.data.checkedAt, now)}.
-                </p>
+                <p className="text-sm text-muted">{tx.revision(ago(status.data.checkedAt, now, tx))}</p>
               </div>
             </motion.div>
           ) : (
-            <InlineError title="No pudimos leer el estado de los componentes" detail={status.error} onRetry={() => void retry()} />
+            <InlineError title={tx.noComponentesT} detail={status.error} onRetry={() => void retry()} />
           )}
 
           {/* Componentes y redes en pestañas: el resumen de arriba ya dice si algo falla, y la pestaña con
               problemas lleva un punto rojo para que no pase desapercibida. */}
           {status.data ? (
             <Pestanas
-              etiqueta="Detalle del estado"
+              etiqueta={tx.detalle}
               tabs={[
                 {
                   id: "t-componentes",
-                  label: <TabLabel text="Componentes" n={comps.length} bad={down.length > 0} />,
+                  label: <TabLabel text={tx.componentes} n={comps.length} bad={down.length > 0} />,
                   contenido: componentsSection,
                 },
-                { id: "t-redes", label: <TabLabel text="Redes de Stellar" n={2} bad={netBad} />, contenido: networkSection },
+                { id: "t-redes", label: <TabLabel text={tx.redes} n={2} bad={netBad} />, contenido: networkSection },
               ]}
             />
           ) : (
@@ -346,6 +520,7 @@ export function StatusBoard() {
 
 /* Etiqueta de pestaña: nombre, cuántos hay y un punto rojo si alguno falla. */
 function TabLabel({ text, n, bad }: { text: string; n: number; bad: boolean }) {
+  const tx = TX[useLang()];
   return (
     <span className="inline-flex items-center gap-1.5">
       {text}{" "}
@@ -353,23 +528,24 @@ function TabLabel({ text, n, bad }: { text: string; n: number; bad: boolean }) {
       {bad && (
         <>
           <span className="size-2 rounded-full bg-danger" aria-hidden />
-          <span className="sr-only">(con fallas)</span>
+          <span className="sr-only">{tx.conFallas}</span>
         </>
       )}
     </span>
   );
 }
 
-/* Nombres en español para los componentes que el servidor reporta en inglés. */
-const NAME_ES: Record<string, string> = { treasury: "Tesorería de testnet (cuenta caliente)" };
+const nombre = (lang: Lang, c: Component) => NOMBRES[lang][c.id] ?? c.name;
 
 function TreasuryCard({ c }: { c: Component }) {
+  const lang = useLang();
+  const tx = TX[lang];
   // detail llega como «12,345 XLM» o «120 XLM (debajo del piso…)», o un mensaje si no se pudo leer.
   const m = /^[\d,.]+ XLM/.exec(c.detail);
   const amount = m ? m[0] : "—";
-  const extra = (m ? c.detail.slice(m[0].length) : c.detail).trim().replace(/^\((.*)\)$/, "$1");
+  const extra = detalle(lang, (m ? c.detail.slice(m[0].length) : c.detail).trim().replace(/^\((.*)\)$/, "$1"));
   // Sin monto leído (Horizon no respondió o la cuenta no está configurada) no es «saldo bajo»: es «no disponible».
-  const label = c.ok ? "Con fondos" : m ? "Saldo bajo" : "No disponible";
+  const label = c.ok ? tx.conFondos : m ? tx.saldoBajo : tx.noDisponible;
   return (
     <Card className="flex h-full flex-col gap-2 p-3.5 sm:p-4">
       <div className="flex items-start justify-between gap-3">
@@ -377,7 +553,7 @@ function TreasuryCard({ c }: { c: Component }) {
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
             <ComponentIcon id={c.id} className="size-[18px]" />
           </span>
-          <span className="min-w-0 break-words font-semibold leading-snug text-ink">{NAME_ES[c.id] ?? c.name}</span>
+          <span className="min-w-0 break-words font-semibold leading-snug text-ink">{nombre(lang, c)}</span>
         </span>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -389,27 +565,29 @@ function TreasuryCard({ c }: { c: Component }) {
         </span>
       </div>
       <div className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="text-subtle">Saldo de prueba</span>
+        <span className="text-subtle">{tx.saldoPrueba}</span>
         <span className={`text-right font-mono font-semibold tabular-nums ${c.ok ? "text-ink" : "text-danger"}`}>{amount}</span>
       </div>
       {extra && <p className="break-words text-sm text-danger">{extra}</p>}
       {/* Piso: TREASURY_FLOOR_XLM en src/lib/server/settlement.ts (300). Siempre a la vista: es un límite de envío. */}
       <p className="text-sm text-muted">
-        XLM de prueba, sin valor. Piso: 300 XLM; debajo no envía nada (
-        <code className="font-mono text-[13px]">503 treasury_low</code>).
+        {tx.piso[0]}
+        <code className="font-mono text-[13px]">503 treasury_low</code>
+        {tx.piso[1]}
       </p>
-      <Detalle resumen="Qué es esta cuenta" className="-my-1.5">
-        Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. Si un envío la dejaría debajo de su piso y Friendbot
-        no la recarga, responde 503 treasury_low sin enviar nada.
+      <Detalle resumen={tx.queEs} className="-my-1.5">
+        {tx.queEsTexto}
       </Detalle>
     </Card>
   );
 }
 
 function ComponentCard({ c }: { c: Component }) {
+  const lang = useLang();
+  const tx = TX[lang];
   if (c.id === "treasury") return <TreasuryCard c={c} />;
   const ms = typeof c.latencyMs === "number" ? c.latencyMs : null;
-  const tone = latencyTone(ms, c.ok);
+  const tone = latencyTone(ms, c.ok, tx);
   const pct = ms === null ? 0 : Math.min(100, Math.max(4, (ms / 2000) * 100));
   return (
     <Card className="flex h-full flex-col gap-2 p-3.5 sm:p-4">
@@ -418,7 +596,7 @@ function ComponentCard({ c }: { c: Component }) {
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
             <ComponentIcon id={c.id} className="size-[18px]" />
           </span>
-          <span className="min-w-0 break-words font-semibold leading-snug text-ink">{c.name}</span>
+          <span className="min-w-0 break-words font-semibold leading-snug text-ink">{nombre(lang, c)}</span>
         </span>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -426,15 +604,15 @@ function ComponentCard({ c }: { c: Component }) {
           }`}
         >
           <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : "bg-danger"}`} aria-hidden />
-          {c.ok ? "Operando" : "Con fallas"}
+          {c.ok ? tx.operando : tx.conFallasT}
         </span>
       </div>
       {/* Detalle a la izquierda y latencia a la derecha, en una sola línea cuando cabe. */}
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <p className="min-w-0 break-words text-muted">{c.detail}</p>
+        <p className="min-w-0 break-words text-muted">{detalle(lang, c.detail)}</p>
         <span className={`shrink-0 font-mono font-semibold tabular-nums ${tone.text}`}>
-          <span className="sr-only">Latencia: </span>
-          {ms === null ? "—" : `${nf.format(ms)} ms`}
+          <span className="sr-only">{tx.latencia}</span>
+          {ms === null ? "—" : `${NF[lang].format(ms)} ms`}
           <span className="sr-only"> ({tone.label})</span>
         </span>
       </div>
@@ -451,6 +629,9 @@ function ComponentCard({ c }: { c: Component }) {
 }
 
 function NetworkCard({ name, tag, info, now }: { name: string; tag: string; info: NetInfo; now: number }) {
+  const lang = useLang();
+  const tx = TX[lang];
+  const nf = NF[lang];
   return (
     <Card className="p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -465,17 +646,17 @@ function NetworkCard({ name, tag, info, now }: { name: string; tag: string; info
         </span>
         {info.ok ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-leaf-soft px-2.5 py-1 font-mono text-xs font-semibold text-leaf-fg">
-            <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> En vivo
+            <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> {tx.enVivo}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-danger-soft px-2.5 py-1 text-xs font-semibold text-danger">
-            Sin respuesta
+            {tx.sinRespuesta}
           </span>
         )}
       </div>
       {info.ok ? (
         <dl className="grid grid-cols-3 gap-x-3 gap-y-2.5 text-sm">
-          <Stat label="Último ledger">
+          <Stat label={tx.ultimoLedger}>
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.span
                 key={info.ledger}
@@ -489,15 +670,15 @@ function NetworkCard({ name, tag, info, now }: { name: string; tag: string; info
               </motion.span>
             </AnimatePresence>
           </Stat>
-          <Stat label="Cerró">{ago(info.closedAt, now)}</Stat>
-          <Stat label="Protocolo">v{info.protocol}</Stat>
-          <Stat label="Comisión base">{nf.format(info.baseFeeStroops)} stroops</Stat>
-          <Stat label="Reserva base">{info.baseReserveXlm} XLM</Stat>
+          <Stat label={tx.cerro}>{ago(info.closedAt, now, tx)}</Stat>
+          <Stat label={tx.protocolo}>v{info.protocol}</Stat>
+          <Stat label={tx.comision}>{nf.format(info.baseFeeStroops)} stroops</Stat>
+          <Stat label={tx.reserva}>{info.baseReserveXlm} XLM</Stat>
         </dl>
       ) : (
         <p role="alert" className="flex items-start gap-2 text-sm text-danger">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {info.error}
+          {detalle(lang, info.error)}
         </p>
       )}
     </Card>
@@ -514,6 +695,7 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function InlineError({ title, detail, onRetry }: { title: string; detail: string; onRetry: () => void }) {
+  const tx = TX[useLang()];
   return (
     <Card role="alert" className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-3">
@@ -524,17 +706,18 @@ function InlineError({ title, detail, onRetry }: { title: string; detail: string
         </div>
       </div>
       <Button variant="secondary" onClick={onRetry} className="shrink-0">
-        <RefreshCw className="size-4" aria-hidden /> Reintentar
+        <RefreshCw className="size-4" aria-hidden /> {tx.reintentar}
       </Button>
     </Card>
   );
 }
 
 function BoardSkeleton() {
+  const tx = TX[useLang()];
   return (
     <div className="space-y-6" aria-busy="true">
       <span className="sr-only" role="status">
-        Cargando estado
+        {tx.cargando}
       </span>
       <Skeleton className="h-[76px] w-full rounded-2xl" />
       <div>

@@ -3,8 +3,58 @@ import { Badge } from "@/components/ui/primitives";
 import { Detalle } from "@/components/compacto/Detalle";
 import { Pestanas, type Pestana } from "@/components/compacto/Pestanas";
 import { CodeBlock } from "./CodeBlock";
-import { TryIt } from "./TryIt";
-import { curlExample, tsExample, type Endpoint, type Method, type Param, type Status } from "./spec";
+import { TryItDiferido } from "./TryItDiferido";
+import { idioma } from "@/lib/idioma-servidor";
+import type { Lang } from "@/lib/i18n";
+import { ENDPOINTS, curlExample, localizeEndpoint, tsExample, type Endpoint, type Method, type Param, type Status } from "./spec";
+
+/* Componente de SERVIDOR: el idioma llega por prop o se lee de la ruta con idioma(). Recibe el endpoint en cualquier
+   idioma y lo muestra en el de la página. Qué notas van a la vista y si un texto se parte en viñetas se decide con el
+   texto en español, para que la página se vea igual en los dos idiomas. */
+const UI = {
+  es: {
+    live: "En vivo",
+    where: { body: "cuerpo", query: "query", path: "ruta", header: "encabezado" },
+    params: "Parámetros",
+    param: "Parámetro",
+    description: "Descripción",
+    required: "obligatorio",
+    optional: "opcional",
+    response: "Respuesta",
+    exampleResponse: "Respuesta de ejemplo",
+    cache: "caché",
+    requiresKey: "Requiere sk_test",
+    optionalKey: "Llave opcional",
+    beta: "Planeado para la beta en testnet. Esta ruta todavía no responde y su forma puede cambiar antes de publicarse.",
+    note: "Nota:",
+    noParams: "No lleva parámetros.",
+    oneMoreNote: "Una nota más",
+    moreNotes: (n: number) => `${n} notas más`,
+    tryLive: "Probar en vivo",
+    examplesOf: (t: string) => `Ejemplos de ${t}`,
+  },
+  en: {
+    live: "Live",
+    where: { body: "body", query: "query", path: "path", header: "header" },
+    params: "Parameters",
+    param: "Parameter",
+    description: "Description",
+    required: "required",
+    optional: "optional",
+    response: "Response",
+    exampleResponse: "Example response",
+    cache: "cache",
+    requiresKey: "Requires sk_test",
+    optionalKey: "Optional key",
+    beta: "Planned for the testnet beta. This route doesn't respond yet and its shape may change before it's published.",
+    note: "Note:",
+    noParams: "No parameters.",
+    oneMoreNote: "One more note",
+    moreNotes: (n: number) => `${n} more notes`,
+    tryLive: "Try it live",
+    examplesOf: (t: string) => `${t} examples`,
+  },
+} as const;
 
 const METHOD_STYLE: Record<Method, string> = {
   GET: "bg-leaf-soft text-leaf-fg",
@@ -21,33 +71,35 @@ export function MethodPill({ method }: { method: Method }) {
   );
 }
 
-export function StatusBadge({ status }: { status: Status }) {
+export async function StatusBadge({ status, lang }: { status: Status; lang?: Lang }) {
+  const l = lang ?? (await idioma());
   return status === "live" ? (
     <Badge tone="accent">
       <span className="relative flex size-2" aria-hidden>
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-60 motion-reduce:animate-none" />
         <span className="relative inline-flex size-2 rounded-full bg-leaf" />
       </span>
-      En vivo
+      {UI[l].live}
     </Badge>
   ) : (
     <Badge tone="info">Beta</Badge>
   );
 }
 
-function ParamsTable({ params }: { params: Param[] }) {
-  const where = { body: "cuerpo", query: "query", path: "ruta", header: "encabezado" } as const;
+function ParamsTable({ params, lang }: { params: Param[]; lang: Lang }) {
+  const ui = UI[lang];
+  const where = ui.where;
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
       <table className="w-full border-collapse text-left text-sm">
-        <caption className="sr-only">Parámetros</caption>
+        <caption className="sr-only">{ui.params}</caption>
         <thead className="bg-surface-2 text-xs text-subtle">
           <tr>
             <th scope="col" className="px-4 py-2.5 font-semibold">
-              Parámetro
+              {ui.param}
             </th>
             <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">
-              Descripción
+              {ui.description}
             </th>
           </tr>
         </thead>
@@ -60,9 +112,9 @@ function ParamsTable({ params }: { params: Param[] }) {
                   <span className="text-info">{p.type}</span>
                   <span className="text-subtle">· {where[p.in]}</span>
                   {p.required ? (
-                    <span className="text-danger">obligatorio</span>
+                    <span className="text-danger">{ui.required}</span>
                   ) : (
-                    <span className="text-subtle">opcional</span>
+                    <span className="text-subtle">{ui.optional}</span>
                   )}
                 </div>
                 <p className="mt-2 text-muted sm:hidden">{p.description}</p>
@@ -85,8 +137,11 @@ const NOTA_A_LA_VISTA =
    viñeta. Los textos cortos quedan en un solo párrafo. No se pierde ni se esconde nada: todo queda a la vista. */
 const PALABRAS_MAX = 45;
 
-export function TextoPartido({ texto, className }: { texto: string; className?: string }) {
-  const frases = texto.trim().split(/\s+/).length > PALABRAS_MAX ? texto.trim().split(/(?<=[.!?])\s+(?=\S)/) : [texto];
+/** ¿El texto es lo bastante largo para partirlo en viñetas? (Con el texto en español se decide para los dos idiomas.) */
+export const esTextoLargo = (texto: string) => texto.trim().split(/\s+/).length > PALABRAS_MAX;
+
+export function TextoPartido({ texto, className, partir }: { texto: string; className?: string; partir?: boolean }) {
+  const frases = (partir ?? esTextoLargo(texto)) ? texto.trim().split(/(?<=[.!?])\s+(?=\S)/) : [texto];
   if (frases.length < 2) return <p className={className}>{texto}</p>;
   const [primera, ...resto] = frases;
   return (
@@ -101,22 +156,27 @@ export function TextoPartido({ texto, className }: { texto: string; className?: 
   );
 }
 
-function etiquetasRespuesta(ep: Endpoint) {
+function etiquetasRespuesta(ep: Endpoint, respuesta: string) {
   const todas = [ep.responseStatus, ...(ep.extraResponses ?? []).map((r) => r.status)];
   const vistas = new Map<number, number>();
   return todas.map((st, i) => {
     const n = (vistas.get(st) ?? 0) + 1;
     vistas.set(st, n);
-    const base = i === 0 ? `Respuesta ${st}` : String(st);
+    const base = i === 0 ? `${respuesta} ${st}` : String(st);
     return n > 1 ? `${base} · ${n}` : base;
   });
 }
 
-export function EndpointSection({ ep }: { ep: Endpoint }) {
+export async function EndpointSection({ ep: recibido, lang }: { ep: Endpoint; lang?: Lang }) {
+  const l = lang ?? (await idioma());
+  const ui = UI[l];
+  const base = ENDPOINTS.find((e) => e.id === recibido.id) ?? recibido; // en español: decide qué va a la vista
+  const ep = localizeEndpoint(recibido, l);
   const response = JSON.stringify(ep.response, null, 2);
-  const etiquetas = etiquetasRespuesta(ep);
-  const notasVisibles = ep.notes?.filter((n) => NOTA_A_LA_VISTA.test(n)) ?? [];
-  const notasPlegadas = ep.notes?.filter((n) => !NOTA_A_LA_VISTA.test(n)) ?? [];
+  const etiquetas = etiquetasRespuesta(ep, ui.response);
+  const aLaVista = (base.notes ?? []).map((n) => NOTA_A_LA_VISTA.test(n));
+  const notasVisibles = ep.notes?.filter((_, i) => aLaVista[i]) ?? [];
+  const notasPlegadas = ep.notes?.filter((_, i) => !aLaVista[i]) ?? [];
 
   const ejemplos: Pestana[] = [
     { id: "curl", label: "cURL", contenido: <CodeBlock code={curlExample(ep)} lang="bash" title="cURL" /> },
@@ -130,7 +190,7 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
           lang="json"
           title={
             <span>
-              Respuesta de ejemplo · <span className="text-[#5fd39b]">{ep.responseStatus}</span>
+              {ui.exampleResponse} · <span className="text-[#5fd39b]">{ep.responseStatus}</span>
             </span>
           }
         />
@@ -169,20 +229,20 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
             <code className="break-all font-mono text-sm text-ink">/api/v1{ep.path}</code>
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <StatusBadge status={ep.status} />
+            <StatusBadge status={ep.status} lang={l} />
             {ep.cache && (
               <Badge tone="neutral">
-                <Clock className="size-3" aria-hidden /> caché {ep.cache}
+                <Clock className="size-3" aria-hidden /> {ui.cache} {ep.cache}
               </Badge>
             )}
             {ep.auth === "secret" && (
               <Badge tone="neutral">
-                <LockKeyhole className="size-3" aria-hidden /> Requiere sk_test
+                <LockKeyhole className="size-3" aria-hidden /> {ui.requiresKey}
               </Badge>
             )}
             {ep.auth === "optional" && (
               <Badge tone="neutral">
-                <LockKeyhole className="size-3" aria-hidden /> Llave opcional
+                <LockKeyhole className="size-3" aria-hidden /> {ui.optionalKey}
               </Badge>
             )}
             {ep.idempotent && (
@@ -191,11 +251,11 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
               </Badge>
             )}
           </div>
-          <TextoPartido texto={ep.summary} className="mt-3 text-[15px] leading-relaxed text-muted" />
+          <TextoPartido texto={ep.summary} partir={esTextoLargo(base.summary)} className="mt-3 text-[15px] leading-relaxed text-muted" />
 
           {ep.status === "beta" && (
             <p className="mt-3 rounded-xl border border-info/25 bg-info-soft px-4 py-2.5 text-sm text-ink">
-              Planeado para la beta en testnet. Esta ruta todavía no responde y su forma puede cambiar antes de publicarse.
+              {ui.beta}
             </p>
           )}
 
@@ -203,7 +263,7 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
             <ul className="mt-3 space-y-2 text-sm text-muted">
               {notasVisibles.map((n) => (
                 <li key={n}>
-                  <span className="font-semibold text-ink">Nota:</span> {n}
+                  <span className="font-semibold text-ink">{ui.note}</span> {n}
                 </li>
               ))}
             </ul>
@@ -211,33 +271,33 @@ export function EndpointSection({ ep }: { ep: Endpoint }) {
 
           <div className="mt-3 flex flex-col">
             {ep.params.length ? (
-              <Detalle resumen={`Parámetros (${ep.params.length})`}>
-                <ParamsTable params={ep.params} />
+              <Detalle resumen={`${ui.params} (${ep.params.length})`}>
+                <ParamsTable params={ep.params} lang={l} />
               </Detalle>
             ) : (
-              <p className="flex min-h-10 items-center text-sm text-muted">No lleva parámetros.</p>
+              <p className="flex min-h-10 items-center text-sm text-muted">{ui.noParams}</p>
             )}
             {notasPlegadas.length > 0 && (
-              <Detalle resumen={notasPlegadas.length === 1 ? "Una nota más" : `${notasPlegadas.length} notas más`}>
+              <Detalle resumen={notasPlegadas.length === 1 ? ui.oneMoreNote : ui.moreNotes(notasPlegadas.length)}>
                 <ul className="space-y-2">
                   {notasPlegadas.map((n) => (
                     <li key={n}>
-                      <span className="font-semibold text-ink">Nota:</span> {n}
+                      <span className="font-semibold text-ink">{ui.note}</span> {n}
                     </li>
                   ))}
                 </ul>
               </Detalle>
             )}
             {ep.status === "live" && ep.tryFields && (
-              <Detalle resumen="Probar en vivo">
-                <TryIt method={ep.method} path={ep.path} fields={ep.tryFields} auth={ep.auth} />
+              <Detalle resumen={ui.tryLive}>
+                <TryItDiferido method={ep.method} path={ep.path} fields={ep.tryFields} auth={ep.auth} />
               </Detalle>
             )}
           </div>
         </div>
 
         <div className="min-w-0 xl:sticky xl:top-24 xl:self-start">
-          <Pestanas etiqueta={`Ejemplos de ${ep.title}`} tabs={ejemplos} />
+          <Pestanas etiqueta={ui.examplesOf(ep.title)} tabs={ejemplos} />
         </div>
       </div>
     </section>

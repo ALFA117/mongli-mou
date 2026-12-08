@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowDownUp, ArrowLeft, ArrowUpRight, Check, CircleAlert, Copy, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
+import { useLang, useRuta } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 
 /* Widget de rampa MXN ↔ USDC/XLM.
    Depósito (MXN → USDC/XLM)
@@ -50,29 +52,120 @@ type Status = "awaiting_deposit" | "deposit_received" | "converting" | "sending"
 const MIN = 50;
 const MAX = 20000;
 const CHIPS = [200, 500, 1000, 5000];
-const STEPS: { id: Step; label: string }[] = [
-  { id: "monto", label: "Monto" },
-  { id: "destino", label: "Destino" },
-  { id: "pagar", label: "Pagar" },
-  { id: "seguimiento", label: "Seguimiento" },
-];
+const STEP_IDS: Step[] = ["monto", "destino", "pagar", "seguimiento"];
 
-const mxn = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2 });
-const num = (n: number, d = 2) => n.toLocaleString("es-MX", { minimumFractionDigits: d, maximumFractionDigits: d });
+/* Números con el formato del idioma: es-MX en español y en-US en inglés. Los montos siguen siendo MXN; en inglés el
+   símbolo es «$» (narrowSymbol) para que se vea igual que en español, y los textos sueltos dicen «MXN». */
+const LOCALE: Record<Lang, string> = { en: "en-US", es: "es-MX" };
+function formatos(lang: Lang) {
+  const loc = LOCALE[lang];
+  return {
+    loc,
+    mxn: (n: number) =>
+      n.toLocaleString(loc, { style: "currency", currency: "MXN", currencyDisplay: lang === "en" ? "narrowSymbol" : "symbol", minimumFractionDigits: 2 }),
+    num: (n: number, d = 2) => n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d }),
+    fmtIn: (n: number, a: Asset) =>
+      n.toLocaleString(loc, { minimumFractionDigits: a === "USDC" ? 2 : 0, maximumFractionDigits: a === "USDC" ? 2 : 7 }),
+    fmtStellar: (amount: string, asset: Asset) =>
+      Number(amount).toLocaleString(loc, { minimumFractionDigits: asset === "USDC" ? 2 : 0, maximumFractionDigits: 7 }),
+  };
+}
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60)).padStart(2, "0")}`;
 
+/** Fuente del tipo de cambio tal como la manda la API (nombre propio); en inglés solo cambia «BCE» por «ECB». */
+const fuente = (src: string, lang: Lang) => (lang === "en" ? src.replace("(BCE)", "(ECB)") : src);
 
-function amountError(raw: string) {
+function amountError(raw: string, lang: Lang) {
+  const { mxn } = formatos(lang);
   const v = Number(raw.replace(/,/g, ""));
-  if (!raw) return "Escribe cuántos pesos quieres depositar.";
-  if (!/^\d+(\.\d{1,2})?$/.test(raw.replace(/,/g, ""))) return "Solo números y hasta dos decimales, por ejemplo 500 o 1250.50.";
-  if (v < MIN) return `El mínimo es ${mxn(MIN)}. Sube el monto para cotizar.`;
-  if (v > MAX) return `En la beta el máximo por orden es ${mxn(MAX)} (KYC nivel 1).`;
+  const en = lang === "en";
+  if (!raw) return en ? "Enter how many pesos you want to deposit." : "Escribe cuántos pesos quieres depositar.";
+  if (!/^\d+(\.\d{1,2})?$/.test(raw.replace(/,/g, "")))
+    return en ? "Numbers only, with up to two decimals, for example 500 or 1250.50." : "Solo números y hasta dos decimales, por ejemplo 500 o 1250.50.";
+  if (v < MIN) return en ? `The minimum is ${mxn(MIN)} MXN. Raise the amount to get a quote.` : `El mínimo es ${mxn(MIN)} MXN. Sube el monto para cotizar.`;
+  if (v > MAX) return en ? `In the beta the maximum per order is ${mxn(MAX)} MXN (KYC level 1).` : `En la beta el máximo por orden es ${mxn(MAX)} MXN (KYC nivel 1).`;
   return "";
 }
 
+/* La API (/api/v1) responde en español y no se traduce. En inglés mostramos un texto propio según el código de error
+   (los códigos son estables); si el código no está aquí, el texto genérico de cada llamada. */
+function apiEn(code: string, apiMessage?: string): string | undefined {
+  const { mxn } = formatos("en");
+  /* En el retiro la API agrega cuánto es el límite en el activo al precio de ahora («…son unos 2.54 USDC»): se conserva. */
+  const enActivo = apiMessage?.match(/son unos ([\d.,]+) (USDC|XLM)/);
+  const alPrecio = enActivo ? ` At the current price that's about ${enActivo[1]} ${enActivo[2]}.` : "";
+  const textos: Record<string, string> = {
+    amount_too_low: enActivo
+      ? `The minimum per withdrawal is equal to ${mxn(MIN)} MXN.${alPrecio}`
+      : `The amount is below the minimum of ${mxn(MIN)} MXN.`,
+    amount_too_high: enActivo
+      ? `The maximum per withdrawal is equal to ${mxn(MAX)} MXN.${alPrecio}`
+      : `The amount is above the beta maximum of ${mxn(MAX)} MXN.`,
+    invalid_amount: "The amount must be a number with the allowed decimals.",
+    fx_unavailable: "We couldn't get the exchange rate right now.",
+    dex_unavailable: "We couldn't get the XLM/USDC price from Horizon right now.",
+    rate_limited: "Too many requests. Wait a few seconds and try again.",
+    invalid_clabe_format: "A CLABE must have exactly 18 digits (numbers only).",
+    invalid_network: "The network must be “testnet” or “mainnet”.",
+    invalid_address: "That is not a valid Stellar address.",
+    cross_site_forbidden: "Create orders from Mongli.mou or with curl from your server, not from another website.",
+    order_creation_limited: "Too many test orders from your connection. Try again in a little while.",
+    settlement_limited: "Too many test settlements right now. Try again in a little while.",
+    invalid_destination: "The destination can't be the Mongli.mou settlement account.",
+    destination_not_found: "That account doesn't exist on testnet. Fund it with Friendbot on the Status page (testnet section).",
+    invalid_webhook_url: "The webhook URL is not valid.",
+    order_expired: "The order expired (25 minutes) without a simulated deposit. Create a new one.",
+    order_not_found: "There is no order with that ID.",
+    invalid_order_token: "The token doesn't match this order.",
+    not_configured: "Testnet settlement isn't configured on this server right now.",
+    horizon_unavailable: "Testnet Horizon didn't respond. Try again in a few seconds.",
+    horizon_lagging: "Testnet Horizon is behind and we can't confirm the settlement account yet. Try again in a minute.",
+    settlement_pending: "The payment may already be on its way; we're waiting for the network to confirm it.",
+    settlement_lookup_incomplete: "We found this order's transaction on Horizon but couldn't read its payment. Try again later.",
+    settlement_failed: "The testnet network didn't complete the transfer. You can retry: it will never be paid twice.",
+    treasury_low: "Mongli.mou's testnet account is below its minimum test XLM balance and Friendbot didn't top it up. Nothing was sent; try again in a few minutes.",
+    hot_account_empty: "Mongli.mou's testnet account doesn't exist yet and Friendbot didn't respond. Try again in a minute.",
+    mainnet_account_rejected: "The configured account exists on mainnet. For safety, the test settlement only uses testnet-only keys.",
+    secret_key_detected: "That's a secret key (it starts with S), not an address. Don't share it with anyone; use your public G address.",
+    invalid_asset: "The asset must be USDC or XLM.",
+  };
+  return textos[code];
+}
+
+/** Mensaje para mostrar: en español el de la API (como siempre); en inglés, el nuestro según el código. */
+function apiTexto(lang: Lang, code: string, apiMessage: string | undefined, fallback: string): string {
+  if (lang === "es") return apiMessage || fallback;
+  return apiEn(code, apiMessage) ?? fallback;
+}
+
+/* La nota de la liquidación llega de la API en español; en inglés se traduce por frases (son textos fijos del servidor). */
+function notaLiquidacion(note: string, lang: Lang): string {
+  if (lang === "es") return note;
+  return note
+    .replace(
+      /Liquidación real en testnet: ([\d.]+) USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba\. Sin valor real\./,
+      "Real testnet settlement: $1 test USDC from Circle, bought on the testnet DEX with test XLM. No real value.",
+    )
+    .replace(
+      "Liquidación en testnet con XLM de prueba (equivalencia simbólica, sin valor real).",
+      "Testnet settlement with test XLM (symbolic equivalence, no real value).",
+    )
+    .replace("Pediste XLM.", "You asked for XLM.")
+    .replace(
+      "Tu cuenta no tiene trustline al USDC de prueba de Circle, así que enviamos XLM de prueba.",
+      "Your account has no trustline to Circle's test USDC, so we sent test XLM.",
+    )
+    .replace(
+      "El DEX de testnet no tenía liquidez suficiente de USDC de prueba, así que enviamos XLM de prueba.",
+      "The testnet DEX didn't have enough test USDC liquidity, so we sent test XLM.",
+    )
+    .replace("La red rechazó el envío de USDC de prueba, así que enviamos XLM de prueba.", "The network rejected the test USDC payment, so we sent test XLM.")
+    .replace("Enviamos XLM de prueba en lugar de USDC.", "We sent test XLM instead of USDC.")
+    .replace(/Tope de la beta: (\d+) USDC o (\d+) XLM de prueba por orden\./, "Beta cap: $1 test USDC or $2 test XLM per order.");
+}
+
 /** Cotización viva con renovación al vencer. `query` es la cadena de consulta de /api/v1/quote. */
-function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: string, enabled: boolean) {
+function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: string, enabled: boolean, lang: Lang) {
   const [quote, setQuote] = useState<Q | null>(null);
   const [prevOut, setPrevOut] = useState<number | null>(null);
   const [rawState, setState] = useState<"idle" | "loading" | "ok" | "error">("idle");
@@ -92,7 +185,9 @@ function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: str
       if (id !== reqId.current) return;
       if (!r.ok) {
         code = typeof d?.error?.code === "string" ? d.error.code : "";
-        throw new Error(d?.error?.message ?? "No se pudo cotizar.");
+        throw new Error(
+          lang === "es" ? (d?.error?.message ?? "No se pudo cotizar.") : (apiEn(code, d?.error?.message) ?? "Couldn't get a quote."),
+        );
       }
       const c = current.current;
       setPrevOut(c && c.query === query ? c.out : null);
@@ -102,11 +197,11 @@ function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: str
       setState("ok");
     } catch (e) {
       if (id !== reqId.current) return;
-      setErr(e instanceof Error && code ? e.message : "No se pudo cotizar. Revisa tu conexión.");
+      setErr(e instanceof Error && code ? e.message : lang === "en" ? "Couldn't get a quote. Check your connection." : "No se pudo cotizar. Revisa tu conexión.");
       setErrCode(code);
       setState("error");
     }
-  }, [query]);
+  }, [query, lang]);
 
   useEffect(() => {
     if (!enabled) {
@@ -135,6 +230,7 @@ function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: str
 
 function CopyRow({ label, value, display, hint }: { label: string; value: string; display?: string; hint?: string }) {
   const toast = useToast();
+  const en = useLang() === "en";
   const [ok, setOk] = useState(false);
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0">
@@ -145,14 +241,14 @@ function CopyRow({ label, value, display, hint }: { label: string; value: string
       </div>
       <button
         type="button"
-        aria-label={`Copiar ${label}`}
+        aria-label={en ? `Copy ${label}` : `Copiar ${label}`}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value);
             setOk(true);
             setTimeout(() => setOk(false), 1400);
           } catch {
-            toast({ tone: "error", title: "No se pudo copiar", body: "Selecciónalo a mano." });
+            toast(en ? { tone: "error", title: "Couldn't copy", body: "Select it by hand." } : { tone: "error", title: "No se pudo copiar", body: "Selecciónalo a mano." });
           }
         }}
         className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg border border-line text-muted transition-colors hover:border-line-strong hover:text-ink"
@@ -168,21 +264,25 @@ function FeeRows({
   base,
   fees,
   extra = [],
-  network = [mxn(0), "la pagamos"],
+  network,
 }: {
   base: number;
   fees: { mongliBps: number; fxBps: number; totalMxn: number };
   extra?: [string, string, string?][];
   network?: [string, string];
 }) {
+  const lang = useLang();
+  const en = lang === "en";
+  const { mxn } = formatos(lang);
+  const red = network ?? [mxn(0), en ? "we cover it" : "la pagamos"];
   const fx = (base * fees.fxBps) / 10000;
   const mongli = (base * fees.mongliBps) / 10000;
   const pct = ((fees.totalMxn / base) * 100).toFixed(2);
   const rows: [string, string, string?][] = [
-    ["Comisión de cambio", mxn(fx), `${fees.fxBps} bps`],
-    ["Servicio Mongli", mxn(mongli), `${fees.mongliBps} bps`],
-    ["Comisión de la app", mxn(0)],
-    ["Red Stellar", network[0], network[1]],
+    [en ? "Exchange fee" : "Comisión de cambio", mxn(fx), `${fees.fxBps} bps`],
+    [en ? "Mongli service" : "Servicio Mongli", mxn(mongli), `${fees.mongliBps} bps`],
+    [en ? "App fee" : "Comisión de la app", mxn(0)],
+    [en ? "Stellar network" : "Red Stellar", red[0], red[1]],
     ...extra,
   ];
   return (
@@ -196,9 +296,9 @@ function FeeRows({
         </div>
       ))}
       <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-line pt-2">
-        <dt className="font-medium text-ink">Total de comisiones</dt>
+        <dt className="font-medium text-ink">{en ? "Total fees" : "Total de comisiones"}</dt>
         <dd className="tabular font-mono font-medium text-ink">
-          {mxn(fees.totalMxn)} <span className="text-xs text-subtle">({pct} %)</span>
+          {mxn(fees.totalMxn)} <span className="text-xs text-subtle">({en ? `${pct}%` : `${pct} %`})</span>
         </dd>
       </div>
     </dl>
@@ -221,12 +321,7 @@ type OffOrder = {
   tracking: string | null;
 };
 
-const OFF_STEPS: { id: OffStep; label: string }[] = [
-  { id: "monto", label: "Monto" },
-  { id: "destino", label: "Destino" },
-  { id: "enviar", label: "Envío" },
-  { id: "seguimiento", label: "Seguimiento" },
-];
+const OFF_STEPS: OffStep[] = ["monto", "destino", "enviar", "seguimiento"];
 const OFF_CHIPS: Record<Asset, number[]> = { USDC: [10, 25, 100, 500], XLM: [100, 250, 1000, 5000] };
 const OFF_DECIMALS: Record<Asset, number> = { USDC: 2, XLM: 7 };
 const OFF_WINDOW_MIN = 25;
@@ -243,15 +338,7 @@ const OFF_SIM: Partial<Record<OffStatus, [OffStatus, number]>> = {
   sending: ["completed", 1700],
 };
 
-const OFF_TIMELINE: { id: OffStatus; t: string }[] = [
-  { id: "awaiting_deposit", t: "Esperando tu cripto" },
-  { id: "deposit_received", t: "Cripto recibida" },
-  { id: "converting", t: "Convirtiendo a pesos" },
-  { id: "sending", t: "Enviando el SPEI" },
-  { id: "completed", t: "Completado" },
-];
-
-const fmtIn = (n: number, a: Asset) => n.toLocaleString("es-MX", { minimumFractionDigits: a === "USDC" ? 2 : 0, maximumFractionDigits: a === "USDC" ? 2 : 7 });
+const OFF_TIMELINE_IDS: OffStatus[] = ["awaiting_deposit", "deposit_received", "converting", "sending", "completed"];
 const clabeGroups = (c: string) => `${c.slice(0, 3)} ${c.slice(3, 6)} ${c.slice(6, 17)} ${c.slice(17)}`;
 const clabeMasked = (c: string) => `${c.slice(0, 3)} ••• ••••••• ${c.slice(-4)}`;
 const randId = (n: number, alphabet = "abcdefghijkmnpqrstuvwxyz23456789") =>
@@ -260,28 +347,32 @@ const randId = (n: number, alphabet = "abcdefghijkmnpqrstuvwxyz23456789") =>
 /** Pesos por unidad del activo, con el precio sin redondear (grossMxn ya viene truncado a centavos). */
 const offRate = (q: OffQuote) => ((q.dex.usdcOut ?? q.amountIn) * q.fx.usdMxn) / q.amountIn;
 
-function offAmountError(raw: string, asset: Asset) {
+function offAmountError(raw: string, asset: Asset, lang: Lang) {
+  const en = lang === "en";
   const s = raw.replace(/,/g, "").trim();
-  if (!s) return `Escribe cuántos ${asset} quieres retirar.`;
+  if (!s) return en ? `Enter how many ${asset} you want to withdraw.` : `Escribe cuántos ${asset} quieres retirar.`;
   const d = OFF_DECIMALS[asset];
   if (!new RegExp(`^\\d+(\\.\\d{1,${d}})?$`).test(s)) {
-    return `Solo números y hasta ${d} decimales, por ejemplo ${asset === "USDC" ? "25.50" : "250"}.`;
+    const ej = asset === "USDC" ? "25.50" : "250";
+    return en ? `Numbers only, with up to ${d} decimals, for example ${ej}.` : `Solo números y hasta ${d} decimales, por ejemplo ${ej}.`;
   }
-  if (Number(s) <= 0) return "El monto debe ser mayor que cero.";
+  if (Number(s) <= 0) return en ? "The amount must be greater than zero." : "El monto debe ser mayor que cero.";
   return "";
 }
 
-function holderError(name: string) {
+function holderError(name: string, lang: Lang) {
+  const en = lang === "en";
   const n = name.trim().replace(/\s+/g, " ");
-  if (!n) return "Escribe el nombre del titular de la cuenta.";
-  if (!/^[\p{L}][\p{L} .'-]*$/u.test(n)) return "Solo letras, espacios, puntos, apóstrofos y guiones.";
-  if (n.replace(/[^\p{L}]/gu, "").length < 3 || n.length < 5) return "Escribe el nombre completo, como aparece en tu banco.";
+  if (!n) return en ? "Enter the account holder's name." : "Escribe el nombre del titular de la cuenta.";
+  if (!/^[\p{L}][\p{L} .'-]*$/u.test(n)) return en ? "Letters, spaces, periods, apostrophes and hyphens only." : "Solo letras, espacios, puntos, apóstrofos y guiones.";
+  if (n.replace(/[^\p{L}]/gu, "").length < 3 || n.length < 5)
+    return en ? "Enter the full name, as it appears at your bank." : "Escribe el nombre completo, como aparece en tu banco.";
   return "";
 }
 
 function StepBar({ steps, current }: { steps: { id: string; label: string }[]; current: number }) {
   return (
-    <ol className="flex items-center gap-2 px-5 pt-4" aria-label="Pasos">
+    <ol className="flex items-center gap-2 px-5 pt-4" aria-label={useLang() === "en" ? "Steps" : "Pasos"}>
       {steps.map((s, i) => (
         <li key={s.id} className="flex flex-1 flex-col gap-1.5" aria-current={i === current ? "step" : undefined}>
           <span className={`h-1 rounded-full transition-colors duration-500 ${i < current ? "bg-leaf" : i === current ? "bg-banana" : "bg-surface-3"}`} />
@@ -292,21 +383,250 @@ function StepBar({ steps, current }: { steps: { id: string; label: string }[]; c
   );
 }
 
-function SimBadge({ children = "Simulado" }: { children?: React.ReactNode }) {
-  return <span className="inline-flex shrink-0 items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{children}</span>;
+function SimBadge({ children }: { children?: React.ReactNode }) {
+  const en = useLang() === "en";
+  return <span className="inline-flex shrink-0 items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{children ?? (en ? "Simulated" : "Simulado")}</span>;
 }
+
+/* Textos del retiro. El español es el de siempre; el inglés dice lo mismo. */
+const TXT_OFF = {
+  en: {
+    steps: { monto: "Amount", destino: "Destination", enviar: "Send", seguimiento: "Tracking" } as Record<OffStep, string>,
+    timeline: {
+      awaiting_deposit: "Waiting for your crypto",
+      deposit_received: "Crypto received",
+      converting: "Converting to pesos",
+      sending: "Sending the SPEI",
+      completed: "Completed",
+    } as Record<OffStatus, string>,
+    paso: (i: number, n: number, l: string) => `Step ${i} of ${n}: ${l}`,
+    clabeSoloNumeros: "A CLABE contains numbers only.",
+    clabeDigitos: (n: number) => `A CLABE has 18 digits; you have ${n}.`,
+    clabeNoValidada: "We couldn't validate the CLABE.",
+    clabeValida: (b: string) => `Valid CLABE · ${b}`,
+    clabeSinBanco: (p: string) => `The first 3 digits (${p}) don't match any SPEI bank.`,
+    clabeDigito: (b: string) => `The check digit doesn't match for ${b}. Make sure you copied the whole CLABE.`,
+    clabeRed: "We couldn't validate the CLABE. Check your connection and try again.",
+    descEsperando: (m: string) => `Send ${m} with the memo before the deadline.`,
+    descRecibida: "We found the payment on Stellar with your memo and the exact amount.",
+    descConvXlm: "XLM → USDC through the DEX and USDC → MXN at the quoted price.",
+    descConvUsdc: "USDC → MXN at the quoted price.",
+    descEnviando: (m: string, b: string) => `SPEI for ${m} to your CLABE at ${b}.`,
+    descCompletado: "The money reaches your account. The receipt includes the tracking key.",
+    retiras: "You withdraw",
+    activo: "Asset to withdraw",
+    limites: (min: string, max: string, a: string, mxnMin: string, mxnMax: string) => `Min ≈ ${min} · max ≈ ${max} ${a} (equal to ${mxnMin} – ${mxnMax} MXN)`,
+    limitesBeta: (mxnMin: string, mxnMax: string) => `Equal to ${mxnMin} – ${mxnMax} MXN per withdrawal in the beta`,
+    recibesBanco: "You receive at your bank",
+    cotizando: "Getting a quote",
+    cambio: (antes: string, ahora: string) => `The price changed: was ${antes}, now ${ahora}.`,
+    errorCausa: "It may be the exchange-rate source or the Stellar DEX. Try again in a few seconds.",
+    reintentar: "Retry",
+    tipoCambioAria: (r: string) => `Exchange rate: ${r}. Invert`,
+    precioValido: "Price valid for",
+    valorDe: (a: string) => `Value of your ${a}`,
+    redPaga: "your wallet pays it",
+    envioSpei: "SPEI transfer",
+    incluido: "included",
+    recibes: "You receive",
+    tipoCambio: "Exchange rate",
+    precioReal: "Real price; the withdrawal is simulated in the beta.",
+    continuar: "Continue",
+    resumenRetiras: "You withdraw",
+    resumenRecibes: "you receive",
+    precioValidoMin: (t: string) => `price valid for ${t}`,
+    actualizando: "updating price",
+    clabeLabel: "Your account's CLABE",
+    clabeAyuda: "18 digits. We really validate it (bank and check digit).",
+    validandoClabe: "Validating CLABE",
+    reintentarValidacion: "Retry validation",
+    clabeEjemplo: "Use a sample CLABE (Banamex)",
+    titular: "Account holder's name",
+    titularPlaceholder: "As it appears at your bank",
+    titularAyuda: "It goes on the SPEI order. In the beta we don't check it against the bank.",
+    regresar: "Back to amount",
+    crearRetiro: "Create test withdrawal",
+    faltan: (clabe: boolean, nombre: boolean) =>
+      clabe && nombre ? "A valid CLABE and the account holder's name are missing." : clabe ? "A valid CLABE is missing." : "The account holder's name is missing.",
+    simuladosTitulo: "Simulated data: do not send funds.",
+    simuladosTexto: "The address, memo and deadline are a testnet demo. Nobody controls that address: anything you send cannot be recovered.",
+    enviaExactos: (m: string) => `Send exactly ${m} on Stellar`,
+    plazoVencido: "deadline passed",
+    quedan: (t: string) => `${t} left`,
+    generando: "Generating the transfer instructions",
+    direccion: "Deposit address · testnet (simulated)",
+    direccionAyuda: "Stellar testnet network · Mongli (demo)",
+    memo: "Memo (text) · required",
+    memoAyuda: "Without the memo we can't tell the transfer is yours.",
+    montoExacto: "Exact amount",
+    montoUsdc: "Circle USDC. If a different amount arrives, we send it back.",
+    montoXlm: "Native XLM. If a different amount arrives, we send it back.",
+    plazo: "Deadline",
+    hastaLas: "until",
+    plazoAyuda: "After that, the price is no longer valid and the order cancels itself.",
+    recibiras: "You'll receive",
+    en: "at",
+    folio: "ID",
+    vencido: (m: number) => `The ${m}-minute deadline passed. Create a new withdrawal to get a fresh price.`,
+    irSeguimiento: "Go to tracking",
+    cancelar: "Cancel withdrawal",
+    completado: "Withdrawal completed",
+    completadoTexto: "Simulation finished: this is what the receipt will look like. No money moved.",
+    folioMay: "ID",
+    simulacionTexto: "Simulation: the order only moves on this screen; with the real integration every change will arrive by webhook.",
+    estado: "Status:",
+    rastreo: "Tracking key:",
+    simulada: "Simulated",
+    simularCripto: "Simulate crypto received",
+    simularAyuda: "Moves the order forward as if your transfer had arrived. Nothing moves on the network.",
+    recibo: "Receipt",
+    reciboBadge: "Simulated · testnet",
+    filas: {
+      folio: "Order ID",
+      enviaste: "You sent",
+      precio: "Price",
+      valor: "Value in pesos",
+      comisiones: "Fees",
+      recibiste: "You received",
+      banco: "Bank",
+      clabe: "CLABE",
+      titular: "Account holder",
+      rastreo: "Tracking key",
+      hash: "Stellar hash",
+    },
+    simuladaMin: "simulated",
+    simuladoMin: "simulated",
+    toastTitulo: "New withdrawal",
+    toastTexto: "We requested a fresh quote.",
+    otro: "Make another withdrawal",
+  },
+  es: {
+    steps: { monto: "Monto", destino: "Destino", enviar: "Envío", seguimiento: "Seguimiento" } as Record<OffStep, string>,
+    timeline: {
+      awaiting_deposit: "Esperando tu cripto",
+      deposit_received: "Cripto recibida",
+      converting: "Convirtiendo a pesos",
+      sending: "Enviando el SPEI",
+      completed: "Completado",
+    } as Record<OffStatus, string>,
+    paso: (i: number, n: number, l: string) => `Paso ${i} de ${n}: ${l}`,
+    clabeSoloNumeros: "La CLABE solo lleva números.",
+    clabeDigitos: (n: number) => `La CLABE tiene 18 dígitos; llevas ${n}.`,
+    clabeNoValidada: "No pudimos validar la CLABE.",
+    clabeValida: (b: string) => `CLABE válida · ${b}`,
+    clabeSinBanco: (p: string) => `Los primeros 3 dígitos (${p}) no corresponden a ningún banco de SPEI.`,
+    clabeDigito: (b: string) => `El dígito verificador no cuadra para ${b}. Revisa que la hayas copiado completa.`,
+    clabeRed: "No pudimos validar la CLABE. Revisa tu conexión e intenta de nuevo.",
+    descEsperando: (m: string) => `Envía ${m} con el memo antes de que venza el plazo.`,
+    descRecibida: "Encontramos el pago en Stellar con tu memo y el monto exacto.",
+    descConvXlm: "XLM → USDC por el DEX y USDC → MXN al precio de la cotización.",
+    descConvUsdc: "USDC → MXN al precio de la cotización.",
+    descEnviando: (m: string, b: string) => `SPEI por ${m} a tu CLABE en ${b}.`,
+    descCompletado: "El dinero llega a tu cuenta. El recibo trae la clave de rastreo.",
+    retiras: "Retiras",
+    activo: "Activo a retirar",
+    limites: (min: string, max: string, a: string, mxnMin: string, mxnMax: string) => `Mínimo ≈ ${min} · máximo ≈ ${max} ${a} (equivale a ${mxnMin} – ${mxnMax} MXN)`,
+    limitesBeta: (mxnMin: string, mxnMax: string) => `Equivale a ${mxnMin} – ${mxnMax} MXN por retiro en la beta`,
+    recibesBanco: "Recibes en tu banco",
+    cotizando: "Cotizando",
+    cambio: (antes: string, ahora: string) => `El precio cambió: antes ${antes}, ahora ${ahora}.`,
+    errorCausa: "Puede ser la fuente de tipo de cambio o el DEX de Stellar. Reintenta en unos segundos.",
+    reintentar: "Reintentar",
+    tipoCambioAria: (r: string) => `Tipo de cambio: ${r}. Invertir`,
+    precioValido: "Precio válido",
+    valorDe: (a: string) => `Valor de tus ${a}`,
+    redPaga: "la paga tu wallet",
+    envioSpei: "Envío SPEI",
+    incluido: "incluido",
+    recibes: "Recibes",
+    tipoCambio: "Tipo de cambio",
+    precioReal: "Precio real; el retiro es simulado en la beta.",
+    continuar: "Continuar",
+    resumenRetiras: "Retiras",
+    resumenRecibes: "recibes",
+    precioValidoMin: (t: string) => `precio válido ${t}`,
+    actualizando: "actualizando precio",
+    clabeLabel: "CLABE de tu cuenta",
+    clabeAyuda: "18 dígitos. La validamos de verdad (banco y dígito verificador).",
+    validandoClabe: "Validando CLABE",
+    reintentarValidacion: "Reintentar validación",
+    clabeEjemplo: "Usar CLABE de ejemplo (Banamex)",
+    titular: "Nombre del titular",
+    titularPlaceholder: "Como aparece en tu banco",
+    titularAyuda: "Va en la orden SPEI. En la beta no lo comparamos contra el banco.",
+    regresar: "Regresar al monto",
+    crearRetiro: "Crear retiro de prueba",
+    faltan: (clabe: boolean, nombre: boolean) =>
+      `${clabe ? "Falta una CLABE válida" : ""}${clabe && nombre ? " y " : ""}${nombre ? (clabe ? "el nombre del titular" : "Falta el nombre del titular") : ""}.`,
+    simuladosTitulo: "Datos simulados: no envíes fondos.",
+    simuladosTexto: "La dirección, el memo y el plazo son de demostración en testnet. Nadie controla esa dirección: lo que mandes no se recupera.",
+    enviaExactos: (m: string) => `Envía ${m} exactos en Stellar`,
+    plazoVencido: "plazo vencido",
+    quedan: (t: string) => `quedan ${t}`,
+    generando: "Generando las instrucciones de envío",
+    direccion: "Dirección de depósito · testnet (simulada)",
+    direccionAyuda: "Red Stellar testnet · Mongli (demo)",
+    memo: "Memo (texto) · obligatorio",
+    memoAyuda: "Sin memo no sabemos que el envío es tuyo.",
+    montoExacto: "Monto exacto",
+    montoUsdc: "USDC de Circle. Si llega otra cantidad, te la regresamos.",
+    montoXlm: "XLM nativo. Si llega otra cantidad, te la regresamos.",
+    plazo: "Plazo",
+    hastaLas: "hasta las",
+    plazoAyuda: "Después, el precio deja de valer y la orden se cancela sola.",
+    recibiras: "Recibirás",
+    en: "en",
+    folio: "folio",
+    vencido: (m: number) => `Se venció el plazo de ${m} minutos. Crea un retiro nuevo para tener precio fresco.`,
+    irSeguimiento: "Ir al seguimiento",
+    cancelar: "Cancelar retiro",
+    completado: "Retiro completado",
+    completadoTexto: "Simulación terminada: así se verá el recibo. No se movió dinero.",
+    folioMay: "Folio",
+    simulacionTexto: "Simulación: la orden solo avanza en esta pantalla; con la integración real cada cambio llegará por webhook.",
+    estado: "Estado:",
+    rastreo: "Clave de rastreo:",
+    simulada: "Simulada",
+    simularCripto: "Simular cripto recibida",
+    simularAyuda: "Avanza la orden como si hubiera llegado tu envío. No se mueve nada en la red.",
+    recibo: "Recibo",
+    reciboBadge: "Simulado · testnet",
+    filas: {
+      folio: "Folio",
+      enviaste: "Enviaste",
+      precio: "Precio",
+      valor: "Valor en pesos",
+      comisiones: "Comisiones",
+      recibiste: "Recibiste",
+      banco: "Banco",
+      clabe: "CLABE",
+      titular: "Titular",
+      rastreo: "Clave de rastreo",
+      hash: "Hash de Stellar",
+    },
+    simuladaMin: "simulada",
+    simuladoMin: "simulado",
+    toastTitulo: "Nuevo retiro",
+    toastTexto: "Pedimos una cotización nueva.",
+    otro: "Hacer otro retiro",
+  },
+};
 
 function OfframpFlow({ active }: { active: boolean }) {
   const toast = useToast();
+  const lang = useLang();
+  const tx = TXT_OFF[lang];
+  const { loc, mxn, num, fmtIn } = formatos(lang);
   const [step, setStep] = useState<OffStep>("monto");
   const [asset, setAsset] = useState<Asset>("USDC");
   const [raw, setRaw] = useState("25");
   const [inverted, setInverted] = useState(false);
-  const aErr = offAmountError(raw, asset);
+  const aErr = offAmountError(raw, asset, lang);
   const amount = aErr ? 0 : Number(raw.replace(/,/g, "").trim());
   const { quote, prevOut, state, err, errCode, left, reload } = useQuote<OffQuote>(
     `from=${asset}&to=MXN&amount=${amount}`,
     active && !aErr && (step === "monto" || step === "destino"),
+    lang,
   );
   const limitErr = state === "error" && (errCode === "amount_too_low" || errCode === "amount_too_high");
   const fresh = !!quote && quote.assetIn === asset && quote.amountIn === amount && !aErr && state !== "error";
@@ -320,7 +640,7 @@ function OfframpFlow({ active }: { active: boolean }) {
   const clabeReq = useRef(0);
   const [holder, setHolder] = useState("");
   const [holderTouched, setHolderTouched] = useState(false);
-  const hErr = holderError(holder);
+  const hErr = holderError(holder, lang);
 
   // Orden y seguimiento
   const [order, setOrder] = useState<OffOrder | null>(null);
@@ -377,15 +697,15 @@ function OfframpFlow({ active }: { active: boolean }) {
   const rateText = useMemo(() => {
     if (!quote) return "";
     const perUnit = offRate(quote);
-    return inverted ? `1 MXN = ${(1 / perUnit).toFixed(4)} ${quote.assetIn}` : `1 ${quote.assetIn} = ${num(perUnit, 4)} MXN`;
-  }, [quote, inverted]);
+    return inverted ? `1 MXN = ${(1 / perUnit).toFixed(4)} ${quote.assetIn}` : `1 ${quote.assetIn} = ${formatos(lang).num(perUnit, 4)} MXN`;
+  }, [quote, inverted, lang]);
 
   const checkClabe = async (value: string) => {
     const digits = value.replace(/[\s-]/g, "");
     const id = ++clabeReq.current;
     if (!/^\d{18}$/.test(digits)) {
       setClabeState("bad");
-      setClabeMsg(/\D/.test(digits) ? "La CLABE solo lleva números." : `La CLABE tiene 18 dígitos; llevas ${digits.length}.`);
+      setClabeMsg(/\D/.test(digits) ? tx.clabeSoloNumeros : tx.clabeDigitos(digits.length));
       return;
     }
     setClabeState("checking");
@@ -399,24 +719,24 @@ function OfframpFlow({ active }: { active: boolean }) {
       if (id !== clabeReq.current) return;
       if (!r.ok) {
         setClabeState(r.status >= 500 || r.status === 429 ? "neterr" : "bad");
-        setClabeMsg(d?.error?.message ?? "No pudimos validar la CLABE.");
+        setClabeMsg(apiTexto(lang, d?.error?.code ?? "", d?.error?.message, tx.clabeNoValidada));
         return;
       }
       if (d.ok && d.bank?.name) {
         setBank(d.bank.name);
         setClabeState("ok");
-        setClabeMsg(`CLABE válida · ${d.bank.name}`);
+        setClabeMsg(tx.clabeValida(d.bank.name));
       } else if (!d.bank) {
         setClabeState("bad");
-        setClabeMsg(`Los primeros 3 dígitos (${digits.slice(0, 3)}) no corresponden a ningún banco de SPEI.`);
+        setClabeMsg(tx.clabeSinBanco(digits.slice(0, 3)));
       } else {
         setClabeState("bad");
-        setClabeMsg(`El dígito verificador no cuadra para ${d.bank.name}. Revisa que la hayas copiado completa.`);
+        setClabeMsg(tx.clabeDigito(d.bank.name));
       }
     } catch {
       if (id !== clabeReq.current) return;
       setClabeState("neterr");
-      setClabeMsg("No pudimos validar la CLABE. Revisa tu conexión e intenta de nuevo.");
+      setClabeMsg(tx.clabeRed);
     }
   };
 
@@ -445,25 +765,26 @@ function OfframpFlow({ active }: { active: boolean }) {
     go("monto");
   };
 
-  const stepIdx = OFF_STEPS.findIndex((s) => s.id === step);
+  const stepIdx = OFF_STEPS.indexOf(step);
+  const offSteps = OFF_STEPS.map((id) => ({ id, label: tx.steps[id] }));
   const deadlineLeft = order && now ? Math.max(0, Math.round((order.deadline - now) / 1000)) : OFF_WINDOW_MIN * 60;
   const expired = !!order && now > 0 && deadlineLeft === 0 && status === "awaiting_deposit";
-  const statusIdx = OFF_TIMELINE.findIndex((t) => t.id === status);
+  const statusIdx = OFF_TIMELINE_IDS.indexOf(status);
   const oq = order?.quote;
 
   const timelineDesc = (id: OffStatus): string => {
     if (!oq) return "";
     switch (id) {
       case "awaiting_deposit":
-        return `Envía ${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn} con el memo antes de que venza el plazo.`;
+        return tx.descEsperando(`${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`);
       case "deposit_received":
-        return "Encontramos el pago en Stellar con tu memo y el monto exacto.";
+        return tx.descRecibida;
       case "converting":
-        return oq.assetIn === "XLM" ? "XLM → USDC por el DEX y USDC → MXN al precio de la cotización." : "USDC → MXN al precio de la cotización.";
+        return oq.assetIn === "XLM" ? tx.descConvXlm : tx.descConvUsdc;
       case "sending":
-        return `SPEI por ${mxn(oq.amountOutMxn)} a tu CLABE en ${order?.bank}.`;
+        return tx.descEnviando(mxn(oq.amountOutMxn), order?.bank ?? "");
       case "completed":
-        return "El dinero llega a tu cuenta. El recibo trae la clave de rastreo.";
+        return tx.descCompletado;
     }
   };
 
@@ -472,13 +793,13 @@ function OfframpFlow({ active }: { active: boolean }) {
 
   return (
     <>
-      <StepBar steps={OFF_STEPS} current={stepIdx} />
+      <StepBar steps={offSteps} current={stepIdx} />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={step}
           ref={focusOnMount}
           tabIndex={-1}
-          aria-label={`Paso ${stepIdx + 1} de ${OFF_STEPS.length}: ${OFF_STEPS[stepIdx].label}`}
+          aria-label={tx.paso(stepIdx + 1, OFF_STEPS.length, offSteps[stepIdx].label)}
           initial={{ opacity: 0, x: 14 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -14 }}
@@ -490,7 +811,7 @@ function OfframpFlow({ active }: { active: boolean }) {
           {step === "monto" && (
             <div>
               <label htmlFor="off-amount" className="text-sm font-medium text-ink">
-                Retiras
+                {tx.retiras}
               </label>
               <div
                 className={`mt-2 flex items-center gap-2 rounded-xl border bg-surface-2 py-1 pl-4 pr-1.5 transition-colors focus-within:border-banana ${aErr || limitErr ? "border-danger" : "border-line"}`}
@@ -505,7 +826,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                   aria-describedby="off-amount-msg"
                   className="tabular min-h-12 w-full min-w-0 bg-transparent font-mono text-2xl text-ink outline-none"
                 />
-                <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label="Activo a retirar">
+                <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label={tx.activo}>
                   {(["USDC", "XLM"] as const).map((a) => (
                     <button
                       key={a}
@@ -527,8 +848,8 @@ function OfframpFlow({ active }: { active: boolean }) {
                 {aErr ||
                   (limitErr ? err : null) ||
                   (quote && quote.assetIn === asset
-                    ? `Mínimo ≈ ${fmtIn(quote.limits.minIn, asset)} · máximo ≈ ${fmtIn(quote.limits.maxIn, asset)} ${asset} (equivale a ${mxn(MIN)} – ${mxn(MAX)})`
-                    : `Equivale a ${mxn(MIN)} – ${mxn(MAX)} por retiro en la beta`)}
+                    ? tx.limites(fmtIn(quote.limits.minIn, asset), fmtIn(quote.limits.maxIn, asset), asset, mxn(MIN), mxn(MAX))
+                    : tx.limitesBeta(mxn(MIN), mxn(MAX)))}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {OFF_CHIPS[asset].map((c) => (
@@ -541,12 +862,12 @@ function OfframpFlow({ active }: { active: boolean }) {
                       amount === c ? "border-banana bg-banana-soft text-banana-fg" : "border-line text-muted hover:text-ink"
                     }`}
                   >
-                    {c.toLocaleString("es-MX")}
+                    {c.toLocaleString(loc)}
                   </button>
                 ))}
               </div>
 
-              <p className="mt-5 text-sm font-medium text-ink">Recibes en tu banco</p>
+              <p className="mt-5 text-sm font-medium text-ink">{tx.recibesBanco}</p>
               <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3">
                 <div className="min-w-0" aria-live="polite">
                   {fresh ? (
@@ -559,7 +880,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                       {num(quote.amountOutMxn)}
                     </motion.p>
                   ) : state === "loading" && !aErr ? (
-                    <BananaDots label="Cotizando" />
+                    <BananaDots label={tx.cotizando} />
                   ) : (
                     <p className="font-mono text-2xl text-subtle">—</p>
                   )}
@@ -568,7 +889,7 @@ function OfframpFlow({ active }: { active: boolean }) {
               </div>
               {changed && prevOut !== null && (
                 <p className="mt-2 flex items-center gap-1.5 text-xs text-banana-fg">
-                  <Info className="size-3.5 shrink-0" aria-hidden /> El precio cambió: antes {mxn(prevOut)}, ahora {mxn(quote!.amountOutMxn)}.
+                  <Info className="size-3.5 shrink-0" aria-hidden /> {tx.cambio(mxn(prevOut), mxn(quote!.amountOutMxn))}
                 </p>
               )}
 
@@ -577,10 +898,10 @@ function OfframpFlow({ active }: { active: boolean }) {
                   <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                   <div className="min-w-0 flex-1">
                     <p className="text-ink">{err}</p>
-                    <p className="text-muted">Puede ser la fuente de tipo de cambio o el DEX de Stellar. Reintenta en unos segundos.</p>
+                    <p className="text-muted">{tx.errorCausa}</p>
                   </div>
                   <button type="button" onClick={reload} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                    Reintentar
+                    {tx.reintentar}
                   </button>
                 </div>
               )}
@@ -592,19 +913,19 @@ function OfframpFlow({ active }: { active: boolean }) {
                       type="button"
                       onClick={() => setInverted((v) => !v)}
                       className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-mono text-muted hover:text-ink"
-                      aria-label={`Tipo de cambio: ${rateText}. Invertir`}
+                      aria-label={tx.tipoCambioAria(rateText)}
                     >
                       {rateText} <ArrowDownUp className="size-3.5" aria-hidden />
                     </button>
                     <span className="inline-flex items-center gap-1.5 font-mono text-subtle">
                       {state === "loading" ? <RefreshCw className="size-3 motion-safe:animate-spin" aria-hidden /> : null}
-                      Precio válido {mmss(Math.max(0, left))}
+                      {tx.precioValido} {mmss(Math.max(0, left))}
                     </span>
                   </div>
                   <dl className="mb-2 grid gap-1.5 text-sm">
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-muted">
-                        Valor de tus {quote.assetIn} <span className="font-mono text-xs text-subtle">· {fmtIn(quote.amountIn, quote.assetIn)}</span>
+                        {tx.valorDe(quote.assetIn)} <span className="font-mono text-xs text-subtle">· {fmtIn(quote.amountIn, quote.assetIn)}</span>
                       </dt>
                       <dd className="tabular font-mono text-ink">{mxn(quote.grossMxn)}</dd>
                     </div>
@@ -612,22 +933,22 @@ function OfframpFlow({ active }: { active: boolean }) {
                   <FeeRows
                     base={quote.grossMxn}
                     fees={quote.fees}
-                    network={["<$0.01", "la paga tu wallet"]}
-                    extra={[["Envío SPEI", mxn(0), "incluido"]]}
+                    network={["<$0.01", tx.redPaga]}
+                    extra={[[tx.envioSpei, mxn(0), tx.incluido]]}
                   />
                   <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-2 text-sm">
-                    <span className="font-medium text-ink">Recibes</span>
+                    <span className="font-medium text-ink">{tx.recibes}</span>
                     <span className="tabular font-mono font-medium text-ink">{mxn(quote.amountOutMxn)}</span>
                   </div>
                   <p className="mt-3 text-xs text-subtle">
-                    Tipo de cambio: {quote.fx.source}
-                    {quote.assetIn === "XLM" ? ` · XLM → USDC: ${quote.dex.source}` : ""}. Precio real; el retiro es simulado en la beta.
+                    {tx.tipoCambio}: {fuente(quote.fx.source, lang)}
+                    {quote.assetIn === "XLM" ? ` · XLM → USDC: ${quote.dex.source}` : ""}. {tx.precioReal}
                   </p>
                 </div>
               )}
 
               <button type="button" disabled={!fresh || state === "loading"} onClick={() => go("destino")} className={`mt-5 ${primaryBtn}`}>
-                Continuar
+                {tx.continuar}
               </button>
             </div>
           )}
@@ -636,12 +957,12 @@ function OfframpFlow({ active }: { active: boolean }) {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-surface-2 px-4 py-3 text-xs">
                 <span className="text-muted">
-                  Retiras <span className="tabular font-mono text-ink">{fmtIn(amount, asset)} {asset}</span> → recibes{" "}
+                  {tx.resumenRetiras} <span className="tabular font-mono text-ink">{fmtIn(amount, asset)} {asset}</span> → {tx.resumenRecibes}{" "}
                   <span className="tabular font-mono text-ink">{fresh ? mxn(quote.amountOutMxn) : "…"}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-mono text-subtle">
                   {state === "loading" ? <RefreshCw className="size-3 motion-safe:animate-spin" aria-hidden /> : null}
-                  {fresh ? `precio válido ${mmss(Math.max(0, left))}` : "actualizando precio"}
+                  {fresh ? tx.precioValidoMin(mmss(Math.max(0, left))) : tx.actualizando}
                 </span>
               </div>
               {state === "error" && (
@@ -649,15 +970,15 @@ function OfframpFlow({ active }: { active: boolean }) {
                   <TriangleAlert className="size-4 shrink-0 text-danger" aria-hidden />
                   <p className="min-w-0 flex-1 text-ink">{err}</p>
                   <button type="button" onClick={reload} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                    Reintentar
+                    {tx.reintentar}
                   </button>
                 </div>
               )}
 
               <label htmlFor="off-clabe" className="mt-5 block text-sm font-medium text-ink">
-                CLABE de tu cuenta
+                {tx.clabeLabel}
               </label>
-              <p className="mt-1 text-xs text-muted">18 dígitos. La validamos de verdad (banco y dígito verificador).</p>
+              <p className="mt-1 text-xs text-muted">{tx.clabeAyuda}</p>
               <input
                 id="off-clabe"
                 inputMode="numeric"
@@ -684,7 +1005,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                 }`}
               />
               <div id="off-clabe-msg" className="mt-1.5 min-h-5 text-xs" aria-live="polite">
-                {clabeState === "checking" && <BananaDots label="Validando CLABE" />}
+                {clabeState === "checking" && <BananaDots label={tx.validandoClabe} />}
                 {clabeState === "ok" && (
                   <span className="inline-flex items-center gap-1.5 text-leaf-fg">
                     <Check className="size-3.5" aria-hidden /> {clabeMsg}
@@ -699,7 +1020,7 @@ function OfframpFlow({ active }: { active: boolean }) {
               <div className="flex flex-wrap gap-x-4">
                 {clabeState === "neterr" && (
                   <button type="button" onClick={() => checkClabe(clabe)} className="min-h-11 cursor-pointer text-xs text-ink underline underline-offset-4">
-                    Reintentar validación
+                    {tx.reintentarValidacion}
                   </button>
                 )}
                 <button
@@ -710,12 +1031,12 @@ function OfframpFlow({ active }: { active: boolean }) {
                   }}
                   className="min-h-11 cursor-pointer text-xs text-muted underline-offset-4 hover:text-ink hover:underline"
                 >
-                  Usar CLABE de ejemplo (Banamex)
+                  {tx.clabeEjemplo}
                 </button>
               </div>
 
               <label htmlFor="off-holder" className="mt-3 block text-sm font-medium text-ink">
-                Nombre del titular
+                {tx.titular}
               </label>
               <input
                 id="off-holder"
@@ -726,13 +1047,13 @@ function OfframpFlow({ active }: { active: boolean }) {
                 onBlur={() => setHolderTouched(true)}
                 aria-invalid={holderTouched && !!hErr}
                 aria-describedby="off-holder-msg"
-                placeholder="Como aparece en tu banco"
+                placeholder={tx.titularPlaceholder}
                 className={`mt-2 min-h-12 w-full rounded-xl border bg-surface-2 px-4 text-[16px] text-ink outline-none transition-colors focus:border-banana ${
                   holderTouched && hErr ? "border-danger" : "border-line"
                 }`}
               />
               <p id="off-holder-msg" className={`mt-1.5 min-h-5 text-xs ${holderTouched && hErr ? "text-danger" : "text-subtle"}`}>
-                {holderTouched && hErr ? hErr : "Va en la orden SPEI. En la beta no lo comparamos contra el banco."}
+                {holderTouched && hErr ? hErr : tx.titularAyuda}
               </p>
 
               <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
@@ -740,7 +1061,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                   type="button"
                   onClick={() => go("monto")}
                   className="min-h-12 min-w-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink"
-                  aria-label="Regresar al monto"
+                  aria-label={tx.regresar}
                 >
                   <ArrowLeft className="mx-auto size-4" aria-hidden />
                 </button>
@@ -753,15 +1074,11 @@ function OfframpFlow({ active }: { active: boolean }) {
                   }}
                   className={primaryBtn}
                 >
-                  Crear retiro de prueba
+                  {tx.crearRetiro}
                 </button>
               </div>
               {(clabeState !== "ok" || hErr) && (
-                <p className="mt-2 text-xs text-subtle">
-                  {clabeState !== "ok" ? "Falta una CLABE válida" : ""}
-                  {clabeState !== "ok" && hErr ? " y " : ""}
-                  {hErr ? (clabeState !== "ok" ? "el nombre del titular" : "Falta el nombre del titular") : ""}.
-                </p>
+                <p className="mt-2 text-xs text-subtle">{tx.faltan(clabeState !== "ok", !!hErr)}</p>
               )}
             </div>
           )}
@@ -771,67 +1088,67 @@ function OfframpFlow({ active }: { active: boolean }) {
               <div role="note" className="flex items-start gap-2.5 rounded-xl border border-banana/50 bg-banana-soft p-3 text-xs text-ink">
                 <TriangleAlert className="mt-px size-4 shrink-0 text-banana-fg" aria-hidden />
                 <p>
-                  <strong className="block text-sm">Datos simulados: no envíes fondos.</strong>
-                  La dirección, el memo y el plazo son de demostración en testnet. Nadie controla esa dirección: lo que mandes no se recupera.
+                  <strong className="block text-sm">{tx.simuladosTitulo}</strong>
+                  {tx.simuladosTexto}
                 </p>
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                 <span className="text-muted">
-                  Envía {fmtIn(oq.amountIn, oq.assetIn)} {oq.assetIn} exactos en Stellar
+                  {tx.enviaExactos(`${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`)}
                 </span>
                 <span className={`tabular font-mono ${expired ? "text-danger" : "text-subtle"}`}>
-                  {expired ? "plazo vencido" : `quedan ${mmss(deadlineLeft)}`}
+                  {expired ? tx.plazoVencido : tx.quedan(mmss(deadlineLeft))}
                 </span>
               </div>
               <div className="mt-2 rounded-xl border border-line px-4">
                 {!order.ready ? (
                   <div className="py-6">
-                    <BananaDots label="Generando las instrucciones de envío" />
-                    <p className="mt-2 text-xs text-subtle">Generando las instrucciones de envío…</p>
+                    <BananaDots label={tx.generando} />
+                    <p className="mt-2 text-xs text-subtle">{tx.generando}…</p>
                   </div>
                 ) : (
                   <>
                     <CopyRow
-                      label="Dirección de depósito · testnet (simulada)"
+                      label={tx.direccion}
                       value={DEMO_DEPOSIT}
                       display={`${DEMO_DEPOSIT.slice(0, 6)}…${DEMO_DEPOSIT.slice(-6)}`}
-                      hint="Red Stellar testnet · Mongli (demo)"
+                      hint={tx.direccionAyuda}
                     />
-                    <CopyRow label="Memo (texto) · obligatorio" value={order.memo} hint="Sin memo no sabemos que el envío es tuyo." />
+                    <CopyRow label={tx.memo} value={order.memo} hint={tx.memoAyuda} />
                     <CopyRow
-                      label="Monto exacto"
+                      label={tx.montoExacto}
                       value={String(oq.amountIn)}
                       display={`${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`}
-                      hint={oq.assetIn === "USDC" ? "USDC de Circle. Si llega otra cantidad, te la regresamos." : "XLM nativo. Si llega otra cantidad, te la regresamos."}
+                      hint={oq.assetIn === "USDC" ? tx.montoUsdc : tx.montoXlm}
                     />
                     <div className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
-                        <p className="text-xs text-subtle">Plazo</p>
+                        <p className="text-xs text-subtle">{tx.plazo}</p>
                         <p className="text-[15px] text-ink">
-                          {OFF_WINDOW_MIN} min · hasta las{" "}
-                          {new Date(order.deadline).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}
+                          {OFF_WINDOW_MIN} min · {tx.hastaLas}{" "}
+                          {new Date(order.deadline).toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" })}
                         </p>
-                        <p className="mt-0.5 text-xs text-muted">Después, el precio deja de valer y la orden se cancela sola.</p>
+                        <p className="mt-0.5 text-xs text-muted">{tx.plazoAyuda}</p>
                       </div>
                     </div>
                   </>
                 )}
               </div>
               <p className="mt-3 text-xs text-muted">
-                Recibirás <span className="tabular font-mono text-ink">{mxn(oq.amountOutMxn)}</span> en {order.bank} · CLABE{" "}
-                <span className="font-mono">{clabeMasked(order.clabe)}</span> · folio <span className="font-mono">{order.id}</span>
+                {tx.recibiras} <span className="tabular font-mono text-ink">{mxn(oq.amountOutMxn)}</span> {tx.en} {order.bank} · CLABE{" "}
+                <span className="font-mono">{clabeMasked(order.clabe)}</span> · {tx.folio} <span className="font-mono">{order.id}</span>
               </p>
               {expired && (
                 <p role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger-soft p-3 text-sm text-ink">
-                  Se venció el plazo de {OFF_WINDOW_MIN} minutos. Crea un retiro nuevo para tener precio fresco.
+                  {tx.vencido(OFF_WINDOW_MIN)}
                 </p>
               )}
               <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto]">
                 <button type="button" disabled={!order.ready || expired} onClick={() => go("seguimiento")} className={primaryBtn}>
-                  Ir al seguimiento
+                  {tx.irSeguimiento}
                 </button>
                 <button type="button" onClick={reset} className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink">
-                  Cancelar retiro
+                  {tx.cancelar}
                 </button>
               </div>
             </div>
@@ -850,23 +1167,22 @@ function OfframpFlow({ active }: { active: boolean }) {
                     <Check className="size-5" aria-hidden />
                   </motion.span>
                   <div>
-                    <p className="text-h3 text-ink">Retiro completado</p>
-                    <p className="mt-0.5 text-sm text-muted">Simulación terminada: así se verá el recibo. No se movió dinero.</p>
+                    <p className="text-h3 text-ink">{tx.completado}</p>
+                    <p className="mt-0.5 text-sm text-muted">{tx.completadoTexto}</p>
                   </div>
                 </div>
               ) : (
                 <p className="text-sm text-muted">
-                  Folio <span className="font-mono text-ink">{order.id}</span> · memo <span className="font-mono text-ink">{order.memo}</span>. Simulación: la orden
-                  solo avanza en esta pantalla; con la integración real cada cambio llegará por webhook.
+                  {tx.folioMay} <span className="font-mono text-ink">{order.id}</span> · memo <span className="font-mono text-ink">{order.memo}</span>. {tx.simulacionTexto}
                 </p>
               )}
               <p className="sr-only" aria-live="polite">
-                Estado: {OFF_TIMELINE[statusIdx]?.t}
+                {tx.estado} {tx.timeline[status]}
               </p>
 
               <ol className="relative mt-5 grid gap-4">
                 <div aria-hidden className="absolute bottom-3 left-[11px] top-3 w-px bg-line" />
-                {OFF_TIMELINE.map((t, i) => {
+                {OFF_TIMELINE_IDS.map((id) => ({ id, t: tx.timeline[id] })).map((t, i) => {
                   const done = i < statusIdx || status === "completed";
                   const current = i === statusIdx && status !== "completed";
                   return (
@@ -885,9 +1201,9 @@ function OfframpFlow({ active }: { active: boolean }) {
                         <span className="block text-xs text-muted">{timelineDesc(t.id)}</span>
                         {t.id === "sending" && order.tracking && (
                           <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-                            <span className="text-subtle">Clave de rastreo:</span>
+                            <span className="text-subtle">{tx.rastreo}</span>
                             <span className="break-all font-mono text-ink">{order.tracking}</span>
-                            <SimBadge>Simulada</SimBadge>
+                            <SimBadge>{tx.simulada}</SimBadge>
                           </span>
                         )}
                       </span>
@@ -899,37 +1215,37 @@ function OfframpFlow({ active }: { active: boolean }) {
               {status === "awaiting_deposit" && (
                 <div className="mt-5">
                   <button type="button" onClick={simulate} className={primaryBtn}>
-                    Simular cripto recibida
+                    {tx.simularCripto}
                   </button>
-                  <p className="mt-2 text-center text-xs text-subtle">Avanza la orden como si hubiera llegado tu envío. No se mueve nada en la red.</p>
+                  <p className="mt-2 text-center text-xs text-subtle">{tx.simularAyuda}</p>
                 </div>
               )}
 
               {status === "completed" && (
                 <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-5 rounded-xl border border-line p-4">
                   <p className="mb-2 flex items-center justify-between gap-2 text-xs text-subtle">
-                    <span>Recibo</span>
-                    <SimBadge>Simulado · testnet</SimBadge>
+                    <span>{tx.recibo}</span>
+                    <SimBadge>{tx.reciboBadge}</SimBadge>
                   </p>
                   <dl className="grid gap-1.5 text-sm">
                     {(
                       [
-                        ["Folio", order.id],
-                        ["Enviaste", `${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`],
-                        ["Precio", `1 ${oq.assetIn} = ${num(offRate(oq), 4)} MXN`],
-                        ["Valor en pesos", mxn(oq.grossMxn)],
-                        ["Comisiones", mxn(oq.fees.totalMxn)],
-                        ["Recibiste", mxn(oq.amountOutMxn)],
-                        ["Banco", order.bank],
-                        ["CLABE", clabeMasked(order.clabe)],
-                        ["Titular", order.holder],
-                        ["Clave de rastreo", `${order.tracking ?? "—"} (simulada)`],
-                        ["Hash de Stellar", "simulado"],
+                        [tx.filas.folio, order.id],
+                        [tx.filas.enviaste, `${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`],
+                        [tx.filas.precio, `1 ${oq.assetIn} = ${num(offRate(oq), 4)} MXN`],
+                        [tx.filas.valor, mxn(oq.grossMxn)],
+                        [tx.filas.comisiones, mxn(oq.fees.totalMxn)],
+                        [tx.filas.recibiste, mxn(oq.amountOutMxn)],
+                        [tx.filas.banco, order.bank],
+                        [tx.filas.clabe, clabeMasked(order.clabe)],
+                        [tx.filas.titular, order.holder],
+                        [tx.filas.rastreo, `${order.tracking ?? "—"} (${tx.simuladaMin})`],
+                        [tx.filas.hash, tx.simuladoMin],
                       ] as const
                     ).map(([k, v]) => (
                       <div key={k} className="flex justify-between gap-3">
                         <dt className="shrink-0 text-muted">{k}</dt>
-                        <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === "Clave de rastreo" ? "break-all" : "truncate"}`}>{v}</dd>
+                        <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.rastreo ? "break-all" : "truncate"}`}>{v}</dd>
                       </div>
                     ))}
                   </dl>
@@ -941,11 +1257,11 @@ function OfframpFlow({ active }: { active: boolean }) {
                   type="button"
                   onClick={() => {
                     reset();
-                    if (status === "completed") toast({ tone: "info", title: "Nuevo retiro", body: "Pedimos una cotización nueva." });
+                    if (status === "completed") toast({ tone: "info", title: tx.toastTitulo, body: tx.toastTexto });
                   }}
                   className="mt-3 min-h-12 w-full cursor-pointer rounded-xl border border-line px-5 text-sm font-medium text-ink hover:border-line-strong"
                 >
-                  {status === "completed" ? "Hacer otro retiro" : "Cancelar retiro"}
+                  {status === "completed" ? tx.otro : tx.cancelar}
                 </button>
               )}
             </div>
@@ -958,13 +1274,202 @@ function OfframpFlow({ active }: { active: boolean }) {
 
 /* ───────────────────────── Depósito: MXN → USDC/XLM ───────────────────────── */
 
-const TIMELINE: { id: Status; t: string; d: string }[] = [
-  { id: "awaiting_deposit", t: "Esperando tu transferencia", d: "SPEI simulado: en la beta no se transfieren pesos." },
-  { id: "deposit_received", t: "Pago recibido (simulado)", d: "Marcamos el SPEI como recibido contra la referencia de la orden." },
-  { id: "converting", t: "Convirtiendo", d: "Si recibes USDC, se compra de verdad en el DEX de testnet con XLM de prueba; si recibes XLM, no hay conversión." },
-  { id: "sending", t: "Enviando a tu wallet", d: "Pago real en la testnet de Stellar; se confirma en un ledger (≈5 s)." },
-  { id: "completed", t: "Listo", d: "Confirmado en testnet, con hash que puedes revisar en el explorador." },
-];
+const TIMELINE: Record<Lang, { id: Status; t: string; d: string }[]> = {
+  en: [
+    { id: "awaiting_deposit", t: "Waiting for your transfer", d: "Simulated SPEI: no pesos are transferred in the beta." },
+    { id: "deposit_received", t: "Payment received (simulated)", d: "We mark the SPEI as received against the order's reference." },
+    { id: "converting", t: "Converting", d: "If you receive USDC, it is really bought on the testnet DEX with test XLM; if you receive XLM, there is no conversion." },
+    { id: "sending", t: "Sending to your wallet", d: "A real payment on the Stellar testnet; it confirms in one ledger (≈5 s)." },
+    { id: "completed", t: "Done", d: "Confirmed on testnet, with a hash you can check in the explorer." },
+  ],
+  es: [
+    { id: "awaiting_deposit", t: "Esperando tu transferencia", d: "SPEI simulado: en la beta no se transfieren pesos." },
+    { id: "deposit_received", t: "Pago recibido (simulado)", d: "Marcamos el SPEI como recibido contra la referencia de la orden." },
+    { id: "converting", t: "Convirtiendo", d: "Si recibes USDC, se compra de verdad en el DEX de testnet con XLM de prueba; si recibes XLM, no hay conversión." },
+    { id: "sending", t: "Enviando a tu wallet", d: "Pago real en la testnet de Stellar; se confirma en un ledger (≈5 s)." },
+    { id: "completed", t: "Listo", d: "Confirmado en testnet, con hash que puedes revisar en el explorador." },
+  ],
+};
+
+/* Textos del depósito. El español es el de siempre; el inglés dice lo mismo. */
+const TXT_ON = {
+  en: {
+    steps: { monto: "Amount", destino: "Destination", pagar: "Pay", seguimiento: "Tracking" } as Record<Step, string>,
+    pasos: "Steps",
+    paso: (i: number, n: number, l: string) => `Step ${i} of ${n}: ${l}`,
+    servidor: (n: number) => `The server responded ${n}.`,
+    addrFormato: "A Stellar account starts with G and has 56 characters.",
+    addrChecksum: "The address checksum doesn't match. Make sure it's complete.",
+    addrContrato: "It's a valid contract, but the test settlement on testnet only reaches G… accounts for now.",
+    addrNoExiste: "The address is valid, but that account doesn't exist on testnet. Fund it with Friendbot on the Status page (testnet section).",
+    addrOk: "Active account on testnet.",
+    addrRed: "We couldn't reach the network. Check your connection and try again.",
+    crearError: "We couldn't create the order.",
+    crearRed: "We couldn't create the order. Check your connection and try again.",
+    estadoError: "We couldn't check the order status.",
+    envioError: "We couldn't complete the transfer on testnet.",
+    direccion: "Ramp direction",
+    depositar: "Deposit pesos",
+    retirar: "Withdraw to your bank",
+    depositas: "You deposit",
+    limites: (min: string, max: string) => `Minimum ${min} · maximum ${max} MXN per order in the beta`,
+    recibes: "You receive",
+    cotizando: "Getting a quote",
+    activo: "Asset to receive",
+    cambio: (antes: string, ahora: string, a: string) => `The price changed: was ${antes}, now ${ahora} ${a}.`,
+    errorCausa: "It may be the exchange-rate source. Try again in a few seconds.",
+    reintentar: "Retry",
+    invertir: "Invert exchange rate",
+    precioValido: "Price valid for",
+    tipoCambio: "Exchange rate",
+    informativo: "Informational in the beta.",
+    continuar: "Continue",
+    wallet: "Receiving Stellar wallet",
+    walletAyuda: "Testnet. Paste a G… account and we check it against the network: the real test payment lands there.",
+    revisando: "Checking on testnet",
+    noTienes: "Don't have one?",
+    crearWallet: "Create a testnet wallet in one click",
+    regresar: "Back to amount",
+    creando: "Creating order…",
+    crearOrden: "Create test order",
+    revisarDireccion: "Check address",
+    speiSimulado: "Simulated SPEI.",
+    speiTexto1: "The CLABE and the reference are for demo only: do not transfer. When you simulate the SPEI, the settlement",
+    speiReal: "is real",
+    speiTexto2: "on the Stellar testnet, with test assets that have no value.",
+    paga: (m: string) => `Pay exactly ${m} via SPEI`,
+    quedan: (t: string) => `${t} left`,
+    clabe: "CLABE · simulated",
+    clabeAyuda: "STP · beneficiary: Mongli (demo)",
+    referencia: "Numeric reference · simulated",
+    referenciaAyuda: "Enter it in your bank's “Referencia numérica” (numeric reference) field.",
+    montoExacto: "Exact amount",
+    montoAyuda: "If you send a different amount, we send it back.",
+    cotizado: "Quoted",
+    folio: "ID",
+    topes: "On testnet we send up to 25 test USDC or 50 test XLM per order: test USDC only if your account has a trustline to Circle's USDC; otherwise, test XLM.",
+    simular: "Simulate SPEI received",
+    cancelar: "Cancel order",
+    vencida: "The order expired. Cancel it and create a new one.",
+    listo: "Done: the payment reached your testnet wallet.",
+    listoTexto: "The SPEI was simulated; the payment on the Stellar testnet is real and you can verify it.",
+    reintentarSeguro: "Retrying is safe: if the payment already went out, we show you the same hash.",
+    sinConfirmar: "The testnet network hasn't confirmed the payment yet.",
+    sinConfirmarTexto: (n: number) =>
+      `We checked ${n} times without seeing the confirmation. Retrying is safe: if the payment already went out, we show you the same hash and it is never paid twice.`,
+    confirmando: "Confirming on the network…",
+    intento: (a: number, n: number) => `(attempt ${a} of ${n})`,
+    horizon: "Testnet Horizon doesn't show the payment yet. You don't need to do anything: it won't be paid twice.",
+    nuevaConsulta: (sg: number) => `Checking again in ${sg} s.`,
+    consultando: "Checking…",
+    enviando: "SPEI simulated. The server is now sending a real payment on the Stellar testnet; the timeline moves with what the network confirms.",
+    recibo: "Receipt",
+    reciboBadge: "Simulated SPEI · real testnet settlement",
+    filas: {
+      folio: "Order ID",
+      pagaste: "You paid (simulated)",
+      comisiones: "Fees",
+      cotizado: "Quoted",
+      recibiste: "You received (test)",
+    },
+    hash: "Stellar hash",
+    verTx: "View the transaction on stellar.expert (opens in a new tab)",
+    todas: "All test settlements are at",
+    toastTitulo: "New order",
+    toastTexto: "We requested a fresh quote.",
+    otra: "Make another order",
+    pieOn: "Test mode · testnet. Quote, wallet and testnet settlement: real (test assets, no value). SPEI: simulated. No real money moves.",
+    pieOff: "Test mode · testnet. Quote and CLABE: real. Crypto transfer, SPEI and settlement: simulated. No real money moves.",
+  },
+  es: {
+    steps: { monto: "Monto", destino: "Destino", pagar: "Pagar", seguimiento: "Seguimiento" } as Record<Step, string>,
+    pasos: "Pasos",
+    paso: (i: number, n: number, l: string) => `Paso ${i} de ${n}: ${l}`,
+    servidor: (n: number) => `El servidor respondió ${n}.`,
+    addrFormato: "Una cuenta de Stellar empieza con G y tiene 56 caracteres.",
+    addrChecksum: "La suma de verificación de la dirección no coincide. Revisa que esté completa.",
+    addrContrato: "Es un contrato válido, pero la liquidación de prueba en testnet por ahora solo llega a cuentas G….",
+    addrNoExiste: "La dirección es válida, pero esa cuenta no existe en testnet. Fondéala con Friendbot en la página Estado (sección de testnet).",
+    addrOk: "Cuenta activa en testnet.",
+    addrRed: "No pudimos consultar la red. Revisa tu conexión e intenta de nuevo.",
+    crearError: "No pudimos crear la orden.",
+    crearRed: "No pudimos crear la orden. Revisa tu conexión e intenta de nuevo.",
+    estadoError: "No pudimos consultar el estado de la orden.",
+    envioError: "No pudimos completar el envío en testnet.",
+    direccion: "Dirección de la rampa",
+    depositar: "Depositar pesos",
+    retirar: "Retirar a tu banco",
+    depositas: "Depositas",
+    limites: (min: string, max: string) => `Mínimo ${min} · máximo ${max} MXN por orden en la beta`,
+    recibes: "Recibes",
+    cotizando: "Cotizando",
+    activo: "Activo a recibir",
+    cambio: (antes: string, ahora: string, a: string) => `El precio cambió: antes ${antes}, ahora ${ahora} ${a}.`,
+    errorCausa: "Puede ser la fuente de tipo de cambio. Reintenta en unos segundos.",
+    reintentar: "Reintentar",
+    invertir: "Invertir tipo de cambio",
+    precioValido: "Precio válido",
+    tipoCambio: "Tipo de cambio",
+    informativo: "Informativo en la beta.",
+    continuar: "Continuar",
+    wallet: "Wallet de Stellar que recibe",
+    walletAyuda: "Testnet. Pega una cuenta G… y la revisamos contra la red: ahí llega el pago real de prueba.",
+    revisando: "Revisando en testnet",
+    noTienes: "¿No tienes una?",
+    crearWallet: "Crea una wallet de testnet en un clic",
+    regresar: "Regresar al monto",
+    creando: "Creando orden…",
+    crearOrden: "Crear orden de prueba",
+    revisarDireccion: "Revisar dirección",
+    speiSimulado: "SPEI simulado.",
+    speiTexto1: "La CLABE y la referencia son de demostración: no transfieras. Al simular el SPEI, la liquidación",
+    speiReal: "sí es real",
+    speiTexto2: "en la testnet de Stellar, con activos de prueba sin valor.",
+    paga: (m: string) => `Paga ${m} exactos por SPEI`,
+    quedan: (t: string) => `quedan ${t}`,
+    clabe: "CLABE · simulada",
+    clabeAyuda: "STP · beneficiario: Mongli (demo)",
+    referencia: "Referencia numérica · simulada",
+    referenciaAyuda: "Escríbela en el campo «Referencia numérica» de tu banco.",
+    montoExacto: "Monto exacto",
+    montoAyuda: "Si envías otra cantidad, te la regresamos.",
+    cotizado: "Cotizado",
+    folio: "folio",
+    topes: "En testnet enviamos hasta 25 USDC o 50 XLM de prueba por orden: USDC de prueba solo si tu cuenta tiene trustline al USDC de Circle; si no, XLM de prueba.",
+    simular: "Simular SPEI recibido",
+    cancelar: "Cancelar orden",
+    vencida: "La orden venció. Cancélala y crea una nueva.",
+    listo: "Listo: el pago llegó a tu wallet de testnet.",
+    listoTexto: "El SPEI fue simulado; el pago en Stellar testnet es real y lo puedes verificar.",
+    reintentarSeguro: "Reintentar es seguro: si el pago ya salió, te mostramos el mismo hash.",
+    sinConfirmar: "La red de testnet todavía no confirma el pago.",
+    sinConfirmarTexto: (n: number) =>
+      `Consultamos ${n} veces sin ver la confirmación. Reintentar es seguro: si el pago ya salió, te mostramos el mismo hash y nunca se paga dos veces.`,
+    confirmando: "Confirmando en la red…",
+    intento: (a: number, n: number) => `(intento ${a} de ${n})`,
+    horizon: "Horizon de testnet aún no muestra el pago. No hace falta que hagas nada: no se pagará dos veces.",
+    nuevaConsulta: (sg: number) => `Nueva consulta en ${sg} s.`,
+    consultando: "Consultando…",
+    enviando: "SPEI simulado. Ahora el servidor envía un pago real en la testnet de Stellar; la línea avanza con lo que confirma la red.",
+    recibo: "Recibo",
+    reciboBadge: "SPEI simulado · liquidación real en testnet",
+    filas: {
+      folio: "Folio",
+      pagaste: "Pagaste (simulado)",
+      comisiones: "Comisiones",
+      cotizado: "Cotizado",
+      recibiste: "Recibiste (prueba)",
+    },
+    hash: "Hash de Stellar",
+    verTx: "Ver la transacción en stellar.expert (se abre en otra pestaña)",
+    todas: "Todas las liquidaciones de prueba están en",
+    toastTitulo: "Nueva orden",
+    toastTexto: "Pedimos una cotización nueva.",
+    otra: "Hacer otra orden",
+    pieOn: "Modo prueba · testnet. Cotización, wallet y liquidación en testnet: reales (activos de prueba, sin valor). SPEI: simulado. No se mueve dinero real.",
+    pieOff: "Modo prueba · testnet. Cotización y CLABE: reales. Envío de cripto, SPEI y liquidación: simulados. No se mueve dinero real.",
+  },
+};
 
 /** Orden creada en /api/v1/ramp/orders (token firmado, sin base de datos). */
 type RampOrder = {
@@ -982,18 +1487,18 @@ type RampOrder = {
 /** Liquidación real en testnet que devuelve la API. */
 type Settled = { asset: Asset; amount: string; hash: string; ledger: number | null; memo: string; explorerUrl: string; note: string };
 
-const fmtStellar = (amount: string, asset: Asset) =>
-  Number(amount).toLocaleString("es-MX", { minimumFractionDigits: asset === "USDC" ? 2 : 0, maximumFractionDigits: 7 });
-
-/** Mensaje de error de la API en español (o uno genérico si no hay red). */
-async function apiError(r: Response, fallback: string): Promise<string> {
+/** Mensaje de error de la API: en español el suyo; en inglés el nuestro según el código (o uno genérico si no hay red). */
+async function apiError(r: Response, fallback: string, lang: Lang): Promise<string> {
+  let code = "";
+  let message = "";
   try {
     const d = await r.json();
-    if (typeof d?.error?.message === "string") return d.error.message;
+    if (typeof d?.error?.code === "string") code = d.error.code;
+    if (typeof d?.error?.message === "string") message = d.error.message;
   } catch {
     /* sin cuerpo */
   }
-  return r.status >= 500 ? `${fallback} El servidor respondió ${r.status}.` : fallback;
+  return apiTexto(lang, code, message, r.status >= 500 ? `${fallback} ${TXT_ON[lang].servidor(r.status)}` : fallback);
 }
 
 /* «Confirmando en la red…»: si el servidor responde 503 settlement_pending u horizon_lagging, el pago pudo salir (o Horizon
@@ -1025,7 +1530,7 @@ function confirmDelay(attempt: number, retryAfter: number | null): number {
 }
 
 /** Código, mensaje y Retry-After de una respuesta de error de la API. */
-async function apiFailure(r: Response, fallback: string): Promise<{ code: string; message: string; retryAfter: number | null }> {
+async function apiFailure(r: Response, fallback: string, lang: Lang): Promise<{ code: string; message: string; retryAfter: number | null }> {
   let code = "";
   let message = "";
   try {
@@ -1037,13 +1542,18 @@ async function apiFailure(r: Response, fallback: string): Promise<{ code: string
   }
   return {
     code,
-    message: message || (r.status >= 500 ? `${fallback} El servidor respondió ${r.status}.` : fallback),
+    message: apiTexto(lang, code, message, r.status >= 500 ? `${fallback} ${TXT_ON[lang].servidor(r.status)}` : fallback),
     retryAfter: retryAfterMs(r.headers.get("Retry-After")),
   };
 }
 
 export function RampWidget() {
   const toast = useToast();
+  const lang = useLang();
+  const aRuta = useRuta();
+  const tx = TXT_ON[lang];
+  const timeline = TIMELINE[lang];
+  const { loc, mxn, num, fmtStellar } = formatos(lang);
   const [mode, setModeState] = useState<"on" | "off">("on");
   // Al cambiar de pestaña a mano, la URL refleja el modo (sin agregar historial), así un enlace a #retirar siempre dispara hashchange.
   const setMode = (m: "on" | "off") => {
@@ -1081,11 +1591,12 @@ export function RampWidget() {
   const [raw, setRaw] = useState("500");
   const [asset, setAsset] = useState<Asset>("USDC");
   const [inverted, setInverted] = useState(false);
-  const aErr = amountError(raw);
+  const aErr = amountError(raw, lang);
   const amount = Number(raw.replace(/,/g, "")) || 0;
   const { quote, prevOut, state, err, left, reload } = useQuote<Quote>(
     `amount=${amount}&to=${asset}`,
     !aErr && mode === "on" && step === "monto",
+    lang,
   );
   // La cotización corresponde al monto y activo que se ven (no a una anterior que sigue en pantalla mientras llega la nueva).
   const quoteFresh = !!quote && quote.to === asset && Math.abs(quote.amountMxn - amount) < 0.005;
@@ -1129,17 +1640,18 @@ export function RampWidget() {
   const rateText = useMemo(() => {
     if (!quote) return "";
     const perUsdc = quote.fx.usdMxn;
-    if (asset === "USDC") return inverted ? `1 MXN = ${(1 / perUsdc).toFixed(4)} USDC` : `1 USDC = ${num(perUsdc, 4)} MXN`;
+    const { num: n } = formatos(lang);
+    if (asset === "USDC") return inverted ? `1 MXN = ${(1 / perUsdc).toFixed(4)} USDC` : `1 USDC = ${n(perUsdc, 4)} MXN`;
     const perXlm = perUsdc / (quote.dex?.xlmPerUsdc ?? 1);
-    return inverted ? `1 MXN = ${(1 / perXlm).toFixed(4)} XLM` : `1 XLM = ${num(perXlm, 4)} MXN`;
-  }, [quote, asset, inverted]);
+    return inverted ? `1 MXN = ${(1 / perXlm).toFixed(4)} XLM` : `1 XLM = ${n(perXlm, 4)} MXN`;
+  }, [quote, asset, inverted, lang]);
 
   const checkAddr = async (value: string = addr) => {
     const a = value.trim().toUpperCase();
     const id = ++addrReq.current;
     if (!/^[GC][A-Z2-7]{55}$/.test(a)) {
       setAddrState("bad");
-      setAddrMsg("Una cuenta de Stellar empieza con G y tiene 56 caracteres.");
+      setAddrMsg(tx.addrFormato);
       return;
     }
     setAddrState("checking");
@@ -1153,21 +1665,21 @@ export function RampWidget() {
       if (id !== addrReq.current) return;
       if (!r.ok || !d.valid) {
         setAddrState("bad");
-        setAddrMsg(d?.error?.message ?? "La suma de verificación de la dirección no coincide. Revisa que esté completa.");
+        setAddrMsg(apiTexto(lang, d?.error?.code ?? "", d?.error?.message, tx.addrChecksum));
       } else if (d.kind === "C") {
         setAddrState("bad");
-        setAddrMsg("Es un contrato válido, pero la liquidación de prueba en testnet por ahora solo llega a cuentas G….");
+        setAddrMsg(tx.addrContrato);
       } else if (d.kind === "G" && d.exists === false) {
         setAddrState("bad");
-        setAddrMsg("La dirección es válida, pero esa cuenta no existe en testnet. Fondéala con Friendbot en la página Estado (sección de testnet).");
+        setAddrMsg(tx.addrNoExiste);
       } else {
         setAddrState("ok");
-        setAddrMsg("Cuenta activa en testnet.");
+        setAddrMsg(tx.addrOk);
       }
     } catch {
       if (id !== addrReq.current) return;
       setAddrState("bad");
-      setAddrMsg("No pudimos consultar la red. Revisa tu conexión e intenta de nuevo.");
+      setAddrMsg(tx.addrRed);
     }
   };
 
@@ -1182,7 +1694,7 @@ export function RampWidget() {
         body: JSON.stringify({ amountMxn: quote.amountMxn, asset: quote.to, destination: addr.trim().toUpperCase() }),
       });
       if (!r.ok) {
-        setCreateErr(await apiError(r, "No pudimos crear la orden."));
+        setCreateErr(await apiError(r, tx.crearError, lang));
         return;
       }
       const d = await r.json();
@@ -1203,7 +1715,7 @@ export function RampWidget() {
       setStatus("awaiting_deposit");
       setStep("pagar");
     } catch {
-      setCreateErr("No pudimos crear la orden. Revisa tu conexión e intenta de nuevo.");
+      setCreateErr(tx.crearRed);
     } finally {
       setCreating(false);
     }
@@ -1272,7 +1784,7 @@ export function RampWidget() {
       }
       if (!live()) return;
       if (!r.ok) {
-        const f = await apiFailure(r, "No pudimos consultar el estado de la orden.");
+        const f = await apiFailure(r, tx.estadoError, lang);
         if (!live()) return;
         if (TRANSIENT_CODES.has(f.code) || r.status >= 500) {
           retryAfter = f.retryAfter;
@@ -1307,7 +1819,7 @@ export function RampWidget() {
             return;
           }
         } else if (p) {
-          const f = await apiFailure(p, "No pudimos completar el envío en testnet.");
+          const f = await apiFailure(p, tx.envioError, lang);
           if (!live()) return;
           if (!TRANSIENT_CODES.has(f.code) && p.status < 500) {
             stop(f.message);
@@ -1371,7 +1883,7 @@ export function RampWidget() {
       const r = await postSimulate(o);
       if (r.ok) finish(await r.json());
       else {
-        const f = await apiFailure(r, "No pudimos completar el envío en testnet.");
+        const f = await apiFailure(r, tx.envioError, lang);
         if (CONFIRM_CODES.has(f.code)) wait = { retryAfter: f.retryAfter };
         else setSettleErr(f.message);
       }
@@ -1400,14 +1912,14 @@ export function RampWidget() {
     setStatus("awaiting_deposit");
   };
 
-  const stepIdx = STEPS.findIndex((s) => s.id === step);
+  const stepIdx = STEP_IDS.indexOf(step);
   const deadlineLeft = order && now ? Math.max(0, Math.round((order.deadline - now) / 1000)) : 25 * 60;
-  const statusIdx = TIMELINE.findIndex((t) => t.id === status);
+  const statusIdx = timeline.findIndex((t) => t.id === status);
 
   return (
     <div className="w-full overflow-hidden rounded-[1.4rem] border border-line-strong bg-surface shadow-2">
       {/* Dirección */}
-      <div className="grid grid-cols-2 gap-1 border-b border-line p-1.5" role="tablist" aria-label="Dirección de la rampa">
+      <div className="grid grid-cols-2 gap-1 border-b border-line p-1.5" role="tablist" aria-label={tx.direccion}>
         {(["on", "off"] as const).map((m) => (
           <button
             key={m}
@@ -1428,7 +1940,7 @@ export function RampWidget() {
             className={`relative min-h-11 cursor-pointer rounded-xl text-sm font-medium transition-colors ${mode === m ? "text-ink" : "text-muted hover:text-ink"}`}
           >
             {mode === m && <motion.span layoutId="ramp-mode" className="absolute inset-0 rounded-xl bg-surface-3" transition={{ type: "spring", stiffness: 380, damping: 32 }} />}
-            <span className="relative">{m === "on" ? "Depositar pesos" : "Retirar a tu banco"}</span>
+            <span className="relative">{m === "on" ? tx.depositar : tx.retirar}</span>
           </button>
         ))}
       </div>
@@ -1440,11 +1952,11 @@ export function RampWidget() {
 
       <div id="ramp-panel-on" role="tabpanel" aria-labelledby="ramp-tab-on" hidden={mode !== "on"}>
           {/* Progreso */}
-          <ol className="flex items-center gap-2 px-5 pt-4" aria-label="Pasos">
-            {STEPS.map((s, i) => (
-              <li key={s.id} className="flex flex-1 flex-col gap-1.5" aria-current={i === stepIdx ? "step" : undefined}>
+          <ol className="flex items-center gap-2 px-5 pt-4" aria-label={tx.pasos}>
+            {STEP_IDS.map((id, i) => (
+              <li key={id} className="flex flex-1 flex-col gap-1.5" aria-current={i === stepIdx ? "step" : undefined}>
                 <span className={`h-1 rounded-full transition-colors duration-500 ${i < stepIdx ? "bg-leaf" : i === stepIdx ? "bg-banana" : "bg-surface-3"}`} />
-                <span className={`text-[12px] ${i === stepIdx ? "text-ink" : "text-subtle"}`}>{s.label}</span>
+                <span className={`text-[12px] ${i === stepIdx ? "text-ink" : "text-subtle"}`}>{tx.steps[id]}</span>
               </li>
             ))}
           </ol>
@@ -1454,7 +1966,7 @@ export function RampWidget() {
               key={step}
               ref={focusStep}
               tabIndex={-1}
-              aria-label={`Paso ${STEPS.findIndex((s) => s.id === step) + 1} de ${STEPS.length}: ${STEPS.find((s) => s.id === step)?.label}`}
+              aria-label={tx.paso(stepIdx + 1, STEP_IDS.length, tx.steps[step])}
               initial={{ opacity: 0, x: 14 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -14 }}
@@ -1465,7 +1977,7 @@ export function RampWidget() {
               {step === "monto" && (
                 <div>
                   <label htmlFor="ramp-amount" className="text-sm font-medium text-ink">
-                    Depositas
+                    {tx.depositas}
                   </label>
                   <div
                     className={`mt-2 flex items-center gap-2 rounded-xl border bg-surface-2 px-4 transition-colors focus-within:border-banana ${aErr ? "border-danger" : "border-line"}`}
@@ -1484,7 +1996,7 @@ export function RampWidget() {
                     <span className="font-mono text-sm text-muted">MXN</span>
                   </div>
                   <p id="ramp-amount-msg" className={`mt-1.5 min-h-5 text-xs ${aErr ? "text-danger" : "text-subtle"}`}>
-                    {aErr || `Mínimo ${mxn(MIN)} · máximo ${mxn(MAX)} por orden en la beta`}
+                    {aErr || tx.limites(mxn(MIN), mxn(MAX))}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {CHIPS.map((c) => (
@@ -1496,16 +2008,16 @@ export function RampWidget() {
                           amount === c ? "border-banana bg-banana-soft text-banana-fg" : "border-line text-muted hover:text-ink"
                         }`}
                       >
-                        ${c.toLocaleString("es-MX")}
+                        ${c.toLocaleString(loc)}
                       </button>
                     ))}
                   </div>
 
-                  <p className="mt-5 text-sm font-medium text-ink">Recibes</p>
+                  <p className="mt-5 text-sm font-medium text-ink">{tx.recibes}</p>
                   <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3">
                     <div className="min-w-0" aria-live="polite">
                       {state === "loading" && !quote ? (
-                        <BananaDots label="Cotizando" />
+                        <BananaDots label={tx.cotizando} />
                       ) : quote && !aErr ? (
                         <motion.p
                           key={quote.amountOut}
@@ -1519,7 +2031,7 @@ export function RampWidget() {
                         <p className="font-mono text-2xl text-subtle">—</p>
                       )}
                     </div>
-                    <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label="Activo a recibir">
+                    <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label={tx.activo}>
                       {(["USDC", "XLM"] as const).map((a) => (
                         <button
                           key={a}
@@ -1536,8 +2048,8 @@ export function RampWidget() {
                   </div>
                   {changed && prevOut !== null && (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-banana-fg">
-                      <Info className="size-3.5" aria-hidden /> El precio cambió: antes {num(prevOut, asset === "XLM" ? 4 : 2)}, ahora{" "}
-                      {num(quote!.amountOut, asset === "XLM" ? 4 : 2)} {asset}.
+                      <Info className="size-3.5" aria-hidden />{" "}
+                      {tx.cambio(num(prevOut, asset === "XLM" ? 4 : 2), num(quote!.amountOut, asset === "XLM" ? 4 : 2), asset)}
                     </p>
                   )}
 
@@ -1546,10 +2058,10 @@ export function RampWidget() {
                       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                       <div className="flex-1">
                         <p className="text-ink">{err}</p>
-                        <p className="text-muted">Puede ser la fuente de tipo de cambio. Reintenta en unos segundos.</p>
+                        <p className="text-muted">{tx.errorCausa}</p>
                       </div>
                       <button type="button" onClick={reload} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                        Reintentar
+                        {tx.reintentar}
                       </button>
                     </div>
                   )}
@@ -1567,19 +2079,19 @@ export function RampWidget() {
                           type="button"
                           onClick={() => setInverted((v) => !v)}
                           className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-mono text-muted hover:text-ink"
-                          aria-label="Invertir tipo de cambio"
+                          aria-label={tx.invertir}
                         >
                           {rateText} <ArrowDownUp className="size-3.5" aria-hidden />
                         </button>
                         <span className="inline-flex items-center gap-1.5 font-mono text-subtle">
                           {state === "loading" ? <RefreshCw className="size-3 motion-safe:animate-spin" aria-hidden /> : null}
-                          Precio válido {mmss(Math.max(0, left))}
+                          {tx.precioValido} {mmss(Math.max(0, left))}
                         </span>
                       </div>
                       <FeeRows base={quote.amountMxn} fees={quote.fees} />
                       <p className="mt-3 text-xs text-subtle">
-                        Tipo de cambio: {quote.fx.source}
-                        {asset === "XLM" && quote.dex ? ` · XLM: ${quote.dex.source}` : ""}. Informativo en la beta.
+                        {tx.tipoCambio}: {fuente(quote.fx.source, lang)}
+                        {asset === "XLM" && quote.dex ? ` · XLM: ${quote.dex.source}` : ""}. {tx.informativo}
                       </p>
                     </div>
                   )}
@@ -1590,7 +2102,7 @@ export function RampWidget() {
                     onClick={() => setStep("destino")}
                     className="mt-5 inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-banana px-5 font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                   >
-                    Continuar
+                    {tx.continuar}
                   </button>
                 </div>
               )}
@@ -1598,9 +2110,9 @@ export function RampWidget() {
               {step === "destino" && (
                 <div>
                   <label htmlFor="ramp-addr" className="text-sm font-medium text-ink">
-                    Wallet de Stellar que recibe
+                    {tx.wallet}
                   </label>
-                  <p className="mt-1 text-xs text-muted">Testnet. Pega una cuenta G… y la revisamos contra la red: ahí llega el pago real de prueba.</p>
+                  <p className="mt-1 text-xs text-muted">{tx.walletAyuda}</p>
                   <textarea
                     id="ramp-addr"
                     rows={2}
@@ -1624,7 +2136,7 @@ export function RampWidget() {
                     }`}
                   />
                   <div id="ramp-addr-msg" className="mt-1.5 min-h-5 text-xs" aria-live="polite">
-                    {addrState === "checking" && <BananaDots label="Revisando en testnet" />}
+                    {addrState === "checking" && <BananaDots label={tx.revisando} />}
                     {addrState === "ok" && (
                       <span className="inline-flex items-center gap-1.5 text-leaf-fg">
                         <Check className="size-3.5" aria-hidden /> {addrMsg}
@@ -1637,9 +2149,9 @@ export function RampWidget() {
                     )}
                   </div>
                   <p className="mt-2 text-xs text-subtle">
-                    ¿No tienes una?{" "}
-                    <Link href="/estado#testnet" className="text-banana-fg underline-offset-4 hover:underline">
-                      Crea una wallet de testnet en un clic
+                    {tx.noTienes}{" "}
+                    <Link href={aRuta("/estado#testnet")} className="text-banana-fg underline-offset-4 hover:underline">
+                      {tx.crearWallet}
                     </Link>
                     .
                   </p>
@@ -1648,7 +2160,7 @@ export function RampWidget() {
                       type="button"
                       onClick={() => setStep("monto")}
                       className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink"
-                      aria-label="Regresar al monto"
+                      aria-label={tx.regresar}
                     >
                       <ArrowLeft className="size-4" aria-hidden />
                     </button>
@@ -1660,7 +2172,7 @@ export function RampWidget() {
                       className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-banana px-5 font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                     >
                       {creating ? <BananaSpinner className="size-4" /> : null}
-                      {creating ? "Creando orden…" : "Crear orden de prueba"}
+                      {creating ? tx.creando : tx.crearOrden}
                     </button>
                   </div>
                   {createErr && (
@@ -1668,13 +2180,13 @@ export function RampWidget() {
                       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                       <p className="flex-1 text-ink">{createErr}</p>
                       <button type="button" onClick={createOrder} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                        Reintentar
+                        {tx.reintentar}
                       </button>
                     </div>
                   )}
                   {addrState !== "ok" && addr.trim() && addrState !== "checking" && (
                     <button type="button" onClick={() => checkAddr()} className="mt-2 min-h-11 cursor-pointer text-xs text-muted underline-offset-4 hover:underline">
-                      Revisar dirección
+                      {tx.revisarDireccion}
                     </button>
                   )}
                 </div>
@@ -1685,39 +2197,37 @@ export function RampWidget() {
                   <div className="flex items-start gap-2.5 rounded-xl border border-banana/40 bg-banana-soft p-3 text-xs text-ink">
                     <Info className="mt-px size-4 shrink-0 text-banana-fg" aria-hidden />
                     <p>
-                      <strong>SPEI simulado.</strong> La CLABE y la referencia son de demostración: no transfieras. Al simular el SPEI, la
-                      liquidación <strong>sí es real</strong> en la testnet de Stellar, con activos de prueba sin valor.
+                      <strong>{tx.speiSimulado}</strong> {tx.speiTexto1} <strong>{tx.speiReal}</strong> {tx.speiTexto2}
                     </p>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-xs">
-                    <span className="text-muted">Paga {mxn(order.amountMxn)} exactos por SPEI</span>
-                    <span className="tabular font-mono text-subtle">quedan {mmss(deadlineLeft)}</span>
+                    <span className="text-muted">{tx.paga(mxn(order.amountMxn))}</span>
+                    <span className="tabular font-mono text-subtle">{tx.quedan(mmss(deadlineLeft))}</span>
                   </div>
                   <div className="mt-2 rounded-xl border border-line px-4">
                     <CopyRow
-                      label="CLABE · simulada"
+                      label={tx.clabe}
                       value={order.clabe}
                       display={`${order.clabe.slice(0, 3)} ${order.clabe.slice(3, 6)} ${order.clabe.slice(6, 17)} ${order.clabe.slice(17)}`}
-                      hint="STP · beneficiario: Mongli (demo)"
+                      hint={tx.clabeAyuda}
                     />
-                    <CopyRow label="Referencia numérica · simulada" value={order.ref} hint="Escríbela en el campo «Referencia numérica» de tu banco." />
+                    <CopyRow label={tx.referencia} value={order.ref} hint={tx.referenciaAyuda} />
                     <CopyRow
-                      label="Monto exacto"
+                      label={tx.montoExacto}
                       value={order.amountMxn.toFixed(2)}
                       display={mxn(order.amountMxn)}
-                      hint="Si envías otra cantidad, te la regresamos."
+                      hint={tx.montoAyuda}
                     />
                   </div>
                   <p className="mt-3 text-xs text-muted">
-                    Cotizado:{" "}
+                    {tx.cotizado}:{" "}
                     <span className="tabular font-mono text-ink">
                       {num(order.amountOut, order.asset === "XLM" ? 4 : 2)} {order.asset}
                     </span>{" "}
-                    · folio <span className="break-all font-mono">{order.id}</span>
+                    · {tx.folio} <span className="break-all font-mono">{order.id}</span>
                   </p>
                   <p className="mt-1 text-xs text-subtle">
-                    En testnet enviamos hasta 25 USDC o 50 XLM de prueba por orden: USDC de prueba solo si tu cuenta tiene trustline al USDC de
-                    Circle; si no, XLM de prueba.
+                    {tx.topes}
                   </p>
                   <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto]">
                     <button
@@ -1726,13 +2236,13 @@ export function RampWidget() {
                       onClick={simulate}
                       className="min-h-12 cursor-pointer rounded-xl bg-banana px-5 font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      Simular SPEI recibido
+                      {tx.simular}
                     </button>
                     <button type="button" onClick={reset} className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink">
-                      Cancelar orden
+                      {tx.cancelar}
                     </button>
                   </div>
-                  {!!now && deadlineLeft <= 0 && <p className="mt-2 text-xs text-danger">La orden venció. Cancélala y crea una nueva.</p>}
+                  {!!now && deadlineLeft <= 0 && <p className="mt-2 text-xs text-danger">{tx.vencida}</p>}
                 </div>
               )}
 
@@ -1748,36 +2258,33 @@ export function RampWidget() {
                       >
                         <Check className="size-7" aria-hidden />
                       </motion.div>
-                      <p className="text-h3 mt-3 text-ink">Listo: el pago llegó a tu wallet de testnet.</p>
-                      <p className="mt-1 text-sm text-muted">El SPEI fue simulado; el pago en Stellar testnet es real y lo puedes verificar.</p>
+                      <p className="text-h3 mt-3 text-ink">{tx.listo}</p>
+                      <p className="mt-1 text-sm text-muted">{tx.listoTexto}</p>
                     </div>
                   ) : settleErr ? (
                     <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft p-3 text-sm">
                       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                       <div className="flex-1">
                         <p className="text-ink">{settleErr}</p>
-                        <p className="text-muted">Reintentar es seguro: si el pago ya salió, te mostramos el mismo hash.</p>
+                        <p className="text-muted">{tx.reintentarSeguro}</p>
                       </div>
                       <button type="button" onClick={simulate} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                        Reintentar
+                        {tx.reintentar}
                       </button>
                     </div>
                   ) : confirmStuck ? (
                     <div role="alert" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface-2 p-3 text-sm">
                       <CircleAlert className="mt-0.5 size-4 shrink-0 text-banana-fg" aria-hidden />
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-ink">La red de testnet todavía no confirma el pago.</p>
-                        <p className="text-muted">
-                          Consultamos {CONFIRM_MAX_ATTEMPTS} veces sin ver la confirmación. Reintentar es seguro: si el pago ya salió, te
-                          mostramos el mismo hash y nunca se paga dos veces.
-                        </p>
+                        <p className="font-medium text-ink">{tx.sinConfirmar}</p>
+                        <p className="text-muted">{tx.sinConfirmarTexto(CONFIRM_MAX_ATTEMPTS)}</p>
                         <button
                           type="button"
                           onClick={() => void confirm(order, null)}
                           className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-ink hover:border-line-strong"
                         >
                           <RefreshCw className="size-3.5" aria-hidden />
-                          Reintentar
+                          {tx.reintentar}
                         </button>
                       </div>
                     </div>
@@ -1786,28 +2293,26 @@ export function RampWidget() {
                       <BananaSpinner className="mt-0.5 size-4 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <p role="status" className="font-semibold text-ink">
-                          Confirmando en la red…{" "}
-                          <span className="font-normal text-muted">
-                            (intento {confirming.attempt} de {CONFIRM_MAX_ATTEMPTS})
-                          </span>
+                          {tx.confirmando}{" "}
+                          <span className="font-normal text-muted">{tx.intento(confirming.attempt, CONFIRM_MAX_ATTEMPTS)}</span>
                         </p>
                         <p className="text-muted">
-                          Horizon de testnet aún no muestra el pago. No hace falta que hagas nada: no se pagará dos veces.{" "}
+                          {tx.horizon}{" "}
                           <span aria-hidden className="tabular font-mono text-[12px] text-subtle">
-                            {now && confirming.nextAt > now ? `Nueva consulta en ${Math.ceil((confirming.nextAt - now) / 1000)} s.` : "Consultando…"}
+                            {now && confirming.nextAt > now ? tx.nuevaConsulta(Math.ceil((confirming.nextAt - now) / 1000)) : tx.consultando}
                           </span>
                         </p>
                       </div>
                     </div>
                   ) : (
                     <p className="text-sm text-muted" aria-live="polite">
-                      SPEI simulado. Ahora el servidor envía un pago real en la testnet de Stellar; la línea avanza con lo que confirma la red.
+                      {tx.enviando}
                     </p>
                   )}
 
                   <ol className="relative mt-5 grid gap-4">
                     <div aria-hidden className="absolute bottom-3 left-[11px] top-3 w-px bg-line" />
-                    {TIMELINE.map((t, i) => {
+                    {timeline.map((t, i) => {
                       const done = i < statusIdx || status === "completed";
                       const active = i === statusIdx && status !== "completed" && !settleErr && !confirmStuck;
                       return (
@@ -1833,19 +2338,19 @@ export function RampWidget() {
                   {status === "completed" && settled && (
                     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-5 rounded-xl border border-line p-4 text-sm">
                       <p className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
-                        Recibo
-                        <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">SPEI simulado · liquidación real en testnet</span>
+                        {tx.recibo}
+                        <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{tx.reciboBadge}</span>
                       </p>
                       <dl className="grid gap-1.5">
                         {[
-                          ["Folio", order.id],
-                          ["Pagaste (simulado)", mxn(order.amountMxn)],
-                          ["Comisiones", mxn(order.feesMxn)],
-                          ["Cotizado", `${num(order.amountOut, order.asset === "XLM" ? 4 : 2)} ${order.asset}`],
-                          ["Recibiste (prueba)", `${fmtStellar(settled.amount, settled.asset)} ${settled.asset}`],
+                          [tx.filas.folio, order.id],
+                          [tx.filas.pagaste, mxn(order.amountMxn)],
+                          [tx.filas.comisiones, mxn(order.feesMxn)],
+                          [tx.filas.cotizado, `${num(order.amountOut, order.asset === "XLM" ? 4 : 2)} ${order.asset}`],
+                          [tx.filas.recibiste, `${fmtStellar(settled.amount, settled.asset)} ${settled.asset}`],
                           ["Wallet", `${addr.trim().slice(0, 4)}…${addr.trim().slice(-4)}`],
                           ["Memo", settled.memo],
-                          ...(settled.ledger ? [["Ledger", settled.ledger.toLocaleString("es-MX")]] : []),
+                          ...(settled.ledger ? [["Ledger", settled.ledger.toLocaleString(loc)]] : []),
                         ].map(([k, v]) => (
                           <div key={k} className="flex justify-between gap-3">
                             <dt className="shrink-0 text-muted">{k}</dt>
@@ -1855,7 +2360,7 @@ export function RampWidget() {
                           </div>
                         ))}
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="shrink-0 text-muted">Hash de Stellar</dt>
+                          <dt className="shrink-0 text-muted">{tx.hash}</dt>
                           <dd className="min-w-0">
                             <a
                               href={settled.explorerUrl}
@@ -1866,15 +2371,15 @@ export function RampWidget() {
                             >
                               <span className="truncate">{`${settled.hash.slice(0, 8)}…${settled.hash.slice(-8)}`}</span>
                               <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                              <span className="sr-only">Ver la transacción en stellar.expert (se abre en otra pestaña)</span>
+                              <span className="sr-only">{tx.verTx}</span>
                             </a>
                           </dd>
                         </div>
                       </dl>
-                      <p className="mt-3 border-t border-line pt-3 text-xs text-muted">{settled.note}</p>
+                      <p className="mt-3 border-t border-line pt-3 text-xs text-muted">{notaLiquidacion(settled.note, lang)}</p>
                       <p className="mt-2 text-xs text-subtle">
-                        Todas las liquidaciones de prueba están en{" "}
-                        <Link href="/evidencia" className="text-banana-fg underline-offset-4 hover:underline">
+                        {tx.todas}{" "}
+                        <Link href={aRuta("/evidencia")} className="text-banana-fg underline-offset-4 hover:underline">
                           /evidencia
                         </Link>
                         .
@@ -1886,11 +2391,11 @@ export function RampWidget() {
                     type="button"
                     onClick={() => {
                       reset();
-                      toast({ tone: "info", title: "Nueva orden", body: "Pedimos una cotización nueva." });
+                      toast({ tone: "info", title: tx.toastTitulo, body: tx.toastTexto });
                     }}
                     className="mt-5 min-h-12 w-full cursor-pointer rounded-xl border border-line px-5 text-sm font-medium text-ink hover:border-line-strong"
                   >
-                    Hacer otra orden
+                    {tx.otra}
                   </button>
                 </div>
               )}
@@ -1899,9 +2404,7 @@ export function RampWidget() {
       </div>
 
       <p className="border-t border-line bg-surface-2/60 px-5 py-3 text-xs text-subtle">
-        {mode === "on"
-          ? "Modo prueba · testnet. Cotización, wallet y liquidación en testnet: reales (activos de prueba, sin valor). SPEI: simulado. No se mueve dinero real."
-          : "Modo prueba · testnet. Cotización y CLABE: reales. Envío de cripto, SPEI y liquidación: simulados. No se mueve dinero real."}
+        {mode === "on" ? tx.pieOn : tx.pieOff}
       </p>
     </div>
   );

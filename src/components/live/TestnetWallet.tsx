@@ -12,6 +12,8 @@ import { Button, Card, Mono } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { IconBanana, IconMonkey, IconShield } from "@/components/brand/icons";
+import { useLang } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const FRIENDBOT = "https://friendbot.stellar.org";
@@ -26,22 +28,214 @@ type Balances = Record<Side, string | null>;
 type Failure = { during: "create" | "send"; cause: string; fix: string };
 type StepState = "pending" | "active" | "done" | "error";
 
-const CREATE_STEPS = [
-  "Generar dos llaves en tu navegador",
-  "Fondear la wallet A con Friendbot",
-  "Fondear la wallet B con Friendbot",
-  "Leer saldos reales en Horizon testnet",
-] as const;
+const CREATE_STEPS: Record<Lang, readonly string[]> = {
+  es: [
+    "Generar dos llaves en tu navegador",
+    "Fondear la wallet A con Friendbot",
+    "Fondear la wallet B con Friendbot",
+    "Leer saldos reales en Horizon testnet",
+  ],
+  en: [
+    "Generate two keys in your browser",
+    "Fund wallet A with Friendbot",
+    "Fund wallet B with Friendbot",
+    "Read real balances from Horizon testnet",
+  ],
+};
 
-const SEND_STEPS = [
-  "Leer la secuencia de A en Horizon",
-  "Construir y firmar el pago en tu navegador",
-  "Enviar a la red y esperar el cierre del ledger",
-] as const;
+const SEND_STEPS: Record<Lang, readonly string[]> = {
+  es: [
+    "Leer la secuencia de A en Horizon",
+    "Construir y firmar el pago en tu navegador",
+    "Enviar a la red y esperar el cierre del ledger",
+  ],
+  en: [
+    "Read A's sequence number from Horizon",
+    "Build and sign the payment in your browser",
+    "Submit to the network and wait for the ledger to close",
+  ],
+};
 
-const fmt = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
+const FMT: Record<Lang, Intl.NumberFormat> = {
+  es: new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 7 }),
+  en: new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 7 }),
+};
 
-/** Error ya traducido: lo que pasó y qué hacer, en español. */
+/* Textos de la demo. El español es el original; el inglés dice lo mismo. */
+const TX = {
+  es: {
+    fb429: "Friendbot está limitando peticiones (429).",
+    fb429Fix: (espera: string) =>
+      `Es el límite del grifo público de la testnet de Stellar, no un error tuyo. Espera ${espera} y reintenta: conservamos las llaves y lo ya fondeado.`,
+    unMinuto: "un minuto",
+    fb5xx: (n: number) => `Friendbot está saturado o en mantenimiento (${n}).`,
+    fb5xxFix: "Pasa seguido en la testnet. Reintenta en unos segundos: conservamos las llaves y lo ya fondeado.",
+    fbOtro: (n: number) => `Friendbot rechazó la petición (${n}).`,
+    fbOtroFix: "Reintenta; si persiste, empieza de nuevo con llaves nuevas.",
+    hz404: "Horizon testnet todavía no ve la cuenta (404).",
+    hz404Fix: "A veces tarda unos segundos en indexarla, o la testnet se reinició. Reintenta; si persiste, empieza de nuevo.",
+    hz429: "Horizon testnet está limitando peticiones (429).",
+    hz429Fix: "Espera un minuto y vuelve a intentarlo.",
+    hzOtro: (n: number) => `Horizon testnet respondió ${n}.`,
+    hzOtroFix: "Reintenta en unos segundos.",
+    known: {
+      tx_bad_seq: "La secuencia de la cuenta cambió antes de enviar el pago.",
+      tx_insufficient_balance: "La wallet A no tiene saldo suficiente para el pago y la comisión.",
+      op_underfunded: "La wallet A no tiene saldo suficiente para enviar 25 XLM.",
+      op_no_destination: "La wallet B ya no existe en testnet (la red pudo reiniciarse).",
+      tx_no_source_account: "La wallet A ya no existe en testnet (la red pudo reiniciarse).",
+      tx_too_late: "La transacción expiró antes de llegar a la red (límite de 30 s).",
+      tx_insufficient_fee: "La red está congestionada y la comisión base no alcanzó.",
+    } as Record<string, string>,
+    knownFix: (k: string) => `Código de Horizon: ${k}. Reintenta; si persiste, empieza de nuevo con wallets nuevas.`,
+    e404: "Horizon testnet ya no encuentra la wallet (404).",
+    e404Fix: "La testnet se reinicia de vez en cuando y borra las cuentas. Empieza de nuevo para crear wallets nuevas.",
+    e429Fix: "Espera un minuto y reintenta.",
+    e504: "Horizon no confirmó a tiempo (504).",
+    e504Fix: "El pago pudo entrar igual. Actualiza los saldos antes de reintentar para no mandarlo dos veces.",
+    e5xx: (n: number) => `Horizon testnet tuvo un error (${n}).`,
+    e5xxFix: "Suele ser pasajero. Reintenta en unos segundos.",
+    eTimeout: "La red de prueba tardó demasiado en responder.",
+    eTimeoutFix: "Friendbot y Horizon testnet a veces se saturan. Espera unos segundos y reintenta.",
+    eNet: "No pudimos conectar con la testnet de Stellar.",
+    eNetFix: "Revisa tu conexión o si un bloqueador corta friendbot.stellar.org u horizon-testnet.stellar.org.",
+    eOtro: "Algo falló al hablar con la testnet.",
+    eOtroCreate: "Reintenta: conservamos las llaves y solo fondeamos lo que falte.",
+    eOtroSend: "Reintenta el pago; tus llaves siguen en memoria.",
+    detalleTecnico: (m: string) => ` Detalle técnico: ${m}`,
+    listasT: "Wallets listas en testnet",
+    listasB: "Cada una tiene 10,000 XLM de prueba de Friendbot.",
+    hz30: "Horizon testnet no respondió en 30 s.",
+    hz30Fix: "Espera unos segundos y reintenta; tus llaves siguen en memoria.",
+    noSupimos: "No supimos a tiempo si el pago entró.",
+    noSupimosFix: "Horizon tardó más de 45 s en contestar. Pulsa «Actualizar saldos» antes de reintentar para no mandarlo dos veces.",
+    pagoT: "Pago confirmado en testnet",
+    pagoB: (ledger: number) => `25 XLM de A a B en el ledger ${ledger}.`,
+    crear: "Crear wallets de prueba",
+    creando: "Creando wallets…",
+    enviando: "Enviando pago…",
+    reintentar: "Reintentar",
+    otros: "Enviar otros 25 XLM de A a B",
+    enviar: "Enviar 25 XLM de A a B",
+    paso: (n: number, total: number, label: string) => `Paso ${n} de ${total}: ${label}.`,
+    saldos: (a: string, b: string) => `Saldo de A: ${a} XLM. Saldo de B: ${b} XLM.`,
+    listas: "Wallets listas.",
+    pagoConf: "Pago confirmado: 25 XLM de A a B.",
+    testnetReal: "Testnet real",
+    h3: "Dos wallets, un pago real",
+    intro:
+      "Creamos dos cuentas en la testnet de Stellar, las fondeamos con Friendbot y mandamos 25 XLM de una a otra. Todo pasa en tu navegador y queda registrado en el explorador público.",
+    llaves: ["Son ", "llaves de prueba que solo existen en tu navegador", ". Nunca se envían a nuestro servidor y desaparecen al recargar la página."],
+    envia: "Envía",
+    recibe: "Recibe",
+    progresoCrear: "Progreso de la creación de wallets",
+    progresoPago: "Progreso del pago",
+    pagoNum: (n: number) => `(pago #${n})`,
+    hash: "Hash",
+    copiarHash: "Copiar hash",
+    verExpert: "Ver en stellar.expert",
+    otraPestana: "(se abre en otra pestaña)",
+    sinWallets: "No hay wallets todavía. Crea dos para empezar; tarda unos segundos.",
+    noSaldos: "No pudimos leer los saldos",
+    actualizarSaldos: "Actualizar saldos",
+    empezar: "Empezar de nuevo",
+    verCuenta: (label: string, corta: string) => `${label}: ver la cuenta ${corta} en stellar.expert (se abre en otra pestaña)`,
+    copiarDir: (label: string) => `Copiar dirección de ${label}`,
+    sinCrear: "Sin crear",
+    saldoTestnet: "Saldo en testnet",
+    estados: { done: "listo", active: "en curso", error: "falló", pending: "pendiente" } as Record<StepState, string>,
+    noCopiar: "No se pudo copiar",
+    noCopiarB: "Tu navegador bloqueó el portapapeles.",
+  },
+  en: {
+    fb429: "Friendbot is rate-limiting requests (429).",
+    fb429Fix: (espera: string) =>
+      `It's the limit of the public Stellar testnet faucet, not your fault. Wait ${espera} and retry: we keep the keys and whatever is already funded.`,
+    unMinuto: "a minute",
+    fb5xx: (n: number) => `Friendbot is overloaded or under maintenance (${n}).`,
+    fb5xxFix: "This happens often on testnet. Retry in a few seconds: we keep the keys and whatever is already funded.",
+    fbOtro: (n: number) => `Friendbot rejected the request (${n}).`,
+    fbOtroFix: "Retry; if it keeps happening, start over with new keys.",
+    hz404: "Horizon testnet doesn't see the account yet (404).",
+    hz404Fix: "Sometimes indexing takes a few seconds, or the testnet was reset. Retry; if it keeps happening, start over.",
+    hz429: "Horizon testnet is rate-limiting requests (429).",
+    hz429Fix: "Wait a minute and try again.",
+    hzOtro: (n: number) => `Horizon testnet responded ${n}.`,
+    hzOtroFix: "Retry in a few seconds.",
+    known: {
+      tx_bad_seq: "The account sequence changed before the payment was sent.",
+      tx_insufficient_balance: "Wallet A doesn't have enough balance for the payment and the fee.",
+      op_underfunded: "Wallet A doesn't have enough balance to send 25 XLM.",
+      op_no_destination: "Wallet B no longer exists on testnet (the network may have been reset).",
+      tx_no_source_account: "Wallet A no longer exists on testnet (the network may have been reset).",
+      tx_too_late: "The transaction expired before reaching the network (30 s limit).",
+      tx_insufficient_fee: "The network is congested and the base fee wasn't enough.",
+    } as Record<string, string>,
+    knownFix: (k: string) => `Horizon code: ${k}. Retry; if it keeps happening, start over with new wallets.`,
+    e404: "Horizon testnet can no longer find the wallet (404).",
+    e404Fix: "The testnet is reset every now and then, which wipes accounts. Start over to create new wallets.",
+    e429Fix: "Wait a minute and retry.",
+    e504: "Horizon didn't confirm in time (504).",
+    e504Fix: "The payment may have gone through anyway. Refresh the balances before retrying so you don't send it twice.",
+    e5xx: (n: number) => `Horizon testnet had an error (${n}).`,
+    e5xxFix: "It's usually temporary. Retry in a few seconds.",
+    eTimeout: "The test network took too long to respond.",
+    eTimeoutFix: "Friendbot and Horizon testnet sometimes get overloaded. Wait a few seconds and retry.",
+    eNet: "We couldn't connect to the Stellar testnet.",
+    eNetFix: "Check your connection, or whether a blocker is cutting off friendbot.stellar.org or horizon-testnet.stellar.org.",
+    eOtro: "Something went wrong talking to the testnet.",
+    eOtroCreate: "Retry: we keep the keys and only fund what's missing.",
+    eOtroSend: "Retry the payment; your keys are still in memory.",
+    detalleTecnico: (m: string) => ` Technical detail: ${m}`,
+    listasT: "Wallets ready on testnet",
+    listasB: "Each one has 10,000 test XLM from Friendbot.",
+    hz30: "Horizon testnet didn't respond within 30 s.",
+    hz30Fix: "Wait a few seconds and retry; your keys are still in memory.",
+    noSupimos: "We couldn't tell in time whether the payment went through.",
+    noSupimosFix: "Horizon took more than 45 s to answer. Press “Refresh balances” before retrying so you don't send it twice.",
+    pagoT: "Payment confirmed on testnet",
+    pagoB: (ledger: number) => `25 XLM from A to B in ledger ${ledger}.`,
+    crear: "Create test wallets",
+    creando: "Creating wallets…",
+    enviando: "Sending payment…",
+    reintentar: "Retry",
+    otros: "Send another 25 XLM from A to B",
+    enviar: "Send 25 XLM from A to B",
+    paso: (n: number, total: number, label: string) => `Step ${n} of ${total}: ${label}.`,
+    saldos: (a: string, b: string) => `A's balance: ${a} XLM. B's balance: ${b} XLM.`,
+    listas: "Wallets ready.",
+    pagoConf: "Payment confirmed: 25 XLM from A to B.",
+    testnetReal: "Real testnet",
+    h3: "Two wallets, one real payment",
+    intro:
+      "We create two accounts on the Stellar testnet, fund them with Friendbot and send 25 XLM from one to the other. Everything happens in your browser and is recorded on the public explorer.",
+    llaves: ["These are ", "test keys that only exist in your browser", ". They're never sent to our server and they disappear when you reload the page."],
+    envia: "Sends",
+    recibe: "Receives",
+    progresoCrear: "Wallet creation progress",
+    progresoPago: "Payment progress",
+    pagoNum: (n: number) => `(payment #${n})`,
+    hash: "Hash",
+    copiarHash: "Copy hash",
+    verExpert: "View on stellar.expert",
+    otraPestana: "(opens in a new tab)",
+    sinWallets: "No wallets yet. Create two to get started; it takes a few seconds.",
+    noSaldos: "We couldn't read the balances",
+    actualizarSaldos: "Refresh balances",
+    empezar: "Start over",
+    verCuenta: (label: string, corta: string) => `${label}: view account ${corta} on stellar.expert (opens in a new tab)`,
+    copiarDir: (label: string) => `Copy ${label} address`,
+    sinCrear: "Not created",
+    saldoTestnet: "Testnet balance",
+    estados: { done: "done", active: "in progress", error: "failed", pending: "pending" } as Record<StepState, string>,
+    noCopiar: "Couldn't copy",
+    noCopiarB: "Your browser blocked the clipboard.",
+  },
+} satisfies Record<Lang, unknown>;
+
+type Tx = (typeof TX)[Lang];
+
+/** Error ya traducido: lo que pasó y qué hacer, en el idioma de la página. */
 class TestnetError extends Error {
   constructor(
     public reason: string,
@@ -80,7 +274,7 @@ function retryAfter(res: Response): number | null {
   return Number.isNaN(at) ? null : Math.min(Math.max(Math.round((at - Date.now()) / 1000), 1), 600);
 }
 
-async function fund(publicKey: string) {
+async function fund(publicKey: string, tx: Tx) {
   const res = await fetch(`${FRIENDBOT}/?addr=${encodeURIComponent(publicKey)}`, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -90,38 +284,29 @@ async function fund(publicKey: string) {
   if (res.status === 400 && /already|exist/i.test(body)) return;
   if (res.status === 429) {
     const s = retryAfter(res);
-    throw new TestnetError(
-      "Friendbot está limitando peticiones (429).",
-      `Es el límite del grifo público de la testnet de Stellar, no un error tuyo. Espera ${s ? `${s} s` : "un minuto"} y reintenta: conservamos las llaves y lo ya fondeado.`,
-    );
+    throw new TestnetError(tx.fb429, tx.fb429Fix(s ? `${s} s` : tx.unMinuto));
   }
   if (res.status >= 500) {
-    throw new TestnetError(
-      `Friendbot está saturado o en mantenimiento (${res.status}).`,
-      "Pasa seguido en la testnet. Reintenta en unos segundos: conservamos las llaves y lo ya fondeado.",
-    );
+    throw new TestnetError(tx.fb5xx(res.status), tx.fb5xxFix);
   }
-  throw new TestnetError(`Friendbot rechazó la petición (${res.status}).`, "Reintenta; si persiste, empieza de nuevo con llaves nuevas.");
+  throw new TestnetError(tx.fbOtro(res.status), tx.fbOtroFix);
 }
 
-async function readBalance(publicKey: string): Promise<string> {
+async function readBalance(publicKey: string, tx: Tx): Promise<string> {
   const res = await fetch(`${HORIZON}/accounts/${publicKey}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) {
-    throw new TestnetError(
-      "Horizon testnet todavía no ve la cuenta (404).",
-      "A veces tarda unos segundos en indexarla, o la testnet se reinició. Reintenta; si persiste, empieza de nuevo.",
-    );
+    throw new TestnetError(tx.hz404, tx.hz404Fix);
   }
   if (res.status === 429) {
-    throw new TestnetError("Horizon testnet está limitando peticiones (429).", "Espera un minuto y vuelve a intentarlo.");
+    throw new TestnetError(tx.hz429, tx.hz429Fix);
   }
-  if (!res.ok) throw new TestnetError(`Horizon testnet respondió ${res.status}.`, "Reintenta en unos segundos.");
+  if (!res.ok) throw new TestnetError(tx.hzOtro(res.status), tx.hzOtroFix);
   const json = (await res.json()) as { balances?: { asset_type: string; balance: string }[] };
   return json.balances?.find((b) => b.asset_type === "native")?.balance ?? "0";
 }
 
-/** Traduce los errores de Friendbot / Horizon / red a una causa y un arreglo en español. */
-function explain(err: unknown, during: Failure["during"]): Failure {
+/** Traduce los errores de Friendbot / Horizon / red a una causa y un arreglo en el idioma de la página. */
+function explain(err: unknown, during: Failure["during"], tx: Tx): Failure {
   if (err instanceof TestnetError) return { during, cause: err.reason, fix: err.fix };
   const e = err as {
     name?: string;
@@ -130,67 +315,43 @@ function explain(err: unknown, during: Failure["during"]): Failure {
   };
   const codes = e?.response?.data?.extras?.result_codes;
   const op = codes?.operations?.find((c) => c !== "op_success");
-  const tx = codes?.transaction;
-  const known: Record<string, string> = {
-    tx_bad_seq: "La secuencia de la cuenta cambió antes de enviar el pago.",
-    tx_insufficient_balance: "La wallet A no tiene saldo suficiente para el pago y la comisión.",
-    op_underfunded: "La wallet A no tiene saldo suficiente para enviar 25 XLM.",
-    op_no_destination: "La wallet B ya no existe en testnet (la red pudo reiniciarse).",
-    tx_no_source_account: "La wallet A ya no existe en testnet (la red pudo reiniciarse).",
-    tx_too_late: "La transacción expiró antes de llegar a la red (límite de 30 s).",
-    tx_insufficient_fee: "La red está congestionada y la comisión base no alcanzó.",
-  };
-  const key = op ?? tx;
+  const txCode = codes?.transaction;
+  const known = tx.known;
+  const key = op ?? txCode;
   if (key && known[key]) {
-    return { during, cause: known[key], fix: `Código de Horizon: ${key}. Reintenta; si persiste, empieza de nuevo con wallets nuevas.` };
+    return { during, cause: known[key], fix: tx.knownFix(key) };
   }
   const status = e?.response?.status;
   if (status === 404) {
-    return {
-      during,
-      cause: "Horizon testnet ya no encuentra la wallet (404).",
-      fix: "La testnet se reinicia de vez en cuando y borra las cuentas. Empieza de nuevo para crear wallets nuevas.",
-    };
+    return { during, cause: tx.e404, fix: tx.e404Fix };
   }
   if (status === 429) {
-    return { during, cause: "Horizon testnet está limitando peticiones (429).", fix: "Espera un minuto y reintenta." };
+    return { during, cause: tx.hz429, fix: tx.e429Fix };
   }
   if (status === 504) {
-    return {
-      during,
-      cause: "Horizon no confirmó a tiempo (504).",
-      fix: "El pago pudo entrar igual. Actualiza los saldos antes de reintentar para no mandarlo dos veces.",
-    };
+    return { during, cause: tx.e504, fix: tx.e504Fix };
   }
   if (status && status >= 500) {
-    return { during, cause: `Horizon testnet tuvo un error (${status}).`, fix: "Suele ser pasajero. Reintenta en unos segundos." };
+    return { during, cause: tx.e5xx(status), fix: tx.e5xxFix };
   }
   if (e?.name === "TimeoutError" || e?.name === "AbortError") {
-    return {
-      during,
-      cause: "La red de prueba tardó demasiado en responder.",
-      fix: "Friendbot y Horizon testnet a veces se saturan. Espera unos segundos y reintenta.",
-    };
+    return { during, cause: tx.eTimeout, fix: tx.eTimeoutFix };
   }
   if (e instanceof TypeError) {
-    return {
-      during,
-      cause: "No pudimos conectar con la testnet de Stellar.",
-      fix: "Revisa tu conexión o si un bloqueador corta friendbot.stellar.org u horizon-testnet.stellar.org.",
-    };
+    return { during, cause: tx.eNet, fix: tx.eNetFix };
   }
   return {
     during,
-    cause: "Algo falló al hablar con la testnet.",
-    fix:
-      (during === "create"
-        ? "Reintenta: conservamos las llaves y solo fondeamos lo que falte."
-        : "Reintenta el pago; tus llaves siguen en memoria.") + (e?.message ? ` Detalle técnico: ${e.message}` : ""),
+    cause: tx.eOtro,
+    fix: (during === "create" ? tx.eOtroCreate : tx.eOtroSend) + (e?.message ? tx.detalleTecnico(e.message) : ""),
   };
 }
 
 export function TestnetWallet() {
   const toast = useToast();
+  const lang = useLang();
+  const tx = TX[lang];
+  const fmt = FMT[lang];
   const reduce = useReducedMotion();
   const wallets = useRef<Record<Side, Wallet> | null>(null);
   const running = useRef(false); // evita dobles clics mientras hay una operación en curso
@@ -198,7 +359,7 @@ export function TestnetWallet() {
   const [addresses, setAddresses] = useState<Record<Side, string> | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [steps, setSteps] = useState<StepState[]>([]);
-  const [stepLabels, setStepLabels] = useState<readonly string[]>(CREATE_STEPS);
+  const [stepLabels, setStepLabels] = useState<readonly string[]>(CREATE_STEPS[lang]);
   const [balances, setBalances] = useState<Balances>({ a: null, b: null });
   const [txHash, setTxHash] = useState<string | null>(null);
   const [payments, setPayments] = useState(0);
@@ -210,10 +371,10 @@ export function TestnetWallet() {
   const refreshBalances = useCallback(async () => {
     const w = wallets.current;
     if (!w) return;
-    const [a, b] = await Promise.all([readBalance(w.a.publicKey), readBalance(w.b.publicKey)]);
+    const [a, b] = await Promise.all([readBalance(w.a.publicKey, tx), readBalance(w.b.publicKey, tx)]);
     // Si mientras tanto se empezó de nuevo, no pintamos saldos de wallets viejas.
     if (wallets.current === w) setBalances({ a, b });
-  }, []);
+  }, [tx]);
 
   const create = useCallback(async () => {
     if (running.current) return;
@@ -221,8 +382,8 @@ export function TestnetWallet() {
     setFailure(null);
     setTxHash(null);
     setPhase("creating");
-    setStepLabels(CREATE_STEPS);
-    setSteps(CREATE_STEPS.map(() => "pending"));
+    setStepLabels(CREATE_STEPS[lang]);
+    setSteps(CREATE_STEPS[lang].map(() => "pending"));
     let i = 0;
     try {
       // 1. Llaves: se reusan en un reintento para no tirar lo ya fondeado.
@@ -247,7 +408,7 @@ export function TestnetWallet() {
       for (const side of ["a", "b"] as const) {
         mark((i = side === "a" ? 1 : 2), "active");
         if (!w[side].funded) {
-          await fund(w[side].publicKey);
+          await fund(w[side].publicKey, tx);
           w[side].funded = true;
         }
         mark(i, "done");
@@ -266,15 +427,15 @@ export function TestnetWallet() {
       }
       mark(i, "done");
       setPhase("ready");
-      toast({ tone: "success", title: "Wallets listas en testnet", body: "Cada una tiene 10,000 XLM de prueba de Friendbot." });
+      toast({ tone: "success", title: tx.listasT, body: tx.listasB });
     } catch (err) {
       mark(i, "error");
-      setFailure(explain(err, "create"));
+      setFailure(explain(err, "create", tx));
       setPhase("error");
     } finally {
       running.current = false;
     }
-  }, [refreshBalances, toast]);
+  }, [refreshBalances, toast, tx, lang]);
 
   const send = useCallback(async () => {
     const w = wallets.current;
@@ -282,8 +443,8 @@ export function TestnetWallet() {
     running.current = true;
     setFailure(null);
     setPhase("sending");
-    setStepLabels(SEND_STEPS);
-    setSteps(SEND_STEPS.map(() => "pending"));
+    setStepLabels(SEND_STEPS[lang]);
+    setSteps(SEND_STEPS[lang].map(() => "pending"));
     let i = 0;
     try {
       const { Horizon, Keypair, Asset, Memo, Operation, TransactionBuilder, Networks, BASE_FEE } = await import(
@@ -295,29 +456,25 @@ export function TestnetWallet() {
       const source = await withTimeout(
         server.loadAccount(w.a.publicKey),
         TIMEOUT_MS,
-        () => new TestnetError("Horizon testnet no respondió en 30 s.", "Espera unos segundos y reintenta; tus llaves siguen en memoria."),
+        () => new TestnetError(tx.hz30, tx.hz30Fix),
       );
       mark(i, "done");
 
       // La firma ocurre aquí, en el navegador. A Horizon solo viaja la transacción firmada, nunca la llave secreta.
       mark((i = 1), "active");
-      const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+      const pago = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
         .addOperation(Operation.payment({ destination: w.b.publicKey, asset: Asset.native(), amount: AMOUNT }))
         .addMemo(Memo.text("Mongli.mou demo"))
         .setTimeout(30)
         .build();
-      tx.sign(Keypair.fromSecret(w.a.secret));
+      pago.sign(Keypair.fromSecret(w.a.secret));
       mark(i, "done");
 
       mark((i = 2), "active");
       const res = await withTimeout(
-        server.submitTransaction(tx),
+        server.submitTransaction(pago),
         TIMEOUT_MS + 15_000,
-        () =>
-          new TestnetError(
-            "No supimos a tiempo si el pago entró.",
-            "Horizon tardó más de 45 s en contestar. Pulsa «Actualizar saldos» antes de reintentar para no mandarlo dos veces.",
-          ),
+        () => new TestnetError(tx.noSupimos, tx.noSupimosFix),
       );
       mark(i, "done");
       if (wallets.current !== w) return; // se empezó de nuevo mientras tanto
@@ -325,18 +482,18 @@ export function TestnetWallet() {
       setTxHash(res.hash);
       setPayments((n) => n + 1);
       setPhase("sent");
-      toast({ tone: "success", title: "Pago confirmado en testnet", body: `25 XLM de A a B en el ledger ${res.ledger}.` });
+      toast({ tone: "success", title: tx.pagoT, body: tx.pagoB(res.ledger) });
       refreshBalances().catch(() => {
         /* el pago ya quedó; si falla la lectura, los saldos se actualizan con «Actualizar saldos» */
       });
     } catch (err) {
       mark(i, "error");
-      setFailure(explain(err, "send"));
+      setFailure(explain(err, "send", tx));
       setPhase("error");
     } finally {
       running.current = false;
     }
-  }, [refreshBalances, toast]);
+  }, [refreshBalances, toast, tx, lang]);
 
   const reset = () => {
     if (running.current) return;
@@ -364,16 +521,16 @@ export function TestnetWallet() {
   const primaryInert = busy || ((phase === "ready" || phase === "sent") && !canSend);
   const primaryLabel =
     phase === "idle"
-      ? "Crear wallets de prueba"
+      ? tx.crear
       : phase === "creating"
-        ? "Creando wallets…"
+        ? tx.creando
         : phase === "sending"
-          ? "Enviando pago…"
+          ? tx.enviando
           : phase === "error"
-            ? "Reintentar"
+            ? tx.reintentar
             : phase === "sent"
-              ? "Enviar otros 25 XLM de A a B"
-              : "Enviar 25 XLM de A a B";
+              ? tx.otros
+              : tx.enviar;
   const primaryIcon =
     phase === "idle" ? (
       <IconMonkey className="size-5" />
@@ -394,14 +551,14 @@ export function TestnetWallet() {
   const activeStep = steps.findIndex((s) => s === "active");
   const announcement = busy
     ? activeStep >= 0
-      ? `Paso ${activeStep + 1} de ${stepLabels.length}: ${stepLabels[activeStep]}.`
+      ? tx.paso(activeStep + 1, stepLabels.length, stepLabels[activeStep])
       : ""
     : phase === "ready" && balances.a !== null && balances.b !== null
-      ? `Wallets listas. Saldo de A: ${fmt.format(Number(balances.a))} XLM. Saldo de B: ${fmt.format(Number(balances.b))} XLM.`
+      ? `${tx.listas} ${tx.saldos(fmt.format(Number(balances.a)), fmt.format(Number(balances.b)))}`
       : phase === "sent" && txHash
-        ? `Pago confirmado: 25 XLM de A a B.${
+        ? `${tx.pagoConf}${
             balances.a !== null && balances.b !== null
-              ? ` Saldo de A: ${fmt.format(Number(balances.a))} XLM. Saldo de B: ${fmt.format(Number(balances.b))} XLM.`
+              ? ` ${tx.saldos(fmt.format(Number(balances.a)), fmt.format(Number(balances.b)))}`
               : ""
           }`
         : "";
@@ -417,30 +574,28 @@ export function TestnetWallet() {
                 <span className="absolute inline-flex size-full rounded-full bg-leaf opacity-60 motion-safe:animate-ping" />
                 <span className="relative inline-flex size-2 rounded-full bg-leaf" />
               </span>
-              Testnet real
+              {tx.testnetReal}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 font-mono text-xs font-semibold text-muted">
               Stellar · Horizon testnet
             </span>
           </div>
-          <h3 className="text-h3 text-ink">Dos wallets, un pago real</h3>
-          <p className="mt-1.5 max-w-xl text-sm text-muted">
-            Creamos dos cuentas en la testnet de Stellar, las fondeamos con Friendbot y mandamos 25 XLM de una a otra.
-            Todo pasa en tu navegador y queda registrado en el explorador público.
-          </p>
+          <h3 className="text-h3 text-ink">{tx.h3}</h3>
+          <p className="mt-1.5 max-w-xl text-sm text-muted">{tx.intro}</p>
         </div>
         <div className="flex shrink-0 items-start gap-2 rounded-xl border border-line bg-surface-2 p-3 text-xs text-muted sm:max-w-[16rem]">
           <IconShield className="mt-0.5 size-5 shrink-0 text-leaf-fg" />
           <p>
-            Son <strong className="text-ink">llaves de prueba que solo existen en tu navegador</strong>. Nunca se envían a
-            nuestro servidor y desaparecen al recargar la página.
+            {tx.llaves[0]}
+            <strong className="text-ink">{tx.llaves[1]}</strong>
+            {tx.llaves[2]}
           </p>
         </div>
       </div>
 
       {/* Wallets */}
       <div className="relative grid gap-3 p-5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-6">
-        <WalletCard side="a" label="Wallet A" role="Envía" address={addresses?.a} balance={balances.a} loading={phase === "creating"} />
+        <WalletCard side="a" label="Wallet A" role={tx.envia} address={addresses?.a} balance={balances.a} loading={phase === "creating"} />
         <div className="flex items-center justify-center text-subtle" aria-hidden>
           <motion.div
             animate={phase === "sending" && !reduce ? { x: [0, 8, 0] } : { x: 0 }}
@@ -450,7 +605,7 @@ export function TestnetWallet() {
             <ArrowRight className="size-5 rotate-90 sm:rotate-0" />
           </motion.div>
         </div>
-        <WalletCard side="b" label="Wallet B" role="Recibe" address={addresses?.b} balance={balances.b} loading={phase === "creating"} />
+        <WalletCard side="b" label="Wallet B" role={tx.recibe} address={addresses?.b} balance={balances.b} loading={phase === "creating"} />
       </div>
 
       {/* Pasos en curso */}
@@ -463,7 +618,7 @@ export function TestnetWallet() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.2 }}
             className="mx-5 mb-5 space-y-2 rounded-xl border border-line bg-surface-2 p-4 sm:mx-6"
-            aria-label={phase === "creating" ? "Progreso de la creación de wallets" : "Progreso del pago"}
+            aria-label={phase === "creating" ? tx.progresoCrear : tx.progresoPago}
           >
             {stepLabels.map((label, i) => (
               <StepRow key={label} label={label} state={steps[i] ?? "pending"} />
@@ -505,21 +660,21 @@ export function TestnetWallet() {
             >
               <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
                 <Check className="size-5 text-leaf-fg" aria-hidden />
-                Pago confirmado: 25 XLM de A a B
-                {payments > 1 && <span className="font-mono text-xs text-muted">(pago #{payments})</span>}
+                {tx.pagoConf.replace(/\.$/, "")}
+                {payments > 1 && <span className="font-mono text-xs text-muted">{tx.pagoNum(payments)}</span>}
               </p>
               <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <span className="text-muted">Hash</span>
+                <span className="text-muted">{tx.hash}</span>
                 <Mono value={txHash} keep={10} className="min-w-0 text-ink" />
-                <CopyButton value={txHash} label="Copiar hash" />
+                <CopyButton value={txHash} label={tx.copiarHash} />
                 <a
                   href={`${EXPERT}/tx/${txHash}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 font-semibold text-leaf-fg underline-offset-4 hover:underline"
                 >
-                  Ver en stellar.expert <ExternalLink className="size-4" aria-hidden />
-                  <span className="sr-only">(se abre en otra pestaña)</span>
+                  {tx.verExpert} <ExternalLink className="size-4" aria-hidden />
+                  <span className="sr-only">{tx.otraPestana}</span>
                 </a>
               </div>
             </motion.div>
@@ -533,7 +688,7 @@ export function TestnetWallet() {
               className="mb-4 flex items-center gap-2 text-sm text-muted"
             >
               <KeyRound className="size-4 shrink-0" aria-hidden />
-              No hay wallets todavía. Crea dos para empezar; tarda unos segundos.
+              {tx.sinWallets}
             </motion.p>
           ) : null}
         </AnimatePresence>
@@ -556,17 +711,17 @@ export function TestnetWallet() {
               variant="secondary"
               onClick={() =>
                 refreshBalances().catch((e) =>
-                  toast({ tone: "error", title: "No pudimos leer los saldos", body: explain(e, "send").cause }),
+                  toast({ tone: "error", title: tx.noSaldos, body: explain(e, "send", tx).cause }),
                 )
               }
             >
-              <IconBanana className="size-5" /> Actualizar saldos
+              <IconBanana className="size-5" /> {tx.actualizarSaldos}
             </Button>
           )}
 
           {(phase === "ready" || phase === "sent" || phase === "error") && (
             <Button variant="ghost" onClick={reset}>
-              Empezar de nuevo
+              {tx.empezar}
             </Button>
           )}
         </div>
@@ -590,6 +745,8 @@ function WalletCard({
   balance: string | null;
   loading: boolean;
 }) {
+  const lang = useLang();
+  const tx = TX[lang];
   return (
     <div className="min-w-0 rounded-xl border border-line bg-surface-2 p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -615,21 +772,21 @@ function WalletCard({
               target="_blank"
               rel="noopener noreferrer"
               className="min-w-0 truncate rounded text-sm text-ink underline-offset-4 hover:underline"
-              aria-label={`${label}: ver la cuenta ${address.slice(0, 6)}…${address.slice(-6)} en stellar.expert (se abre en otra pestaña)`}
+              aria-label={tx.verCuenta(label, `${address.slice(0, 6)}…${address.slice(-6)}`)}
             >
               <Mono value={address} keep={6} />
             </a>
-            <CopyButton value={address} label={`Copiar dirección de ${label}`} />
+            <CopyButton value={address} label={tx.copiarDir(label)} />
           </>
         ) : loading ? (
           <span className="h-4 w-40 animate-pulse rounded bg-surface-3" aria-hidden />
         ) : (
-          <span className="text-sm text-subtle">Sin crear</span>
+          <span className="text-sm text-subtle">{tx.sinCrear}</span>
         )}
       </div>
 
       <div className="mt-2">
-        <p className="text-xs text-subtle">Saldo en testnet</p>
+        <p className="text-xs text-subtle">{tx.saldoTestnet}</p>
         <div className="flex h-9 items-baseline gap-1.5">
           {balance !== null ? (
             <AnimatePresence mode="popLayout" initial={false}>
@@ -641,7 +798,7 @@ function WalletCard({
                 transition={{ duration: 0.25 }}
                 className="font-mono text-2xl font-semibold tabular-nums text-ink"
               >
-                {fmt.format(Number(balance))}
+                {FMT[lang].format(Number(balance))}
               </motion.span>
             </AnimatePresence>
           ) : loading && address ? (
@@ -657,6 +814,7 @@ function WalletCard({
 }
 
 function StepRow({ label, state }: { label: string; state: StepState }) {
+  const tx = TX[useLang()];
   return (
     <li className="flex items-center gap-3 text-sm">
       <span className="grid size-5 shrink-0 place-items-center">
@@ -672,7 +830,7 @@ function StepRow({ label, state }: { label: string; state: StepState }) {
       </span>
       <span className={state === "pending" ? "text-subtle" : state === "error" ? "text-danger" : "text-ink"}>{label}</span>
       <span className="sr-only">
-        {state === "done" ? "listo" : state === "active" ? "en curso" : state === "error" ? "falló" : "pendiente"}
+        {tx.estados[state]}
       </span>
     </li>
   );
@@ -680,6 +838,7 @@ function StepRow({ label, state }: { label: string; state: StepState }) {
 
 function CopyButton({ value, label }: { value: string; label: string }) {
   const toast = useToast();
+  const tx = TX[useLang()];
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -690,7 +849,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         } catch {
-          toast({ tone: "error", title: "No se pudo copiar", body: "Tu navegador bloqueó el portapapeles." });
+          toast({ tone: "error", title: tx.noCopiar, body: tx.noCopiarB });
         }
       }}
       aria-label={label}

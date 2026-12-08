@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Copy } from "lucide-react";
+import { useLang } from "@/components/i18n/Idioma";
+import { CONTACTO } from "@/lib/i18n";
 
 /* Bloque de código de la documentación: fondo bg-code (siempre oscuro), resaltado
    sencillo por expresiones regulares y botón copiar. Los colores hex solo viven aquí,
@@ -103,14 +105,27 @@ function highlight(code: string, lang: Lang): React.ReactNode[] {
   return out;
 }
 
-/* lang="en": textos del botón en inglés (para /en). */
 const COPY_TEXT = {
   es: { label: "Copiar código", done: "Copiado", live: "Copiado al portapapeles" },
   en: { label: "Copy code", done: "Copied", live: "Copied to clipboard" },
 } as const;
 
-export function CopyButton({ value, label, uiLang = "es" }: { value: string; label?: string; uiLang?: "es" | "en" }) {
-  const t = COPY_TEXT[uiLang];
+/* Marca de agua al copiar un ejemplo de código: una línea de comentario con el contacto del equipo al inicio.
+   Solo en lenguajes con comentarios (bash, ts); JSON, HTTP y texto se copian tal cual. Nunca en llaves,
+   secretos, hashes ni direcciones (esos CopyButton no pasan `marca`). */
+export function conMarca(code: string, lang: Lang, ui: UiLang): string {
+  const linea = CONTACTO.linea[ui];
+  if (lang === "bash") return `# ${linea}\n${code}`;
+  if (lang === "ts") return `// ${linea}\n${code}`;
+  return code;
+}
+
+type UiLang = "es" | "en";
+
+export function CopyButton({ value, label, uiLang, marca }: { value: string; label?: string; uiLang?: UiLang; marca?: Lang }) {
+  const ctx = useLang();
+  const ui = uiLang ?? ctx;
+  const t = COPY_TEXT[ui];
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -118,12 +133,13 @@ export function CopyButton({ value, label, uiLang = "es" }: { value: string; lab
   }, []);
 
   const copy = async () => {
+    const texto = marca ? conMarca(value, marca, ui) : value;
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(texto);
     } catch {
       // Respaldo para navegadores sin permiso de portapapeles.
       const ta = document.createElement("textarea");
-      ta.value = value;
+      ta.value = texto;
       ta.setAttribute("readonly", "");
       ta.style.position = "fixed";
       ta.style.opacity = "0";
@@ -170,7 +186,7 @@ export function CodeBlock({
   title,
   className = "",
   maxHeight = "28rem",
-  uiLang = "es",
+  uiLang,
 }: {
   code: string;
   lang?: Lang;
@@ -183,7 +199,7 @@ export function CodeBlock({
     <div className={`min-w-0 overflow-hidden rounded-xl border border-line bg-code shadow-1 ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pl-4 pr-1">
         <span className="min-w-0 py-2 font-mono text-xs font-semibold leading-snug text-[#b4b8a7] [overflow-wrap:anywhere]">{title ?? lang.toUpperCase()}</span>
-        <CopyButton value={code} uiLang={uiLang} />
+        <CopyButton value={code} uiLang={uiLang} marca={lang} />
       </div>
       <pre
         className="code-scroll overflow-auto p-4 font-mono text-[13px] leading-relaxed"
@@ -206,6 +222,7 @@ export function CodeTabs({
 }) {
   const [active, setActive] = useState(0);
   const uid = useId();
+  const en = useLang() === "en";
   const tab = tabs[active];
 
   const onKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -224,7 +241,7 @@ export function CodeTabs({
   return (
     <div className={`min-w-0 overflow-hidden rounded-xl border border-line bg-code shadow-1 ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pl-2 pr-1">
-        <div role="tablist" aria-label="Lenguaje del ejemplo" className="flex min-w-0 gap-1 overflow-x-auto">
+        <div role="tablist" aria-label={en ? "Example language" : "Lenguaje del ejemplo"} className="flex min-w-0 gap-1 overflow-x-auto">
           {tabs.map((t, i) => (
             <button
               key={t.label}
@@ -251,7 +268,7 @@ export function CodeTabs({
             </button>
           ))}
         </div>
-        <CopyButton value={tab.code} label={`Copiar ejemplo ${tab.label}`} />
+        <CopyButton value={tab.code} label={en ? `Copy ${tab.label} example` : `Copiar ejemplo ${tab.label}`} marca={tab.lang} />
       </div>
       <pre
         id={`${uid}-panel`}

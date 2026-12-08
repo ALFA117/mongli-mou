@@ -19,6 +19,8 @@ import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { IconPaw, IconShield } from "@/components/brand/icons";
 import { DEFAULT_PAYMENT_XLM, FUND_AMOUNT_XLM, PASSKEY_APP_NAME, PASSKEY_STORAGE_KEY, PASSKEY_TESTNET } from "@/lib/passkey/config";
 import { explainPasskeyError, type Explained } from "@/lib/passkey/errors";
+import { useLang, useRuta } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 import type { SmartAccountKit } from "@/lib/passkey/kit";
 import type { TestnetFeePayer } from "@/lib/passkey/fee-payer";
 
@@ -43,21 +45,186 @@ type StepState = "pending" | "active" | "done" | "error";
 type Failure = Explained & { during: Op };
 type Tx = { hash: string; kind: "deploy" | "fund" | "payment"; amount?: string; to?: string };
 
-const CREATE_STEPS = [
-  "Crear la cuenta de comisiones con Friendbot",
-  "Crear tu passkey (huella, rostro o PIN)",
-  "Desplegar tu smart account en testnet",
-  `Fondearla con ${FUND_AMOUNT_XLM} XLM de prueba`,
-  "Leer el saldo en Soroban",
-] as const;
-const CONNECT_STEPS = ["Elegir tu passkey", "Verificar la wallet en testnet", "Leer el saldo"] as const;
-const FUND_STEPS = ["Preparar la cuenta de comisiones", `Transferir ${FUND_AMOUNT_XLM} XLM de prueba a tu wallet`, "Leer el saldo"] as const;
-const SEND_STEPS = ["Preparar la cuenta de comisiones", "Firmar con tu passkey y enviar a testnet", "Leer el saldo nuevo"] as const;
+/* Textos de la interfaz en los dos idiomas. Los montos y llaves nunca van junto a la mascota. */
+const ES = {
+  createSteps: [
+    "Crear la cuenta de comisiones con Friendbot",
+    "Crear tu passkey (huella, rostro o PIN)",
+    "Desplegar tu smart account en testnet",
+    `Fondearla con ${FUND_AMOUNT_XLM} XLM de prueba`,
+    "Leer el saldo en Soroban",
+  ],
+  connectSteps: ["Elegir tu passkey", "Verificar la wallet en testnet", "Leer el saldo"],
+  fundSteps: ["Preparar la cuenta de comisiones", `Transferir ${FUND_AMOUNT_XLM} XLM de prueba a tu wallet`, "Leer el saldo"],
+  sendSteps: ["Preparar la cuenta de comisiones", "Firmar con tu passkey y enviar a testnet", "Leer el saldo nuevo"],
+  restoreSteps: ["Leer tu wallet guardada en este navegador", "Verificar la wallet en testnet", "Leer el saldo"],
+  defaultUser: "prueba-mongli",
+  noSecure: "Las passkeys solo funcionan en páginas seguras (HTTPS o localhost).",
+  noApi: "Este navegador no expone WebAuthn (la API de passkeys).",
+  nameRule: "Usa de 3 a 32 letras, números, punto, guion o guion bajo. Sin espacios ni correos.",
+  readyTitle: "Wallet con passkey lista",
+  readyBody: `Desplegada en testnet con ${FUND_AMOUNT_XLM} XLM de prueba.`,
+  badAddress: "Pega una dirección de Stellar: empieza con G (cuenta) o C (contrato) y tiene 56 caracteres.",
+  ownWallet: "Esa es tu propia wallet. Manda a otra dirección.",
+  badAmount: "Escribe un monto mayor que cero, con hasta 7 decimales.",
+  overBalance: (b: string) => `Tu saldo es ${b} XLM. Manda menos o fondea la wallet.`,
+  sentTitle: "Pago firmado con passkey",
+  sentBody: (a: string) => `${a} XLM enviados en testnet.`,
+  checksum: "La dirección tiene un error de dedo (su suma de verificación no cuadra). Revísala.",
+  balanceErr: "No pudimos leer el saldo",
+  annStep: (n: number, total: number, label: string) => `Paso ${n} de ${total}: ${label}.`,
+  annReady: (b: string) => `Wallet lista. Saldo: ${b} XLM.`,
+  annSent: (a: string) => `Pago enviado: ${a} XLM.`,
+  annFunded: (a: string) => `Wallet fondeada con ${a} XLM.`,
+  title: "Tu wallet con passkey",
+  intro:
+    "Creas una passkey en tu dispositivo, desplegamos una smart account en la testnet de Stellar que solo esa passkey puede mover, la fondeamos con XLM de prueba y firmas un pago con tu huella, rostro o PIN.",
+  keyA: "La llave privada de la passkey ",
+  keyB: "nunca llega a nosotros",
+  keyC: ": vive en tu dispositivo o en tu gestor de passkeys. En este navegador solo guardamos datos públicos: el id de la credencial, la dirección C y la llave pública.",
+  unsupportedTitle: "Tu navegador no puede crear passkeys aquí",
+  unsupportedBody:
+    "Prueba con Chrome, Safari, Edge o Firefox recientes, en un teléfono o computadora con huella, rostro o PIN. Mientras, puedes ver la demo con llaves normales en",
+  estado: "Estado",
+  userLabel: "Nombre de usuario de prueba",
+  userHint: "Así aparecerá en tu gestor de passkeys. Usa uno de prueba, no tu correo.",
+  sendTitle: "Enviar XLM de prueba firmando con tu passkey",
+  toLabel: "Dirección destino (G… o C…)",
+  toPlaceholder: "G… o C…",
+  useFeePayer: "Usar la cuenta de comisiones como destino",
+  amountLabel: "Monto (XLM)",
+  signing: "Firmando y enviando…",
+  signSend: "Firmar con passkey y enviar",
+  progress: "Progreso",
+  paid: (a: string) => `Pago confirmado: ${a} XLM firmados con tu passkey`,
+  funded: (a: string) => `Wallet fondeada con ${a} XLM de prueba`,
+  deployed: "Smart account desplegada en testnet",
+  to: "A",
+  copyHash: "Copiar hash",
+  viewExpert: "Ver en stellar.expert",
+  idle: "Tu navegador te pedirá crear una passkey. Después desplegamos la wallet; tarda unos 20 segundos.",
+  waiting: "Esperando tu passkey…",
+  deploying: "Desplegando en testnet…",
+  connecting: "Conectando…",
+  restoring: "Reconectando…",
+  retry: "Reintentar",
+  tryAgain: "Intentar de nuevo",
+  create: "Crear wallet con passkey",
+  haveOne: "Ya tengo una passkey",
+  forgetSaved: "Olvidar la wallet guardada",
+  fundBtn: `Fondear con ${FUND_AMOUNT_XLM} XLM de prueba`,
+  funding: "Fondeando…",
+  refresh: "Actualizar saldo",
+  forget: "Olvidar en este navegador",
+  signer: "Firma: tu passkey",
+  viewAccount: (corta: string) => `Ver la smart account ${corta} en stellar.expert (se abre en otra pestaña)`,
+  copyAddress: "Copiar dirección de la wallet",
+  balanceLabel: "Saldo en testnet",
+  feeTitle: "Cuenta de comisiones",
+  feeBody:
+    "Cuenta G temporal de testnet, creada en este navegador con Friendbot. Paga la comisión de red; no puede mover tu wallet. Su llave vive en memoria y se pierde al recargar.",
+  viewFee: "Ver la cuenta de comisiones en stellar.expert (se abre en otra pestaña)",
+  feeLater: "Se crea al fondear o enviar",
+  stepState: { done: "listo", active: "en curso", error: "falló", pending: "pendiente" } as Record<StepState, string>,
+  newTab: "(se abre en otra pestaña)",
+  copyFail: "No se pudo copiar",
+  copyFailBody: "Tu navegador bloqueó el portapapeles.",
+};
+
+const EN: typeof ES = {
+  createSteps: [
+    "Create the fee account with Friendbot",
+    "Create your passkey (fingerprint, face or PIN)",
+    "Deploy your smart account on testnet",
+    `Fund it with ${FUND_AMOUNT_XLM} test XLM`,
+    "Read the balance on Soroban",
+  ],
+  connectSteps: ["Pick your passkey", "Verify the wallet on testnet", "Read the balance"],
+  fundSteps: ["Prepare the fee account", `Transfer ${FUND_AMOUNT_XLM} test XLM to your wallet`, "Read the balance"],
+  sendSteps: ["Prepare the fee account", "Sign with your passkey and submit to testnet", "Read the new balance"],
+  restoreSteps: ["Read the wallet saved in this browser", "Verify the wallet on testnet", "Read the balance"],
+  defaultUser: "mongli-test",
+  noSecure: "Passkeys only work on secure pages (HTTPS or localhost).",
+  noApi: "This browser doesn't expose WebAuthn (the passkey API).",
+  nameRule: "Use 3 to 32 letters, numbers, dots, hyphens or underscores. No spaces or email addresses.",
+  readyTitle: "Passkey wallet ready",
+  readyBody: `Deployed on testnet with ${FUND_AMOUNT_XLM} test XLM.`,
+  badAddress: "Paste a Stellar address: it starts with G (account) or C (contract) and is 56 characters long.",
+  ownWallet: "That's your own wallet. Send to a different address.",
+  badAmount: "Enter an amount greater than zero, with up to 7 decimals.",
+  overBalance: (b: string) => `Your balance is ${b} XLM. Send less or fund the wallet.`,
+  sentTitle: "Payment signed with your passkey",
+  sentBody: (a: string) => `${a} XLM sent on testnet.`,
+  checksum: "The address has a typo (its checksum doesn't match). Please check it.",
+  balanceErr: "We couldn't read the balance",
+  annStep: (n: number, total: number, label: string) => `Step ${n} of ${total}: ${label}.`,
+  annReady: (b: string) => `Wallet ready. Balance: ${b} XLM.`,
+  annSent: (a: string) => `Payment sent: ${a} XLM.`,
+  annFunded: (a: string) => `Wallet funded with ${a} XLM.`,
+  title: "Your passkey wallet",
+  intro:
+    "You create a passkey on your device, we deploy a smart account on Stellar testnet that only that passkey can move, fund it with test XLM, and you sign a payment with your fingerprint, face or PIN.",
+  keyA: "The passkey's private key ",
+  keyB: "never reaches us",
+  keyC: ": it lives on your device or in your passkey manager. This browser only stores public data: the credential id, the C address and the public key.",
+  unsupportedTitle: "Your browser can't create passkeys here",
+  unsupportedBody:
+    "Try a recent Chrome, Safari, Edge or Firefox on a phone or computer with fingerprint, face or PIN. Meanwhile, you can see the demo with regular keys on",
+  estado: "Status",
+  userLabel: "Test username",
+  userHint: "This is how it will show up in your passkey manager. Use a test name, not your email.",
+  sendTitle: "Send test XLM signed with your passkey",
+  toLabel: "Destination address (G… or C…)",
+  toPlaceholder: "G… or C…",
+  useFeePayer: "Use the fee account as the destination",
+  amountLabel: "Amount (XLM)",
+  signing: "Signing and sending…",
+  signSend: "Sign with passkey and send",
+  progress: "Progress",
+  paid: (a: string) => `Payment confirmed: ${a} XLM signed with your passkey`,
+  funded: (a: string) => `Wallet funded with ${a} test XLM`,
+  deployed: "Smart account deployed on testnet",
+  to: "To",
+  copyHash: "Copy hash",
+  viewExpert: "View on stellar.expert",
+  idle: "Your browser will ask you to create a passkey. Then we deploy the wallet; it takes about 20 seconds.",
+  waiting: "Waiting for your passkey…",
+  deploying: "Deploying on testnet…",
+  connecting: "Connecting…",
+  restoring: "Reconnecting…",
+  retry: "Retry",
+  tryAgain: "Try again",
+  create: "Create passkey wallet",
+  haveOne: "I already have a passkey",
+  forgetSaved: "Forget the saved wallet",
+  fundBtn: `Fund with ${FUND_AMOUNT_XLM} test XLM`,
+  funding: "Funding…",
+  refresh: "Refresh balance",
+  forget: "Forget in this browser",
+  signer: "Signer: your passkey",
+  viewAccount: (corta: string) => `View smart account ${corta} on stellar.expert (opens in a new tab)`,
+  copyAddress: "Copy wallet address",
+  balanceLabel: "Testnet balance",
+  feeTitle: "Fee account",
+  feeBody:
+    "Temporary testnet G account, created in this browser with Friendbot. It pays the network fee; it can't move your wallet. Its key lives in memory and is lost on reload.",
+  viewFee: "View the fee account on stellar.expert (opens in a new tab)",
+  feeLater: "Created when you fund or send",
+  stepState: { done: "done", active: "in progress", error: "failed", pending: "pending" },
+  newTab: "(opens in a new tab)",
+  copyFail: "Couldn't copy",
+  copyFailBody: "Your browser blocked the clipboard.",
+};
+
+const TEXTOS: Record<Lang, typeof ES> = { es: ES, en: EN };
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/i;
 const ADDRESS_RE = /^[GC][A-Z2-7]{55}$/;
 const AMOUNT_RE = /^\d{1,9}(\.\d{1,7})?$/;
-const fmt = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
+const FMT: Record<Lang, Intl.NumberFormat> = {
+  es: new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 7 }),
+  en: new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 7 }),
+};
 
 async function loadSdk() {
   const [kitMod, payerMod] = await Promise.all([import("@/lib/passkey/kit"), import("@/lib/passkey/fee-payer")]);
@@ -65,6 +232,10 @@ async function loadSdk() {
 }
 
 export function PasskeyWallet() {
+  const lang = useLang();
+  const x = TEXTOS[lang];
+  const fmt = FMT[lang];
+  const r = useRuta();
   const toast = useToast();
   const kitRef = useRef<SmartAccountKit | null>(null);
   const payerRef = useRef<TestnetFeePayer | null>(null);
@@ -78,13 +249,13 @@ export function PasskeyWallet() {
 
   const [phase, setPhase] = useState<Phase>("checking");
   const [unsupportedWhy, setUnsupportedWhy] = useState("");
-  const [userName, setUserName] = useState("prueba-mongli");
+  const [userName, setUserName] = useState(x.defaultUser);
   const [nameError, setNameError] = useState<string | null>(null);
   const [wallet, setWallet] = useState<{ contractId: string; credentialId: string } | null>(null);
   const [balance, setBalance] = useState<string | null>(null);
   const [feePayer, setFeePayer] = useState<string | null>(null);
   const [steps, setSteps] = useState<StepState[]>([]);
-  const [stepLabels, setStepLabels] = useState<readonly string[]>(CREATE_STEPS);
+  const [stepLabels, setStepLabels] = useState<readonly string[]>(x.createSteps);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [lastTx, setLastTx] = useState<Tx | null>(null);
   const [destination, setDestination] = useState("");
@@ -130,11 +301,14 @@ export function PasskeyWallet() {
     [getSdk],
   );
 
-  const fail = (err: unknown, during: Op) => {
-    const ex = explainPasskeyError(err);
-    setFailure({ ...ex, during });
-    setPhase(ex.kind === "cancelled" ? "cancelled" : "error");
-  };
+  const fail = useCallback(
+    (err: unknown, during: Op) => {
+      const ex = explainPasskeyError(err, lang);
+      setFailure({ ...ex, during });
+      setPhase(ex.kind === "cancelled" ? "cancelled" : "error");
+    },
+    [lang],
+  );
 
   // Reconexión silenciosa con los datos públicos guardados (no pide la passkey).
   const restore = useCallback(async () => {
@@ -142,7 +316,7 @@ export function PasskeyWallet() {
     running.current = true;
     setFailure(null);
     setPhase("restoring");
-    startSteps(["Leer tu wallet guardada en este navegador", "Verificar la wallet en testnet", "Leer el saldo"]);
+    startSteps(x.restoreSteps);
     let i = 0;
     try {
       mark(i, "active");
@@ -171,7 +345,7 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [diagnose, getSdk, refreshBalance]);
+  }, [diagnose, fail, getSdk, refreshBalance, x]);
 
   // Al montar: ¿hay WebAuthn? ¿hay una wallet guardada? Todo en el navegador, nada en el render inicial.
   // Solo una vez: con cacheComponents, volver a /wallets vuelve a correr este efecto y no hay que reconectar
@@ -184,9 +358,7 @@ export function PasskeyWallet() {
       const hasApi = "PublicKeyCredential" in window && !!navigator.credentials;
       if (!window.isSecureContext || !hasApi) {
         setUnsupportedWhy(
-          !window.isSecureContext
-            ? "Las passkeys solo funcionan en páginas seguras (HTTPS o localhost)."
-            : "Este navegador no expone WebAuthn (la API de passkeys).",
+          !window.isSecureContext ? x.noSecure : x.noApi,
         );
         setPhase("unsupported");
         return;
@@ -201,13 +373,13 @@ export function PasskeyWallet() {
       else setPhase("idle");
     }, 0);
     return () => clearTimeout(t);
-  }, [restore]);
+  }, [restore, x]);
 
   const create = useCallback(async () => {
     if (running.current) return;
     const name = userName.trim();
     if (!progress.current.credentialId && !USERNAME_RE.test(name)) {
-      setNameError("Usa de 3 a 32 letras, números, punto, guion o guion bajo. Sin espacios ni correos.");
+      setNameError(x.nameRule);
       return;
     }
     setNameError(null);
@@ -215,7 +387,7 @@ export function PasskeyWallet() {
     setFailure(null);
     setLastTx(null);
     setPhase("creating");
-    startSteps(CREATE_STEPS);
+    startSteps(x.createSteps);
     let i = 0;
     try {
       const { kit, payer } = await getSdk();
@@ -280,22 +452,23 @@ export function PasskeyWallet() {
       mark(i, "done");
       progress.current = { deployed: false, funded: false };
       setPhase("ready");
-      toast({ tone: "success", title: "Wallet con passkey lista", body: `Desplegada en testnet con ${FUND_AMOUNT_XLM} XLM de prueba.` });
+      toast({ tone: "success", title: x.readyTitle, body: x.readyBody });
     } catch (err) {
       mark(i, "error");
       fail(err, "create");
     } finally {
       running.current = false;
     }
-  }, [getSdk, refreshBalance, toast, userName]);
+  }, [fail, getSdk, refreshBalance, toast, userName, x]);
 
   const connect = useCallback(async () => {
     if (running.current) return;
     running.current = true;
+    setNameError(null); // conectar no usa el nombre: su error ya no aplica
     setFailure(null);
     setLastTx(null);
     setPhase("connecting");
-    startSteps(CONNECT_STEPS);
+    startSteps(x.connectSteps);
     let i = 0;
     try {
       const { kit } = await getSdk();
@@ -315,14 +488,14 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [diagnose, getSdk, refreshBalance]);
+  }, [diagnose, fail, getSdk, refreshBalance, x]);
 
   const fund = useCallback(async () => {
     if (running.current || !wallet) return;
     running.current = true;
     setFailure(null);
     setPhase("funding");
-    startSteps(FUND_STEPS);
+    startSteps(x.fundSteps);
     let i = 0;
     try {
       const { payer } = await getSdk();
@@ -342,33 +515,33 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [getSdk, refreshBalance, wallet]);
+  }, [fail, getSdk, refreshBalance, wallet, x]);
 
   const send = useCallback(async () => {
     if (running.current || !wallet) return;
     const to = destination.trim().toUpperCase();
     const amt = amount.trim().replace(",", ".");
     if (!ADDRESS_RE.test(to)) {
-      setFormError({ field: "destination", msg: "Pega una dirección de Stellar: empieza con G (cuenta) o C (contrato) y tiene 56 caracteres." });
+      setFormError({ field: "destination", msg: x.badAddress });
       return;
     }
     if (to === wallet.contractId) {
-      setFormError({ field: "destination", msg: "Esa es tu propia wallet. Manda a otra dirección." });
+      setFormError({ field: "destination", msg: x.ownWallet });
       return;
     }
     if (!AMOUNT_RE.test(amt) || Number(amt) <= 0) {
-      setFormError({ field: "amount", msg: "Escribe un monto mayor que cero, con hasta 7 decimales." });
+      setFormError({ field: "amount", msg: x.badAmount });
       return;
     }
     if (balance !== null && Number(amt) > Number(balance)) {
-      setFormError({ field: "amount", msg: `Tu saldo es ${fmt.format(Number(balance))} XLM. Manda menos o fondea la wallet.` });
+      setFormError({ field: "amount", msg: x.overBalance(fmt.format(Number(balance))) });
       return;
     }
     setFormError(null);
     running.current = true;
     setFailure(null);
     setPhase("sending");
-    startSteps(SEND_STEPS);
+    startSteps(x.sendSteps);
     let i = 0;
     try {
       const { kit, sdk, payer } = await getSdk();
@@ -386,30 +559,30 @@ export function PasskeyWallet() {
       await refreshBalance(wallet.contractId);
       mark(i, "done");
       setPhase("sent");
-      toast({ tone: "success", title: "Pago firmado con passkey", body: `${fmt.format(Number(amt))} XLM enviados en testnet.` });
+      toast({ tone: "success", title: x.sentTitle, body: x.sentBody(fmt.format(Number(amt))) });
     } catch (err) {
       mark(i, "error");
       if (err instanceof Error && err.message === "Invalid destination checksum") {
         setFailure(null);
         setSteps([]);
         setPhase("ready");
-        setFormError({ field: "destination", msg: "La dirección tiene un error de dedo (su suma de verificación no cuadra). Revísala." });
+        setFormError({ field: "destination", msg: x.checksum });
       } else {
         fail(err, "send");
       }
     } finally {
       running.current = false;
     }
-  }, [amount, balance, destination, getSdk, refreshBalance, toast, wallet]);
+  }, [amount, balance, destination, fail, fmt, getSdk, refreshBalance, toast, wallet, x]);
 
   const refresh = useCallback(async () => {
     if (!wallet || running.current) return;
     try {
       await refreshBalance(wallet.contractId);
     } catch (err) {
-      toast({ tone: "error", title: "No pudimos leer el saldo", body: explainPasskeyError(err).cause });
+      toast({ tone: "error", title: x.balanceErr, body: explainPasskeyError(err, lang).cause });
     }
-  }, [refreshBalance, toast, wallet]);
+  }, [lang, refreshBalance, toast, wallet, x]);
 
   const forget = useCallback(async () => {
     if (running.current) return;
@@ -450,14 +623,14 @@ export function PasskeyWallet() {
 
   const announcement = busy
     ? activeStep >= 0
-      ? `Paso ${activeStep + 1} de ${stepLabels.length}: ${stepLabels[activeStep]}.`
+      ? x.annStep(activeStep + 1, stepLabels.length, stepLabels[activeStep])
       : ""
     : phase === "ready" && balance !== null
-      ? `Wallet lista. Saldo: ${fmt.format(Number(balance))} XLM.`
+      ? x.annReady(fmt.format(Number(balance)))
       : phase === "sent" && lastTx
         ? lastTx.kind === "payment"
-          ? `Pago enviado: ${lastTx.amount} XLM.`
-          : `Wallet fondeada con ${lastTx.amount} XLM.`
+          ? x.annSent(lastTx.amount ?? "")
+          : x.annFunded(lastTx.amount ?? "")
         : "";
 
   return (
@@ -473,18 +646,15 @@ export function PasskeyWallet() {
               Passkey · Soroban · OpenZeppelin
             </span>
           </div>
-          <h3 className="text-h3 text-ink">Tu wallet con passkey</h3>
-          <p className="mt-1.5 max-w-xl text-sm text-muted">
-            Creas una passkey en tu dispositivo, desplegamos una smart account en la testnet de Stellar que solo esa passkey
-            puede mover, la fondeamos con XLM de prueba y firmas un pago con tu huella, rostro o PIN.
-          </p>
+          <h3 className="text-h3 text-ink">{x.title}</h3>
+          <p className="mt-1.5 max-w-xl text-sm text-muted">{x.intro}</p>
         </div>
         <div className="flex shrink-0 items-start gap-2 rounded-xl border border-line bg-surface-2 p-3 text-xs text-muted sm:max-w-[17rem]">
           <IconShield className="mt-0.5 size-5 shrink-0 text-banana-fg" />
           <p>
-            La llave privada de la passkey <strong className="text-ink">nunca llega a nosotros</strong>: vive en tu
-            dispositivo o en tu gestor de passkeys. En este navegador solo guardamos datos públicos: el id de la
-            credencial, la dirección C y la llave pública.
+            {x.keyA}
+            <strong className="text-ink">{x.keyB}</strong>
+            {x.keyC}
           </p>
         </div>
       </div>
@@ -497,12 +667,11 @@ export function PasskeyWallet() {
           <div role="status" className="flex gap-3 rounded-xl border border-line-strong bg-surface-2 p-4">
             <Info className="mt-0.5 size-5 shrink-0 text-muted" aria-hidden />
             <div className="min-w-0 text-sm">
-              <p className="font-semibold text-ink">Tu navegador no puede crear passkeys aquí</p>
+              <p className="font-semibold text-ink">{x.unsupportedTitle}</p>
               <p className="mt-1 text-muted">
-                {unsupportedWhy} Prueba con Chrome, Safari, Edge o Firefox recientes, en un teléfono o computadora con
-                huella, rostro o PIN. Mientras, puedes ver la demo con llaves normales en{" "}
-                <Link href="/estado#testnet" className="font-semibold text-ink underline underline-offset-4">
-                  Estado
+                {unsupportedWhy} {x.unsupportedBody}{" "}
+                <Link href={r("/estado#testnet")} className="font-semibold text-ink underline underline-offset-4">
+                  {x.estado}
                 </Link>
                 .
               </p>
@@ -519,12 +688,16 @@ export function PasskeyWallet() {
           <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
             <div>
               <label htmlFor="pk-user" className="mb-1.5 block text-sm font-medium text-ink">
-                Nombre de usuario de prueba
+                {x.userLabel}
               </label>
               <input
                 id="pk-user"
                 value={userName}
-                onChange={(e) => setUserName(e.target.value)}
+                onChange={(e) => {
+                  setUserName(e.target.value);
+                  // El aviso se va en cuanto el nombre ya es válido (no hay que volver a pulsar «Crear»).
+                  if (nameError && USERNAME_RE.test(e.target.value.trim())) setNameError(null);
+                }}
                 disabled={busy}
                 autoComplete="off"
                 autoCapitalize="none"
@@ -542,7 +715,7 @@ export function PasskeyWallet() {
                 </p>
               ) : (
                 <p id="pk-user-hint" className="mt-1.5 text-sm text-subtle">
-                  Así aparecerá en tu gestor de passkeys. Usa uno de prueba, no tu correo.
+                  {x.userHint}
                 </p>
               )}
             </div>
@@ -559,10 +732,10 @@ export function PasskeyWallet() {
             }}
             noValidate
           >
-            <p className="text-sm font-semibold text-ink sm:col-span-2">Enviar XLM de prueba firmando con tu passkey</p>
+            <p className="text-sm font-semibold text-ink sm:col-span-2">{x.sendTitle}</p>
             <div className="min-w-0">
               <label htmlFor="pk-to" className="mb-1.5 block text-sm font-medium text-ink">
-                Dirección destino (G… o C…)
+                {x.toLabel}
               </label>
               <input
                 id="pk-to"
@@ -572,7 +745,7 @@ export function PasskeyWallet() {
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                placeholder="G… o C…"
+                placeholder={x.toPlaceholder}
                 aria-invalid={formError?.field === "destination" || undefined}
                 aria-describedby={formError?.field === "destination" ? "pk-to-err" : undefined}
                 className={`min-h-11 w-full rounded-xl border bg-surface-2 px-4 py-2.5 font-mono text-sm text-ink outline-none transition-colors placeholder:text-subtle focus:border-accent disabled:opacity-60 ${
@@ -591,13 +764,13 @@ export function PasskeyWallet() {
                   disabled={busy}
                   className="mt-1 inline-flex min-h-11 cursor-pointer items-center rounded-full px-1 text-left text-sm font-semibold text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-60"
                 >
-                  Usar la cuenta de comisiones como destino
+                  {x.useFeePayer}
                 </button>
               )}
             </div>
             <div>
               <label htmlFor="pk-amount" className="mb-1.5 block text-sm font-medium text-ink">
-                Monto (XLM)
+                {x.amountLabel}
               </label>
               <input
                 id="pk-amount"
@@ -626,7 +799,7 @@ export function PasskeyWallet() {
                 className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto"
               >
                 {phase === "sending" ? <BananaSpinner className="size-5" /> : <IconPaw className="size-5" />}
-                {phase === "sending" ? "Firmando y enviando…" : "Firmar con passkey y enviar"}
+                {phase === "sending" ? x.signing : x.signSend}
               </Button>
             </div>
           </form>
@@ -643,7 +816,7 @@ export function PasskeyWallet() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.2 }}
             className="mx-5 mb-5 space-y-2 rounded-xl border border-line bg-surface-2 p-4 sm:mx-6"
-            aria-label="Progreso"
+            aria-label={x.progress}
           >
             {stepLabels.map((label, i) => (
               <StepRow key={label} label={label} state={steps[i] ?? "pending"} />
@@ -703,21 +876,21 @@ export function PasskeyWallet() {
               <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
                 <Check className="size-5 text-leaf-fg" aria-hidden />
                 {lastTx.kind === "payment"
-                  ? `Pago confirmado: ${fmt.format(Number(lastTx.amount))} XLM firmados con tu passkey`
+                  ? x.paid(fmt.format(Number(lastTx.amount)))
                   : lastTx.kind === "fund"
-                    ? `Wallet fondeada con ${lastTx.amount} XLM de prueba`
-                    : "Smart account desplegada en testnet"}
+                    ? x.funded(lastTx.amount ?? "")
+                    : x.deployed}
               </p>
               {lastTx.to && (
                 <p className="mt-1 text-sm text-muted">
-                  A <Mono value={lastTx.to} keep={6} className="text-ink" />
+                  {x.to} <Mono value={lastTx.to} keep={6} className="text-ink" />
                 </p>
               )}
               <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span className="text-muted">Hash</span>
                 <Mono value={lastTx.hash} keep={8} className="min-w-0 text-ink" />
-                <CopyButton value={lastTx.hash} label="Copiar hash" />
-                <ExternalA href={`${EXPERT}/tx/${lastTx.hash}`}>Ver en stellar.expert</ExternalA>
+                <CopyButton value={lastTx.hash} label={x.copyHash} />
+                <ExternalA href={`${EXPERT}/tx/${lastTx.hash}`}>{x.viewExpert}</ExternalA>
               </div>
             </motion.div>
           ) : (phase === "idle" || phase === "creating" || phase === "deploying" || phase === "connecting") && !failure ? (
@@ -730,7 +903,7 @@ export function PasskeyWallet() {
               className="mb-4 flex items-start gap-2 text-sm text-muted"
             >
               <Wallet className="mt-0.5 size-4 shrink-0" aria-hidden />
-              Tu navegador te pedirá crear una passkey. Después desplegamos la wallet; tarda unos 20 segundos.
+              {x.idle}
             </motion.p>
           ) : null}
         </AnimatePresence>
@@ -756,27 +929,27 @@ export function PasskeyWallet() {
                     <IconPaw className="size-5" />
                   )}
                   {phase === "creating"
-                    ? "Esperando tu passkey…"
+                    ? x.waiting
                     : phase === "deploying"
-                      ? "Desplegando en testnet…"
+                      ? x.deploying
                       : phase === "connecting"
-                        ? "Conectando…"
+                        ? x.connecting
                         : phase === "restoring"
-                          ? "Reconectando…"
+                          ? x.restoring
                           : phase === "error"
-                            ? "Reintentar"
+                            ? x.retry
                             : phase === "cancelled"
-                              ? "Intentar de nuevo"
-                              : "Crear wallet con passkey"}
+                              ? x.tryAgain
+                              : x.create}
                 </Button>
                 {(phase === "idle" || phase === "cancelled" || (phase === "error" && failure?.during !== "create")) && (
                   <Button variant="secondary" onClick={() => void connect()}>
-                    <IconPaw className="size-5" /> Ya tengo una passkey
+                    <IconPaw className="size-5" /> {x.haveOne}
                   </Button>
                 )}
                 {phase === "error" && failure?.during === "restore" && (
                   <Button variant="ghost" onClick={() => void forget()}>
-                    <LogOut className="size-4" aria-hidden /> Olvidar la wallet guardada
+                    <LogOut className="size-4" aria-hidden /> {x.forgetSaved}
                   </Button>
                 )}
               </>
@@ -784,7 +957,7 @@ export function PasskeyWallet() {
               <>
                 {(phase === "error" || phase === "cancelled") && (
                   <Button ref={primaryRef} onClick={retry}>
-                    <RotateCcw className="size-4" aria-hidden /> {phase === "cancelled" ? "Intentar de nuevo" : "Reintentar"}
+                    <RotateCcw className="size-4" aria-hidden /> {phase === "cancelled" ? x.tryAgain : x.retry}
                   </Button>
                 )}
                 <Button
@@ -795,13 +968,13 @@ export function PasskeyWallet() {
                   className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 >
                   {phase === "funding" ? <BananaSpinner className="size-5" /> : <Send className="size-4 -rotate-45" aria-hidden />}
-                  {phase === "funding" ? "Fondeando…" : `Fondear con ${FUND_AMOUNT_XLM} XLM de prueba`}
+                  {phase === "funding" ? x.funding : x.fundBtn}
                 </Button>
                 <Button variant="ghost" onClick={() => void refresh()} aria-disabled={busy || undefined} className="aria-disabled:opacity-60">
-                  <RefreshCw className="size-4" aria-hidden /> Actualizar saldo
+                  <RefreshCw className="size-4" aria-hidden /> {x.refresh}
                 </Button>
                 <Button variant="ghost" onClick={() => void forget()} aria-disabled={busy || undefined} className="aria-disabled:opacity-60">
-                  <LogOut className="size-4" aria-hidden /> Olvidar en este navegador
+                  <LogOut className="size-4" aria-hidden /> {x.forget}
                 </Button>
               </>
             )}
@@ -823,6 +996,8 @@ function WalletPanel({
   feePayer: string | null;
   loadingBalance: boolean;
 }) {
+  const lang = useLang();
+  const x = TEXTOS[lang];
   return (
     <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
       <div className="min-w-0 rounded-xl border border-line bg-surface-2 p-4">
@@ -833,7 +1008,7 @@ function WalletPanel({
             </span>
             Smart account
           </span>
-          <span className="text-xs text-subtle">Firma: tu passkey</span>
+          <span className="text-xs text-subtle">{x.signer}</span>
         </div>
         <div className="flex min-h-11 min-w-0 items-center gap-1">
           <a
@@ -841,13 +1016,13 @@ function WalletPanel({
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-11 min-w-0 items-center truncate rounded text-sm text-ink underline-offset-4 hover:underline"
-            aria-label={`Ver la smart account ${contractId.slice(0, 6)}…${contractId.slice(-6)} en stellar.expert (se abre en otra pestaña)`}
+            aria-label={x.viewAccount(`${contractId.slice(0, 6)}…${contractId.slice(-6)}`)}
           >
             <Mono value={contractId} keep={6} />
           </a>
-          <CopyButton value={contractId} label="Copiar dirección de la wallet" />
+          <CopyButton value={contractId} label={x.copyAddress} />
         </div>
-        <p className="mt-2 text-xs text-subtle">Saldo en testnet</p>
+        <p className="mt-2 text-xs text-subtle">{x.balanceLabel}</p>
         <div className="flex h-9 items-baseline gap-1.5">
           {balance !== null ? (
             <AnimatePresence mode="popLayout" initial={false}>
@@ -859,7 +1034,7 @@ function WalletPanel({
                 transition={{ duration: 0.25 }}
                 className={`tabular font-mono text-2xl font-semibold text-ink ${loadingBalance ? "opacity-60" : ""}`}
               >
-                {fmt.format(Number(balance))}
+                {FMT[lang].format(Number(balance))}
               </motion.span>
             </AnimatePresence>
           ) : (
@@ -869,11 +1044,8 @@ function WalletPanel({
         </div>
       </div>
       <div className="min-w-0 rounded-xl border border-line p-4 text-sm">
-        <p className="font-semibold text-ink">Cuenta de comisiones</p>
-        <p className="mt-1 text-xs text-muted">
-          Cuenta G temporal de testnet, creada en este navegador con Friendbot. Paga la comisión de red; no puede mover tu
-          wallet. Su llave vive en memoria y se pierde al recargar.
-        </p>
+        <p className="font-semibold text-ink">{x.feeTitle}</p>
+        <p className="mt-1 text-xs text-muted">{x.feeBody}</p>
         <div className="mt-1 flex min-h-11 min-w-0 items-center gap-1">
           {feePayer ? (
             <a
@@ -881,12 +1053,12 @@ function WalletPanel({
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-11 min-w-0 items-center truncate rounded text-ink underline-offset-4 hover:underline"
-              aria-label="Ver la cuenta de comisiones en stellar.expert (se abre en otra pestaña)"
+              aria-label={x.viewFee}
             >
               <Mono value={feePayer} keep={6} />
             </a>
           ) : (
-            <span className="text-subtle">Se crea al fondear o enviar</span>
+            <span className="text-subtle">{x.feeLater}</span>
           )}
         </div>
       </div>
@@ -895,6 +1067,7 @@ function WalletPanel({
 }
 
 function StepRow({ label, state }: { label: string; state: StepState }) {
+  const x = TEXTOS[useLang()];
   return (
     <li className="flex items-center gap-3 text-sm">
       <span className="grid size-5 shrink-0 place-items-center">
@@ -910,13 +1083,14 @@ function StepRow({ label, state }: { label: string; state: StepState }) {
       </span>
       <span className={state === "pending" ? "text-subtle" : state === "error" ? "text-danger" : "text-ink"}>{label}</span>
       <span className="sr-only">
-        {state === "done" ? "listo" : state === "active" ? "en curso" : state === "error" ? "falló" : "pendiente"}
+        {x.stepState[state]}
       </span>
     </li>
   );
 }
 
 function ExternalA({ href, children }: { href: string; children: React.ReactNode }) {
+  const x = TEXTOS[useLang()];
   return (
     <a
       href={href}
@@ -925,12 +1099,13 @@ function ExternalA({ href, children }: { href: string; children: React.ReactNode
       className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 font-semibold text-leaf-fg underline-offset-4 hover:underline"
     >
       {children} <ExternalLink className="size-4" aria-hidden />
-      <span className="sr-only">(se abre en otra pestaña)</span>
+      <span className="sr-only">{x.newTab}</span>
     </a>
   );
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {
+  const x = TEXTOS[useLang()];
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   return (
@@ -942,7 +1117,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         } catch {
-          toast({ tone: "error", title: "No se pudo copiar", body: "Tu navegador bloqueó el portapapeles." });
+          toast({ tone: "error", title: x.copyFail, body: x.copyFailBody });
         }
       }}
       aria-label={label}

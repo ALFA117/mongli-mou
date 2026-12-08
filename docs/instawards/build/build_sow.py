@@ -6,10 +6,22 @@ Usage (macOS):
     /tmp/sowvenv/bin/python -I docs/instawards/build/build_sow.py
 
 Edit SOW.html first (replace every [PLACEHOLDER]); this script never edits it.
+
+SOW.html in the repo is a TEMPLATE. Never commit a copy with real team data.
+For a version with real data, copy the HTML into docs/instawards/private/
+(ignored by git, see .gitignore), fill it there and build it there:
+
+    /tmp/sowvenv/bin/python -I docs/instawards/build/build_sow.py \
+        --src docs/instawards/private/SOW.html --out docs/instawards/private
+
+Options (or environment variables):
+    --src PATH  / SOW_SRC  HTML to read (default: docs/instawards/SOW.html)
+    --out DIR   / SOW_OUT  folder for SOW.docx and SOW.pdf (default: docs/instawards/)
+                           Recommended for real data: docs/instawards/private/
 Fonts: Arial and Arial Unicode from macOS, copied to a temp folder because ReportLab
 does not like paths with spaces.
 """
-import os, re, shutil, sys, tempfile
+import argparse, os, re, shutil, sys, tempfile
 from xhtml2pdf import pisa
 from xhtml2pdf import default as x2default
 from reportlab.pdfbase import pdfmetrics
@@ -24,6 +36,7 @@ from htmldocx import HtmlToDocx
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "SOW.html")
+PRIVATE = os.path.join(ROOT, "private")  # ignored by git: put versions with real data here
 FONT_SOURCES = {
     "arial": "/System/Library/Fonts/Supplemental/Arial.ttf",
     "arialbd": "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
@@ -31,6 +44,20 @@ FONT_SOURCES = {
     "arialbi": "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
     "arialuni": "/Library/Fonts/Arial Unicode.ttf",
 }
+
+
+def paths(default_src, argv=None):
+    """Read --src/--out (or SOW_SRC/SOW_OUT). Returns (src_html, out_dir)."""
+    ap = argparse.ArgumentParser(description="Build DOCX and PDF from an SOW HTML file.")
+    ap.add_argument("--src", default=os.environ.get("SOW_SRC", default_src),
+                    help="HTML to read (default: %(default)s)")
+    ap.add_argument("--out", default=os.environ.get("SOW_OUT", ROOT),
+                    help="output folder (default: %(default)s; recommended for real data: " + PRIVATE + ")")
+    a = ap.parse_args(argv)
+    os.makedirs(a.out, exist_ok=True)
+    if os.path.abspath(a.out) != os.path.abspath(PRIVATE) and os.path.abspath(a.src).startswith(os.path.abspath(PRIVATE)):
+        print("Warning: source is in private/ but output is not; the result may contain real data and is NOT ignored by git.")
+    return a.src, a.out
 
 
 def build_pdf(source_html, out, FD):
@@ -124,21 +151,22 @@ def build_docx(source_html, out):
 
 
 def main():
+    src, out = paths(SRC)
     tmp = tempfile.mkdtemp(prefix="sowfonts")
     for key, path in FONT_SOURCES.items():
         if not os.path.exists(path):
             alt = "/System/Library/Fonts/Supplemental/" + os.path.basename(path)
             path = alt if os.path.exists(alt) else path
         shutil.copy(path, os.path.join(tmp, key + ".ttf"))
-    html = open(SRC, encoding="utf-8").read()
+    html = open(src, encoding="utf-8").read()
     left = re.findall(r"\[[A-Z0-9@_ ,\.\u2026\u201c\u201d\"-]{6,}[^\]]*\]", re.sub(r"<[^>]+>", "", html))
     if left:
-        print("Warning: placeholders still in SOW.html:", sorted(set(left)))
-    build_docx(html, os.path.join(ROOT, "SOW.docx"))
-    build_pdf(html, os.path.join(ROOT, "SOW.pdf"), tmp + "/")
+        print("Warning: placeholders still in", os.path.basename(src) + ":", sorted(set(left)))
+    build_docx(html, os.path.join(out, "SOW.docx"))
+    build_pdf(html, os.path.join(out, "SOW.pdf"), tmp + "/")
     shutil.rmtree(tmp, ignore_errors=True)
     for f in ("SOW.docx", "SOW.pdf"):
-        size = os.path.getsize(os.path.join(ROOT, f))
+        size = os.path.getsize(os.path.join(out, f))
         print(f, round(size / 1024), "KB", "(OK, under 10 MB)" if size < 10 * 1024 * 1024 else "(TOO BIG)")
 
 

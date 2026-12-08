@@ -16,9 +16,12 @@
 import monoSaluda from "../../../public/brand/mono-saluda.webp";
 import monoCohete from "../../../public/brand/mono-cohete.webp";
 import monoDev from "../../../public/brand/mono-dev.webp";
+import type { Lang } from "@/lib/i18n";
 
 export type Pos = "izq" | "der" | "centro";
-export type Card = { pos: Pos; kicker: string; titulo: string; texto: string };
+/** Texto de una tarjeta en un idioma. */
+export type CardTexto = { kicker: string; titulo: string; texto: string };
+export type Card = { pos: Pos } & Record<Lang, CardTexto>;
 
 /** Punto en la pantalla "en reposo" (cámara al inicio de la escena): 0–1, y hacia abajo. */
 export type Pt = [number, number];
@@ -26,7 +29,10 @@ export type Pt = [number, number];
 export type LugarRotulo = { x: number; y: number; w: number; h: number; /** profundidad propia de esta orientación */ d?: number };
 /** Título grande que pasa por detrás de lo cercano: vive en un plano a profundidad `d` (0 = lejos, 1 = cerca). */
 export type Rotulo = {
+  /** La palabra que se dibuja (la leen el controlador y capas.ts). Se fija con usarIdioma() antes de iniciar. */
   palabra: string;
+  /** La palabra en cada idioma (máx. MAX_LETRAS letras con animación propia). */
+  palabras: Record<Lang, string>;
   d: number;
   h: LugarRotulo;
   v: LugarRotulo;
@@ -68,7 +74,7 @@ export type Mongli = {
 };
 export type Scene = {
   id: string;
-  alt: string;
+  alt: Record<Lang, string>;
   /** Dirección de la deriva leve de la cámara (se multiplica por un margen seguro). */
   deriva: [number, number];
   tarjetas: Card[];
@@ -104,9 +110,12 @@ export const SCENES: Scene[] = [
   {
     id: "hero",
     luz: { h: [0.45, 0.25], v: [0.62, 0.24] },
-    alt: "Orilla de una selva enorme al atardecer: una banana cuelga de una liana y un sendero con musgo entra hacia una luz dorada",
+    alt: {
+      en: "Edge of a huge jungle at sunset: a banana hangs from a vine and a mossy path leads into golden light",
+      es: "Orilla de una selva enorme al atardecer: una banana cuelga de una liana y un sendero con musgo entra hacia una luz dorada",
+    },
     deriva: [0, -1],
-    rotulo: { palabra: "MONGLI", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.62, h: 0.26 }, v: { x: 0.5, y: 0.2, w: 0.86, h: 0.14 }, b: { x: 0.68, y: 0.3, w: 0.36, h: 0.2 } },
+    rotulo: { palabra: "MONGLI", palabras: { en: "MONGLI", es: "MONGLI" }, d: 0.5, h: { x: 0.5, y: 0.36, w: 0.62, h: 0.26 }, v: { x: 0.5, y: 0.2, w: 0.86, h: 0.14 }, b: { x: 0.68, y: 0.3, w: 0.36, h: 0.2 } },
     mongli: {
       src: monoSaluda.src,
       asp: 567 / 720,
@@ -124,9 +133,12 @@ export const SCENES: Scene[] = [
   {
     id: "e1",
     luz: { h: [0.52, 0.3], v: [0.54, 0.37] },
-    alt: "Más adentro de la selva, lianas gruesas y cadenas viejas cuelgan a los lados del sendero",
+    alt: {
+      en: "Deeper in the jungle, thick vines and old chains hang on both sides of the path",
+      es: "Más adentro de la selva, lianas gruesas y cadenas viejas cuelgan a los lados del sendero",
+    },
     deriva: [1, 0],
-    rotulo: { palabra: "LIANAS", d: 0.5, h: { x: 0.5, y: 0.36, w: 0.66, h: 0.26 }, v: { x: 0.5, y: 0.24, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
+    rotulo: { palabra: "VINES", palabras: { en: "VINES", es: "LIANAS" }, d: 0.5, h: { x: 0.5, y: 0.36, w: 0.66, h: 0.26 }, v: { x: 0.5, y: 0.24, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     mongli: {
       src: monoCohete.src,
       asp: 566 / 720,
@@ -142,49 +154,93 @@ export const SCENES: Scene[] = [
       espejo: true,
     },
     tarjetas: [
-      { pos: "izq", kicker: "01 · Hoy", titulo: "Mover pesos todavía es trepar lianas viejas.", texto: "Intermediarios, horarios bancarios y comisiones que nadie te explica antes de pagar." },
-      { pos: "der", kicker: "La idea", titulo: "Mongli corta camino.", texto: "Una API para verificar, abrir wallets y convertir pesos sobre Stellar, con precios públicos en pesos." },
+      {
+        pos: "izq",
+        en: { kicker: "01 · Today", titulo: "Moving pesos still means climbing old vines.", texto: "Middlemen, banking hours and fees nobody explains before you pay." },
+        es: { kicker: "01 · Hoy", titulo: "Mover pesos todavía es trepar lianas viejas.", texto: "Intermediarios, horarios bancarios y comisiones que nadie te explica antes de pagar." },
+      },
+      {
+        pos: "der",
+        en: { kicker: "The idea", titulo: "Mongli takes a shortcut.", texto: "One API to verify, open wallets and convert pesos on Stellar, with public prices in pesos." },
+        es: { kicker: "La idea", titulo: "Mongli corta camino.", texto: "Una API para verificar, abrir wallets y convertir pesos sobre Stellar, con precios públicos en pesos." },
+      },
     ],
   },
   {
     id: "e2",
     luz: { h: [0.44, 0.08], v: [0.4, 0.07] },
-    alt: "Ruinas de piedra cubiertas de selva al anochecer; a lo lejos, un puente colgante entra en la neblina dorada",
+    alt: {
+      en: "Jungle-covered stone ruins at dusk; in the distance, a rope bridge disappears into golden mist",
+      es: "Ruinas de piedra cubiertas de selva al anochecer; a lo lejos, un puente colgante entra en la neblina dorada",
+    },
     deriva: [0, 1],
-    rotulo: { palabra: "VERIFICA", d: 0.28, h: { x: 0.5, y: 0.33, w: 0.7, h: 0.24 }, v: { x: 0.5, y: 0.36, w: 0.88, h: 0.12 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
+    rotulo: { palabra: "VERIFY", palabras: { en: "VERIFY", es: "VERIFICA" }, d: 0.28, h: { x: 0.5, y: 0.33, w: 0.7, h: 0.24 }, v: { x: 0.5, y: 0.36, w: 0.88, h: 0.12 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
-      { pos: "izq", kicker: "02 · Verificación · En vivo", titulo: "Primero, saber quién es quién.", texto: "CLABE con su banco, RFC, CURP, correo y direcciones de Stellar, validados en milisegundos por la API real." },
-      { pos: "der", kicker: "Wallets · Testnet", titulo: "Tu huella es la llave.", texto: "Wallets con passkey: la firma vive en tu dispositivo, sin frases semilla. Ya funcionan en la testnet de Stellar." },
+      {
+        pos: "izq",
+        en: { kicker: "02 · Verification · Live", titulo: "First, know who is who.", texto: "CLABE with its bank, RFC, CURP, email and Stellar addresses, validated in milliseconds by the real API." },
+        es: { kicker: "02 · Verificación · En vivo", titulo: "Primero, saber quién es quién.", texto: "CLABE con su banco, RFC, CURP, correo y direcciones de Stellar, validados en milisegundos por la API real." },
+      },
+      {
+        pos: "der",
+        en: { kicker: "Wallets · Testnet", titulo: "Your fingerprint is the key.", texto: "Passkey wallets: the signature lives on your device, no seed phrases. They already work on Stellar testnet." },
+        es: { kicker: "Wallets · Testnet", titulo: "Tu huella es la llave.", texto: "Wallets con passkey: la firma vive en tu dispositivo, sin frases semilla. Ya funcionan en la testnet de Stellar." },
+      },
     ],
   },
   {
     id: "e3",
     luz: { h: [0.7, 0.08], v: [0.49, 0.07] },
-    alt: "El sendero sigue por un puente colgante de cuerda que cruza un cañón con neblina, a la hora azul",
+    alt: {
+      en: "The path continues over a rope bridge across a misty canyon, at blue hour",
+      es: "El sendero sigue por un puente colgante de cuerda que cruza un cañón con neblina, a la hora azul",
+    },
     deriva: [-1, 0],
-    rotulo: { palabra: "PUENTE", d: 0.13, h: { x: 0.55, y: 0.49, w: 0.68, h: 0.26 }, v: { x: 0.5, y: 0.3, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
+    rotulo: { palabra: "BRIDGE", palabras: { en: "BRIDGE", es: "PUENTE" }, d: 0.13, h: { x: 0.55, y: 0.49, w: 0.68, h: 0.26 }, v: { x: 0.5, y: 0.3, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
-      { pos: "izq", kicker: "03 · Rampas", titulo: "Un puente de pesos a dólares digitales.", texto: "Cotización real de MXN a USDC o XLM, válida 2 minutos, con cada comisión a la vista." },
-      { pos: "der", kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI es simulado, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. Conectar el sandbox de Etherfuse es el siguiente paso." },
+      {
+        pos: "izq",
+        en: { kicker: "03 · Ramps", titulo: "A bridge from pesos to digital dollars.", texto: "A real MXN to USDC or XLM quote, valid for 2 minutes, with every fee in plain sight." },
+        es: { kicker: "03 · Rampas", titulo: "Un puente de pesos a dólares digitales.", texto: "Cotización real de MXN a USDC o XLM, válida 2 minutos, con cada comisión a la vista." },
+      },
+      {
+        pos: "der",
+        en: { kicker: "Beta · Testnet", titulo: "There and back.", texto: "Deposit by SPEI and withdraw to your CLABE. Today the SPEI is simulated, but the deposit really settles on Stellar testnet, with a public hash on /evidencia. Connecting the Etherfuse sandbox is the next step." },
+        es: { kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI es simulado, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. Conectar el sandbox de Etherfuse es el siguiente paso." },
+      },
     ],
   },
   {
     id: "e4",
     luz: { h: [0.53, 0.56], v: [0.6, 0.51] },
-    alt: "Selva de noche bajo las estrellas, con luciérnagas unidas por hilos de luz como una red",
+    alt: {
+      en: "The jungle at night under the stars, with fireflies linked by threads of light like a network",
+      es: "Selva de noche bajo las estrellas, con luciérnagas unidas por hilos de luz como una red",
+    },
     deriva: [0, -1],
-    rotulo: { palabra: "LA RED", d: 0.2, h: { x: 0.5, y: 0.42, w: 0.72, h: 0.28 }, v: { x: 0.5, y: 0.29, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
+    rotulo: { palabra: "NETWORK", palabras: { en: "NETWORK", es: "LA RED" }, d: 0.2, h: { x: 0.5, y: 0.42, w: 0.72, h: 0.28 }, v: { x: 0.5, y: 0.29, w: 0.86, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
-      { pos: "izq", kicker: "04 · Red Stellar", titulo: "Una red que cierra cada 5 segundos.", texto: "Comisión base de 0.00001 XLM por operación y USDC emitido de forma nativa." },
-      { pos: "der", kicker: "En vivo", titulo: "La vemos latir.", texto: "Nuestra página de estado consulta mainnet y testnet en cada revisión, con su latencia real." },
+      {
+        pos: "izq",
+        en: { kicker: "04 · Stellar network", titulo: "A network that closes every 5 seconds.", texto: "A base fee of 0.00001 XLM per operation and natively issued USDC." },
+        es: { kicker: "04 · Red Stellar", titulo: "Una red que cierra cada 5 segundos.", texto: "Comisión base de 0.00001 XLM por operación y USDC emitido de forma nativa." },
+      },
+      {
+        pos: "der",
+        en: { kicker: "Live", titulo: "We watch its pulse.", texto: "Our status page checks mainnet and testnet on every run, with their real latency." },
+        es: { kicker: "En vivo", titulo: "La vemos latir.", texto: "Nuestra página de estado consulta mainnet y testnet en cada revisión, con su latencia real." },
+      },
     ],
   },
   {
     id: "e5",
     luz: { h: [0.72, 0.32], v: [0.74, 0.26] },
-    alt: "Platanar de noche: racimos de bananas maduras que brillan a los lados del sendero",
+    alt: {
+      en: "A banana grove at night: bunches of ripe bananas glow on both sides of the path",
+      es: "Platanar de noche: racimos de bananas maduras que brillan a los lados del sendero",
+    },
     deriva: [1, 0],
-    rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.3, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
+    rotulo: { palabra: "API", palabras: { en: "API", es: "API" }, d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.3, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
     mongli: {
       src: monoDev.src,
       asp: 487 / 720,
@@ -199,20 +255,37 @@ export const SCENES: Scene[] = [
       tinte: [1, 0.96, 0.88],
     },
     tarjetas: [
-      { pos: "izq", kicker: "05 · Desarrolladores", titulo: "Un racimo de herramientas.", texto: "Entorno de pruebas al instante, webhooks firmados con Standard Webhooks y especificación OpenAPI 3.1." },
+      {
+        pos: "izq",
+        en: { kicker: "05 · Developers", titulo: "A bunch of tools.", texto: "An instant test environment, webhooks signed with Standard Webhooks and an OpenAPI 3.1 spec." },
+        es: { kicker: "05 · Desarrolladores", titulo: "Un racimo de herramientas.", texto: "Entorno de pruebas al instante, webhooks firmados con Standard Webhooks y especificación OpenAPI 3.1." },
+      },
     ],
   },
   {
     id: "e6",
     luz: { h: [0.44, 0.57], v: [0.52, 0.64] },
-    alt: "Al final del sendero, una cascada con una cueva dorada detrás",
+    alt: {
+      en: "At the end of the path, a waterfall with a golden cave behind it",
+      es: "Al final del sendero, una cascada con una cueva dorada detrás",
+    },
     deriva: [0, 1],
-    rotulo: { palabra: "CUADRA", d: 0.12, h: { x: 0.5, y: 0.4, w: 0.62, h: 0.26 }, v: { x: 0.58, y: 0.26, w: 0.68, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
+    rotulo: { palabra: "BALANCE", palabras: { en: "BALANCE", es: "CUADRA" }, d: 0.12, h: { x: 0.5, y: 0.4, w: 0.62, h: 0.26 }, v: { x: 0.58, y: 0.26, w: 0.68, h: 0.14 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
-      { pos: "der", kicker: "06 · Garantías", titulo: "Cada peso tiene que cuadrar.", texto: "Ledger de doble partida, idempotencia y transiciones de estado validadas en la base. Conectarla en producción viene después." },
+      {
+        pos: "der",
+        en: { kicker: "06 · Guarantees", titulo: "Every peso has to add up.", texto: "A double-entry ledger, idempotency and state transitions validated in the database. Wiring it up in production comes later." },
+        es: { kicker: "06 · Garantías", titulo: "Cada peso tiene que cuadrar.", texto: "Ledger de doble partida, idempotencia y transiciones de estado validadas en la base. Conectarla en producción viene después." },
+      },
     ],
   },
 ];
+
+/** Fija la palabra que dibujan el shader y el respaldo DOM (rotulo.palabra) en el idioma de la página. Solo en
+    el cliente, antes de iniciar(): el controlador y capas.ts leen rotulo.palabra. */
+export function usarIdioma(lang: Lang) {
+  for (const s of SCENES) s.rotulo.palabra = s.rotulo.palabras[lang];
+}
 
 /** Tarjetas en orden (índice global: 0 = primera de e1 … 9 = e6), con su escena y su lugar en ella. */
 export type CardRef = { scene: number; k: number; n: number; card: Card };

@@ -460,7 +460,6 @@ body {
    animación solo cubre el tramo inicial (backwards): al terminar la capa se libera. */
 .cine-word {
   display: inline-block;
-  margin-right: 0.22em;
   opacity: 1;
   transform: none;
   animation: cine-word 1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;

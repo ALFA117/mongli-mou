@@ -1,0 +1,576 @@
+import Link from "next/link";
+import { ArrowDown, BookOpen, KeyRound, Package, RotateCcw, Webhook, ArrowLeftRight, ListChecks } from "lucide-react";
+import { Nav } from "@/components/layout/Nav";
+import { Footer } from "@/components/sections/Closing";
+import { Badge } from "@/components/ui/primitives";
+import { CodeBlock } from "@/components/devdocs/CodeBlock";
+import { Detalle } from "@/components/compacto/Detalle";
+import { EnEstaPagina } from "@/components/compacto/EnEstaPagina";
+import { Pestanas } from "@/components/compacto/Pestanas";
+import { Rutas } from "@/components/compacto/Rutas";
+import {
+  SDK_ENV,
+  SDK_ERRORS,
+  SDK_FIRST_ORDER,
+  SDK_INSTALL_I18N,
+  SDK_METHODS,
+  SDK_PACKAGE,
+  SDK_VERIFY,
+  SDK_VERSION,
+  SDK_WEBHOOK,
+} from "@/components/devdocs/sdk/snippets";
+import { REPO_URL } from "@/lib/site";
+import { ruta, type Lang } from "@/lib/i18n";
+import { idioma, metaPagina } from "@/lib/idioma-servidor";
+
+const META = {
+  es: {
+    title: "SDK de TypeScript",
+    description:
+      "SDK oficial de TypeScript de Mongli.mou: cliente tipado sin dependencias para verificación, cotizaciones, rampa MXN en testnet, pagos con Idempotency-Key y verificación de webhooks firmados. Apache-2.0.",
+    keywords: ["SDK", "TypeScript", "Stellar", "testnet", "webhooks", "idempotencia", "USDC", "XLM", "MXN"],
+  },
+  en: {
+    title: "TypeScript SDK",
+    description:
+      "Official Mongli.mou TypeScript SDK: a typed, zero-dependency client for verification, quotes, the testnet MXN ramp, payments with Idempotency-Key and signed webhook verification. Apache-2.0.",
+    keywords: ["SDK", "TypeScript", "Stellar", "testnet", "webhooks", "idempotency", "USDC", "XLM", "MXN"],
+  },
+};
+
+export async function generateMetadata() {
+  const meta = await metaPagina("/desarrolladores/sdk", META);
+  return { ...meta, keywords: META[await idioma()].keywords };
+}
+
+function Step({
+  id,
+  n,
+  paso,
+  title,
+  minutes,
+  icon,
+  children,
+}: {
+  id: string;
+  n: number;
+  paso: string;
+  title: string;
+  minutes: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-36 border-t border-line py-7">
+      <p className="text-eyebrow mb-1.5 flex items-center gap-2 text-banana-fg">
+        {icon}
+        {paso} {n} · {minutes}
+      </p>
+      <h2 id={`${id}-title`} className="mb-4 text-xl font-bold leading-snug text-ink sm:text-2xl">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Prose({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="max-w-2xl space-y-3 text-[15px] leading-relaxed text-muted [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink [&_strong]:text-ink">
+      {children}
+    </div>
+  );
+}
+
+/* Explicación secundaria plegada, con el mismo estilo de prosa. Sin resumen, Detalle pone «Ver detalles» / «Show details». */
+function Mas({ resumen, children }: { resumen?: string; children: React.ReactNode }) {
+  return (
+    <Detalle resumen={resumen}>
+      <div className="space-y-3 text-[15px] leading-relaxed [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink [&_strong]:text-ink">
+        {children}
+      </div>
+    </Detalle>
+  );
+}
+
+const LINK = "font-semibold text-banana-fg underline-offset-4 hover:underline";
+const CODE_MAX = "16rem";
+
+const APARTADOS: Record<Lang, { id: string; label: string }[]> = {
+  es: [
+    { id: "instalar", label: "Instalar" },
+    { id: "llaves", label: "Llaves" },
+    { id: "primera-orden", label: "Primera orden" },
+    { id: "webhook", label: "Webhook" },
+    { id: "errores-sdk", label: "Errores" },
+    { id: "referencia-sdk", label: "Métodos" },
+  ],
+  en: [
+    { id: "instalar", label: "Install" },
+    { id: "llaves", label: "Keys" },
+    { id: "primera-orden", label: "First order" },
+    { id: "webhook", label: "Webhook" },
+    { id: "errores-sdk", label: "Errors" },
+    { id: "referencia-sdk", label: "Methods" },
+  ],
+};
+
+export default async function SdkPage() {
+  const lang = await idioma();
+  const en = lang === "en";
+  const r = (path: string) => ruta(lang, path);
+  const tablaCaption = en ? "SDK methods, API endpoint and the key they need" : "Métodos del SDK, endpoint de la API y llave que necesitan";
+  return (
+    <>
+      <Nav />
+      <main id="contenido" className="pb-16 pt-6">
+        <div className="mx-auto max-w-5xl px-5 sm:px-6">
+          <Rutas />
+          <header className="rounded-2xl border border-line bg-surface/75 p-5 shadow-1 backdrop-blur-md sm:p-7">
+            <p className="text-eyebrow mb-2 flex items-center gap-2 text-banana-fg">
+              <Package className="size-4" aria-hidden /> {en ? "Official SDK · Apache-2.0" : "SDK oficial · Apache-2.0"}
+            </p>
+            <h1 className="text-h2 text-ink">{en ? "TypeScript SDK" : "SDK de TypeScript"}</h1>
+            <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-muted sm:text-lg">
+              {en ? (
+                <>
+                  A typed, zero-dependency client for the whole API (Node 20+, Edge, Deno, Workers): your first settlement on the
+                  Stellar testnet in under 15 minutes.
+                </>
+              ) : (
+                <>
+                  Cliente tipado y sin dependencias para toda la API (Node 20+, Edge, Deno, Workers): tu primera liquidación en la
+                  testnet de Stellar en menos de 15 minutos.
+                </>
+              )}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Badge tone="neutral">
+                {SDK_PACKAGE} {SDK_VERSION}
+              </Badge>
+              <Badge tone="info">{en ? "Testnet only" : "Solo testnet"}</Badge>
+              <Badge tone="gold">{en ? "Not published on npm" : "Sin publicar en npm"}</Badge>
+            </div>
+            <p className="mt-3 max-w-2xl text-sm text-subtle">
+              {en ? (
+                <>
+                  The ramp&apos;s SPEI details are simulated: the CLABE does not exist and you must not transfer money. Settlements and
+                  payments are real on the Stellar testnet, with no real value.
+                </>
+              ) : (
+                <>
+                  Los datos SPEI de la rampa son simulados: la CLABE no existe y no debes transferir dinero. Las liquidaciones y los pagos
+                  son reales en la testnet de Stellar, sin valor.
+                </>
+              )}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <a
+                href="#instalar"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-banana px-4 text-[15px] font-semibold text-banana-ink shadow-glow transition-colors hover:bg-banana-strong"
+              >
+                {en ? "Get started" : "Empezar"} <ArrowDown className="size-4" aria-hidden />
+              </a>
+              <Link
+                href={r("/desarrolladores")}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface/70 px-4 text-[15px] font-semibold text-ink transition-colors hover:border-accent hover:text-accent-fg"
+              >
+                <BookOpen className="size-4" aria-hidden /> {en ? "Documentation" : "Documentación"}
+              </Link>
+            </div>
+          </header>
+        </div>
+
+        <EnEstaPagina items={APARTADOS[lang]} />
+
+        <div className="mx-auto max-w-5xl px-5 sm:px-6">
+          <Step
+            id="instalar"
+            n={1}
+            paso={en ? "Step" : "Paso"}
+            title={en ? "Install the SDK from the repository" : "Instala el SDK desde el repositorio"}
+            minutes="3 min"
+            icon={<Package className="size-4" aria-hidden />}
+          >
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Prose>
+                <p>
+                  <strong>{en ? "Not on npm yet." : "Todavía no está en npm."}</strong>{" "}
+                  {REPO_URL ? (
+                    <>
+                      {en ? "Install it from the public repository:" : "Instálalo desde el repositorio público:"}{" "}
+                      <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={LINK}>
+                        {REPO_URL.replace(/^https?:\/\//, "")}
+                      </a>
+                      .
+                    </>
+                  ) : en ? (
+                    <>The public repository has no link yet; meanwhile, the REST API works just the same with curl.</>
+                  ) : (
+                    <>El repositorio público todavía no tiene enlace; mientras tanto, la API REST funciona igual con curl.</>
+                  )}
+                </p>
+                <Mas resumen={en ? "How it is packaged and where it runs" : "Cómo se empaqueta y dónde funciona"}>
+                  {en ? (
+                    <>
+                      <p>
+                        The package lives in <code>packages/mongli-js</code>: build it with the repository&apos;s TypeScript and pack it
+                        into a <code>.tgz</code> file you can install in any project with pnpm or npm.
+                      </p>
+                      <p>
+                        No repository at hand? Everything the SDK does is the REST API: the{" "}
+                        <Link href="/en#quickstart" hrefLang="en" prefetch={false} className={LINK}>
+                          curl quickstart
+                        </Link>{" "}
+                        walks through keys, the ramp, payments and claimable balances without installing anything.
+                      </p>
+                      <p>
+                        It has no dependencies: it uses native <code>fetch</code> and WebCrypto, so it runs on Node 20 or newer, Vercel
+                        Edge, Deno, Bun and Cloudflare Workers.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        El paquete vive en <code>packages/mongli-js</code>: compílalo con el TypeScript del repositorio y empaquétalo en
+                        un archivo <code>.tgz</code> que puedes instalar en cualquier proyecto con pnpm o npm.
+                      </p>
+                      <p>
+                        ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el{" "}
+                        <Link href="/en#quickstart" hrefLang="en" prefetch={false} className={LINK}>
+                          quickstart con curl
+                        </Link>{" "}
+                        (en inglés) recorre llaves, rampa, pagos y saldos reclamables sin instalar nada.
+                      </p>
+                      <p>
+                        No tiene dependencias: usa <code>fetch</code> y WebCrypto nativos, así que funciona en Node 20 o más reciente,
+                        Vercel Edge, Deno, Bun y Cloudflare Workers.
+                      </p>
+                    </>
+                  )}
+                </Mas>
+              </Prose>
+              <CodeBlock code={SDK_INSTALL_I18N[lang]} lang="bash" title="Terminal" maxHeight={CODE_MAX} />
+            </div>
+          </Step>
+
+          <Step
+            id="llaves"
+            n={2}
+            paso={en ? "Step" : "Paso"}
+            title={en ? "Create your test keys" : "Crea tus llaves de prueba"}
+            minutes="2 min"
+            icon={<KeyRound className="size-4" aria-hidden />}
+          >
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Prose>
+                {en ? (
+                  <>
+                    <p>
+                      Create a pair in the{" "}
+                      <Link href={r("/consola")} className={LINK}>
+                        console
+                      </Link>
+                      . The <code>sk_test</code> is secret: it goes on your server only. The <code>pk_test</code> can go in the browser
+                      and only identifies your app.
+                    </p>
+                    <p>
+                      If the SDK detects a browser and gets an <code>sk_</code>, it throws <code>secret_key_in_browser</code>.{" "}
+                      <code>*_live_</code> keys do not exist: the SDK rejects them.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Crea un par en la{" "}
+                      <Link href={r("/consola")} className={LINK}>
+                        consola
+                      </Link>
+                      . La <code>sk_test</code> es secreta: va solo en tu servidor. La <code>pk_test</code> puede ir en el navegador y
+                      solo identifica tu app.
+                    </p>
+                    <p>
+                      Si el SDK detecta un navegador y recibe una <code>sk_</code>, lanza <code>secret_key_in_browser</code>. Las llaves{" "}
+                      <code>*_live_</code> no existen: el SDK las rechaza.
+                    </p>
+                  </>
+                )}
+              </Prose>
+              <CodeBlock code={SDK_ENV[lang]} lang="bash" title={en ? ".env.local (server)" : ".env.local (servidor)"} maxHeight={CODE_MAX} />
+            </div>
+          </Step>
+
+          <Step
+            id="primera-orden"
+            n={3}
+            paso={en ? "Step" : "Paso"}
+            title={en ? "Your first ramp order" : "Tu primera orden de rampa"}
+            minutes="5 min"
+            icon={<ArrowLeftRight className="size-4" aria-hidden />}
+          >
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Prose>
+                {en ? (
+                  <>
+                    <p>
+                      Fund a testnet <code>G…</code> account with Friendbot and create the order. Amounts always go as decimal strings:
+                      a number is rejected before it reaches the network.
+                    </p>
+                    <p>
+                      Keep <code>order.token</code>: with no database, it is the only way to check or settle the order.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Fondea una cuenta <code>G…</code> de testnet con Friendbot y crea la orden. Los montos van siempre como texto
+                      decimal: un número se rechaza antes de salir a la red.
+                    </p>
+                    <p>
+                      Guarda <code>orden.token</code>: sin base de datos, es la única forma de consultar o liquidar la orden.
+                    </p>
+                  </>
+                )}
+                <Mas resumen={en ? "Token header and idempotency" : "Encabezado del token e idempotencia"}>
+                  {en ? (
+                    <>
+                      <p>
+                        The SDK sends the token in the <code>X-Order-Token</code> header, not in the URL.
+                      </p>
+                      <p>
+                        <code>simulateDeposit</code> carries an automatic <code>Idempotency-Key</code> and the server recognizes the
+                        payment by its memo on Horizon: repeating it returns the same hash with <code>reused: true</code>.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        El SDK manda el token en el encabezado <code>X-Order-Token</code>, no en la URL.
+                      </p>
+                      <p>
+                        <code>simulateDeposit</code> lleva <code>Idempotency-Key</code> automática y el servidor reconoce el pago por su
+                        memo en Horizon: repetirlo devuelve el mismo hash con <code>reused: true</code>.
+                      </p>
+                    </>
+                  )}
+                </Mas>
+              </Prose>
+              <CodeBlock code={SDK_FIRST_ORDER[lang]} lang="ts" title={en ? "first-order.ts" : "primera-orden.ts"} maxHeight={CODE_MAX} />
+            </div>
+          </Step>
+
+          <Step
+            id="webhook"
+            n={4}
+            paso={en ? "Step" : "Paso"}
+            title={en ? "Verify a webhook" : "Verifica un webhook"}
+            minutes="3 min"
+            icon={<Webhook className="size-4" aria-hidden />}
+          >
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Prose>
+                {en ? (
+                  <p>
+                    Get your <code>whsec_</code> with <code>mongli.webhooks.secret()</code>, keep it in an environment variable and
+                    verify every delivery with <code>verifyWebhook</code>. Pass the <strong>raw</strong> body.
+                  </p>
+                ) : (
+                  <p>
+                    Pide tu <code>whsec_</code> con <code>mongli.webhooks.secret()</code>, guárdalo en una variable de entorno y
+                    verifica cada envío con <code>verifyWebhook</code>. Pasa el cuerpo <strong>crudo</strong>.
+                  </p>
+                )}
+                <Mas resumen={en ? "Algorithm and test event" : "Algoritmo y evento de prueba"}>
+                  {en ? (
+                    <>
+                      <p>
+                        <code>verifyWebhook</code> uses the same algorithm as the server (Standard Webhooks v1), a 5-minute tolerance
+                        and constant-time comparison.
+                      </p>
+                      <p>
+                        With your receiver published over https, <code>mongli.webhooks.test({"{ url }"})</code> sends you a signed
+                        sample event.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        <code>verifyWebhook</code> usa el mismo algoritmo que el servidor (Standard Webhooks v1), tolerancia de 5
+                        minutos y comparación en tiempo constante.
+                      </p>
+                      <p>
+                        Con tu receptor publicado en https, <code>mongli.webhooks.test({"{ url }"})</code> te manda un evento de ejemplo
+                        firmado.
+                      </p>
+                    </>
+                  )}
+                </Mas>
+              </Prose>
+              <CodeBlock code={SDK_WEBHOOK[lang]} lang="ts" title="app/webhooks/mongli/route.ts" maxHeight={CODE_MAX} />
+            </div>
+          </Step>
+
+          <section id="errores-sdk" aria-labelledby="errores-sdk-title" className="scroll-mt-36 border-t border-line py-7">
+            <p className="text-eyebrow mb-1.5 flex items-center gap-2 text-banana-fg">
+              <RotateCcw className="size-4" aria-hidden /> {en ? "Errors, idempotency and retries" : "Errores, idempotencia y reintentos"}
+            </p>
+            <h2 id="errores-sdk-title" className="mb-4 text-xl font-bold leading-snug text-ink sm:text-2xl">
+              {en ? "Failing well" : "Fallar bien"}
+            </h2>
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Prose>
+                {en ? (
+                  <>
+                    <p>
+                      Every error is a <code>MongliError</code> with a <code>status</code>, a stable <code>code</code> and a message in
+                      Spanish. <code>toProblem()</code> gives it in RFC 9457 form. If there was no response (local validation, network
+                      down or timeout), <code>status</code> is <code>0</code>.
+                    </p>
+                    <p>
+                      Use a new <code>Idempotency-Key</code> for each different payment: the same key with a different destination,
+                      asset, amount or days throws <code>MongliError</code> <code>422 idempotency_mismatch</code>.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Todo error es un <code>MongliError</code> con <code>status</code>, un <code>code</code> estable y un mensaje en
+                      español. <code>toProblem()</code> lo da en forma RFC 9457. Si no hubo respuesta (validación local, red caída o
+                      tiempo agotado), <code>status</code> vale <code>0</code>.
+                    </p>
+                    <p>
+                      Usa una <code>Idempotency-Key</code> nueva por cada pago distinto: la misma llave con otro destino, activo, monto o
+                      días lanza <code>MongliError</code> <code>422 idempotency_mismatch</code>.
+                    </p>
+                  </>
+                )}
+                <Mas resumen={en ? "Retries, replays and timeouts" : "Reintentos, repeticiones y tiempos máximos"}>
+                  {en ? (
+                    <>
+                      <p>
+                        The SDK retries only on <code>429</code> and <code>5xx</code>, and only when repeating is safe: a GET, or a POST
+                        that moves money (<code>payments.create</code>, <code>claims.create</code>, <code>simulateDeposit</code>) with its{" "}
+                        <code>Idempotency-Key</code>. It honors <code>Retry-After</code>; if the server asks to wait more than 30 s, it
+                        does not wait and returns the error to you.
+                      </p>
+                      <p>
+                        Repeating a key with the <strong>same</strong> body returns the original movement with{" "}
+                        <code>replayed: true</code>.
+                      </p>
+                      <p>
+                        Each attempt has a timeout (130 s on methods that move money, 60 s on the rest) and you can cancel with an{" "}
+                        <code>AbortSignal</code>.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        El SDK reintenta solo ante <code>429</code> y <code>5xx</code>, y solo si repetir es seguro: un GET, o un POST
+                        que mueve dinero (<code>payments.create</code>, <code>claims.create</code>, <code>simulateDeposit</code>) con su{" "}
+                        <code>Idempotency-Key</code>. Respeta <code>Retry-After</code>; si el servidor pide esperar más de 30 s, no
+                        espera y te devuelve el error.
+                      </p>
+                      <p>
+                        Repetir una llave con el <strong>mismo</strong> cuerpo devuelve el movimiento original con{" "}
+                        <code>replayed: true</code>.
+                      </p>
+                      <p>
+                        Cada intento tiene un tiempo máximo (130 s en los métodos que mueven dinero, 60 s en los demás) y puedes
+                        cancelar con un <code>AbortSignal</code>.
+                      </p>
+                    </>
+                  )}
+                </Mas>
+              </Prose>
+              <Pestanas
+                etiqueta={en ? "Error and verification examples" : "Ejemplos de errores y verificación"}
+                className="min-w-0"
+                tabs={[
+                  {
+                    id: "errores-ej",
+                    label: en ? "Errors" : "Errores",
+                    contenido: (
+                      <CodeBlock code={SDK_ERRORS[lang]} lang="ts" title={en ? "Errors and idempotency" : "Errores e idempotencia"} maxHeight={CODE_MAX} />
+                    ),
+                  },
+                  {
+                    id: "verificar-ej",
+                    label: en ? "Verify and quote" : "Verificar y cotizar",
+                    contenido: (
+                      <CodeBlock code={SDK_VERIFY[lang]} lang="ts" title={en ? "Verify and quote" : "Verificar y cotizar"} maxHeight={CODE_MAX} />
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          </section>
+
+          <section id="referencia-sdk" aria-labelledby="referencia-sdk-title" className="scroll-mt-36 border-t border-line py-7">
+            <p className="text-eyebrow mb-1.5 flex items-center gap-2 text-banana-fg">
+              <ListChecks className="size-4" aria-hidden /> {en ? "Reference" : "Referencia"}
+            </p>
+            <h2 id="referencia-sdk-title" className="mb-4 text-xl font-bold leading-snug text-ink sm:text-2xl">
+              {en ? "Methods" : "Métodos"}
+            </h2>
+            <p className="mb-4 max-w-2xl text-sm text-subtle">
+              {en ? (
+                <>
+                  Paths are relative to <code className="font-mono text-ink">/api/v1</code>. Payments and claimable balances are real
+                  on the Stellar testnet (no real value) and carry an automatic Idempotency-Key.
+                </>
+              ) : (
+                <>
+                  Las rutas son relativas a <code className="font-mono text-ink">/api/v1</code>. Los pagos y los saldos reclamables son
+                  reales en la testnet de Stellar (sin valor) y llevan Idempotency-Key automática.
+                </>
+              )}
+            </p>
+            <Detalle resumen={en ? `Show the ${SDK_METHODS.length} methods` : `Ver los ${SDK_METHODS.length} métodos`} className="md:hidden">
+              <ul className="divide-y divide-line rounded-xl border border-line bg-surface/60" aria-label={tablaCaption}>
+                {SDK_METHODS.map((m) => (
+                  <li key={m.method} className="px-4 py-2.5">
+                    <p className="break-words font-mono text-[13px] text-ink">{m.method}</p>
+                    <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
+                      <span className="break-all font-mono">{m.endpoint}</span>
+                      <span className="text-subtle">
+                        · {en ? "key" : "llave"}: {m.auth[lang]}
+                      </span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Detalle>
+            <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">{tablaCaption}</caption>
+                <thead className="bg-surface-2/70 text-xs uppercase tracking-wide text-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 font-semibold">
+                      {en ? "Method" : "Método"}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-semibold">
+                      Endpoint
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-semibold">
+                      {en ? "Key" : "Llave"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {SDK_METHODS.map((m) => (
+                    <tr key={m.method} className="bg-surface/60">
+                      <td className="px-4 py-2.5 font-mono text-[13px] text-ink">{m.method}</td>
+                      <td className="px-4 py-2.5 font-mono text-[13px] text-muted">{m.endpoint}</td>
+                      <td className="px-4 py-2.5 text-muted">{m.auth[lang]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+}

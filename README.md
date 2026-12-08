@@ -7,7 +7,7 @@
 > [!IMPORTANT]
 > **Testnet beta. No real money moves.** The API reads Stellar mainnet only for prices; every transaction happens on testnet. The peso side (SPEI) is simulated; the Stellar payment that settles a test deposit is real, on testnet, with test assets that have no value. Anything simulated is labelled on screen and listed below.
 
-- **Live site:** https://mongli-mou.vercel.app (product pages are in Spanish)
+- **Live site:** https://mongli-mou.vercel.app (English by default; Spanish at [/es](https://mongli-mou.vercel.app/es))
 - **For reviewers (English):** https://mongli-mou.vercel.app/en
 - **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **API reference:** [/desarrolladores](https://mongli-mou.vercel.app/desarrolladores) and [/openapi.json](https://mongli-mou.vercel.app/openapi.json) (OpenAPI 3.1)
 - **License:** [Apache-2.0](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
@@ -19,6 +19,16 @@
 3. **[/evidencia](https://mongli-mou.vercel.app/evidencia)**: every ramp settlement, payment and claimable balance sent by our testnet account, read live from Horizon, each linked to stellar.expert. JSON: [`/api/v1/ramp/evidence`](https://mongli-mou.vercel.app/api/v1/ramp/evidence).
 4. **[/estado](https://mongli-mou.vercel.app/estado)**: live status of Horizon, Stellar RPC, Friendbot and the FX sources.
 5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli/sdk` 0.1.0, not on npm yet) and the OpenAPI 3.1 file.
+
+## Languages
+
+The site is bilingual and both versions show the same sections, cards and buttons.
+
+- **English is the default** and has no prefix: `https://mongli-mou.vercel.app/rampas`.
+- **Spanish** lives under `/es`: `https://mongli-mou.vercel.app/es/rampas`.
+- **For reviewers:** [/en](https://mongli-mou.vercel.app/en) is the English page written for Instawards reviewers (its Spanish counterpart is the Spanish home, `/es`).
+- Page paths keep their Spanish slugs in both languages (`/rampas`, `/evidencia`, `/estado`…). API routes (`/api/v1/...`), `/openapi.json` and `/.well-known/*` are the same in both languages.
+- In the code, every page lives in `src/app/[lang]/` and `next.config.ts` rewrites `/x` to `/en/x`. Helpers: `src/lib/i18n.ts` (`ruta()`, `alternos()`), `src/lib/idioma-servidor.ts` (server components) and `useLang()` (client components). Details in [docs/GUIA-UI.md](docs/GUIA-UI.md).
 
 ## What works today vs. what is simulated
 
@@ -84,7 +94,7 @@ pnpm build                                               # production build
 
 | Path | What it holds |
 |:--|:--|
-| `src/app/` | Pages (App Router): home, `/rampas`, `/wallets`, `/consola`, `/desarrolladores` (+ `/sdk`), `/estado`, `/recorrido`, `/precios`, `/seguridad`, `/comparativa`, `/hoja-de-ruta`, `/marca`, `/en`, `/evidencia`, `/reclamar/{id}`; `.well-known/stellar.toml` |
+| `src/app/[lang]/` | Pages (App Router), one tree for both languages (`en` default, `es` under `/es`): home, `/rampas`, `/wallets`, `/consola`, `/desarrolladores` (+ `/sdk`), `/estado`, `/recorrido`, `/precios`, `/seguridad`, `/comparativa`, `/hoja-de-ruta`, `/marca`, `/en`, `/evidencia`, `/reclamar/{id}`. Outside `[lang]`: `src/app/.well-known/stellar.toml`, `sitemap.ts`, `manifest.ts` |
 | `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}`, plus a catch-all `[[...slug]]` that answers JSON 404 (or 501 for planned beta endpoints) |
 | `src/lib/server/` | Server code: HTTP wrapper and rate limits (`http.ts`), validators, FX and quotes, Stellar helpers, stateless keys (`apikeys.ts`), webhooks (`webhooks.ts`), SSRF guard (`ssrf.ts`), test-ramp orders (`orders.ts`), testnet settlement (`settlement.ts`), payments and claimable balances (`payments.ts`, `idempotency.ts`, `movement-route.ts`), cache |
 | `packages/mongli-js/` | TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0, zero dependencies, not published on npm) |
@@ -107,6 +117,11 @@ Planned work, not built yet. Already-built pieces (the test ramp, payments, clai
 
 Earlier, longer drafts (Spanish): [docs/SCF/03-entregables-y-tramos.md](docs/SCF/03-entregables-y-tramos.md).
 
+## Contact
+
+Hi, we're Mongli.mou. Message us on Telegram: **[@alfa_edg](https://t.me/alfa_edg)** · **[@Onii_Diego](https://t.me/Onii_Diego)**.
+Security reports do not go to Telegram: see [SECURITY.md](SECURITY.md).
+
 ## License
 
 [Apache License 2.0](LICENSE). Stellar, USDC, Etherfuse and other names belong to their owners; Mongli.mou is not affiliated with them.
@@ -122,4 +137,6 @@ Earlier, longer drafts (Spanish): [docs/SCF/03-entregables-y-tramos.md](docs/SCF
 - **Correrlo:** `pnpm install` y `pnpm dev`. Pruebas: `pnpm exec tsx --test tests/*.test.ts` y `node scripts/test-db.mjs`.
 - **Documentos:** [plan maestro](docs/PLAN.md) · [proveedores](docs/PROVEEDORES.md) · [base de datos](docs/BASE-DE-DATOS.md) · [guía de UI](docs/GUIA-UI.md) · [investigación](docs/investigacion) · [solicitud de Instawards](docs/instawards/) · [borradores anteriores (SCF)](docs/SCF/README.md).
 - **Diseño:** un solo acento (banana `#FFD23F`), verde solo para éxito, y la mascota nunca aparece junto a montos, llaves ni temas de seguridad. Guía visual: [docs/GUIA-UI.md](docs/GUIA-UI.md) y [/marca](https://mongli-mou.vercel.app/marca).
+- **Idiomas:** inglés por omisión, sin prefijo (`/rampas`); español en `/es` (`/es/rampas`); `/en` es la página para revisores.
+- **Contacto:** Telegram [@alfa_edg](https://t.me/alfa_edg) · [@Onii_Diego](https://t.me/Onii_Diego).
 - **Reportes de seguridad:** [SECURITY.md](SECURITY.md) · https://mongli-mou.vercel.app/seguridad#divulgacion

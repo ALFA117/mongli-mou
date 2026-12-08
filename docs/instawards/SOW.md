@@ -1,5 +1,7 @@
 # Instawards Statement of Work (SOW)
 
+> **Template used to prepare the application submitted on 2026-12-07; the submitted SOW with team details is not in this repo.**
+
 **30-Day Scoped Engagement · Mongli.mou**
 
 > Source of truth for `SOW.html`, from which `build/build_sow.py` generates `SOW.pdf` and `SOW.docx`. Structure follows the nine sections of the Instawards SOW template as described in the program material (the template file itself could not be downloaded; check it against the official template before uploading); risks (§4.3) and sustainability (§7.2) are added inside it.

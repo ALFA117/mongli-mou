@@ -37,9 +37,10 @@ All five must pass. Never delete a test to make a check pass; fix the code or up
 
 - **Read the Next.js docs that ship with the installed version** (`node_modules/next/dist/docs/`). This project uses Next.js 16.5 with Cache Components, and several APIs differ from older versions (see [AGENTS.md](AGENTS.md)).
 - **Keep it honest.** Anything simulated must say so in the UI and in the API response (for example `simulated: true`). Do not present testnet or sample data as real.
-- **Keep the reviewer quickstart working.** `/en#quickstart` (`src/app/en/quickstart.ts`) is a copy-and-paste curl walkthrough of the live API. If you change a request field, header, cap or response field it uses, update it in the same pull request.
+- **Keep the reviewer quickstart working.** `/en#quickstart` (`src/app/[lang]/en/quickstart.ts`) is a copy-and-paste curl walkthrough of the live API. If you change a request field, header, cap or response field it uses, update it in the same pull request.
 - **API conventions.** Route handlers live in `src/app/api/v1/` and use `handle()` from `src/lib/server/http.ts`. Errors always have the shape `{ "error": { "code", "message" } }`. Add tests in `tests/` for new validators or endpoints, and update `public/openapi.json` with `pnpm exec tsx src/components/devdocs/generate-openapi.ts`.
 - **Database changes** go in a new file under `supabase/migrations/` (never edit an applied migration) with tests in `scripts/test-db.mjs`.
+- **Both languages, same content.** English is the default (no prefix) and Spanish lives under `/es`. Every page is in `src/app/[lang]/`; write copy as `{ en, es }` and build internal links with `ruta()` / `useRuta()` from `src/lib/i18n.ts`. Nothing may disappear when the language changes. See [docs/GUIA-UI.md](docs/GUIA-UI.md).
 - **UI conventions** ([docs/GUIA-UI.md](docs/GUIA-UI.md)): mobile first (no horizontal scroll at 380 px, text at least 12 px, touch targets at least 44 px), banana is the only accent colour, green is reserved for success, and the mascot never appears next to amounts, keys or security content.
 - **No secrets in code, tests or fixtures.** Stellar secret seeds (`S…`), API keys and webhook secrets belong in environment variables only.
 - **Dependencies:** add new packages only when needed and explain why in the pull request.
@@ -49,7 +50,11 @@ All five must pass. Never delete a test to make a check pass; fix the code or up
 - One topic per pull request, with a clear description of what changed and how you tested it.
 - Link the issue it closes, if any.
 - Screenshots (mobile and desktop) for visible UI changes.
-- Most of the user-facing copy and internal docs are in Spanish; code identifiers are in English. Either language is fine in issues and pull requests.
+- The site is in English (default) and Spanish; internal docs are mostly in Spanish; code identifiers are in English. Either language is fine in issues and pull requests.
+
+## Contact
+
+Questions or ideas: Telegram [@alfa_edg](https://t.me/alfa_edg) · [@Onii_Diego](https://t.me/Onii_Diego). Security problems go through [SECURITY.md](SECURITY.md), not Telegram.
 
 ## License
 

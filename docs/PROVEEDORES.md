@@ -13,7 +13,7 @@
 | 4 | **Etherfuse sandbox**: rampa MXN ↔ USDC (crear organización de negocio → "Approve KYB" → API key) | https://sandbox.etherfuse.com/sign-up | Dev líder |
 | 5 | Patrocinar comisiones en testnet (OpenZeppelin Channels). Abrir **una sola vez**: cada visita crea una llave | https://channels.openzeppelin.com/testnet/gen | Dev líder |
 | 6 | USDC de prueba y laboratorio de Stellar | https://faucet.circle.com/ · https://lab.stellar.org/ | Dev |
-| 7 | Organización de GitHub (el repo aún no tiene remoto) | https://github.com/organizations/plan | Dev líder |
+| 7 | ~~GitHub~~ **Hecho**: repo público en https://github.com/ALFA117/mongli-mou (cuenta personal, público desde el 7-dic-2026) | https://github.com/ALFA117/mongli-mou | Dev líder |
 | 8 | Correo transaccional (códigos, recibos) | https://resend.com/signup | Dev |
 | 9 | KYC México en una API (CURP vs RENAPO, INE, AML), sandbox gratis | https://business.didit.me/ | Dev |
 | 10 | Errores de la API | https://sentry.io/signup/ | Dev |
@@ -48,7 +48,7 @@ Etherfuse producción (https://etherfuse.com/start) · alta en el SPPLD (https:/
 ## Mensaje para el equipo
 
 ```
-Equipo, para arrancar Mongli.mou en testnet necesitamos abrir estas cuentas ESTA SEMANA (antes del viernes 11 de diciembre).
+Equipo, para arrancar Mongli.mou en testnet necesitamos abrir estas cuentas lo antes posible.
 Reglas: correo del equipo (no el personal), 2FA activado y NADA de llaves por chat: van al gestor de contraseñas.
 Ninguna cuesta dinero para abrirla ni pide empresa constituida (todas tienen plan gratis; CoDi/pey no tiene sandbox y se prueba con cobros reales de $0.01).
 
@@ -62,7 +62,7 @@ TÉCNICO (dev líder):
 4) Etherfuse sandbox: https://sandbox.etherfuse.com/sign-up -> crear ORGANIZACIÓN de negocio -> "Approve KYB" -> crear API key
 5) Comisiones patrocinadas en testnet: https://channels.openzeppelin.com/testnet/gen (ábranla UNA vez y guarden la llave)
 6) USDC de prueba: https://faucet.circle.com/ · Laboratorio: https://lab.stellar.org/
-7) GitHub (organización): https://github.com/organizations/plan
+7) GitHub: ya está hecho, el repo es https://github.com/ALFA117/mongli-mou
 8) Correos: https://resend.com/signup
 9) KYC sandbox: https://business.didit.me/
 10) Errores: https://sentry.io/signup/ · Estado: https://betterstack.com/

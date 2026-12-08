@@ -69,7 +69,7 @@
   - Usa Standard Webhooks y admite **un solo webhook por API key**.
   - Los estados son solo `PENDING` y `PAID`. **No hay endpoint de devoluciones ni evento de vencimiento.**
   - **No hay sandbox: todo es producción.**
-  - KioPay ya tiene validaciones reutilizables en `lib/peyValidate.js`: montos con 2 decimales, CLABE con dígito verificador de pesos 3-7-1, vencimiento ≥ 360 s, metadata ≤ 50 pares y `numRef` de 1 a 7 dígitos.
+  - KioPay (otro proyecto propio (privado)) ya tiene validaciones reutilizables: montos con 2 decimales, CLABE con dígito verificador de pesos 3-7-1, vencimiento ≥ 360 s, metadata ≤ 50 pares y `numRef` de 1 a 7 dígitos.
   - KioPay ya tiene el patrón correcto: confirmar el pago solo con webhook firmado o con un GET al proveedor, y aplicar el cambio con un `UPDATE` condicional `status IN ('pending','expired')`.
 - **SPEI / CEP (Banxico).** **No encontré una API pública oficial** para validar CEP. Banxico tiene un portal web (CEP desde el 16 de marzo de 2018) y una consulta por lotes de 2 a 500 transferencias, con respuesta por correo en PDF o XML. La clave de rastreo tiene hasta 30 caracteres alfanuméricos. Para automatizar dependemos del proveedor SPEI.
 
@@ -184,7 +184,7 @@ create domain stellar_m_address as text check (value ~ '^M[A-Z2-7]{68}$');
 create domain stellar_any_address as text check (value ~ '^(G[A-Z2-7]{55}|C[A-Z2-7]{55}|M[A-Z2-7]{68})$');
 create domain tx_hash as text check (value ~ '^[0-9a-f]{64}$');
 
--- CLABE con dígito verificador (pesos 3,7,1) — el mismo algoritmo que kiopay/lib/peyValidate.js
+-- CLABE con dígito verificador (pesos 3,7,1) — el mismo algoritmo que otro proyecto propio (privado)
 create or replace function is_valid_clabe(c text) returns boolean
 language plpgsql immutable as $$
 declare s int := 0; w int[] := array[3,7,1];
@@ -656,7 +656,7 @@ Regla de oro (ya probada en KioPay):
 | Base de datos | Triggers, RLS (un tenant no ve a otro), inmutabilidad, transiciones ilegales y saldo negativo | **pgTAP** en CI contra `supabase start` |
 | Integración en la cadena | Envíos, *fee-bump*, channel accounts, *smart accounts* y passkeys | Contenedor local `stellar/quickstart`, luego testnet con Friendbot. **Testnet se reinicia periódicamente**, así que hace falta un *script* de *bootstrap* idempotente que recree cuentas, *trustlines* y contratos |
 | Proveedores fiat | Etherfuse | `api.sand.etherfuse.com` con simulación de fiat recibido |
-| | Pey | **No tiene sandbox**: modo `PEY_MOCK` (como KioPay) que pasa por **el mismo** `ingestPaymentEvent` que el webhook real, más una prueba real de 0.01 MXN controlada |
+| | Pey | **No tiene sandbox**: modo demo sin llaves (como en otro proyecto propio (privado)) que pasa por **el mismo** núcleo de ingesta que el webhook real, más una prueba real de 0.01 MXN controlada |
 | Webhooks | Firma, duplicados, desorden y reintentos | Pruebas de contrato contra los SDK de Standard Webhooks |
 | Caos | Muerte del worker a mitad de una fase, RPC caído, webhook duplicado o tardío y respuesta 500 del proveedor | Inyección de fallas en staging |
 | Carga | 50 órdenes por segundo sostenidas en testnet | k6 |

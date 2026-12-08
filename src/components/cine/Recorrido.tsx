@@ -1,9 +1,30 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { iniciar } from "./controlador";
-import { CARDS, SCENES, urlImg } from "./escenas";
+import { CARDS, SCENES, urlImg, usarIdioma } from "./escenas";
 import { CineFinal } from "./Final";
+import { useLang } from "@/components/i18n/Idioma";
+import { CONTACTO, SITIO_CORTO } from "@/lib/i18n";
+
+const TX = {
+  en: {
+    kicker: "Mongli.mou · A jungle tour",
+    titulo: "Pesos on-chain, no vines to",
+    acento: "climb.",
+    lead: "Six jungle scenes to tell what Mongli.mou does. The monkey is waiting at the end.",
+    escena: "Scene",
+    desliza: "SCROLL",
+  },
+  es: {
+    kicker: "Mongli.mou · Un recorrido",
+    titulo: "Del peso a la red, sin trepar",
+    acento: "lianas.",
+    lead: "Seis escenas de la selva para contar qué hace Mongli.mou. Al final te espera el mono.",
+    escena: "Escena",
+    desliza: "DESLIZA",
+  },
+};
 
 /* Recorrido cinematográfico: un SOLO canvas WebGL fijo detrás del contenido dibuja la escena activa
    (imagen + mapa de profundidad) con avance de cámara guiado por el scroll y disolvencia guiada por
@@ -13,6 +34,8 @@ import { CineFinal } from "./Final";
    plastilina en la portada, en «Mongli corta camino» y en Desarrolladores. Al final, Mongli en 3D. */
 
 export function Recorrido() {
+  const lang = useLang();
+  const x = TX[lang];
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -39,6 +62,8 @@ export function Recorrido() {
     const h = hero.current;
     const fi = finale.current;
     if (!r || !st || !cv || !ly || !du || !f || !b || !h || !fi) return;
+    // los títulos grandes (shader y respaldo DOM) se dibujan en el idioma de la página
+    usarIdioma(lang);
     return iniciar({
       root: r,
       stage: st,
@@ -55,7 +80,7 @@ export function Recorrido() {
       decoT: decoT.current,
       decoM: decoM.current,
     });
-  }, []);
+  }, [lang]);
 
   return (
     <div ref={root} className="cine dark relative bg-[#0b0e0a] text-[#f4efe2]">
@@ -105,7 +130,7 @@ export function Recorrido() {
                 }}
                 className="cine-deco-title"
               >
-                {[...s.rotulo.palabra].map((ch, k) =>
+                {[...s.rotulo.palabras[lang]].map((ch, k) =>
                   ch === " " ? (
                     <span key={k}>{" "}</span>
                   ) : (
@@ -155,29 +180,35 @@ export function Recorrido() {
           <section className="cine-capa cine-capa-hero" aria-labelledby="cine-titulo">
             <div ref={hero} className="cine-hero">
               <div className="cine-hero-copy mx-auto w-full max-w-6xl">
-                <p className="cine-kicker">Mongli.mou · Un recorrido</p>
+                <p className="cine-kicker">{x.kicker}</p>
                 <h1 id="cine-titulo" className="cine-title mt-4 max-w-[15ch]">
-                  {"Del peso a la red, sin trepar".split(" ").map((w, k) => (
-                    <span key={k} className="cine-word" style={{ animationDelay: `${0.25 + k * 0.07}s` }}>
-                      {w}
-                    </span>
+                  {/* Un espacio de texto real entre palabras: lectores de pantalla, buscadores y copiar/pegar
+                      reciben la frase con espacios (el margen de .cine-word era solo visual). */}
+                  {x.titulo.split(" ").map((w, k) => (
+                    <Fragment key={k}>
+                      <span className="cine-word" style={{ animationDelay: `${0.25 + k * 0.07}s` }}>
+                        {w}
+                      </span>{" "}
+                    </Fragment>
                   ))}
                   <span className="cine-word serif-accent text-banana" style={{ animationDelay: "0.75s" }}>
-                    lianas.
+                    {x.acento}
                   </span>
                 </h1>
                 <p className="-ml-3 mt-4 w-fit max-w-xl rounded-xl bg-[rgba(11,14,10,0.42)] px-3 py-1.5 text-[17px] leading-relaxed text-[#f4efe1] backdrop-blur-[3px] [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]">
-                  Seis escenas de la selva para contar qué hace Mongli.mou. Al final te espera el mono.
+                  {x.lead}
                 </p>
-                <p className="sr-only">Escena: {SCENES[0].alt}.</p>
+                <p className="sr-only">
+                  {x.escena}: {SCENES[0].alt[lang]}.
+                </p>
               </div>
               <p aria-hidden className="cine-hint absolute bottom-6 left-1/2 font-mono text-[12px] tracking-[0.25em] text-[#bdb7a6]">
-                DESLIZA
+                {x.desliza}
               </p>
             </div>
           </section>
           {SCENES.slice(1).map((scene) => (
-            <section key={scene.id} className="cine-capa" aria-label={scene.alt}>
+            <section key={scene.id} className="cine-capa" aria-label={scene.alt[lang]}>
               {CARDS.map((c, i) =>
                 SCENES[c.scene] !== scene ? null : (
                   <div
@@ -188,10 +219,14 @@ export function Recorrido() {
                     className="cine-card"
                     data-pos={c.card.pos}
                   >
-                    {c.k === 0 && <p className="sr-only">Escena: {scene.alt}.</p>}
-                    <p className="cine-kicker">{c.card.kicker}</p>
-                    <h2 className="cine-card-title">{c.card.titulo}</h2>
-                    <p className="text-[16px] leading-relaxed text-[#d9d4c4]">{c.card.texto}</p>
+                    {c.k === 0 && (
+                      <p className="sr-only">
+                        {x.escena}: {scene.alt[lang]}.
+                      </p>
+                    )}
+                    <p className="cine-kicker">{c.card[lang].kicker}</p>
+                    <h2 className="cine-card-title">{c.card[lang].titulo}</h2>
+                    <p className="text-[16px] leading-relaxed text-[#d9d4c4]">{c.card[lang].texto}</p>
                   </div>
                 ),
               )}
@@ -212,6 +247,25 @@ export function Recorrido() {
         {/* El final va dentro de la pista: la capa sticky (ya vacía) no sube encima del escenario
             mientras el final entra. */}
         <CineFinal ref={finale} />
+      </div>
+
+      {/* Marca de agua: visible durante todo el recorrido (y solo en él: va pegada al fondo de la vista
+          dentro del recorrido, no encima del pie de página). Esquina inferior derecha, lejos de los títulos
+          (centro), de las tarjetas (tercio de abajo, con margen) y de DESLIZA (centro). Por debajo de 1024 px de ancho
+          o en pantallas bajas va vertical en el margen derecho, por donde las tarjetas no pasan (en celular girado,
+          en dos columnas). En vertical el padding va físico: px/py de Tailwind son lógicos y girarían con el texto. Igual en los
+          dos idiomas. */}
+      <div className="pointer-events-none absolute inset-0 z-[95] flex flex-col items-end justify-end">
+        <p
+          className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] rotate-180 rounded-full bg-[rgba(11,14,10,0.62)] [padding:8px_2px] font-mono text-[10px] leading-[11px] tracking-[0.02em] text-[#f4efe2]/85 backdrop-blur-[4px] [text-shadow:0_1px_2px_rgba(0,0,0,0.7)] [writing-mode:vertical-rl] [@media(min-width:1024px)_and_(min-height:561px)]:mr-3 [@media(min-width:1024px)_and_(min-height:561px)]:rotate-0 [@media(min-width:1024px)_and_(min-height:561px)]:[padding:4px_12px] [@media(min-width:1024px)_and_(min-height:561px)]:text-[11px] [@media(min-width:1024px)_and_(min-height:561px)]:leading-4 [@media(min-width:1024px)_and_(min-height:561px)]:[writing-mode:horizontal-tb]"
+        >
+          {SITIO_CORTO} ·
+          {/* celular girado (bajo): en dos columnas para no llegar a la barra de arriba */}
+          <span className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:inline">
+            <br />
+          </span>{" "}
+          Telegram @{CONTACTO.telegrams[0]} · @{CONTACTO.telegrams[1]}
+        </p>
       </div>
     </div>
   );

@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLang } from "@/components/i18n/Idioma";
 
 export type Apartado = { id: string; label: string };
 
 /* Índice fijo «En esta página»: una fila de pastillas bajo la barra principal que lleva a cada sección y
    marca en la que vas. En celular se desliza de lado. Las secciones deben tener id (y scroll-mt para que
    el título no quede tapado: Section ya trae scroll-mt-36). */
-export function EnEstaPagina({ items, en = false }: { items: Apartado[]; en?: boolean }) {
+export function EnEstaPagina({ items }: { items: Apartado[]; /** @deprecated el idioma sale de la página */ en?: boolean }) {
+  const en = useLang() === "en";
   const [activo, setActivo] = useState(items[0]?.id ?? "");
   const fila = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);

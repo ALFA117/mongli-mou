@@ -7,9 +7,9 @@ import { Detalle } from "@/components/compacto/Detalle";
 import { Pestanas } from "@/components/compacto/Pestanas";
 import { Rutas } from "@/components/compacto/Rutas";
 import { CodeBlock } from "./CodeBlock";
-import { DocsNav, type NavSection } from "./DocsNav";
-import { EndpointSection, StatusBadge, TextoPartido } from "./EndpointSection";
-import { API_BASE, ENDPOINTS, ERROR_CODES, GROUPS } from "./spec";
+import { DocsNav, type NavItem, type NavSection } from "./DocsNav";
+import { EndpointSection, StatusBadge, TextoPartido, esTextoLargo } from "./EndpointSection";
+import { API_BASE, GROUPS, endpoints, errorCodes, groups } from "./spec";
 import {
   ATTEMPTS_PER_HOUR_PER_APP,
   ATTEMPTS_PER_HOUR_PER_IP,
@@ -21,17 +21,30 @@ import {
 } from "@/lib/server/payments";
 import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
 import { QUOTE_LIMITS } from "@/lib/server/quote";
+import { ruta, type Lang } from "@/lib/i18n";
 
-const GUIDES = [
-  { id: "introduccion", label: "Introducción" },
-  { id: "autenticacion", label: "Autenticación" },
-  { id: "webhooks", label: "Webhooks" },
-  { id: "rampa-testnet-guia", label: "Rampa en testnet" },
-  { id: "pagos-testnet-guia", label: "Pagos en testnet" },
-  { id: "errores", label: "Errores" },
-  { id: "limites", label: "Límites" },
-  { id: "sdk", label: "SDK" },
-];
+const GUIDES: Record<Lang, NavItem[]> = {
+  es: [
+    { id: "introduccion", label: "Introducción" },
+    { id: "autenticacion", label: "Autenticación" },
+    { id: "webhooks", label: "Webhooks" },
+    { id: "rampa-testnet-guia", label: "Rampa en testnet" },
+    { id: "pagos-testnet-guia", label: "Pagos en testnet" },
+    { id: "errores", label: "Errores" },
+    { id: "limites", label: "Límites" },
+    { id: "sdk", label: "SDK" },
+  ],
+  en: [
+    { id: "introduccion", label: "Introduction" },
+    { id: "autenticacion", label: "Authentication" },
+    { id: "webhooks", label: "Webhooks" },
+    { id: "rampa-testnet-guia", label: "Testnet ramp" },
+    { id: "pagos-testnet-guia", label: "Testnet payments" },
+    { id: "errores", label: "Errors" },
+    { id: "limites", label: "Limits" },
+    { id: "sdk", label: "SDK" },
+  ],
+};
 
 const HOST = API_BASE.replace(/^https?:\/\//, "").replace(/\/api\/v1$/, "");
 
@@ -39,15 +52,27 @@ const QUICKSTART = `curl -X POST "${API_BASE}/verify/clabe" \\
   -H "Content-Type: application/json" \\
   -d '{"clabe":"002180012345678906"}'`;
 
-const CREATE_KEYS = `# 1. Crea un par de llaves de prueba (5 por hora por IP)
+/* Los ejemplos de código existen en los dos idiomas (comentarios, variables y mensajes del lado del cliente).
+   Lo que responde la API (códigos y mensajes) queda igual en los dos: la API no se traduce. */
+const CREATE_KEYS: Record<Lang, string> = {
+  es: `# 1. Crea un par de llaves de prueba (5 por hora por IP)
 curl -X POST "${API_BASE}/keys"
 
 # 2. Guarda la sk_test en tu servidor y úsala como Bearer
 export MONGLI_SECRET_KEY="sk_test_..."
 curl "${API_BASE}/me" \\
-  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`;
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`,
+  en: `# 1. Create a pair of test keys (5 per hour per IP)
+curl -X POST "${API_BASE}/keys"
 
-const RAMP_FLOW = `# 0. Una cuenta de testnet con XLM de prueba (Friendbot)
+# 2. Keep the sk_test on your server and send it as a Bearer token
+export MONGLI_SECRET_KEY="sk_test_..."
+curl "${API_BASE}/me" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`,
+};
+
+const RAMP_FLOW: Record<Lang, string> = {
+  es: `# 0. Una cuenta de testnet con XLM de prueba (Friendbot)
 curl "https://friendbot.stellar.org/?addr=$MI_CUENTA_G"
 
 # 1. Orden de prueba: cotización real, SPEI simulado
@@ -68,9 +93,33 @@ curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
 # 3. Consulta el estado (no gasta el límite de liquidaciones).
 #    Repetir el paso 2 también devuelve el mismo hash, con "reused": true.
 curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
-# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`;
+# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`,
+  en: `# 0. A testnet account with test XLM (Friendbot)
+curl "https://friendbot.stellar.org/?addr=$MY_G_ACCOUNT"
 
-const RAMP_CONFIRM = `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
+# 1. Test order: real quote, simulated SPEI
+curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Content-Type: application/json" \\
+  -d '{"amountMxn":200,"asset":"USDC","destination":"'$MY_G_ACCOUNT'"}'
+# → 201 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
+#        "token":"ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…","payment":{"simulated":true,…}}
+
+# 2. Simulate the SPEI: a REAL payment goes out on the Stellar testnet
+curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
+  -H "Content-Type: application/json" \\
+  -d '{"token":"ord_…"}'
+# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.03",
+#        "hash":"5ac9daa1…a0310","ledger":6093144,"memo":"mongli:onr_test_aqgdrf2b7zqf"},"reused":false}
+# Without a USDC trustline you get test XLM (cap ${SETTLEMENT_CAPS.XLM}): settlement.note says why.
+
+# 3. Check the status (it does not use up the settlement limit).
+#    Repeating step 2 also returns the same hash, with "reused": true.
+curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
+# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`,
+};
+
+const RAMP_CONFIRM: Record<Lang, string> = {
+  es: `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
 const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "horizon_unavailable"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -101,9 +150,43 @@ export async function liquidar(id: string, token: string) {
     res = await fetch(orden, { headers: { "X-Order-Token": token } });
   }
   throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
-}`;
+}`,
+  en: `// Simulate the SPEI and wait for the testnet confirmation without paying twice.
+const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "horizon_unavailable"]);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const PAYMENTS_FLOW = `export MONGLI_SECRET_KEY="sk_test_..."   # de POST /keys, solo en tu servidor
+export async function settle(id: string, token: string) {
+  const order = \`${API_BASE}/ramp/orders/\${id}\`;
+  const simulate = () =>
+    fetch(\`\${order}/simulate-deposit\`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+
+  let res = await simulate();
+  let pause = 2_000;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const data = await res.json();
+    if (res.ok && data.status === "completed") return data; // data.settlement.hash
+    if (res.ok && data.status === "expired") throw new Error("The order expired without a payment");
+    if (!res.ok && !RETRYABLE.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
+    if (res.ok && data.status === "awaiting_deposit") {
+      res = await simulate(); // nothing went out: simulating again is safe (idempotent by memo)
+      continue;
+    }
+    // 503 or "sending": wait as long as Retry-After asks, never less than the growing pause
+    const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
+    await wait(Math.max(retryAfter, pause));
+    pause = Math.min(pause * 2, 30_000);
+    res = await fetch(order, { headers: { "X-Order-Token": token } });
+  }
+  throw new Error("Testnet did not confirm in time. Check again later: it will not pay twice.");
+}`,
+};
+
+const PAYMENTS_FLOW: Record<Lang, string> = {
+  es: `export MONGLI_SECRET_KEY="sk_test_..."   # de POST /keys, solo en tu servidor
 
 # 1. Pago real en testnet: 1 XLM de prueba a una cuenta G…
 curl -X POST "${API_BASE}/payments" \\
@@ -131,9 +214,40 @@ curl -X POST "${API_BASE}/claims" \\
 #        "expiresAt":"2026-12-13T01:37:23Z","claimPage":"/reclamar/clm_02110fa0…cd2a"}
 
 curl "${API_BASE}/claims/clm_02110fa0…cd2a" -H "Authorization: Bearer $MONGLI_SECRET_KEY"
-# → 200 {"status":"claimed","claimHash":"a04b131d…c4ca",…}   (pending · expired · claimed · reclaimed)`;
+# → 200 {"status":"claimed","claimHash":"a04b131d…c4ca",…}   (pending · expired · claimed · reclaimed)`,
+  en: `export MONGLI_SECRET_KEY="sk_test_..."   # from POST /keys, on your server only
 
-const PAYMENTS_RETRY = `// Paga una vez aunque la red se corte: la Idempotency-Key sale de TU id de pedido.
+# 1. Real testnet payment: 1 test XLM to a G… account
+curl -X POST "${API_BASE}/payments" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: order-1042" \\
+  -H "Content-Type: application/json" \\
+  -d '{"destination":"GDWEMA37…SN5I","asset":"XLM","amount":"1.00"}'
+# → 201 {"id":"pay_d8e2437d…a794","status":"completed","amount":"1.0000000",
+#        "hash":"d8e2437d…a794","ledger":6099478,"explorerUrl":"https://stellar.expert/…"}
+
+# 2. Network dropped? Repeat the EXACT same request (same Idempotency-Key)
+# → 200 + Idempotent-Replayed: true, the same id and the same hash. No second payment goes out.
+#   Same key with a different amount → 422 idempotency_mismatch.
+
+# 3. Look up the payment whenever you want (rebuilt from Horizon)
+curl "${API_BASE}/payments/pay_d8e2437d…a794" -H "Authorization: Bearer $MONGLI_SECRET_KEY"
+
+# 4. "I sent you money, claim it": claimable balance for 7 days
+curl -X POST "${API_BASE}/claims" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: gift-ana-1" \\
+  -H "Content-Type: application/json" \\
+  -d '{"destination":"GDWEMA37…SN5I","asset":"XLM","amount":"1.00","expiresInDays":7}'
+# → 201 {"id":"clm_02110fa0…cd2a","status":"pending","balanceId":"00000000eeefa2e9…a9dc",
+#        "expiresAt":"2026-12-13T01:37:23Z","claimPage":"/reclamar/clm_02110fa0…cd2a"}
+
+curl "${API_BASE}/claims/clm_02110fa0…cd2a" -H "Authorization: Bearer $MONGLI_SECRET_KEY"
+# → 200 {"status":"claimed","claimHash":"a04b131d…c4ca",…}   (pending · expired · claimed · reclaimed)`,
+};
+
+const PAYMENTS_RETRY: Record<Lang, string> = {
+  es: `// Paga una vez aunque la red se corte: la Idempotency-Key sale de TU id de pedido.
 const REINTENTABLES = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "horizon_unavailable"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -159,7 +273,35 @@ export async function pagar(pedidoId: string, destino: string, monto: string) {
     pausa = Math.min(pausa * 2, 30_000);
   }
   throw new Error("Testnet no respondió a tiempo. Reintenta más tarde con la misma llave: no se pagará dos veces.");
-}`;
+}`,
+  en: `// Pay once even if the network drops: the Idempotency-Key comes from YOUR order id.
+const RETRYABLE = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "horizon_unavailable"]);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function pay(orderId: string, destination: string, amount: string) {
+  let pause = 2_000;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await fetch("${API_BASE}/payments", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${process.env.MONGLI_SECRET_KEY}\`,
+        "Idempotency-Key": \`order-\${orderId}\`, // the SAME on every retry
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ destination, asset: "XLM", amount }),
+    }).catch(() => null); // network drop: retrying with the same key is safe
+    if (res) {
+      const data = await res.json();
+      if (res.ok) return data; // 201 new, or 200 with Idempotent-Replayed: true
+      if (!RETRYABLE.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
+      pause = Math.max(pause, Number(res.headers.get("Retry-After")) * 1000 || 0);
+    }
+    await wait(pause);
+    pause = Math.min(pause * 2, 30_000);
+  }
+  throw new Error("Testnet did not answer in time. Retry later with the same key: it will not pay twice.");
+}`,
+};
 
 const AUTH_HEADER = `GET /api/v1/me HTTP/1.1
 Host: ${HOST}
@@ -180,7 +322,8 @@ webhook-signature: v1,dOU9BuDA3cDuvWuiIw/1Dq83/DENGnOR/DzzzMuaS3A=
 {"type":"ramp.order.completed","timestamp":"2026-12-05T05:54:51.634Z",
  "data":{"app":"app_e8k2QQ6CZBBCTSUY","livemode":false,"simulated":true,...}}`;
 
-const WEBHOOK_VERIFY = `import { createHmac, timingSafeEqual } from "node:crypto";
+const WEBHOOK_VERIFY: Record<Lang, string> = {
+  es: `import { createHmac, timingSafeEqual } from "node:crypto";
 
 // El whsec_… de GET /api/v1/webhooks/secret, guardado en una variable de entorno.
 const SECRET = process.env.MONGLI_WEBHOOK_SECRET!;
@@ -215,7 +358,44 @@ export async function POST(request: Request) {
   } catch {
     return new Response("firma inválida", { status: 400 });
   }
-}`;
+}`,
+  en: `import { createHmac, timingSafeEqual } from "node:crypto";
+
+// The whsec_… from GET /api/v1/webhooks/secret, kept in an environment variable.
+const SECRET = process.env.MONGLI_WEBHOOK_SECRET!;
+
+export function verifyWebhook(headers: Headers, rawBody: string) {
+  const id = headers.get("webhook-id");
+  const ts = headers.get("webhook-timestamp");
+  const signatures = headers.get("webhook-signature");
+  if (!id || !ts || !signatures) throw new Error("Missing headers");
+  // Reject deliveries older than 5 minutes (or from the future).
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new Error("Outside the time window");
+
+  const key = Buffer.from(SECRET.replace(/^whsec_/, ""), "base64");
+  const expected = createHmac("sha256", key).update(\`\${id}.\${ts}.\${rawBody}\`).digest();
+  const valid = signatures.split(" ").some((s) => {
+    const [version, signature = ""] = s.split(",");
+    const received = Buffer.from(signature, "base64");
+    return version === "v1" && received.length === expected.length && timingSafeEqual(received, expected);
+  });
+  if (!valid) throw new Error("Invalid signature");
+  return JSON.parse(rawBody) as { type: string; data: Record<string, unknown> };
+}
+
+// Next.js: app/webhooks/mongli/route.ts
+export async function POST(request: Request) {
+  const body = await request.text(); // raw: re-serializing the JSON breaks the signature
+  try {
+    const event = verifyWebhook(request.headers, body);
+    // Deduplicate with webhook-id: it is the same on every retry.
+    console.log(event.type);
+    return new Response(null, { status: 204 });
+  } catch {
+    return new Response("invalid signature", { status: 400 });
+  }
+}`,
+};
 
 const ERROR_EXAMPLE = `{
   "error": {
@@ -233,7 +413,8 @@ X-RateLimit-Reset: 1796433790
 
 {"error":{"code":"rate_limited","message":"Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 42 s."}}`;
 
-const BACKOFF = `// Reintenta 429 y 5xx con espera exponencial (0.5 s, 1 s, 2 s, 4 s).
+const BACKOFF: Record<Lang, string> = {
+  es: `// Reintenta 429 y 5xx con espera exponencial (0.5 s, 1 s, 2 s, 4 s).
 async function conReintentos(url: string, init?: RequestInit, intentos = 4) {
   for (let i = 0; ; i++) {
     const res = await fetch(url, init);
@@ -242,7 +423,18 @@ async function conReintentos(url: string, init?: RequestInit, intentos = 4) {
     const espera = Number(res.headers.get("Retry-After")) * 1000 || 500 * 2 ** i;
     await new Promise((r) => setTimeout(r, espera));
   }
-}`;
+}`,
+  en: `// Retry 429 and 5xx with exponential backoff (0.5 s, 1 s, 2 s, 4 s).
+async function withRetries(url: string, init?: RequestInit, attempts = 4) {
+  for (let i = 0; ; i++) {
+    const res = await fetch(url, init);
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || i >= attempts) return res;
+    const wait = Number(res.headers.get("Retry-After")) * 1000 || 500 * 2 ** i;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}`,
+};
 
 function SectionTitle({ id, eyebrow, title, icon }: { id: string; eyebrow: string; title: string; icon: React.ReactNode }) {
   return (
@@ -262,8 +454,8 @@ function Prose({ children }: { children: React.ReactNode }) {
   return <div className="max-w-2xl space-y-3 text-[15px] leading-relaxed text-muted [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink [&_strong]:text-ink">{children}</div>;
 }
 
-/* Texto secundario plegado, con el mismo estilo de prosa. */
-function Mas({ resumen = "Ver detalles", children }: { resumen?: string; children: React.ReactNode }) {
+/* Texto secundario plegado, con el mismo estilo de prosa. Sin resumen, Detalle pone «Ver detalles» / «Show details». */
+function Mas({ resumen, children }: { resumen?: string; children: React.ReactNode }) {
   return (
     <Detalle resumen={resumen}>
       <div className="space-y-3 text-[15px] leading-relaxed [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink [&_strong]:text-ink">{children}</div>
@@ -278,14 +470,22 @@ function Codigos({ etiqueta, items }: { etiqueta: string; items: { id: string; l
 
 const SECTION = "scroll-mt-36 border-t border-line py-10 lg:scroll-mt-24";
 const LINK = "font-semibold text-banana-fg underline-offset-4 hover:underline";
+const LINK_TINTA = "font-semibold text-ink underline underline-offset-4";
 
-export function DocsBody() {
+export function DocsBody({ lang }: { lang: Lang }) {
+  const en = lang === "en";
+  const r = (path: string) => ruta(lang, path);
+  const num = (n: number) => n.toLocaleString(en ? "en-US" : "es-MX");
+  // Textos de la referencia en el idioma de la página (mismos ids y orden en los dos).
+  const ENDPOINTS = endpoints(lang);
+  const ERROR_CODES = errorCodes(lang);
+  const grupos = groups(lang);
   const live = ENDPOINTS.filter((e) => e.status === "live");
   const beta = ENDPOINTS.filter((e) => e.status === "beta");
 
   const nav: NavSection[] = [
-    { title: "Guías", items: GUIDES },
-    ...GROUPS.map((g) => ({
+    { title: en ? "Guides" : "Guías", items: GUIDES[lang] },
+    ...grupos.map((g) => ({
       title: g.title,
       items: ENDPOINTS.filter((e) => e.group === g.id).map((e) => ({
         id: e.id,
@@ -313,15 +513,25 @@ export function DocsBody() {
               <MonkeyMark className="size-16 drop-shadow-xl md:size-20" />
             </div>
             <p className="text-eyebrow mb-2 flex items-center gap-2 text-banana-fg">
-              <IconCode className="size-4" /> Documentación · v1
+              <IconCode className="size-4" /> {en ? "Documentation · v1" : "Documentación · v1"}
             </p>
             <h1 id="introduccion-title" className="max-w-xl text-h2 text-ink">
-              La API de Mongli.mou
+              {en ? "The Mongli.mou API" : "La API de Mongli.mou"}
             </h1>
             <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-muted sm:text-lg">
-              API REST con JSON para validar datos, leer la red Stellar, cotizar depósitos y retiros en pesos y probar webhooks firmados.{" "}
-              <strong className="text-ink">En vivo</strong> responde hoy; <strong className="text-ink">Beta</strong> es el diseño
-              de lo que sigue.
+              {en ? (
+                <>
+                  A JSON REST API to validate data, read the Stellar network, quote peso deposits and withdrawals, and test signed
+                  webhooks. <strong className="text-ink">Live</strong> answers today; <strong className="text-ink">Beta</strong> is the
+                  design of what comes next.
+                </>
+              ) : (
+                <>
+                  API REST con JSON para validar datos, leer la red Stellar, cotizar depósitos y retiros en pesos y probar webhooks firmados.{" "}
+                  <strong className="text-ink">En vivo</strong> responde hoy; <strong className="text-ink">Beta</strong> es el diseño
+                  de lo que sigue.
+                </>
+              )}
             </p>
             <div className="mt-5 flex flex-wrap gap-2">
               <a
@@ -330,9 +540,11 @@ export function DocsBody() {
               >
                 <FileJson className="size-4" aria-hidden /> OpenAPI 3.1
               </a>
+              {/* /en es la página para revisores, solo en inglés: el enlace es el mismo en los dos idiomas. */}
               <Link
                 href="/en#quickstart"
                 hrefLang="en"
+                prefetch={false}
                 className="inline-flex min-h-11 items-center gap-2 rounded-full border border-banana/50 bg-banana-soft/40 px-4 text-[15px] font-semibold text-ink transition-colors hover:border-banana"
               >
                 <Send className="size-4 text-banana-fg" aria-hidden /> Quickstart
@@ -341,20 +553,37 @@ export function DocsBody() {
                 href="#status"
                 className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface/70 px-4 text-[15px] font-semibold text-ink transition-colors hover:border-accent hover:text-accent-fg"
               >
-                <Gauge className="size-4" aria-hidden /> Estado del servicio
+                <Gauge className="size-4" aria-hidden /> {en ? "Service status" : "Estado del servicio"}
               </a>
             </div>
             <p className="mt-3 text-sm text-muted">
-              Quickstart del flujo de dinero, en seis pasos con curl: llaves, cuenta de testnet, cotización, orden de rampa liquidada en
-              testnet (SPEI simulado), pago y saldo reclamable. <span lang="en">In English.</span>
+              {en ? (
+                <>
+                  Quickstart for the money flow, in six curl steps: keys, a testnet account, a quote, a ramp order settled on testnet
+                  (simulated SPEI), a payment and a claimable balance.
+                </>
+              ) : (
+                <>
+                  Quickstart del flujo de dinero, en seis pasos con curl: llaves, cuenta de testnet, cotización, orden de rampa liquidada en
+                  testnet (SPEI simulado), pago y saldo reclamable. <span lang="en">In English.</span>
+                </>
+              )}
             </p>
             <dl className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-4 text-sm">
-              {[
-                { k: "En vivo", v: String(live.length), d: "endpoints" },
-                { k: "Beta", v: String(beta.length), d: "endpoints" },
-                { k: "Límite", v: "60", d: "peticiones/min" },
-                { k: "Formato", v: "JSON", d: "UTF-8" },
-              ].map((s) => (
+              {(en
+                ? [
+                    { k: "Live", v: String(live.length), d: "endpoints" },
+                    { k: "Beta", v: String(beta.length), d: "endpoints" },
+                    { k: "Limit", v: "60", d: "requests/min" },
+                    { k: "Format", v: "JSON", d: "UTF-8" },
+                  ]
+                : [
+                    { k: "En vivo", v: String(live.length), d: "endpoints" },
+                    { k: "Beta", v: String(beta.length), d: "endpoints" },
+                    { k: "Límite", v: "60", d: "peticiones/min" },
+                    { k: "Formato", v: "JSON", d: "UTF-8" },
+                  ]
+              ).map((s) => (
                 <div key={s.k} className="flex items-baseline gap-1.5">
                   <dt className="text-subtle">{s.k}</dt>
                   <dd className="font-mono font-bold text-ink">
@@ -367,99 +596,204 @@ export function DocsBody() {
 
           <div className="mt-8 grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                Todas las rutas viven bajo <code>{API_BASE}</code>. JSON de ida y vuelta, fechas en ISO 8601 (UTC).
-              </p>
-              <Mas resumen="Montos, fuentes de datos y OpenAPI">
+              {en ? (
                 <p>
-                  En los endpoints beta los montos irán como decimal en texto (<code>&quot;25.00&quot;</code>) para no perder
-                  centavos.
+                  Every route lives under <code>{API_BASE}</code>. JSON in and out, dates in ISO 8601 (UTC).
                 </p>
+              ) : (
                 <p>
-                  Los endpoints en vivo consultan servicios reales: <strong>Horizon</strong> de Stellar (mainnet y testnet), el
-                  libro de órdenes de Stellar (SDEX), un proveedor público de tipo de cambio y DNS para los registros MX. Si uno
-                  falla, la respuesta lo dice; nunca inventamos el dato.
+                  Todas las rutas viven bajo <code>{API_BASE}</code>. JSON de ida y vuelta, fechas en ISO 8601 (UTC).
                 </p>
-                <p>
-                  ¿Prefieres tu propio cliente? Importa la especificación{" "}
-                  <a href="/openapi.json" className={LINK}>
-                    OpenAPI 3.1
-                  </a>{" "}
-                  en Postman, Insomnia o tu generador de SDK favorito.
-                </p>
+              )}
+              <Mas resumen={en ? "Amounts, data sources and OpenAPI" : "Montos, fuentes de datos y OpenAPI"}>
+                {en ? (
+                  <>
+                    <p>
+                      In the beta endpoints, amounts will be decimal strings (<code>&quot;25.00&quot;</code>) so no cents are lost.
+                    </p>
+                    <p>
+                      The live endpoints query real services: Stellar&apos;s <strong>Horizon</strong> (mainnet and testnet), the Stellar
+                      order book (SDEX), a public exchange-rate provider and DNS for MX records. If one of them fails, the response says
+                      so; we never make up the data.
+                    </p>
+                    <p>
+                      Prefer your own client? Import the{" "}
+                      <a href="/openapi.json" className={LINK}>
+                        OpenAPI 3.1
+                      </a>{" "}
+                      spec into Postman, Insomnia or your favorite SDK generator.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      En los endpoints beta los montos irán como decimal en texto (<code>&quot;25.00&quot;</code>) para no perder
+                      centavos.
+                    </p>
+                    <p>
+                      Los endpoints en vivo consultan servicios reales: <strong>Horizon</strong> de Stellar (mainnet y testnet), el
+                      libro de órdenes de Stellar (SDEX), un proveedor público de tipo de cambio y DNS para los registros MX. Si uno
+                      falla, la respuesta lo dice; nunca inventamos el dato.
+                    </p>
+                    <p>
+                      ¿Prefieres tu propio cliente? Importa la especificación{" "}
+                      <a href="/openapi.json" className={LINK}>
+                        OpenAPI 3.1
+                      </a>{" "}
+                      en Postman, Insomnia o tu generador de SDK favorito.
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0">
-              <p className="mb-2 text-sm font-semibold text-ink">Tu primera petición</p>
-              <CodeBlock code={QUICKSTART} lang="bash" title="Validar una CLABE" />
+              <p className="mb-2 text-sm font-semibold text-ink">{en ? "Your first request" : "Tu primera petición"}</p>
+              <CodeBlock code={QUICKSTART} lang="bash" title={en ? "Validate a CLABE" : "Validar una CLABE"} />
             </div>
           </div>
         </section>
 
         {/* ───────── Autenticación ───────── */}
         <section id="autenticacion" aria-labelledby="autenticacion-title" className={SECTION}>
-          <SectionTitle id="autenticacion" eyebrow="Guía" title="Autenticación" icon={<KeyRound className="size-4" aria-hidden />} />
+          <SectionTitle
+            id="autenticacion"
+            eyebrow={en ? "Guide" : "Guía"}
+            title={en ? "Authentication" : "Autenticación"}
+            icon={<KeyRound className="size-4" aria-hidden />}
+          />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                <strong>Sin llave:</strong> verificación, red, cotización y estado son públicos (límite por IP).{" "}
-                <strong>Con llave de prueba:</strong> crea un par en la{" "}
-                <Link href="/consola" className={LINK}>
-                  consola
-                </Link>{" "}
-                o con <code>POST /keys</code>, sin cuenta ni correo, y mándala como <code>Authorization: Bearer …</code>.
-              </p>
-              <ul className="space-y-2">
-                <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
-                  <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
-                  <p className="mt-1">
-                    Solo en tu servidor. Abre <code>/me</code> y <code>/webhooks/*</code>, y en <code>/verify/*</code> y{" "}
-                    <code>/quote</code> sube tu límite a 300 por minuto. Nunca en el navegador, una app móvil ni un repositorio.
+              {en ? (
+                <>
+                  <p>
+                    <strong>No key:</strong> verification, network, quotes and status are public (limited per IP).{" "}
+                    <strong>With a test key:</strong> create a pair in the{" "}
+                    <Link href={r("/consola")} className={LINK}>
+                      console
+                    </Link>{" "}
+                    or with <code>POST /keys</code>, with no account or email, and send it as <code>Authorization: Bearer …</code>.
                   </p>
-                </li>
-                <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
-                  <code>pk_test_…</code> <Badge tone="neutral" className="ml-1">publicable</Badge>
-                  <p className="mt-1">
-                    Puede ir en el frontend. En <code>/verify/*</code> y <code>/quote</code> identifica tu app pero no sube el
-                    límite; en los endpoints privados responde <code>403</code>.
+                  <ul className="space-y-2">
+                    <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+                      <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secret</Badge>
+                      <p className="mt-1">
+                        Server only. It unlocks <code>/me</code> and <code>/webhooks/*</code>, and on <code>/verify/*</code> and{" "}
+                        <code>/quote</code> it raises your limit to 300 per minute. Never in the browser, a mobile app or a repository.
+                      </p>
+                    </li>
+                    <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+                      <code>pk_test_…</code> <Badge tone="neutral" className="ml-1">publishable</Badge>
+                      <p className="mt-1">
+                        Can go in the frontend. On <code>/verify/*</code> and <code>/quote</code> it identifies your app but does not
+                        raise the limit; on private endpoints it gets a <code>403</code>.
+                      </p>
+                    </li>
+                  </ul>
+                  <p>
+                    Test keys <strong>expire after 30 days</strong> and <strong>cannot be revoked</strong> yet.{" "}
+                    <code>_live_</code> keys do not exist yet; they will come with mainnet.
                   </p>
-                </li>
-              </ul>
-              <p>
-                Las llaves de prueba <strong>vencen a los 30 días</strong> y todavía <strong>no se pueden revocar</strong>. Las{" "}
-                <code>_live_</code> no existen todavía; llegarán con mainnet.
-              </p>
-              <Mas resumen="CORS, revocación e idempotencia (beta)">
-                <p>
-                  <strong>CORS:</strong> <code>/verify/*</code> y <code>/quote</code> responden a páginas de otro dominio
-                  (<code>Access-Control-Allow-Origin: *</code>, sin credenciales). El preflight solo admite{" "}
-                  <code>Content-Type</code>, así que desde otro sitio esas llamadas van sin llave y cuentan por IP. Las rutas que
-                  usan <code>sk_test</code> no tienen CORS.
-                </p>
-                <p>No se pueden revocar porque no hay base de datos donde anotarlas.</p>
-                <p>
-                  <strong>Idempotencia</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" /></span>: los{" "}
-                  <code>POST</code> beta que creen un recurso o muevan dinero exigirán el encabezado <code>Idempotency-Key</code> (un
-                  UUID tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma respuesta y{" "}
-                  <strong>nunca se cobra dos veces</strong>. La llave se guardará 24 h; reusarla con otro cuerpo dará{" "}
-                  <code>422 idempotency_mismatch</code> y si la primera sigue en curso, <code>409 idempotency_in_progress</code>.
-                </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    <strong>Sin llave:</strong> verificación, red, cotización y estado son públicos (límite por IP).{" "}
+                    <strong>Con llave de prueba:</strong> crea un par en la{" "}
+                    <Link href={r("/consola")} className={LINK}>
+                      consola
+                    </Link>{" "}
+                    o con <code>POST /keys</code>, sin cuenta ni correo, y mándala como <code>Authorization: Bearer …</code>.
+                  </p>
+                  <ul className="space-y-2">
+                    <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+                      <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
+                      <p className="mt-1">
+                        Solo en tu servidor. Abre <code>/me</code> y <code>/webhooks/*</code>, y en <code>/verify/*</code> y{" "}
+                        <code>/quote</code> sube tu límite a 300 por minuto. Nunca en el navegador, una app móvil ni un repositorio.
+                      </p>
+                    </li>
+                    <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+                      <code>pk_test_…</code> <Badge tone="neutral" className="ml-1">publicable</Badge>
+                      <p className="mt-1">
+                        Puede ir en el frontend. En <code>/verify/*</code> y <code>/quote</code> identifica tu app pero no sube el
+                        límite; en los endpoints privados responde <code>403</code>.
+                      </p>
+                    </li>
+                  </ul>
+                  <p>
+                    Las llaves de prueba <strong>vencen a los 30 días</strong> y todavía <strong>no se pueden revocar</strong>. Las{" "}
+                    <code>_live_</code> no existen todavía; llegarán con mainnet.
+                  </p>
+                </>
+              )}
+              <Mas resumen={en ? "CORS, revocation and idempotency (beta)" : "CORS, revocación e idempotencia (beta)"}>
+                {en ? (
+                  <>
+                    <p>
+                      <strong>CORS:</strong> <code>/verify/*</code> and <code>/quote</code> answer pages on other domains
+                      (<code>Access-Control-Allow-Origin: *</code>, no credentials). The preflight only allows{" "}
+                      <code>Content-Type</code>, so from another site those calls go without a key and count per IP. Routes that use{" "}
+                      <code>sk_test</code> have no CORS.
+                    </p>
+                    <p>They cannot be revoked because there is no database to record them in.</p>
+                    <p>
+                      <strong>Idempotency</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>: beta{" "}
+                      <code>POST</code>s that create a resource or move money will require the <code>Idempotency-Key</code> header (a
+                      UUID of yours). If the network drops and you retry with the same key, you get the same response and{" "}
+                      <strong>you are never charged twice</strong>. The key will be kept for 24 h; reusing it with a different body will
+                      return <code>422 idempotency_mismatch</code>, and if the first one is still running,{" "}
+                      <code>409 idempotency_in_progress</code>.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <strong>CORS:</strong> <code>/verify/*</code> y <code>/quote</code> responden a páginas de otro dominio
+                      (<code>Access-Control-Allow-Origin: *</code>, sin credenciales). El preflight solo admite{" "}
+                      <code>Content-Type</code>, así que desde otro sitio esas llamadas van sin llave y cuentan por IP. Las rutas que
+                      usan <code>sk_test</code> no tienen CORS.
+                    </p>
+                    <p>No se pueden revocar porque no hay base de datos donde anotarlas.</p>
+                    <p>
+                      <strong>Idempotencia</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>: los{" "}
+                      <code>POST</code> beta que creen un recurso o muevan dinero exigirán el encabezado <code>Idempotency-Key</code> (un
+                      UUID tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma respuesta y{" "}
+                      <strong>nunca se cobra dos veces</strong>. La llave se guardará 24 h; reusarla con otro cuerpo dará{" "}
+                      <code>422 idempotency_mismatch</code> y si la primera sigue en curso, <code>409 idempotency_in_progress</code>.
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0 space-y-4">
               <Codigos
-                etiqueta="Ejemplos de autenticación"
+                etiqueta={en ? "Authentication examples" : "Ejemplos de autenticación"}
                 items={[
-                  { id: "crear", label: "Crear llave", bloque: <CodeBlock code={CREATE_KEYS} lang="bash" title="Crear y usar una llave" /> },
-                  { id: "peticion", label: "Petición", bloque: <CodeBlock code={AUTH_HEADER} lang="http" title="Petición autenticada" /> },
+                  {
+                    id: "crear",
+                    label: en ? "Create key" : "Crear llave",
+                    bloque: <CodeBlock code={CREATE_KEYS[lang]} lang="bash" title={en ? "Create and use a key" : "Crear y usar una llave"} />,
+                  },
+                  {
+                    id: "peticion",
+                    label: en ? "Request" : "Petición",
+                    bloque: <CodeBlock code={AUTH_HEADER} lang="http" title={en ? "Authenticated request" : "Petición autenticada"} />,
+                  },
                 ]}
               />
               <div role="note" className="flex gap-3 rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-ink">
                 <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden />
-                <p>
-                  Si una llave secreta se filtra, deja de usarla y crea otra: hoy no hay forma de revocarla y vence sola a los 30
-                  días. Las de prueba no tocan dinero. Mongli nunca te pedirá tu llave por correo ni por chat.
-                </p>
+                {en ? (
+                  <p>
+                    If a secret key leaks, stop using it and create another one: today there is no way to revoke it, and it expires on
+                    its own after 30 days. Test keys do not touch money. Mongli will never ask for your key by email or chat.
+                  </p>
+                ) : (
+                  <p>
+                    Si una llave secreta se filtra, deja de usarla y crea otra: hoy no hay forma de revocarla y vence sola a los 30
+                    días. Las de prueba no tocan dinero. Mongli nunca te pedirá tu llave por correo ni por chat.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -467,49 +801,118 @@ export function DocsBody() {
 
         {/* ───────── Webhooks ───────── */}
         <section id="webhooks" aria-labelledby="webhooks-title" className={SECTION}>
-          <SectionTitle id="webhooks" eyebrow="Guía · modo prueba" title="Webhooks firmados" icon={<Webhook className="size-4" aria-hidden />} />
+          <SectionTitle
+            id="webhooks"
+            eyebrow={en ? "Guide · test mode" : "Guía · modo prueba"}
+            title={en ? "Signed webhooks" : "Webhooks firmados"}
+            icon={<Webhook className="size-4" aria-hidden />}
+          />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                Firmamos con <strong>Standard Webhooks</strong>: cualquier librería de ese estándar los verifica.
-              </p>
-              <ol className="list-decimal space-y-1.5 pl-5">
-                <li>
-                  Pide tu secreto con <code>GET /webhooks/secret</code> y guárdalo en tu servidor (<code>whsec_…</code>).
-                </li>
-                <li>
-                  Lee el cuerpo <strong>crudo</strong>, calcula la firma y compárala en tiempo constante. Rechaza timestamps con más
-                  de 5 minutos de diferencia.
-                </li>
-                <li>
-                  Responde <code>2xx</code> rápido. Si respondes 5xx, 408 o 429, o no contestas en 5 s, reintentamos: 3 intentos
-                  con espera de 0.8 s y 2 s. No seguimos redirecciones.
-                </li>
-              </ol>
-              <p>
-                <strong>Lo que existe hoy:</strong> <code>POST /webhooks/test</code> manda un evento de ejemplo (
-                <code>ramp.order.created</code>, <code>ramp.order.completed</code> o <code>verification.completed</code>) con{" "}
-                <code>simulated: true</code> y <code>livemode: false</code>, y te devuelve el registro de intentos. Todavía no se
-                registran URLs para eventos reales: eso llega con la base de datos.
-              </p>
-              <Mas resumen="Encabezados y URLs permitidas">
-                <p>
-                  Cada envío trae tres encabezados: <code>webhook-id</code> (igual en todos los reintentos, para deduplicar),{" "}
-                  <code>webhook-timestamp</code> (segundos Unix) y <code>webhook-signature</code> (<code>v1,</code> + HMAC-SHA256
-                  en base64 de <code>id.timestamp.cuerpo</code>).
-                </p>
-                <p>
-                  Solo enviamos a <code>https</code> en el puerto 443, a dominios que resuelven a IPs públicas. Rechazamos IPs
-                  escritas a mano, hosts internos, credenciales en la URL y redes privadas, de metadatos o de documentación.
-                </p>
+              {en ? (
+                <>
+                  <p>
+                    We sign with <strong>Standard Webhooks</strong>: any library for that standard can verify them.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      Get your secret with <code>GET /webhooks/secret</code> and keep it on your server (<code>whsec_…</code>).
+                    </li>
+                    <li>
+                      Read the <strong>raw</strong> body, compute the signature and compare it in constant time. Reject timestamps more
+                      than 5 minutes off.
+                    </li>
+                    <li>
+                      Answer <code>2xx</code> fast. If you answer 5xx, 408 or 429, or do not answer within 5 s, we retry: 3 attempts
+                      with waits of 0.8 s and 2 s. We do not follow redirects.
+                    </li>
+                  </ol>
+                  <p>
+                    <strong>What exists today:</strong> <code>POST /webhooks/test</code> sends a sample event (
+                    <code>ramp.order.created</code>, <code>ramp.order.completed</code> or <code>verification.completed</code>) with{" "}
+                    <code>simulated: true</code> and <code>livemode: false</code>, and returns the log of attempts. Real events (
+                    <code>payment.completed</code>, <code>claim.created</code>, <code>ramp.order.completed</code>) go to the{" "}
+                    <code>webhookUrl</code> you send with each request. There is no saved URL per account yet: that comes with the
+                    database.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Firmamos con <strong>Standard Webhooks</strong>: cualquier librería de ese estándar los verifica.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      Pide tu secreto con <code>GET /webhooks/secret</code> y guárdalo en tu servidor (<code>whsec_…</code>).
+                    </li>
+                    <li>
+                      Lee el cuerpo <strong>crudo</strong>, calcula la firma y compárala en tiempo constante. Rechaza timestamps con más
+                      de 5 minutos de diferencia.
+                    </li>
+                    <li>
+                      Responde <code>2xx</code> rápido. Si respondes 5xx, 408 o 429, o no contestas en 5 s, reintentamos: 3 intentos
+                      con espera de 0.8 s y 2 s. No seguimos redirecciones.
+                    </li>
+                  </ol>
+                  <p>
+                    <strong>Lo que existe hoy:</strong> <code>POST /webhooks/test</code> manda un evento de ejemplo (
+                    <code>ramp.order.created</code>, <code>ramp.order.completed</code> o <code>verification.completed</code>) con{" "}
+                    <code>simulated: true</code> y <code>livemode: false</code>, y te devuelve el registro de intentos. Los eventos reales (
+                    <code>payment.completed</code>, <code>claim.created</code>, <code>ramp.order.completed</code>) llegan a la{" "}
+                    <code>webhookUrl</code> que mandas en cada petición. Todavía no hay una URL guardada por cuenta: eso llega con la
+                    base de datos.
+                  </p>
+                </>
+              )}
+              <Mas resumen={en ? "Headers and allowed URLs" : "Encabezados y URLs permitidas"}>
+                {en ? (
+                  <>
+                    <p>
+                      Every delivery carries three headers: <code>webhook-id</code> (the same on every retry, for deduplication),{" "}
+                      <code>webhook-timestamp</code> (Unix seconds) and <code>webhook-signature</code> (<code>v1,</code> + base64
+                      HMAC-SHA256 of <code>id.timestamp.body</code>).
+                    </p>
+                    <p>
+                      We only deliver to <code>https</code> on port 443, to domains that resolve to public IPs. We reject hand-written
+                      IPs, internal hosts, credentials in the URL, and private, metadata or documentation networks.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Cada envío trae tres encabezados: <code>webhook-id</code> (igual en todos los reintentos, para deduplicar),{" "}
+                      <code>webhook-timestamp</code> (segundos Unix) y <code>webhook-signature</code> (<code>v1,</code> + HMAC-SHA256
+                      en base64 de <code>id.timestamp.cuerpo</code>).
+                    </p>
+                    <p>
+                      Solo enviamos a <code>https</code> en el puerto 443, a dominios que resuelven a IPs públicas. Rechazamos IPs
+                      escritas a mano, hosts internos, credenciales en la URL y redes privadas, de metadatos o de documentación.
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0">
               <Codigos
-                etiqueta="Ejemplos de webhooks"
+                etiqueta={en ? "Webhook examples" : "Ejemplos de webhooks"}
                 items={[
-                  { id: "verificar", label: "Verificar firma", bloque: <CodeBlock code={WEBHOOK_VERIFY} lang="ts" title="Verificar la firma (Node, sin dependencias)" maxHeight="28rem" /> },
-                  { id: "recibe", label: "Lo que recibes", bloque: <CodeBlock code={WEBHOOK_REQUEST} lang="http" title="Lo que recibe tu servidor" /> },
+                  {
+                    id: "verificar",
+                    label: en ? "Verify signature" : "Verificar firma",
+                    bloque: (
+                      <CodeBlock
+                        code={WEBHOOK_VERIFY[lang]}
+                        lang="ts"
+                        title={en ? "Verify the signature (Node, no dependencies)" : "Verificar la firma (Node, sin dependencias)"}
+                        maxHeight="28rem"
+                      />
+                    ),
+                  },
+                  {
+                    id: "recibe",
+                    label: en ? "What you receive" : "Lo que recibes",
+                    bloque: <CodeBlock code={WEBHOOK_REQUEST} lang="http" title={en ? "What your server receives" : "Lo que recibe tu servidor"} />,
+                  },
                 ]}
               />
             </div>
@@ -520,73 +923,163 @@ export function DocsBody() {
         <section id="rampa-testnet-guia" aria-labelledby="rampa-testnet-guia-title" className={SECTION}>
           <SectionTitle
             id="rampa-testnet-guia"
-            eyebrow="Guía · testnet"
-            title="Rampa de prueba con liquidación real"
+            eyebrow={en ? "Guide · testnet" : "Guía · testnet"}
+            title={en ? "Test ramp with real settlement" : "Rampa de prueba con liquidación real"}
             icon={<ArrowLeftRight className="size-4" aria-hidden />}
           />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                El SPEI es <strong>simulado</strong> (la CLABE y la referencia son de demostración); la liquidación es{" "}
-                <strong>real en la testnet de Stellar</strong>: un pago firmado desde nuestra cuenta pública, con memo de texto{" "}
-                <code>mongli:onr_test_…</code>, hash y ledger que puedes abrir en stellar.expert.
-              </p>
-              <ol className="list-decimal space-y-1.5 pl-5">
-                <li>
-                  <code>POST /ramp/orders</code> cotiza en vivo (<strong>
-                    de {QUOTE_LIMITS.minMxn} a {QUOTE_LIMITS.maxMxn.toLocaleString("en-US")} MXN por orden
-                  </strong>) y te devuelve un <code>token</code> firmado. Guárdalo: es la única
-                  forma de consultar o liquidar la orden. Vence a los 25 minutos.
-                </li>
-                <li>
-                  <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> envía USDC de prueba de Circle si tu cuenta tiene
-                  trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: {SETTLEMENT_CAPS.USDC} USDC o{" "}
-                  {SETTLEMENT_CAPS.XLM} XLM por orden.
-                </li>
-                <li>
-                  <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
-                  <code>sending</code>, <code>completed</code> o <code>expired</code>.
-                </li>
-              </ol>
-              <Mas resumen="Idempotencia, reintentos y evidencia">
-                <p>
-                  No hay base de datos: por eso el token es la única forma de seguir la orden. Los estados usan los mismos nombres
-                  que la base.
-                </p>
-                <p>
-                  <strong>Idempotencia sin base:</strong> antes de pagar buscamos en Horizon un pago de nuestra cuenta con el memo de la
-                  orden. Si ya existe, devolvemos ese hash. Reintentar después de un error o de un corte de red es seguro.
-                </p>
-                <p>
-                  <strong>Si la red tarda:</strong> <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
-                  <code>503 horizon_lagging</code> (Horizon va atrasado y no podemos descartar que ya se haya pagado) traen{" "}
-                  <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> trae <code>Retry-After: 60</code> y no envió
-                  nada. No son fallas del pago: espera lo que pide el encabezado, consulta <code>GET /ramp/orders/{"{id}"}</code> con espera
-                  creciente y, si sigue en <code>awaiting_deposit</code>, vuelve a simular. El widget de{" "}
-                  <Link href="/rampas" className="font-semibold text-ink underline underline-offset-4">
-                    /rampas
-                  </Link>{" "}
-                  hace exactamente eso.
-                </p>
-                <p>
-                  Todas las liquidaciones están en{" "}
-                  <Link href="/evidencia" className="font-semibold text-ink underline underline-offset-4">
-                    /evidencia
-                  </Link>{" "}
-                  y la cuenta aparece en <code>ACCOUNTS</code> de nuestro{" "}
-                  <a href="/.well-known/stellar.toml" className="font-semibold text-ink underline underline-offset-4">
-                    stellar.toml
-                  </a>{" "}
-                  (SEP-1, red de testnet).
-                </p>
+              {en ? (
+                <>
+                  <p>
+                    The SPEI is <strong>simulated</strong> (the CLABE and the reference are for demo only); the settlement is{" "}
+                    <strong>real on the Stellar testnet</strong>: a payment signed from our public account, with the text memo{" "}
+                    <code>mongli:onr_test_…</code>, and a hash and ledger you can open on stellar.expert.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      <code>POST /ramp/orders</code> quotes live (<strong>
+                        {QUOTE_LIMITS.minMxn} to {num(QUOTE_LIMITS.maxMxn)} MXN per order
+                      </strong>) and returns a signed <code>token</code>. Keep it: it is the only way to check or settle the order. It
+                      expires after 25 minutes.
+                    </li>
+                    <li>
+                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> sends Circle test USDC if your account has a trustline
+                      and the testnet DEX has liquidity; otherwise, test XLM at a symbolic equivalent. Cap: {SETTLEMENT_CAPS.USDC} USDC or{" "}
+                      {SETTLEMENT_CAPS.XLM} XLM per order.
+                    </li>
+                    <li>
+                      <code>GET /ramp/orders/{"{id}"}?token=…</code> derives the status from Horizon: <code>awaiting_deposit</code>,{" "}
+                      <code>sending</code>, <code>completed</code> or <code>expired</code>.
+                    </li>
+                  </ol>
+                </>
+              ) : (
+                <>
+                  <p>
+                    El SPEI es <strong>simulado</strong> (la CLABE y la referencia son de demostración); la liquidación es{" "}
+                    <strong>real en la testnet de Stellar</strong>: un pago firmado desde nuestra cuenta pública, con memo de texto{" "}
+                    <code>mongli:onr_test_…</code>, hash y ledger que puedes abrir en stellar.expert.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      <code>POST /ramp/orders</code> cotiza en vivo (<strong>
+                        de {QUOTE_LIMITS.minMxn} a {num(QUOTE_LIMITS.maxMxn)} MXN por orden
+                      </strong>) y te devuelve un <code>token</code> firmado. Guárdalo: es la única
+                      forma de consultar o liquidar la orden. Vence a los 25 minutos.
+                    </li>
+                    <li>
+                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> envía USDC de prueba de Circle si tu cuenta tiene
+                      trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: {SETTLEMENT_CAPS.USDC} USDC o{" "}
+                      {SETTLEMENT_CAPS.XLM} XLM por orden.
+                    </li>
+                    <li>
+                      <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
+                      <code>sending</code>, <code>completed</code> o <code>expired</code>.
+                    </li>
+                  </ol>
+                </>
+              )}
+              <Mas resumen={en ? "Idempotency, retries and evidence" : "Idempotencia, reintentos y evidencia"}>
+                {en ? (
+                  <>
+                    <p>
+                      There is no database: that is why the token is the only way to follow the order. The statuses use the same names
+                      as the database will.
+                    </p>
+                    <p>
+                      <strong>Idempotency without a database:</strong> before paying we look on Horizon for a payment from our account
+                      with the order&apos;s memo. If it already exists, we return that hash. Retrying after an error or a network drop
+                      is safe.
+                    </p>
+                    <p>
+                      <strong>If the network is slow:</strong> <code>503 settlement_pending</code> (the payment may have gone out and
+                      Horizon does not show it yet) and <code>503 horizon_lagging</code> (Horizon is behind and we cannot rule out that
+                      it was already paid) carry <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> carries{" "}
+                      <code>Retry-After: 60</code> and sent nothing. They are not payment failures: wait as long as the header asks,
+                      check <code>GET /ramp/orders/{"{id}"}</code> with a growing wait and, if it is still{" "}
+                      <code>awaiting_deposit</code>, simulate again. The widget on{" "}
+                      <Link href={r("/rampas")} className={LINK_TINTA}>
+                        /rampas
+                      </Link>{" "}
+                      does exactly that.
+                    </p>
+                    <p>
+                      Every settlement is on{" "}
+                      <Link href={r("/evidencia")} className={LINK_TINTA}>
+                        /evidencia
+                      </Link>{" "}
+                      and the account is listed under <code>ACCOUNTS</code> in our{" "}
+                      <a href="/.well-known/stellar.toml" className={LINK_TINTA}>
+                        stellar.toml
+                      </a>{" "}
+                      (SEP-1, testnet).
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      No hay base de datos: por eso el token es la única forma de seguir la orden. Los estados usan los mismos nombres
+                      que la base.
+                    </p>
+                    <p>
+                      <strong>Idempotencia sin base:</strong> antes de pagar buscamos en Horizon un pago de nuestra cuenta con el memo de la
+                      orden. Si ya existe, devolvemos ese hash. Reintentar después de un error o de un corte de red es seguro.
+                    </p>
+                    <p>
+                      <strong>Si la red tarda:</strong> <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
+                      <code>503 horizon_lagging</code> (Horizon va atrasado y no podemos descartar que ya se haya pagado) traen{" "}
+                      <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> trae <code>Retry-After: 60</code> y no envió
+                      nada. No son fallas del pago: espera lo que pide el encabezado, consulta <code>GET /ramp/orders/{"{id}"}</code> con espera
+                      creciente y, si sigue en <code>awaiting_deposit</code>, vuelve a simular. El widget de{" "}
+                      <Link href={r("/rampas")} className={LINK_TINTA}>
+                        /rampas
+                      </Link>{" "}
+                      hace exactamente eso.
+                    </p>
+                    <p>
+                      Todas las liquidaciones están en{" "}
+                      <Link href={r("/evidencia")} className={LINK_TINTA}>
+                        /evidencia
+                      </Link>{" "}
+                      y la cuenta aparece en <code>ACCOUNTS</code> de nuestro{" "}
+                      <a href="/.well-known/stellar.toml" className={LINK_TINTA}>
+                        stellar.toml
+                      </a>{" "}
+                      (SEP-1, red de testnet).
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0">
               <Codigos
-                etiqueta="Ejemplos de la rampa de prueba"
+                etiqueta={en ? "Test ramp examples" : "Ejemplos de la rampa de prueba"}
                 items={[
-                  { id: "curl", label: "curl", bloque: <CodeBlock code={RAMP_FLOW} lang="bash" title="Del pedido al hash, con curl (respuestas reales, abreviadas)" maxHeight="28rem" /> },
-                  { id: "ts", label: "Confirmación (TS)", bloque: <CodeBlock code={RAMP_CONFIRM} lang="ts" title="Esperar la confirmación respetando Retry-After" maxHeight="28rem" /> },
+                  {
+                    id: "curl",
+                    label: "curl",
+                    bloque: (
+                      <CodeBlock
+                        code={RAMP_FLOW[lang]}
+                        lang="bash"
+                        title={en ? "From order to hash, with curl (real responses, shortened)" : "Del pedido al hash, con curl (respuestas reales, abreviadas)"}
+                        maxHeight="28rem"
+                      />
+                    ),
+                  },
+                  {
+                    id: "ts",
+                    label: en ? "Confirmation (TS)" : "Confirmación (TS)",
+                    bloque: (
+                      <CodeBlock
+                        code={RAMP_CONFIRM[lang]}
+                        lang="ts"
+                        title={en ? "Wait for confirmation, honoring Retry-After" : "Esperar la confirmación respetando Retry-After"}
+                        maxHeight="28rem"
+                      />
+                    ),
+                  },
                 ]}
               />
             </div>
@@ -597,67 +1090,153 @@ export function DocsBody() {
         <section id="pagos-testnet-guia" aria-labelledby="pagos-testnet-guia-title" className={SECTION}>
           <SectionTitle
             id="pagos-testnet-guia"
-            eyebrow="Guía · testnet"
-            title="Pagos y saldos reclamables en testnet"
+            eyebrow={en ? "Guide · testnet" : "Guía · testnet"}
+            title={en ? "Payments and claimable balances on testnet" : "Pagos y saldos reclamables en testnet"}
             icon={<Send className="size-4" aria-hidden />}
           />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                Con tu <code>sk_test</code> mueves <strong>XLM y USDC de prueba reales en la testnet de Stellar</strong> desde
-                nuestra cuenta pública, con hash, ledger y enlace a stellar.expert. No tienen valor real y mainnet no está
-                disponible.
-              </p>
-              <ol className="list-decimal space-y-1.5 pl-5">
-                <li>
-                  <code>POST /payments</code> paga directo a una cuenta G…. Si no existe y mandas 1 XLM o más, el pago la crea. En
-                  USDC la cuenta necesita trustline al USDC de prueba de Circle; lo compramos en el DEX de testnet con XLM.
-                </li>
-                <li>
-                  <code>POST /claims</code> deja un <strong>saldo reclamable</strong> que se reclama desde testnet antes de N días
-                  (7 por omisión, hasta 30). Después del plazo solo nuestra cuenta lo puede recuperar.
-                </li>
-                <li>
-                  <code>GET /payments/{"{id}"}</code> y <code>GET /claims/{"{id}"}</code> reconstruyen todo desde Horizon.
-                </li>
-              </ol>
-              <p>
-                <strong>Topes y límites:</strong> {PAYMENT_CAPS.XLM} XLM o {PAYMENT_CAPS.USDC} USDC por movimiento (para USDC gastamos hasta{" "}
-                {MAX_SOURCE_XLM_FOR_USDC} XLM en el DEX), {MOVEMENTS_PER_HOUR_PER_APP} por hora por app, {MOVEMENTS_PER_HOUR_PER_IP} por IP y{" "}
-                {MOVEMENTS_PER_HOUR_GLOBAL} en total; además, {ATTEMPTS_PER_HOUR_PER_APP} intentos por hora por app y {ATTEMPTS_PER_HOUR_PER_IP} por
-                IP, contando los rechazados por destino o trustline (<code>429 attempts_limited</code>). Los reintentos idempotentes no
-                gastan límite.
-              </p>
-              <Mas resumen="Idempotency-Key, destinos y webhooks">
-                <p>
-                  El saldo reclamable se reclama, por ejemplo, desde Stellar Laboratory con Freighter. No necesita cuenta ni
-                  trustline para que lo creemos. Las consultas <code>GET</code> solo responden a la app que creó el movimiento.
-                </p>
-                <p>
-                  <strong>Idempotency-Key obligatoria y sin base de datos.</strong> Convertimos tu llave (con HMAC y tu app) en una marca de
-                  32 bytes que viaja en el memo hash de la transacción, y esa misma transacción crea una <strong>cuenta marcador</strong>{" "}
-                  de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar buscamos esa cuenta: si ya existe, respondemos{" "}
-                  <code>200</code> con <code>Idempotent-Replayed: true</code>; si el cuerpo es otro, <code>422 idempotency_mismatch</code>.
-                  No hay ventana de 24 h: la llave vale mientras exista la testnet, y si dos envíos con la misma llave compiten, la red
-                  rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio.
-                </p>
-                <p>
-                  Contratos <code>C…</code> y cuentas <code>M…</code> llegan en la siguiente fase (<code>400 unsupported_destination</code>).
-                </p>
-                <p>
-                  <strong>Webhooks:</strong> manda <code>webhookUrl</code> en el cuerpo y, al terminar, te llega{" "}
-                  <code>payment.completed</code> o <code>claim.created</code> firmado con tu <code>whsec_</code> (Standard Webhooks, hasta 3
-                  intentos en ~15 s). Sin base de datos no hay registro de URLs ni reintentos posteriores; un reintento idempotente no lo
-                  reenvía, salvo que el primer intento respondiera <code>503 payment_pending</code> en la misma instancia. Para probar tu receptor sin mover dinero usa <code>POST /webhooks/test</code> con esos tipos.
-                </p>
+              {en ? (
+                <>
+                  <p>
+                    With your <code>sk_test</code> you move <strong>real test XLM and USDC on the Stellar testnet</strong> from our
+                    public account, with a hash, a ledger and a stellar.expert link. They have no real value and mainnet is not
+                    available.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      <code>POST /payments</code> pays a G… account directly. If it does not exist and you send 1 XLM or more, the
+                      payment creates it. For USDC the account needs a trustline to Circle&apos;s test USDC; we buy it on the testnet DEX
+                      with XLM.
+                    </li>
+                    <li>
+                      <code>POST /claims</code> leaves a <strong>claimable balance</strong> that can be claimed from testnet within N
+                      days (7 by default, up to 30). After that, only our account can take it back.
+                    </li>
+                    <li>
+                      <code>GET /payments/{"{id}"}</code> and <code>GET /claims/{"{id}"}</code> rebuild everything from Horizon.
+                    </li>
+                  </ol>
+                  <p>
+                    <strong>Caps and limits:</strong> {PAYMENT_CAPS.XLM} XLM or {PAYMENT_CAPS.USDC} USDC per movement (for USDC we spend up
+                    to {MAX_SOURCE_XLM_FOR_USDC} XLM on the DEX), {MOVEMENTS_PER_HOUR_PER_APP} per hour per app, {MOVEMENTS_PER_HOUR_PER_IP}{" "}
+                    per IP and {MOVEMENTS_PER_HOUR_GLOBAL} in total; on top of that, {ATTEMPTS_PER_HOUR_PER_APP} attempts per hour per app and{" "}
+                    {ATTEMPTS_PER_HOUR_PER_IP} per IP, counting those rejected for destination or trustline (<code>429 attempts_limited</code>).
+                    Idempotent retries do not use up the limit.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Con tu <code>sk_test</code> mueves <strong>XLM y USDC de prueba reales en la testnet de Stellar</strong> desde
+                    nuestra cuenta pública, con hash, ledger y enlace a stellar.expert. No tienen valor real y mainnet no está
+                    disponible.
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-5">
+                    <li>
+                      <code>POST /payments</code> paga directo a una cuenta G…. Si no existe y mandas 1 XLM o más, el pago la crea. En
+                      USDC la cuenta necesita trustline al USDC de prueba de Circle; lo compramos en el DEX de testnet con XLM.
+                    </li>
+                    <li>
+                      <code>POST /claims</code> deja un <strong>saldo reclamable</strong> que se reclama desde testnet antes de N días
+                      (7 por omisión, hasta 30). Después del plazo solo nuestra cuenta lo puede recuperar.
+                    </li>
+                    <li>
+                      <code>GET /payments/{"{id}"}</code> y <code>GET /claims/{"{id}"}</code> reconstruyen todo desde Horizon.
+                    </li>
+                  </ol>
+                  <p>
+                    <strong>Topes y límites:</strong> {PAYMENT_CAPS.XLM} XLM o {PAYMENT_CAPS.USDC} USDC por movimiento (para USDC gastamos hasta{" "}
+                    {MAX_SOURCE_XLM_FOR_USDC} XLM en el DEX), {MOVEMENTS_PER_HOUR_PER_APP} por hora por app, {MOVEMENTS_PER_HOUR_PER_IP} por IP y{" "}
+                    {MOVEMENTS_PER_HOUR_GLOBAL} en total; además, {ATTEMPTS_PER_HOUR_PER_APP} intentos por hora por app y {ATTEMPTS_PER_HOUR_PER_IP} por
+                    IP, contando los rechazados por destino o trustline (<code>429 attempts_limited</code>). Los reintentos idempotentes no
+                    gastan límite.
+                  </p>
+                </>
+              )}
+              <Mas resumen={en ? "Idempotency-Key, destinations and webhooks" : "Idempotency-Key, destinos y webhooks"}>
+                {en ? (
+                  <>
+                    <p>
+                      The claimable balance can be claimed, for example, from Stellar Laboratory with Freighter. It does not need an
+                      account or a trustline for us to create it. <code>GET</code> lookups only answer the app that created the
+                      movement.
+                    </p>
+                    <p>
+                      <strong>Idempotency-Key is required, with no database.</strong> We turn your key (with HMAC and your app) into a
+                      32-byte mark that travels in the transaction&apos;s hash memo, and that same transaction creates a{" "}
+                      <strong>marker account</strong> with 1 test XLM that only our server can derive. Before sending we look for that
+                      account: if it already exists, we answer <code>200</code> with <code>Idempotent-Replayed: true</code>; if the body
+                      is different, <code>422 idempotency_mismatch</code>. There is no 24 h window: the key is valid as long as the
+                      testnet exists, and if two requests with the same key race, the network rejects the second one. That is why we
+                      do not accept a custom <code>memo</code> yet.
+                    </p>
+                    <p>
+                      <code>C…</code> contracts and <code>M…</code> accounts arrive in the next phase (<code>400 unsupported_destination</code>).
+                    </p>
+                    <p>
+                      <strong>Webhooks:</strong> send <code>webhookUrl</code> in the body and, when it finishes, you get{" "}
+                      <code>payment.completed</code> or <code>claim.created</code> signed with your <code>whsec_</code> (Standard
+                      Webhooks, up to 3 attempts in ~15 s). Without a database there is no URL registry and no later retries; an
+                      idempotent retry does not resend it, unless the first attempt answered <code>503 payment_pending</code> on the same
+                      instance. To test your receiver without moving money, use <code>POST /webhooks/test</code> with those types.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      El saldo reclamable se reclama, por ejemplo, desde Stellar Laboratory con Freighter. No necesita cuenta ni
+                      trustline para que lo creemos. Las consultas <code>GET</code> solo responden a la app que creó el movimiento.
+                    </p>
+                    <p>
+                      <strong>Idempotency-Key obligatoria y sin base de datos.</strong> Convertimos tu llave (con HMAC y tu app) en una marca de
+                      32 bytes que viaja en el memo hash de la transacción, y esa misma transacción crea una <strong>cuenta marcador</strong>{" "}
+                      de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar buscamos esa cuenta: si ya existe, respondemos{" "}
+                      <code>200</code> con <code>Idempotent-Replayed: true</code>; si el cuerpo es otro, <code>422 idempotency_mismatch</code>.
+                      No hay ventana de 24 h: la llave vale mientras exista la testnet, y si dos envíos con la misma llave compiten, la red
+                      rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio.
+                    </p>
+                    <p>
+                      Contratos <code>C…</code> y cuentas <code>M…</code> llegan en la siguiente fase (<code>400 unsupported_destination</code>).
+                    </p>
+                    <p>
+                      <strong>Webhooks:</strong> manda <code>webhookUrl</code> en el cuerpo y, al terminar, te llega{" "}
+                      <code>payment.completed</code> o <code>claim.created</code> firmado con tu <code>whsec_</code> (Standard Webhooks, hasta 3
+                      intentos en ~15 s). Sin base de datos no hay registro de URLs ni reintentos posteriores; un reintento idempotente no lo
+                      reenvía, salvo que el primer intento respondiera <code>503 payment_pending</code> en la misma instancia. Para probar tu receptor sin mover dinero usa <code>POST /webhooks/test</code> con esos tipos.
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0">
               <Codigos
-                etiqueta="Ejemplos de pagos en testnet"
+                etiqueta={en ? "Testnet payment examples" : "Ejemplos de pagos en testnet"}
                 items={[
-                  { id: "curl", label: "curl", bloque: <CodeBlock code={PAYMENTS_FLOW} lang="bash" title="Pago y saldo reclamable con curl (respuestas reales, abreviadas)" maxHeight="28rem" /> },
-                  { id: "ts", label: "Reintentos (TS)", bloque: <CodeBlock code={PAYMENTS_RETRY} lang="ts" title="Reintentar sin pagar dos veces" maxHeight="28rem" /> },
+                  {
+                    id: "curl",
+                    label: "curl",
+                    bloque: (
+                      <CodeBlock
+                        code={PAYMENTS_FLOW[lang]}
+                        lang="bash"
+                        title={en ? "Payment and claimable balance with curl (real responses, shortened)" : "Pago y saldo reclamable con curl (respuestas reales, abreviadas)"}
+                        maxHeight="28rem"
+                      />
+                    ),
+                  },
+                  {
+                    id: "ts",
+                    label: en ? "Retries (TS)" : "Reintentos (TS)",
+                    bloque: (
+                      <CodeBlock
+                        code={PAYMENTS_RETRY[lang]}
+                        lang="ts"
+                        title={en ? "Retry without paying twice" : "Reintentar sin pagar dos veces"}
+                        maxHeight="28rem"
+                      />
+                    ),
+                  },
                 ]}
               />
             </div>
@@ -666,35 +1245,57 @@ export function DocsBody() {
 
         {/* ───────── Errores ───────── */}
         <section id="errores" aria-labelledby="errores-title" className={SECTION}>
-          <SectionTitle id="errores" eyebrow="Guía" title="Errores" icon={<TriangleAlert className="size-4" aria-hidden />} />
+          <SectionTitle
+            id="errores"
+            eyebrow={en ? "Guide" : "Guía"}
+            title={en ? "Errors" : "Errores"}
+            icon={<TriangleAlert className="size-4" aria-hidden />}
+          />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                <code>2xx</code> salió bien, <code>4xx</code> hay algo que corregir en la petición y <code>5xx</code> es falla
-                nuestra o de un servicio externo. Todo error trae un <code>code</code> estable en <code>snake_case</code> y un{" "}
-                <code>message</code> en español: decide con el <code>code</code>, no con el texto (el texto puede mejorar).
-              </p>
-              <p>
-                Una verificación que no pasa (por ejemplo, una CLABE con dígito incorrecto) <strong>no es un error</strong>: responde{" "}
-                <code>200</code> con <code>ok: false</code> y el detalle en <code>checks</code>.
-              </p>
+              {en ? (
+                <>
+                  <p>
+                    <code>2xx</code> means it worked, <code>4xx</code> means something in the request needs fixing and <code>5xx</code>{" "}
+                    is a failure on our side or in an external service. Every error carries a stable <code>code</code> in{" "}
+                    <code>snake_case</code> and a <code>message</code> in Spanish: decide with the <code>code</code>, not the text (the
+                    text may improve).
+                  </p>
+                  <p>
+                    A verification that does not pass (for example, a CLABE with a wrong check digit) <strong>is not an error</strong>:
+                    it answers <code>200</code> with <code>ok: false</code> and the details in <code>checks</code>.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    <code>2xx</code> salió bien, <code>4xx</code> hay algo que corregir en la petición y <code>5xx</code> es falla
+                    nuestra o de un servicio externo. Todo error trae un <code>code</code> estable en <code>snake_case</code> y un{" "}
+                    <code>message</code> en español: decide con el <code>code</code>, no con el texto (el texto puede mejorar).
+                  </p>
+                  <p>
+                    Una verificación que no pasa (por ejemplo, una CLABE con dígito incorrecto) <strong>no es un error</strong>: responde{" "}
+                    <code>200</code> con <code>ok: false</code> y el detalle en <code>checks</code>.
+                  </p>
+                </>
+              )}
             </Prose>
             <div className="min-w-0">
-              <CodeBlock code={ERROR_EXAMPLE} lang="json" title="Cuerpo de error · 400" />
+              <CodeBlock code={ERROR_EXAMPLE} lang="json" title={en ? "Error body · 400" : "Cuerpo de error · 400"} />
             </div>
           </div>
-          <Detalle resumen={`Ver los ${ERROR_CODES.length} códigos de error`} className="mt-5">
+          <Detalle resumen={en ? `Show the ${ERROR_CODES.length} error codes` : `Ver los ${ERROR_CODES.length} códigos de error`} className="mt-5">
             <div className="overflow-x-auto rounded-xl border border-line">
               <table className="w-full border-collapse text-left text-sm">
-                <caption className="sr-only">Códigos de error</caption>
+                <caption className="sr-only">{en ? "Error codes" : "Códigos de error"}</caption>
                 <thead className="bg-surface-2 text-xs text-subtle">
                   <tr>
                     <th scope="col" className="px-4 py-2.5 font-semibold">
                       HTTP<span className="sm:hidden"> · code</span>
                     </th>
                     <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">code</th>
-                    <th scope="col" className="hidden px-4 py-2.5 font-semibold md:table-cell">Cuándo pasa</th>
-                    <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">Disponible</th>
+                    <th scope="col" className="hidden px-4 py-2.5 font-semibold md:table-cell">{en ? "When it happens" : "Cuándo pasa"}</th>
+                    <th scope="col" className="hidden px-4 py-2.5 font-semibold sm:table-cell">{en ? "Available" : "Disponible"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -705,13 +1306,13 @@ export function DocsBody() {
                         <div className="mt-1 break-words text-[13px] font-normal text-banana-fg sm:hidden">{e.code}</div>
                         <p className="mt-1.5 font-sans font-normal text-muted md:hidden">{e.when}</p>
                         <div className="mt-2 sm:hidden">
-                          <StatusBadge status={e.live ? "live" : "beta"} />
+                          <StatusBadge status={e.live ? "live" : "beta"} lang={lang} />
                         </div>
                       </td>
                       <td className="hidden break-words px-4 py-3 align-top font-mono text-[13px] text-banana-fg sm:table-cell">{e.code}</td>
                       <td className="hidden px-4 py-3 align-top text-muted md:table-cell">{e.when}</td>
                       <td className="hidden px-4 py-3 align-top sm:table-cell">
-                        <StatusBadge status={e.live ? "live" : "beta"} />
+                        <StatusBadge status={e.live ? "live" : "beta"} lang={lang} />
                       </td>
                     </tr>
                   ))}
@@ -723,47 +1324,100 @@ export function DocsBody() {
 
         {/* ───────── Límites ───────── */}
         <section id="limites" aria-labelledby="limites-title" className={SECTION}>
-          <SectionTitle id="limites" eyebrow="Guía" title="Límites y caché" icon={<Gauge className="size-4" aria-hidden />} />
+          <SectionTitle
+            id="limites"
+            eyebrow={en ? "Guide" : "Guía"}
+            title={en ? "Limits and caching" : "Límites y caché"}
+            icon={<Gauge className="size-4" aria-hidden />}
+          />
           <div className="grid gap-6 xl:grid-cols-2 xl:gap-8">
             <Prose>
-              <p>
-                Sin llave, cada IP puede hacer <strong>60 peticiones por minuto</strong>; con una <code>sk_test</code> en{" "}
-                <code>/verify/*</code> y <code>/quote</code> sube a <strong>300 por minuto por app</strong>. Al pasarte recibes{" "}
-                <code>429 rate_limited</code> con <code>Retry-After</code> en segundos.
-              </p>
-              <p>
-                Límites propios: <strong>5 pares de llaves por hora</strong> desde una IP y <strong>10 webhooks de prueba por
-                minuto</strong> por llave.
-              </p>
-              <p>
-                <strong>
-                  Rampa de prueba: de {QUOTE_LIMITS.minMxn} a {QUOTE_LIMITS.maxMxn.toLocaleString("en-US")} MXN por orden
-                </strong>{" "}
-                (en retiro, su equivalente en USDC o XLM). Fuera de rango: <code>400 amount_too_low</code> o{" "}
-                <code>amount_too_high</code>.
-              </p>
-              <Mas resumen="Encabezados, caché y tiempos de espera">
-                <p>
-                  El 429 usa el formato de error de siempre. Cada respuesta trae <code>X-RateLimit-Limit</code>,{" "}
-                  <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix) para que sepas cuánto te queda.
-                </p>
-                <p>
-                  Las lecturas de red tienen caché corta para cuidar a Horizon: <code>/network</code> 10 s, <code>/quote</code>{" "}
-                  15 s y <code>/status</code> 20 s. Cada consulta a un servicio externo se corta a los <strong>6 s</strong> y se
-                  informa como error (<code>503</code>) en lugar de quedarse colgada.
-                </p>
-                <p>
-                  Las respuestas con llave llevan <code>X-Mongli-App</code> y <code>Cache-Control: private, no-store</code>. Los
-                  contadores viven en la memoria de cada servidor: son una protección básica, no una cuota exacta.
-                </p>
+              {en ? (
+                <>
+                  <p>
+                    Without a key, each IP can make <strong>60 requests per minute</strong>; with an <code>sk_test</code> on{" "}
+                    <code>/verify/*</code> and <code>/quote</code> it goes up to <strong>300 per minute per app</strong>. Go over it and
+                    you get <code>429 rate_limited</code> with <code>Retry-After</code> in seconds.
+                  </p>
+                  <p>
+                    Separate limits: <strong>5 key pairs per hour</strong> from one IP and <strong>10 test webhooks per minute</strong>{" "}
+                    per key.
+                  </p>
+                  <p>
+                    <strong>
+                      Test ramp: {QUOTE_LIMITS.minMxn} to {num(QUOTE_LIMITS.maxMxn)} MXN per order
+                    </strong>{" "}
+                    (for withdrawals, the equivalent in USDC or XLM). Out of range: <code>400 amount_too_low</code> or{" "}
+                    <code>amount_too_high</code>.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Sin llave, cada IP puede hacer <strong>60 peticiones por minuto</strong>; con una <code>sk_test</code> en{" "}
+                    <code>/verify/*</code> y <code>/quote</code> sube a <strong>300 por minuto por app</strong>. Al pasarte recibes{" "}
+                    <code>429 rate_limited</code> con <code>Retry-After</code> en segundos.
+                  </p>
+                  <p>
+                    Límites propios: <strong>5 pares de llaves por hora</strong> desde una IP y <strong>10 webhooks de prueba por
+                    minuto</strong> por llave.
+                  </p>
+                  <p>
+                    <strong>
+                      Rampa de prueba: de {QUOTE_LIMITS.minMxn} a {num(QUOTE_LIMITS.maxMxn)} MXN por orden
+                    </strong>{" "}
+                    (en retiro, su equivalente en USDC o XLM). Fuera de rango: <code>400 amount_too_low</code> o{" "}
+                    <code>amount_too_high</code>.
+                  </p>
+                </>
+              )}
+              <Mas resumen={en ? "Headers, caching and timeouts" : "Encabezados, caché y tiempos de espera"}>
+                {en ? (
+                  <>
+                    <p>
+                      The 429 uses the usual error format. Every response carries <code>X-RateLimit-Limit</code>,{" "}
+                      <code>X-RateLimit-Remaining</code> and <code>X-RateLimit-Reset</code> (Unix epoch) so you know how much you have
+                      left.
+                    </p>
+                    <p>
+                      Network reads have a short cache to go easy on Horizon: <code>/network</code> 10 s, <code>/quote</code> 15 s and{" "}
+                      <code>/status</code> 20 s. Every call to an external service is cut off after <strong>6 s</strong> and reported as
+                      an error (<code>503</code>) instead of hanging.
+                    </p>
+                    <p>
+                      Responses made with a key carry <code>X-Mongli-App</code> and <code>Cache-Control: private, no-store</code>. The
+                      counters live in each server&apos;s memory: they are basic protection, not an exact quota.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      El 429 usa el formato de error de siempre. Cada respuesta trae <code>X-RateLimit-Limit</code>,{" "}
+                      <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix) para que sepas cuánto te queda.
+                    </p>
+                    <p>
+                      Las lecturas de red tienen caché corta para cuidar a Horizon: <code>/network</code> 10 s, <code>/quote</code>{" "}
+                      15 s y <code>/status</code> 20 s. Cada consulta a un servicio externo se corta a los <strong>6 s</strong> y se
+                      informa como error (<code>503</code>) en lugar de quedarse colgada.
+                    </p>
+                    <p>
+                      Las respuestas con llave llevan <code>X-Mongli-App</code> y <code>Cache-Control: private, no-store</code>. Los
+                      contadores viven en la memoria de cada servidor: son una protección básica, no una cuota exacta.
+                    </p>
+                  </>
+                )}
               </Mas>
             </Prose>
             <div className="min-w-0">
               <Codigos
-                etiqueta="Ejemplos de límites"
+                etiqueta={en ? "Limit examples" : "Ejemplos de límites"}
                 items={[
-                  { id: "429", label: "Respuesta 429", bloque: <CodeBlock code={RATE_EXAMPLE} lang="http" title="Respuesta 429" /> },
-                  { id: "backoff", label: "Backoff", bloque: <CodeBlock code={BACKOFF} lang="ts" title="Reintentos con backoff" /> },
+                  { id: "429", label: en ? "429 response" : "Respuesta 429", bloque: <CodeBlock code={RATE_EXAMPLE} lang="http" title={en ? "429 response" : "Respuesta 429"} /> },
+                  {
+                    id: "backoff",
+                    label: "Backoff",
+                    bloque: <CodeBlock code={BACKOFF[lang]} lang="ts" title={en ? "Retries with backoff" : "Reintentos con backoff"} />,
+                  },
                 ]}
               />
             </div>
@@ -771,27 +1425,29 @@ export function DocsBody() {
         </section>
 
         {/* ───────── Referencia ───────── */}
-        {GROUPS.map((g) => (
+        {grupos.map((g, i) => (
           <div key={g.id} id={g.id} className="scroll-mt-36 pt-8 lg:scroll-mt-24">
             <div className="rounded-2xl border border-line bg-surface/60 px-5 py-4 backdrop-blur-md">
               <div className="flex flex-wrap items-center gap-2.5">
                 <BookOpen className="size-5 text-banana-fg" aria-hidden />
                 <h2 className="text-xl font-bold text-ink">{g.title}</h2>
-                <StatusBadge status={g.status} />
+                <StatusBadge status={g.status} lang={lang} />
                 <span className="text-sm text-subtle">
                   {ENDPOINTS.filter((e) => e.group === g.id).length} endpoints
                 </span>
               </div>
-              <TextoPartido texto={g.description} className="mt-1.5 max-w-3xl text-sm leading-relaxed text-muted" />
+              <TextoPartido texto={g.description} partir={esTextoLargo(GROUPS[i].description)} className="mt-1.5 max-w-3xl text-sm leading-relaxed text-muted" />
             </div>
             {ENDPOINTS.filter((e) => e.group === g.id).map((ep) => (
-              <EndpointSection key={ep.id} ep={ep} />
+              <EndpointSection key={ep.id} ep={ep} lang={lang} />
             ))}
           </div>
         ))}
 
         <p className="mt-6 border-t border-line pt-6 text-sm text-subtle">
-          ¿Falta algo o encontraste un error en la documentación? La especificación completa vive en{" "}
+          {en
+            ? "Something missing, or found a mistake in the docs? The full specification lives at "
+            : "¿Falta algo o encontraste un error en la documentación? La especificación completa vive en "}
           <a href="/openapi.json" className={LINK}>
             /openapi.json
           </a>

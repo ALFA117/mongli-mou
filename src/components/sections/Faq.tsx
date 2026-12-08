@@ -6,14 +6,18 @@ import { Plus } from "lucide-react";
 import { FAQ } from "@/lib/content";
 import { Section } from "./Section";
 import { StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
+import { useLang } from "@/components/i18n/Idioma";
+
+const TITULO = { es: "Lo que nos preguntan primero", en: "What people ask us first" };
 
 export function Faq() {
+  const lang = useLang();
   const [open, setOpen] = useState<number | null>(0);
   return (
     <Section id="preguntas" className="max-w-4xl pt-4 md:pt-6">
-      <h2 className="text-h3 mb-4 text-ink">Lo que nos preguntan primero</h2>
+      <h2 className="text-h3 mb-4 text-ink">{TITULO[lang]}</h2>
       <StaggerGroup className="space-y-2">
-        {FAQ.map((f, i) => {
+        {FAQ[lang].map((f, i) => {
           const isOpen = open === i;
           return (
             <StaggerItem key={f.q} className="overflow-hidden rounded-xl border border-line bg-surface/80 backdrop-blur-md">

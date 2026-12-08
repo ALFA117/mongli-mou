@@ -9,13 +9,55 @@ import { Reveal, StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
 import { SITE } from "@/lib/site";
+import { useLang, useRuta } from "@/components/i18n/Idioma";
+import type { Lang } from "@/lib/i18n";
 
-const STEPS = [
-  { n: "01", t: "Verifica", d: "Correo, CLABE, RFC y CURP antes de mover un peso." },
-  { n: "02", t: "Crea la wallet", d: "Una cuenta en Stellar que se firma con la passkey del teléfono." },
-  { n: "03", t: "Recibe pesos", d: "Tu usuario paga por SPEI o CoDi; conciliamos la referencia." },
-  { n: "04", t: "Liquida en USDC", d: "El saldo llega en un ledger (≈5 s) y tu servidor recibe un webhook." },
-];
+const TEXTOS = {
+  en: {
+    steps: [
+      { n: "01", t: "Verify", d: "Email, CLABE, RFC and CURP before a single peso moves." },
+      { n: "02", t: "Create the wallet", d: "A Stellar account signed with the phone's passkey." },
+      { n: "03", t: "Receive pesos", d: "Your user pays by SPEI or CoDi; we reconcile the reference." },
+      { n: "04", t: "Settle in USDC", d: "The balance lands in one ledger (≈5 s) and your server gets a webhook." },
+    ],
+    eyebrow: "How it works",
+    title: "From pesos to USDC in four steps.",
+    lead: "The first step is already open: try CLABE verification right here.",
+    docs: "Read the full documentation",
+    tabs: "Language",
+    copiar: "Copy code",
+    sinRespuesta: "No response. Check your connection and try again.",
+    noCopia: "Couldn't copy",
+    noCopiaBody: "Select the code by hand.",
+    ejemplo: "Sample CLABE",
+    ejecutando: "Running…",
+    otraVez: "Run again",
+    ejecutar: "Run live",
+    real: "real API response",
+  },
+  es: {
+    steps: [
+      { n: "01", t: "Verifica", d: "Correo, CLABE, RFC y CURP antes de mover un peso." },
+      { n: "02", t: "Crea la wallet", d: "Una cuenta en Stellar que se firma con la passkey del teléfono." },
+      { n: "03", t: "Recibe pesos", d: "Tu usuario paga por SPEI o CoDi; conciliamos la referencia." },
+      { n: "04", t: "Liquida en USDC", d: "El saldo llega en un ledger (≈5 s) y tu servidor recibe un webhook." },
+    ],
+    eyebrow: "Cómo funciona",
+    title: "De pesos a USDC en cuatro pasos.",
+    lead: "El primer paso ya está abierto: prueba la verificación de CLABE aquí mismo.",
+    docs: "Ver la documentación completa",
+    tabs: "Lenguaje",
+    copiar: "Copiar código",
+    sinRespuesta: "No hubo respuesta. Revisa tu conexión y vuelve a intentar.",
+    noCopia: "No se pudo copiar",
+    noCopiaBody: "Selecciona el código a mano.",
+    ejemplo: "CLABE de ejemplo",
+    ejecutando: "Ejecutando…",
+    otraVez: "Ejecutar otra vez",
+    ejecutar: "Ejecutar en vivo",
+    real: "respuesta real de la API",
+  },
+} satisfies Record<Lang, unknown>;
 
 const SAMPLE = "002010077777777771";
 const URL_PATH = "/api/v1/verify/clabe";
@@ -43,6 +85,8 @@ type Run = { status: number; ms: number; body: string } | null;
 
 export function HowItWorks() {
   const toast = useToast();
+  const x = TEXTOS[useLang()];
+  const enlace = useRuta(); // no se llama r: dentro de execute() r es la respuesta del fetch
   const [tab, setTab] = useState<keyof typeof SNIPPETS>("cURL");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -72,7 +116,7 @@ export function HowItWorks() {
       const json = await r.json();
       setRun({ status: r.status, ms: Math.round(performance.now() - t0), body: JSON.stringify(json, null, 2) });
     } catch {
-      setError("No hubo respuesta. Revisa tu conexión y vuelve a intentar.");
+      setError(x.sinRespuesta);
     } finally {
       setLoading(false);
     }
@@ -84,22 +128,22 @@ export function HowItWorks() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast({ tone: "error", title: "No se pudo copiar", body: "Selecciona el código a mano." });
+      toast({ tone: "error", title: x.noCopia, body: x.noCopiaBody });
     }
   };
 
   return (
     <Section id="api">
       <SectionHead
-        eyebrow="Cómo funciona"
-        title="De pesos a USDC en cuatro pasos."
-        lead="El primer paso ya está abierto: prueba la verificación de CLABE aquí mismo."
+        eyebrow={x.eyebrow}
+        title={x.title}
+        lead={x.lead}
       />
       <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr] lg:gap-14">
         <div className="min-w-0">
           <StaggerGroup className="relative grid content-start gap-0.5 sm:gap-1">
             <div aria-hidden className="absolute bottom-5 left-[21px] top-5 w-px bg-line" />
-            {STEPS.map((s, i) => (
+            {x.steps.map((s, i) => (
               <StaggerItem key={s.n} className="relative flex gap-3 rounded-xl p-1.5 sm:gap-4">
                 <span
                   className={`relative z-10 grid size-8 shrink-0 place-items-center rounded-full border font-mono text-xs ${
@@ -116,10 +160,10 @@ export function HowItWorks() {
             ))}
           </StaggerGroup>
           <Link
-            href="/desarrolladores"
+            href={enlace("/desarrolladores")}
             className="group mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-ink"
           >
-            Ver la documentación completa
+            {x.docs}
             <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
           </Link>
         </div>
@@ -127,7 +171,7 @@ export function HowItWorks() {
         <Reveal className="min-w-0">
           <div className="overflow-hidden rounded-2xl border border-line-strong bg-code shadow-2">
             <div className="flex items-center justify-between gap-2 border-b border-white/10 px-2 pt-2">
-              <div role="tablist" aria-label="Lenguaje" className="flex">
+              <div role="tablist" aria-label={x.tabs} className="flex">
                 {langs.map((k, i) => (
                   <button
                     key={k}
@@ -163,7 +207,7 @@ export function HowItWorks() {
               <button
                 type="button"
                 onClick={copy}
-                aria-label="Copiar código"
+                aria-label={x.copiar}
                 className="grid size-11 cursor-pointer place-items-center rounded-lg text-[#8f8a78] transition-colors hover:bg-white/5 hover:text-white"
               >
                 {copied ? <Check className="size-4 text-[#4cd08a]" aria-hidden /> : <Copy className="size-4" aria-hidden />}
@@ -180,7 +224,7 @@ export function HowItWorks() {
             </pre>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-4 py-3">
               <p className="font-mono text-xs text-[#8f8a78]">
-                CLABE de ejemplo · <span className="text-[#e8e4d6]">{SAMPLE}</span>
+                {x.ejemplo} · <span className="text-[#e8e4d6]">{SAMPLE}</span>
               </p>
               <button
                 type="button"
@@ -189,7 +233,7 @@ export function HowItWorks() {
                 className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-[#ffd23f] px-4 text-sm font-semibold text-[#16140c] transition-[background-color,transform] hover:-translate-y-px hover:bg-[#ffc414] disabled:cursor-wait disabled:opacity-70"
               >
                 {loading ? <BananaSpinner className="size-4" /> : run ? <RotateCcw className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-                {loading ? "Ejecutando…" : run ? "Ejecutar otra vez" : "Ejecutar en vivo"}
+                {loading ? x.ejecutando : run ? x.otraVez : x.ejecutar}
               </button>
             </div>
             <AnimatePresence initial={false}>
@@ -210,7 +254,7 @@ export function HowItWorks() {
                       <div aria-live="polite">
                         <p className="flex items-center gap-3 px-5 pt-4 font-mono text-xs">
                           <span className={run.status < 300 ? "text-[#4cd08a]" : "text-[#ff7a6b]"}>HTTP {run.status}</span>
-                          <span className="text-[#8f8a78]">{run.ms} ms · respuesta real de la API</span>
+                          <span className="text-[#8f8a78]">{run.ms} ms · {x.real}</span>
                         </p>
                         <pre className="code-scroll max-h-72 overflow-auto p-5 pt-3 font-mono text-[12.5px] leading-relaxed text-[#cfe9d9]">
                           <code>{run.body}</code>

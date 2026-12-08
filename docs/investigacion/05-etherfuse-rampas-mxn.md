@@ -269,13 +269,13 @@ Otros que aparecen en el Anchor Directory para México (sin verificar a fondo): 
 | Pieza | Archivo | Qué hace |
 |---|---|---|
 | Cliente Pey | `lib/peyClient.js` | `createCodiQr`, `sendCodiPush`, `registerBankAccount`, `getBankAccount`, `getTransaction`, `getQrTransactions`. Timeout, errores por `error.type` y logs con `requestId` sin la llave |
-| Validaciones | `lib/peyValidate.js` | Monto > 0 con máximo 2 decimales y tope; `numRef` de 1–7 dígitos; vencimiento 0 o ≥ 360 s; metadata (≤ 50 pares, llave ≤ 40, valor ≤ 500); concepto ≤ 40; **CLABE de 18 dígitos con dígito verificador (pesos 3-7-1)**; teléfono de 10 dígitos; ULID; IDC del QR |
+| Validaciones | módulo de validaciones de otro proyecto propio (privado) | Monto > 0 con máximo 2 decimales y tope; `numRef` de 1–7 dígitos; vencimiento 0 o ≥ 360 s; metadata (≤ 50 pares, llave ≤ 40, valor ≤ 500); concepto ≤ 40; **CLABE de 18 dígitos con dígito verificador (pesos 3-7-1)**; teléfono de 10 dígitos; ULID; IDC del QR |
 | Cobro QR | `api/codi/qr.js` | Exige sesión y membresía al puesto; cobra solo a la CLABE `ACTIVE` del puesto (409 `BANK_ACCOUNT_REQUIRED`); separa modo prueba y real; guarda el cobro **antes** de mostrar el QR |
 | Estado | `api/codi/status.js` | Solo marca `PAID` con un webhook verificado o si Pey confirma `PAID`; nunca por otra vía. Vencido tras 60 s de gracia |
-| Webhook | `api/webhooks/pey-events.js` | Firma *Standard Webhooks* sobre el body crudo; deduplica por `webhook-id`; responde 500 si falla la base para que Pey reintente |
-| Núcleo de pagos | `lib/cobros/core.js` + `store.js` | `ingestPaymentEvent`: guarda el aviso primero; **UPDATE condicional** (`status IN ('pending','expired')`) para que solo un aviso gane; aplica pagos tardíos; doble pago → "requiere devolución"; monto menor → no se aplica; montos en **centavos enteros** |
+| Webhook | receptor de webhooks de otro proyecto propio (privado) | Firma *Standard Webhooks* sobre el body crudo; deduplica por `webhook-id`; responde 500 si falla la base para que Pey reintente |
+| Núcleo de pagos | núcleo de cobros de otro proyecto propio (privado) | Ingesta de avisos: guarda el aviso primero; **UPDATE condicional** (`status IN ('pending','expired')`) para que solo un aviso gane; aplica pagos tardíos; doble pago → "requiere devolución"; monto menor → no se aplica; montos en **centavos enteros** |
 | Esquema | `supabase/000_base.sql`, `001_cobros.sql`, `migrations/` | `CHECK` de rangos, estados, moneda = MXN, `unique` en `pey_charge_id` y `reference`, `delivered <= funded`; RPC transaccional `cobro_efecto` |
-| Huella | `lib/transferAuth.js` | Reto HMAC **amarrado al pago exacto** (destinatario, monto, concepto, llave de idempotencia), vence en 2 min, nonce de un solo uso, firma WebAuthn verificada (`userVerification: required`) |
+| Huella | módulo de autorización de transferencias de otro proyecto propio (privado) | Reto HMAC **amarrado al pago exacto** (destinatario, monto, concepto, llave de idempotencia), vence en 2 min, nonce de un solo uso, firma WebAuthn verificada (`userVerification: required`) |
 | Pruebas | `lib/pey.test.js`, `lib/cobros.test.js` | Firma válida, inválida y duplicada; tardío; doble pago; falla de base, etc. (60/60 pasan según el documento de traspaso) |
 
 ### 5.2 Límites de Pey para una rampa
@@ -291,7 +291,7 @@ Otros que aparecen en el Anchor Directory para México (sin verificar a fondo): 
 ```
 Usuario ─(passkey)─► Mongli.mou API ─► Etherfuse sandbox
   1. POST /organization (cliente) + launch /idv (KYC de prueba)  → kycUpdated
-  2. POST payment_account: CLABE (validada con el validateClabe de KioPay) + wallet G… o embeddedWallet P-256
+  2. POST payment_account: CLABE (validada con el mismo algoritmo de otro proyecto propio (privado)) + wallet G… o embeddedWallet P-256
   3. POST quote (MXN → CETES | MEXe | USDC; ≤ 500 MXN)          → se muestran las comisiones de fees[]
   4. POST order (id = quoteId, idempotente)                     → fundingInstructions (CLABE + referencia)
   5. [sandbox] POST …/fiat_received                             → funded → (claimable → claim) → completed
@@ -310,13 +310,13 @@ Usuario ─(passkey)─► Mongli.mou API ─► Etherfuse sandbox
 - CoDi/Pey se queda para lo que ya hace bien: **cobros de comercios en pesos** (pagos, facturas, cuentas divididas) que **no** compran cripto. Opcionalmente, el comercio decide después invertir su saldo vía Etherfuse desde **su propia CLABE**, con su propio KYC.
 
 ### 5.4 Qué se porta de KioPay a Mongli.mou
-1. **Validaciones** (`peyValidate.js`): CLABE con dígito verificador, montos con 2 decimales, conceptos, metadata. Agregar validación de RFC (12/13), CURP (18), dirección Stellar (`StrKey.isValidEd25519PublicKey` / contratos `C…`), memo y `CODE:ISSUER` contra la **lista blanca** de activos.
+1. **Validaciones** (de otro proyecto propio (privado)): CLABE con dígito verificador, montos con 2 decimales, conceptos, metadata. Agregar validación de RFC (12/13), CURP (18), dirección Stellar (`StrKey.isValidEd25519PublicKey` / contratos `C…`), memo y `CODE:ISSUER` contra la **lista blanca** de activos.
 2. **Dinero en centavos** (`parseMoney`, `pesosToCents`) y, para activos Stellar, **enteros de 7 decimales (stroops)**. Las APIs externas usan strings decimales.
-3. **Núcleo idempotente** (`ingestPaymentEvent`): generalizarlo a `ingestProviderEvent(provider, event)`. Guardar antes de actuar, UPDATE condicional por estado y manejo de tardío, duplicado y monto menor.
+3. **Núcleo idempotente** (ingesta de avisos de otro proyecto propio (privado)): generalizarlo a `ingestProviderEvent(provider, event)`. Guardar antes de actuar, UPDATE condicional por estado y manejo de tardío, duplicado y monto menor.
 4. **Tablas con `CHECK`** al estilo `000_base.sql`: `ramp_orders` (estado con `CHECK` de la máquina de Etherfuse, `unique(provider, provider_order_id)`, `quote_id unique`), `provider_events` (`unique(provider, dedupe_key)`), `payment_accounts` (`clabe ~ '^[0-9]{18}$'`, `unique(provider, clabe)`), `kyc_profiles` (estado y requisitos), `asset_allowlist` (`code`, `issuer`, `network`, `provider`, `verified_from_toml_at`). Agregar RLS por organización.
-5. **Webhooks:** el patrón de `pey-events.js` (verificar firma, responder 500 si falla la base) más un verificador **JCS + HMAC** para Etherfuse y deduplicación propia.
-6. **Huella WebAuthn amarrada al monto** (`transferAuth.js`) para aprobar off-ramps. Con P-256 puede convertirse directamente en el **firmante de la wallet embebida de Etherfuse**, o en firmante de una **smart wallet Soroban** (passkey-kit, SEP-45).
-7. **Modo demo sin llaves** (`PEY_MOCK`): un `MONI_MOCK` con el mismo pipeline para que la demo nunca falle.
+5. **Webhooks:** el patrón del receptor de webhooks de otro proyecto propio (privado) (verificar firma, responder 500 si falla la base) más un verificador **JCS + HMAC** para Etherfuse y deduplicación propia.
+6. **Huella WebAuthn amarrada al monto** (patrón de otro proyecto propio (privado)) para aprobar off-ramps. Con P-256 puede convertirse directamente en el **firmante de la wallet embebida de Etherfuse**, o en firmante de una **smart wallet Soroban** (passkey-kit, SEP-45).
+7. **Modo demo sin llaves** (patrón de otro proyecto propio (privado)): un `MONI_MOCK` con el mismo pipeline para que la demo nunca falle.
 
 ---
 
@@ -352,13 +352,13 @@ Usuario ─(passkey)─► Mongli.mou API ─► Etherfuse sandbox
 7. **"Tu Mongli rinde":** los saldos ociosos de los clientes de la API pueden quedarse en **CETES** (rendimiento de deuda soberana mexicana, ~5.5 % anual según fuentes de terceros **[sin confirmar]**) o en **MEXe** como "peso estable". Entrar cuesta 0 bps y salir 5 bps, así que el producto de tesorería para pymes se vuelve muy competitivo.
 8. **Modelo de negocio con partner fee:** configurar un default (por ejemplo, 25–75 bps) con override por cliente de la API. Conciliar con los *partner statements* (CSV/PDF) de Etherfuse.
 9. **Webhooks robustos como producto:** como Etherfuse solo reintenta 3 veces y no reenvía, Mongli.mou agrega (a) cola con reintentos exponenciales hacia los clientes de la API, (b) un *reconciler* que hace `GET /orders` periódicamente y (c) una firma propia uniforme (Standard Webhooks, como Pey) hacia afuera.
-10. **"Mongli Sandbox" para desarrolladores:** el modo mock (patrón `PEY_MOCK` de KioPay) más el puente a Etherfuse sandbox con botones "Simular SPEI", "Simular KYC aprobado" y "Simular rechazo" (`Rechazo Ejemplo`). Incluir un servidor MCP propio (como el de Etherfuse) para que agentes de IA integren Mongli.mou.
+10. **"Mongli Sandbox" para desarrolladores:** el modo mock (patrón de otro proyecto propio (privado)) más el puente a Etherfuse sandbox con botones "Simular SPEI", "Simular KYC aprobado" y "Simular rechazo" (`Rechazo Ejemplo`). Incluir un servidor MCP propio (como el de Etherfuse) para que agentes de IA integren Mongli.mou.
 11. **Ruta MXN→XLM:** Etherfuse no rampa XLM. Implementar *path payment strict receive* USDC→XLM (SDEX/Soroswap) con un límite de slippage validado en el servidor. En testnet, mantener un pequeño market maker propio porque la liquidez es pobre.
 12. **Efectivo:** **MoneyGram Ramps** (SEP-24) es la única vía de efectivo madura en Stellar. Pedir allowlist en ramps@moneygram.com, pasar certificación y KYB, y confirmar los países de cash-in (México no está confirmado). Mientras tanto, mostrar el efectivo como "próximamente" con honestidad.
 13. **Expansión LATAM con adaptadores ya mapeados:** Koywe (AR/CO/CL/PE), Manteca (BR/AR/CO), Etherfuse Brasil (PIX/TESOURO). El starter pack de la SDF (`ElliotFriend/regional-starter-pack`, TypeScript portable) sirve como **base de código** y referencia de errores reales. Migrar su cliente de Etherfuse de v1 a **v2** antes del 17-ene-2027.
 14. **Scorecard público de proveedores:** publicar en Mongli.mou un estado en vivo por proveedor (latencia, tasa de éxito, comisión efectiva), inspirado en el scorecard de dos lentes de la SDF. Diferencia a Mongli.mou como infraestructura "honesta".
 15. **Cumplimiento integrado:** registrar por orden los datos que pide el Acuerdo del 7-ago-2026 (originador, beneficiario, wallet) aunque el proveedor sea la contraparte. Conservar 10 años y marcar en la base las operaciones ≥ 210 UMA. Así queda listo un posible registro como actividad vulnerable.
-16. **Reuso directo de KioPay en la beta:** copiar `peyValidate.js`, el núcleo `ingestPaymentEvent`, el patrón de `CHECK` y RPC transaccional de Supabase, y `transferAuth.js`. Usar CoDi/Pey **solo** para cobros de comercio en pesos (producto "Mongli Cobros") y Etherfuse para todo lo que toca tokens.
+16. **Reuso directo de KioPay en la beta:** portar de otro proyecto propio (privado) las validaciones, el núcleo de ingesta de avisos, el patrón de `CHECK` y RPC transaccional de Supabase, y la huella WebAuthn amarrada al pago. Usar CoDi/Pey **solo** para cobros de comercio en pesos (producto "Mongli Cobros") y Etherfuse para todo lo que toca tokens.
 
 ### Roadmap sugerido para esta pieza
 | Fase | Entregable |

@@ -1,0 +1,304 @@
+import { Database, Fingerprint, Gauge, KeyRound, Lock, Scale, ShieldAlert, Webhook } from "lucide-react";
+import { PageShell, PageHero } from "@/components/layout/PageShell";
+import { Section } from "@/components/sections/Section";
+import { Architecture } from "@/components/sections/Architecture";
+import { Guarantees } from "@/components/sections/Trust";
+import { EnEstaPagina } from "@/components/compacto/EnEstaPagina";
+import { Detalle } from "@/components/compacto/Detalle";
+import { idioma, metaPagina } from "@/lib/idioma-servidor";
+import Link from "next/link";
+import { ruta, type Lang } from "@/lib/i18n";
+
+export async function generateMetadata() {
+  return metaPagina("/seguridad", {
+    es: {
+      title: "Seguridad y regulación",
+      description:
+        "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, validaciones en la base de datos, idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
+    },
+    en: {
+      title: "Security and regulation",
+      description:
+        "How Mongli.mou protects money and data: passkeys on the device, database validations, idempotency, signed test webhooks, rate limits and what's still missing before mainnet.",
+    },
+  });
+}
+
+type Texto = { t: string; corto: React.ReactNode; d: string };
+
+/* Enlace a otra página del sitio en el idioma del texto (/wallets o /es/wallets). */
+function Ir({ lang, href }: { lang: Lang; href: string }) {
+  return (
+    <Link href={ruta(lang, href)} className="font-medium text-ink underline underline-offset-4 hover:text-banana-fg">
+      {href}
+    </Link>
+  );
+}
+
+/* `corto` siempre a la vista (lleva los avisos de testnet / modo prueba); `d` es la explicación completa, plegada. */
+const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
+  {
+    icon: Fingerprint,
+    es: {
+      t: "No vemos llaves privadas",
+      corto: (
+        <>
+          Las wallets con passkey (demo en <Ir lang="es" href="/wallets" />, testnet) se firman en tu dispositivo.
+        </>
+      ),
+      d: "Se firman con la passkey de tu dispositivo (secp256r1) y el contrato verifica la firma. Nosotros solo vemos la llave pública; si tu passkey se sincroniza, la guarda tu sistema (iCloud o Google), no Mongli.",
+    },
+    en: {
+      t: "We never see private keys",
+      corto: (
+        <>
+          Passkey wallets (demo at <Ir lang="en" href="/wallets" />, testnet) are signed on your device.
+        </>
+      ),
+      d: "They're signed with your device's passkey (secp256r1) and the contract verifies the signature. We only see the public key; if your passkey syncs, your system (iCloud or Google) stores it, not us.",
+    },
+  },
+  {
+    icon: Database,
+    es: {
+      t: "Reglas en la base de datos",
+      corto: "CLABE, RFC, CURP, montos y estados se validan en Postgres, además del código.",
+      d: "Las transiciones de estado y los montos se validan con CHECK y triggers en Postgres.",
+    },
+    en: {
+      t: "Rules in the database",
+      corto: "CLABE, RFC, CURP, amounts and states are validated in Postgres, not only in code.",
+      d: "State transitions and amounts are validated with CHECK constraints and triggers in Postgres.",
+    },
+  },
+  {
+    icon: KeyRound,
+    es: {
+      t: "Idempotencia en el esquema",
+      corto: "Cada operación que mueve dinero exige Idempotency-Key. Hoy aplica en pagos y saldos reclamables de prueba en testnet.",
+      d: "La llave se convierte en una marca dentro de la transacción y un reintento devuelve el mismo pago; una cuenta marcador en la misma transacción hace que la red rechace un segundo envío con esa llave. Con dinero real, la base guardará la respuesta; el esquema ya lo tiene.",
+    },
+    en: {
+      t: "Idempotency in the schema",
+      corto: "Every operation that moves money requires an Idempotency-Key. Today it applies to test payments and claimable balances on testnet.",
+      d: "The key becomes a marker inside the transaction, so a retry returns the same payment; a marker account in the same transaction makes the network reject a second submission with that key. With real money, the database will store the response; the schema already supports it.",
+    },
+  },
+  {
+    icon: Webhook,
+    es: {
+      t: "Webhooks firmados (testnet)",
+      corto: (
+        <>
+          Firmados con HMAC-SHA256: payment.completed, claim.created y ramp.order.completed llegan a tu webhookUrl; también hay
+          eventos de ejemplo desde <Ir lang="es" href="/consola" />.
+        </>
+      ),
+      d: "Llevan marca de tiempo (Standard Webhooks) y hasta 3 intentos con espera creciente, dentro del mismo proceso. Todavía no se guardan: no hay historial para reenviar.",
+    },
+    en: {
+      t: "Signed webhooks (testnet)",
+      corto: (
+        <>
+          Signed with HMAC-SHA256: payment.completed, claim.created and ramp.order.completed reach your webhookUrl; sample events
+          are also available from <Ir lang="en" href="/consola" />.
+        </>
+      ),
+      d: "They carry a timestamp (Standard Webhooks) and up to 3 attempts with growing backoff, in the same process. They aren't stored yet: there's no delivery history to resend from.",
+    },
+  },
+  {
+    icon: Gauge,
+    es: {
+      t: "Límites por IP y por llave",
+      corto: "Sin llave: 60 peticiones/min por IP (luego 429). Con sk_test, verificación y cotización suben a 300/min por app. Las llaves de prueba vencen a los 30 días.",
+      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado.",
+    },
+    en: {
+      t: "Limits per IP and per key",
+      corto: "Without a key: 60 requests/min per IP (then 429). With sk_test, verification and quotes go up to 300/min per app. Test keys expire after 30 days.",
+      d: "The counter lives in the memory of each server instance, and test keys are stateless.",
+    },
+  },
+  {
+    icon: Lock,
+    es: {
+      t: "Datos mínimos",
+      corto: "Hoy no pedimos documentos de identidad.",
+      d: "Cuando haya KYC, los procesará el proveedor y nosotros guardaremos el resultado y el nivel, no las fotos.",
+    },
+    en: {
+      t: "Minimal data",
+      corto: "Today we don't ask for ID documents.",
+      d: "When there's KYC, the provider will process the documents and we'll store the result and the level, not the photos.",
+    },
+  },
+];
+
+const REG: Record<Lang, Texto[]> = {
+  es: [
+    {
+      t: "Contraparte para pesos (planeada)",
+      corto: "Planeamos usar Etherfuse para MXN ↔ USDC y SPEI. Todavía no hay acuerdo firmado: hoy esa parte está simulada.",
+      d: "Antes de mainnet revisaremos su licencia en México.",
+    },
+    {
+      t: "Prevención de lavado (PLD)",
+      corto: "Antes de mainnet: opinión legal, umbrales de aviso y KYC por niveles con límites por usuario.",
+      d: "Los activos virtuales son actividad vulnerable (LFPIORPI, art. 17, fr. XVI).",
+    },
+    {
+      t: "Datos personales",
+      corto: "Hoy la lista de espera no guarda datos.",
+      d: "Publicaremos un aviso de privacidad conforme a la ley mexicana de datos personales antes de recolectar correos o identidad.",
+    },
+  ],
+  en: [
+    {
+      t: "Peso counterparty (planned)",
+      corto: "We plan to use Etherfuse for MXN ↔ USDC and SPEI. There's no signed agreement yet: today that part is simulated.",
+      d: "Before mainnet we'll review its license in Mexico.",
+    },
+    {
+      t: "Anti-money laundering (AML)",
+      corto: "Before mainnet: a legal opinion, reporting thresholds and tiered KYC with per-user limits.",
+      d: "Virtual assets are a vulnerable activity under Mexican AML law (LFPIORPI, art. 17, sec. XVI).",
+    },
+    {
+      t: "Personal data",
+      corto: "Today the waitlist stores no data.",
+      d: "We'll publish a privacy notice under Mexico's personal data protection law before collecting emails or identity data.",
+    },
+  ],
+};
+
+const TEXTO = {
+  es: {
+    apartados: ["Prácticas", "Garantías", "Arquitectura", "Regulación", "Reportar fallas"],
+    eyebrow: "Seguridad",
+    title: "Cómo cuidamos el dinero y los datos.",
+    lead: "Un error en pagos cuesta dinero de alguien. Estas son nuestras reglas, y lo que todavía falta.",
+    practicas: "Prácticas",
+    regulacion: "Regulación",
+    regH2: "Quién hace qué, y bajo qué reglas.",
+    estado: "Estado actual:",
+    estadoTxt:
+      " beta en testnet de Stellar. No custodiamos ni movemos dinero real. Mongli.mou no es banco ni institución de fondos de pago electrónico. Los flujos de pesos de esta página son diseño y simulación hasta tener el sandbox de Etherfuse y la opinión legal.",
+    divH2: "Divulgación responsable",
+    divP: "Si encuentras una falla, no la explotes ni accedas a datos de otros. Repórtala en privado y te respondemos en menos de 72 horas.",
+    nuestro: "Nuestro",
+    publicado:
+      "(RFC 9116) ya está publicado. Todavía no hay correo del equipo: lo agregaremos en security.txt y aquí al abrir la beta privada.",
+    comoReportar: "Cómo reportar",
+    pasos: ["· Incluye pasos para reproducir y el endpoint afectado.", "· No hagas pruebas de carga ni de denegación de servicio."],
+  },
+  en: {
+    apartados: ["Practices", "Guarantees", "Architecture", "Regulation", "Report a flaw"],
+    eyebrow: "Security",
+    title: "How we protect money and data.",
+    lead: "A bug in payments costs someone money. These are our rules, and what's still missing.",
+    practicas: "Practices",
+    regulacion: "Regulation",
+    regH2: "Who does what, and under which rules.",
+    estado: "Current status:",
+    estadoTxt:
+      " Stellar testnet beta. We don't hold or move real money. Mongli.mou is not a bank or an electronic payment funds institution. The peso flows on this page are design and simulation until we have the Etherfuse sandbox and a legal opinion.",
+    divH2: "Responsible disclosure",
+    divP: "If you find a flaw, don't exploit it or access other people's data. Report it privately and we'll reply within 72 hours.",
+    nuestro: "Our",
+    publicado:
+      "(RFC 9116) is already published. There's no team email yet: we'll add it to security.txt and here when the private beta opens.",
+    comoReportar: "How to report",
+    pasos: ["· Include steps to reproduce and the affected endpoint.", "· Don't run load or denial-of-service tests."],
+  },
+};
+
+const IDS = ["practicas", "garantias", "arquitectura", "regulacion", "divulgacion"];
+
+export default async function SeguridadPage() {
+  const lang = await idioma();
+  const x = TEXTO[lang];
+  const apartados = IDS.map((id, i) => ({ id, label: x.apartados[i] }));
+  return (
+    <PageShell>
+      <PageHero eyebrow={x.eyebrow} title={x.title} lead={x.lead} />
+      <EnEstaPagina items={apartados} />
+      <Section id="practicas" className="pt-8 md:pt-10">
+        <h2 className="text-eyebrow mb-4 flex items-center gap-2.5 text-subtle">
+          <span aria-hidden className="h-0.5 w-5 rounded-full bg-banana" />
+          {x.practicas}
+        </h2>
+        {/* Celular: una sola lista con separadores (menos bordes y huecos); desde sm, tarjetas en retícula. */}
+        <div className="divide-y divide-line rounded-2xl border border-line bg-surface/85 sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0 sm:rounded-none sm:border-0 sm:bg-transparent lg:grid-cols-3">
+          {PRACTICES.map((practica) => {
+            const Icon = practica.icon;
+            const p = practica[lang];
+            return (
+              <article key={p.t} className="px-4 pb-1 pt-3.5 sm:rounded-2xl sm:border sm:border-line sm:bg-surface/85 sm:p-5">
+                <h3 className="flex items-center gap-2.5 font-semibold text-ink">
+                  <Icon className="size-5 shrink-0 text-banana-fg" aria-hidden />
+                  {p.t}
+                </h3>
+                <p className="mt-1.5 text-[15px] text-muted">{p.corto}</p>
+                <Detalle className="mt-0.5">{p.d}</Detalle>
+              </article>
+            );
+          })}
+        </div>
+      </Section>
+      <Guarantees enSeguridad />
+      <Architecture />
+      <Section id="regulacion">
+        <p className="text-eyebrow mb-3 flex items-center gap-2.5 text-subtle">
+          <span aria-hidden className="h-0.5 w-5 rounded-full bg-banana" />
+          {x.regulacion}
+        </p>
+        <h2 className="text-h2 max-w-2xl text-ink">{x.regH2}</h2>
+        <p className="mt-4 max-w-3xl rounded-xl border border-line-strong bg-surface-2 p-4 text-sm text-muted">
+          <strong className="text-ink">{x.estado}</strong>
+          {x.estadoTxt}
+        </p>
+        <ul className="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface/85">
+          {REG[lang].map((r) => (
+            <li key={r.t} className="grid gap-1 px-4 pb-1 pt-3.5 sm:p-5 md:grid-cols-[16rem_1fr] md:gap-6">
+              <h3 className="flex items-start gap-2.5 font-semibold text-ink">
+                <Scale className="mt-0.5 size-4 shrink-0 text-subtle" aria-hidden />
+                {r.t}
+              </h3>
+              <div>
+                <p className="text-[15px] text-muted">{r.corto}</p>
+                <Detalle className="mt-0.5">{r.d}</Detalle>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section id="divulgacion" className="pb-20 md:pb-24">
+        <div className="grid gap-4 rounded-2xl border border-line bg-surface/85 p-5 sm:p-8 md:grid-cols-[auto_1fr] md:items-start md:gap-6">
+          <ShieldAlert className="size-7 text-banana-fg" aria-hidden />
+          <div>
+            <h2 className="text-h3 text-ink">{x.divH2}</h2>
+            <p className="mt-2 max-w-2xl text-[15px] text-muted">{x.divP}</p>
+            <p className="mt-3 max-w-2xl text-[15px] text-muted">
+              {x.nuestro}{" "}
+              <a
+                href="/.well-known/security.txt"
+                className="inline-flex min-h-10 items-center font-mono text-[14px] text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana"
+              >
+                security.txt
+              </a>{" "}
+              {x.publicado}
+            </p>
+            <Detalle resumen={x.comoReportar}>
+              <ul className="grid gap-1.5">
+                {x.pasos.map((paso) => (
+                  <li key={paso}>{paso}</li>
+                ))}
+              </ul>
+            </Detalle>
+          </div>
+        </div>
+      </Section>
+    </PageShell>
+  );
+}

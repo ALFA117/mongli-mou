@@ -244,7 +244,7 @@ webhook  onramp.funds_received  →  onramp.completed  (con tx hash de Stellar)
 | Reutilizamos | Construimos |
 |---|---|
 | Red Stellar, SAC (USDC/XLM/CETES), OZ `stellar-accounts` + Smart Account Kit, OZ Relayer/Channels, Anchor Platform, Stellar Wallets Kit, Etherfuse, x402, Reflector/RedStone | API multi-tenant, ledger y conciliación, indexador + webhooks, business server MXN (CoDi + Etherfuse + SEP-38/59), Mongli Verify, KYC por niveles, dashboard, SDKs, presupuesto de gas por cliente |
-| **De KioPay:** `peyValidate.js` (CLABE 3-7-1, montos, metadata), núcleo `ingestPaymentEvent` (avisos duplicados, tardíos, dobles pagos), `CHECK` en Supabase, `transferAuth.js` (huella WebAuthn amarrada al pago exacto), modo demo sin llaves | Generalizar `ingestPaymentEvent` a `ingestProviderEvent(provider, event)` |
+| **De otro proyecto propio (privado):** validaciones (CLABE 3-7-1, montos, metadata), núcleo de ingesta de avisos de pago (duplicados, tardíos, dobles pagos), `CHECK` en Supabase, huella WebAuthn amarrada al pago exacto, modo demo sin llaves | Generalizar el núcleo de ingesta a `ingestProviderEvent(provider, event)` |
 
 ### 6.2 Modelo de datos [08]
 

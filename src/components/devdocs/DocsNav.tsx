@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
+import { useLang } from "@/components/i18n/Idioma";
 
 export type NavItem = { id: string; label: string; method?: string; badge?: "live" | "beta" };
 export type NavSection = { title: string; items: NavItem[] };
@@ -132,6 +133,11 @@ function goTo(id: string) {
   alinear(id);
 }
 
+const TEXTOS = {
+  es: { ir: "Ir a la sección", indice: "Índice de la documentación", vivo: "En vivo", vivoSr: "(en vivo)" },
+  en: { ir: "Jump to section", indice: "Documentation index", vivo: "Live", vivoSr: "(live)" },
+} as const;
+
 const METHOD_TONE: Record<string, string> = {
   GET: "text-leaf-fg",
   POST: "text-banana-fg",
@@ -140,6 +146,7 @@ const METHOD_TONE: Record<string, string> = {
 };
 
 export function DocsNav({ sections }: { sections: NavSection[] }) {
+  const x = TEXTOS[useLang()];
   const [active, setActive] = useScrollSpy(sections.flatMap((s) => s.items.map((i) => i.id)).join("|"));
 
   // Al abrir la página con #ancla (por ejemplo /desarrolladores#sdk), el navegador salta antes de que todo tome su
@@ -155,7 +162,7 @@ export function DocsNav({ sections }: { sections: NavSection[] }) {
       {/* Móvil y tableta: selector fijo bajo la barra principal */}
       <div className="sticky top-[4.75rem] z-30 -mx-5 mb-6 border-y border-line bg-bg/85 px-5 py-2 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:hidden">
         <label htmlFor="docs-jump" className="sr-only">
-          Ir a la sección
+          {x.ir}
         </label>
         <select
           id="docs-jump"
@@ -182,8 +189,10 @@ export function DocsNav({ sections }: { sections: NavSection[] }) {
 
       {/* Escritorio: índice fijo con scroll-spy */}
       <nav
-        aria-label="Índice de la documentación"
-        className="code-scroll sticky top-24 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto pb-8 pr-2 lg:block"
+        aria-label={x.indice}
+        /* Fondo propio (del color de la página): las bananas decorativas del fondo animado no pasan por detrás
+           del texto del índice. */
+        className="code-scroll sticky top-24 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl bg-bg/90 pb-8 pr-2 backdrop-blur-md lg:block"
       >
         {sections.map((s) => (
           <div key={s.title} className="mb-5">
@@ -224,10 +233,11 @@ export function DocsNav({ sections }: { sections: NavSection[] }) {
                           {i.method}
                         </span>
                       )}
-                      <span className="relative min-w-0 flex-1 truncate">{i.label}</span>
+                      {/* Sin recorte: las etiquetas largas (más en español) bajan a un segundo renglón. */}
+                      <span className="relative min-w-0 flex-1 leading-snug">{i.label}</span>
                       {i.badge === "live" && (
-                        <span className="relative size-1.5 shrink-0 rounded-full bg-leaf" title="En vivo">
-                          <span className="sr-only">(en vivo)</span>
+                        <span className="relative size-1.5 shrink-0 rounded-full bg-leaf" title={x.vivo}>
+                          <span className="sr-only">{x.vivoSr}</span>
                         </span>
                       )}
                     </a>

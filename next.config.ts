@@ -20,7 +20,7 @@ const SEGURIDAD = [
 const nextConfig: NextConfig = {
   /* config options here */
   poweredByHeader: false,
-  /* Dos layouts raíz ((es) y en/, para que /en lleve <html lang="en">): el 404 global vive en app/global-not-found.tsx. */
+  /* El 404 de lo que no cae en app/[lang] (p. ej. /api/… sin ruta) vive en app/global-not-found.tsx. */
   experimental: { globalNotFound: true },
   cacheComponents: true,
   partialPrefetching: true,
@@ -28,21 +28,45 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SEGURIDAD },
+      // Marca de agua de la API: el contacto del equipo viaja en cada respuesta de /api.
+      { source: "/api/:path*", headers: [{ key: "X-Mongli-Contact", value: "Telegram @alfa_edg, @Onii_Diego (https://t.me/alfa_edg)" }] },
       { source: "/cine/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
       { source: "/cine/v3/:archivo(.*-s\\d+-.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       { source: "/brand/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
     ];
   },
-  /* /reclamar/{id} con un id que no tiene la forma clm_ + 64 hex: 404 real ANTES de renderizar. Con Cache Components
+  /* Idiomas: inglés es el idioma por omisión y va SIN prefijo; español va bajo /es. Las dos versiones viven en
+     app/[lang], así que toda ruta pública que no empieza con /es se sirve por dentro desde /en/… (afterFiles:
+     después de /public y de los archivos de app/, antes de las rutas dinámicas). La página para revisores /en
+     queda por dentro en /en/en. Quedan fuera /api, /_next, /.well-known, los archivos de metadatos de la raíz
+     (opengraph-image, icon, apple-icon, manifest, robots, sitemap) y cualquier ruta con extensión.
+
+     /reclamar/{id} con un id que no tiene la forma clm_ + 64 hex: 404 real ANTES de renderizar. Con Cache Components
      la página manda el esqueleto con 200 antes de leer params, así que un notFound() adentro ya no cambia el estado
      (node_modules/next/dist/docs/app/guides/streaming.md, «Status codes»). La ruta destino llama a notFound() sin
      leer nada en tiempo de petición y muestra el mismo aviso sin mascota. Un id con la forma correcta que no existe
      en testnet sigue en 200 + noindex (saberlo exige leer Horizon). */
   async rewrites() {
+    const ID_MALO = "((?!clm_[0-9a-f]{64}$)[^/]+)";
     return {
-      beforeFiles: [{ source: "/reclamar/:id((?!clm_[0-9a-f]{64}$)[^/]+)", destination: "/reclamar/no-encontrado" }],
-      afterFiles: [],
-      fallback: [],
+      beforeFiles: [
+        { source: `/es/reclamar/:id${ID_MALO}`, destination: "/es/reclamar/no-encontrado" },
+        // Sin /en: la regla afterFiles de abajo se lo pone (las reescrituras se encadenan).
+        { source: `/reclamar/:id${ID_MALO}`, destination: "/reclamar/no-encontrado" },
+      ],
+      afterFiles: [
+        { source: "/", destination: "/en" },
+        {
+          source:
+            "/:ruta((?!es(?:/|$)|api(?:/|$)|_next(?:/|$)|\\.well-known(?:/|$)|(?:opengraph-image|twitter-image|icon|apple-icon|manifest|robots|sitemap)(?:[.?/-]|$))(?!.*\\.[A-Za-z0-9]+$).+)",
+          destination: "/en/:ruta",
+        },
+      ],
+      // Lo que no es ninguna página: 404 dentro del layout de su idioma (ver app/[lang]/no-encontrada/page.tsx).
+      fallback: [
+        { source: "/es/:ruta+", destination: "/es/no-encontrada" },
+        { source: "/en/:ruta+", destination: "/en/no-encontrada" },
+      ],
     };
   },
   turbopack: {
