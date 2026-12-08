@@ -15,6 +15,7 @@ import {
   getHotAccount,
   readSettlementConfig,
   resetSettlementState,
+  settlementMarker,
   settleOrder,
   SETTLEMENT_CAPS,
   TESTNET_USDC_ISSUER,
@@ -63,6 +64,13 @@ class Horizon {
   submitPlan: ("ok" | "timeout" | "bad_seq_other_instance")[] = [];
   /** Enlace «next» que devuelve la paginación (para probar SSRF). */
   nextHost = TESTNET;
+  /** Cuentas marcador: cuenta → instante en que entró y la transacción que la creó. */
+  markers = new Map<string, { at: number; tx: Rec }>();
+
+  /** La transacción `hash` de la cuenta caliente creó también la cuenta marcador `marker` (como hace settlement.ts). */
+  applyMarker(marker: string, source: string, memo: string, hash: string, at = this.now) {
+    this.markers.set(marker, { at, tx: { hash, source_account: source, memo, memo_type: "text", successful: true, created_at: new Date(at).toISOString() } });
+  }
 
   constructor() {
     this.setAccount(HOT.publicKey(), "100", [{ asset_type: "native", balance: "5000.0000000" }]);
@@ -159,16 +167,25 @@ class Horizon {
       const memo = Buffer.from(tx.memo.value as Uint8Array).toString("utf8");
       const acc = this.accounts.get(tx.source)!;
       const mode = this.submitPlan.shift() ?? "ok";
+      const markerOp = tx.operations[1];
+      const marker = markerOp?.type === "createAccount" ? markerOp.destination : null;
       if (mode === "bad_seq_other_instance") {
-        // Otra instancia de Vercel pagó ESTA MISMA orden un instante antes con el mismo número de secuencia.
+        // Otra instancia de Vercel pagó ESTA MISMA orden un instante antes con el mismo número de secuencia
+        // (misma orden = misma cuenta marcador).
         this.apply(tx.source, op.destination as string, op.amount as string, memo, "e".repeat(64));
+        if (marker) this.applyMarker(marker, tx.source, memo, "e".repeat(64));
         return this.json(400, { extras: { result_codes: { transaction: "tx_bad_seq" } } });
       }
       if (BigInt(tx.sequence) !== BigInt(acc.sequence) + BigInt(1)) {
         return this.json(400, { extras: { result_codes: { transaction: "tx_bad_seq" } } });
       }
+      if (marker && (this.markers.has(marker) || this.accounts.has(marker))) {
+        // La red rechaza la transacción completa: la cuenta marcador ya existe (la orden ya se pagó).
+        return this.json(400, { extras: { result_codes: { transaction: "tx_failed", operations: ["op_success", "op_already_exists"] } } });
+      }
       const isPath = op.type === "pathPaymentStrictReceive";
       this.apply(tx.source, op.destination as string, (isPath ? op.destAmount : op.amount) as string, memo, hash, (isPath ? op.destAsset : op.asset) as Asset);
+      if (marker) this.applyMarker(marker, tx.source, memo, hash);
       if (mode === "timeout") throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
       return this.json(200, { hash, ledger: this.ledger, successful: true });
     }
@@ -191,6 +208,10 @@ class Horizon {
       });
     }
     m = /^\/accounts\/([A-Z0-9]{56})\/transactions$/.exec(path);
+    if (m && this.markers.has(m[1])) {
+      const mk = this.markers.get(m[1])!;
+      return this.json(200, { _embedded: { records: mk.at <= vis ? [mk.tx] : [] } });
+    }
     if (m) {
       // Una transacción por hash (el spam de pagos de este fake usa un hash por pago: el peor caso para nosotros).
       const id = m[1];
@@ -215,6 +236,10 @@ class Horizon {
       return this.json(200, { _embedded: { records } });
     }
     m = /^\/accounts\/([A-Z0-9]{56})$/.exec(path);
+    if (m && this.markers.has(m[1])) {
+      const mk = this.markers.get(m[1])!;
+      return mk.at <= vis ? this.json(200, { id: m[1], sequence: "0", balances: [{ asset_type: "native", balance: "1.0000000" }] }) : this.json(404, {});
+    }
     if (m) {
       const acc = this.accounts.get(m[1]);
       if (!acc) return this.json(404, {});
@@ -243,10 +268,10 @@ const isApi = (code: string, status?: number) => (e: unknown) =>
 /* ------------------------------------------------------------------ */
 
 describe("Ataque: pagar dos veces la misma orden", () => {
-  it("FALLA REAL 1: spam de pagos entrantes esconde el pago anterior → NO debe volver a pagar", async () => {
+  it("FALLA REAL 1: spam de pagos entrantes esconde el pago anterior → NO debe volver a pagar (y ya no da 503: marcador)", async () => {
     const h = new Horizon();
     const { order } = newOrder();
-    await settleOrder(order, h.deps());
+    const first = await settleOrder(order, h.deps());
     assert.equal(h.paidFor(order.id).length, 1);
 
     // El atacante manda 2,100 pagos de 0.0000001 XLM a la cuenta caliente (21 transacciones de 100 operaciones).
@@ -254,9 +279,49 @@ describe("Ataque: pagar dos veces la misma orden", () => {
     h.spamIncoming(2_100);
     resetSettlementState(); // otra instancia / proceso nuevo: sin candado en memoria
 
-    await assert.rejects(settleOrder(order, h.deps()), isApi("settlement_lookup_incomplete", 503));
+    const again = await settleOrder(order, h.deps());
+    assert.equal(again.reused, true);
+    assert.equal(again.settlement.hash, first.settlement.hash);
     assert.equal(h.paidFor(order.id).length, 1, "no hubo segundo pago");
     assert.equal(h.submits.length, 1);
+  });
+
+  it("FALLA REAL 1 (token v1 pagado por el código anterior, sin marcador): el spam hace fallar CERRADO → 503, no paga", async () => {
+    const h = new Horizon();
+    const { order } = newOrder({ v: 1 });
+    h.now += 1_000;
+    h.apply(HOT.publicKey(), DEST, "50.0000000", orderMemo(order.id), "a".repeat(64));
+    h.now += 60_000;
+    h.spamIncoming(2_100);
+    await assert.rejects(settleOrder(order, h.deps()), isApi("settlement_lookup_incomplete", 503));
+    assert.equal(h.paidFor(order.id).length, 1, "no hubo segundo pago");
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("dos instancias sin candado compartido pagan la misma orden: la red rechaza la segunda por el marcador", async () => {
+    const h = new Horizon();
+    const { order } = newOrder();
+    const first = await settleOrder(order, h.deps());
+    // La segunda instancia pregunta por el marcador a un nodo de Horizon que todavía no lo ingiere (404) y firma otra
+    // transacción con la secuencia correcta: la red la rechaza con op_already_exists en el marcador y devolvemos el
+    // pago original, sin un segundo pago.
+    const marker = settlementMarker(HOT.secret(), order.id);
+    let stale = true;
+    const orig = h.fetch;
+    h.fetch = async (input, init) => {
+      if (stale && String(input) === `${TESTNET}/accounts/${marker}`) {
+        stale = false;
+        return new Response("{}", { status: 404 });
+      }
+      return orig(input, init);
+    };
+    resetSettlementState();
+    h.now += 1_000;
+    const second = await settleOrder(order, h.deps());
+    assert.equal(second.reused, true);
+    assert.equal(second.settlement.hash, first.settlement.hash);
+    assert.equal(h.submits.length, 2, "la segunda transacción se firmó y la red la rechazó");
+    assert.equal(h.paidFor(order.id).length, 1, "un solo pago en la red");
   });
 
   it("FALLA REAL 2: otra instancia paga la misma orden en paralelo (tx_bad_seq) → no reintenta con otra secuencia", async () => {
@@ -280,6 +345,7 @@ describe("Ataque: pagar dos veces la misma orden", () => {
       if (!fired && String(input) === `${TESTNET}/accounts/${DEST}`) {
         fired = true; // la búsqueda del memo ya terminó; justo ahora Horizon ingiere el pago de la otra instancia
         h.apply(HOT.publicKey(), DEST, "10.0000000", orderMemo(order.id), "e".repeat(64));
+        h.applyMarker(settlementMarker(HOT.secret(), order.id), HOT.publicKey(), orderMemo(order.id), "e".repeat(64));
       }
       return orig(input, init);
     };
@@ -517,16 +583,31 @@ describe("Ataque: SSRF e inyección en parámetros", () => {
     for (const u of h.urls) assert.ok(u.startsWith(`${TESTNET}/`) || u.startsWith(`${MAINNET}/accounts/`), `pidió ${u}`);
   });
 
-  it("FALLA REAL 7: si la paginación se corta por un enlace ajeno, la búsqueda del memo no se da por completa", async () => {
+  it("FALLA REAL 7: si la paginación se corta por un enlace ajeno, la búsqueda del memo (v1) no se da por completa", async () => {
     const h = new Horizon();
-    const { order } = newOrder();
-    await settleOrder(order, h.deps());
+    const { order } = newOrder({ v: 1 });
+    h.now += 1_000;
+    h.apply(HOT.publicKey(), DEST, "50.0000000", orderMemo(order.id), "a".repeat(64)); // pagada por el código anterior
     h.now += 30_000;
     h.spamIncoming(250); // el pago real queda en la página 2
     h.nextHost = "https://evil.example";
     resetSettlementState();
     await assert.rejects(settleOrder(order, h.deps()), isApi("settlement_lookup_incomplete", 503));
     assert.equal(h.paidFor(order.id).length, 1);
+  });
+
+  it("FALLA REAL 7 (v2): con el marcador la búsqueda no pagina, así que un enlace ajeno ni se consulta", async () => {
+    const h = new Horizon();
+    const { order } = newOrder();
+    const first = await settleOrder(order, h.deps());
+    h.now += 30_000;
+    h.spamIncoming(250);
+    h.nextHost = "https://evil.example";
+    resetSettlementState();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.settlement.hash, first.settlement.hash);
+    assert.equal(h.paidFor(order.id).length, 1);
+    for (const u of h.urls) assert.ok(!u.startsWith("https://evil.example"), u);
   });
 
   it("los ids de cuenta van codificados en la URL y solo se aceptan cuentas G válidas", async () => {

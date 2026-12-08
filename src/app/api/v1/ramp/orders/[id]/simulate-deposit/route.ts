@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, takeRateLimit } from "@/lib/server/http";
-import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_GLOBAL, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
+import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
 import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
 import { findSettlement, getHotAccount, isSettling, settleOrder, type HotAccount, type Settlement } from "@/lib/server/settlement";
@@ -48,17 +48,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const ip = clientIp(req);
     // En desarrollo local el límite por IP es más holgado (todas las pruebas salen de la misma IP).
     const perIpLimit = isProduction() ? SETTLEMENTS_PER_HOUR_PER_IP : SETTLEMENTS_PER_HOUR_PER_IP * 5;
+    // El límite por IP vive en la memoria de cada instancia. El GLOBAL (SETTLEMENTS_PER_HOUR_GLOBAL) lo revisa
+    // settleOrder contando en Horizon las liquidaciones de la última hora: vale para todas las instancias.
     const perIp = takeRateLimit(`ramp-settle:${ip}`, perIpLimit, 60 * 60 * 1000);
-    const global = perIp.allowed ? takeRateLimit("ramp-settle:global", SETTLEMENTS_PER_HOUR_GLOBAL, 60 * 60 * 1000) : perIp;
-    if (!perIp.allowed || !global.allowed) {
-      const reset = perIp.allowed ? global.resetAt : perIp.resetAt;
-      const retry = Math.max(1, Math.ceil((reset - Date.now()) / 1000));
+    if (!perIp.allowed) {
+      const retry = Math.max(1, Math.ceil((perIp.resetAt - Date.now()) / 1000));
       throw new ApiError(
         429,
         "settlement_limited",
-        perIp.allowed
-          ? `La beta llegó a su límite de ${SETTLEMENTS_PER_HOUR_GLOBAL} liquidaciones de prueba por hora. Intenta en ${Math.ceil(retry / 60)} min.`
-          : `Ya hiciste ${perIpLimit} liquidaciones de prueba en la última hora desde esta conexión. Intenta en ${Math.ceil(retry / 60)} min.`,
+        `Ya hiciste ${perIpLimit} liquidaciones de prueba en la última hora desde esta conexión. Intenta en ${Math.ceil(retry / 60)} min.`,
         { "Retry-After": String(retry) },
       );
     }

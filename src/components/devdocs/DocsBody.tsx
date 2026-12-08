@@ -120,7 +120,7 @@ curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
 
 const RAMP_CONFIRM: Record<Lang, string> = {
   es: `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
-const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "horizon_unavailable"]);
+const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function liquidar(id: string, token: string) {
@@ -152,7 +152,7 @@ export async function liquidar(id: string, token: string) {
   throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
 }`,
   en: `// Simulate the SPEI and wait for the testnet confirmation without paying twice.
-const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "horizon_unavailable"]);
+const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function settle(id: string, token: string) {
@@ -248,7 +248,7 @@ curl "${API_BASE}/claims/clm_02110fa0…cd2a" -H "Authorization: Bearer $MONGLI_
 
 const PAYMENTS_RETRY: Record<Lang, string> = {
   es: `// Paga una vez aunque la red se corte: la Idempotency-Key sale de TU id de pedido.
-const REINTENTABLES = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "horizon_unavailable"]);
+const REINTENTABLES = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "global_limit_unavailable", "horizon_unavailable"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function pagar(pedidoId: string, destino: string, monto: string) {
@@ -275,7 +275,7 @@ export async function pagar(pedidoId: string, destino: string, monto: string) {
   throw new Error("Testnet no respondió a tiempo. Reintenta más tarde con la misma llave: no se pagará dos veces.");
 }`,
   en: `// Pay once even if the network drops: the Idempotency-Key comes from YOUR order id.
-const RETRYABLE = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "horizon_unavailable"]);
+const RETRYABLE = new Set(["idempotency_in_progress", "payment_pending", "horizon_lagging", "idempotency_lookup_incomplete", "movements_busy", "global_limit_unavailable", "horizon_unavailable"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function pay(orderId: string, destination: string, amount: string) {

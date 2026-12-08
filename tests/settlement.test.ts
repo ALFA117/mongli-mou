@@ -22,9 +22,14 @@ import {
   findSettlement,
   getEvidence,
   getHotAccount,
+  noteSend,
   planSettlement,
   readSettlementConfig,
+  requireGlobalRoom,
   resetSettlementState,
+  SEND_WINDOW_MAX_PAGES,
+  SEND_WINDOW_MS,
+  settlementMarker,
   settleOrder,
   SETTLEMENT_CAPS,
   TESTNET_USDC_ISSUER,
@@ -69,6 +74,33 @@ class FakeHorizon {
   landed = new Map<string, number>();
   paths: Rec[] = [];
   ledger = 1000;
+  /** Cuentas marcador creadas: cuenta → la transacción que la creó (su primera transacción). */
+  markers = new Map<string, Rec>();
+  /** Transacciones de ruido (spam entrante) en la historia de la cuenta caliente. */
+  noise: Rec[] = [];
+  /** Peticiones a /accounts/{id}/transactions (para medir cuánto recorre cada búsqueda). */
+  txListRequests = 0;
+
+  /** n transacciones de spam ENTRANTE a la cuenta caliente (otra cuenta de origen, memo cualquiera). */
+  addNoise(n: number, at = this.now) {
+    const from = Keypair.random().publicKey();
+    for (let i = 0; i < n; i++) {
+      this.noise.push({ hash: i.toString(16).padStart(64, "9"), source_account: from, memo: `spam ${i}`, memo_type: "text", successful: true, created_at: new Date(at).toISOString() });
+    }
+  }
+
+  /** Crea una cuenta marcador con la transacción que la creó (como lo vería Horizon). */
+  landMarker(marker: string, tx: { hash: string; source: string; memo: string; at?: number }) {
+    this.accounts.set(marker, { sequence: "0", balances: [{ asset_type: "native", balance: "1.0000000" }] });
+    this.markers.set(marker, {
+      hash: tx.hash,
+      source_account: tx.source,
+      memo: tx.memo,
+      memo_type: "text",
+      successful: true,
+      created_at: new Date(tx.at ?? this.now).toISOString(),
+    });
+  }
 
   constructor() {
     this.accounts.set(HOT.publicKey(), { sequence: "100", balances: [{ asset_type: "native", balance: "5000.0000000" }] });
@@ -111,6 +143,9 @@ class FakeHorizon {
       source_amount: isPath ? "4.0000000" : undefined,
       transaction: { memo: Buffer.from(tx.memo.value as Uint8Array).toString("utf8"), memo_type: "text", ledger: this.ledger, successful: true },
     });
+    for (const o of tx.operations.slice(1)) {
+      if (o.type === "createAccount") this.landMarker(o.destination, { hash, source: tx.source, memo: Buffer.from(tx.memo.value as Uint8Array).toString("utf8") });
+    }
     const acc = this.accounts.get(tx.source);
     if (acc) acc.sequence = String(Number(acc.sequence) + 1);
   }
@@ -154,13 +189,26 @@ class FakeHorizon {
     }
     m = /^\/accounts\/([A-Z0-9]{56})\/transactions\?/.exec(path);
     if (m) {
-      const records = this.payments
-        .filter((p) => p.from === m![1] || p.to === m![1])
+      this.txListRequests++;
+      const id = m[1];
+      const q = new URL(url).searchParams;
+      const marker = this.markers.get(id);
+      if (marker) return this.json(200, { _embedded: { records: [marker] } });
+      const seen = new Set<string>();
+      const ours = this.payments
+        .filter((p) => p.from === id || p.to === id)
+        .filter((p) => (seen.has(p.transaction_hash as string) ? false : (seen.add(p.transaction_hash as string), true)))
         .map((p) => {
           const t = (p.transaction ?? {}) as Rec;
           return { hash: p.transaction_hash, source_account: p.from, memo: t.memo, memo_type: t.memo_type, successful: p.transaction_successful !== false && t.successful !== false, created_at: p.created_at };
         });
-      return this.json(200, { _embedded: { records } });
+      const all = [...ours, ...(id === HOT.publicKey() ? this.noise : [])].sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at)));
+      const offset = Number(q.get("cursor") ?? 0);
+      const limit = Number(q.get("limit") ?? 10);
+      return this.json(200, {
+        _links: { next: { href: `${TESTNET}/accounts/${id}/transactions?order=desc&limit=${limit}&cursor=${offset + limit}` } },
+        _embedded: { records: all.slice(offset, offset + limit) },
+      });
     }
     m = /^\/transactions\/([0-9a-f]{64})\/operations\?/.exec(path);
     if (m) return this.json(200, { _embedded: { records: this.payments.filter((p) => p.transaction_hash === m![1]) } });
@@ -420,9 +468,7 @@ describe("Liquidación idempotente por memo", () => {
     assert.equal(h.submits.length, 1, "no hubo segundo pago");
   });
 
-  it("un pago que ya está en Horizon (otra instancia) no se repite", async () => {
-    const h = new FakeHorizon();
-    const { order } = newOrder();
+  const paidElsewhere = (h: FakeHorizon, order: OrderPayload, withMarker: boolean) => {
     h.payments.push({
       type: "payment",
       created_at: new Date(T0 + 1000).toISOString(),
@@ -434,10 +480,45 @@ describe("Liquidación idempotente por memo", () => {
       asset_type: "native",
       transaction: { memo: orderMemo(order.id), memo_type: "text", ledger: 7, successful: true },
     });
+    if (withMarker) h.landMarker(settlementMarker(HOT.secret(), order.id), { hash: "a".repeat(64), source: HOT.publicKey(), memo: orderMemo(order.id), at: T0 + 1000 });
+  };
+
+  it("un pago que ya está en Horizon (otra instancia, con su cuenta marcador) no se repite", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    assert.equal(order.v, 2);
+    paidElsewhere(h, order, true);
     const r = await settleOrder(order, h.deps());
     assert.equal(r.reused, true);
     assert.equal(r.settlement.hash, "a".repeat(64));
     assert.equal(h.submits.length, 0);
+  });
+
+  it("token v1 (anterior al marcador): un pago sin marcador se sigue encontrando por su memo en la historia", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder({ v: 1 });
+    paidElsewhere(h, order, false);
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, true);
+    assert.equal(r.settlement.hash, "a".repeat(64));
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("cada liquidación crea la cuenta marcador de su orden en la MISMA transacción (al final, 1 XLM)", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    await settleOrder(order, h.deps());
+    const ops = h.submits[0].operations;
+    assert.equal(ops.length, 2);
+    const last = ops[1];
+    assert.equal(last.type, "createAccount");
+    if (last.type === "createAccount") {
+      assert.equal(last.destination, settlementMarker(HOT.secret(), order.id));
+      assert.equal(last.startingBalance, "1.0000000");
+    }
+    // Determinista por orden, distinto entre órdenes y sin el secreto no se puede calcular.
+    assert.notEqual(settlementMarker(HOT.secret(), newOrder().order.id), last.type === "createAccount" ? last.destination : "");
+    assert.notEqual(settlementMarker(Keypair.random().secret(), order.id), settlementMarker(HOT.secret(), order.id));
   });
 
   it("doble clic simultáneo: un solo envío", async () => {
@@ -491,6 +572,139 @@ describe("Liquidación idempotente por memo", () => {
     assert.equal(e.totals.XLM, "60.0000000");
     assert.equal(e.account, HOT.publicKey());
     assert.ok(e.items[0].explorerUrl.startsWith("https://stellar.expert/explorer/testnet/tx/"));
+  });
+});
+
+describe("Idempotencia con historia larga: más de 2,000 transacciones de ruido", () => {
+  const isApi = (code: string, status: number) => (e: unknown) => e instanceof ApiError && e.code === code && e.status === status;
+
+  it("orden pagada y luego 2,500 transacciones de spam entrante: el reintento la encuentra por su marcador y no paga otra vez", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const first = await settleOrder(order, h.deps());
+    h.now += 60_000;
+    h.addNoise(2_500); // 13 páginas de 200 más nuevas que el pago: antes, 503 settlement_lookup_incomplete
+    resetSettlementState(); // otra instancia: sin candado ni memoria
+    h.txListRequests = 0;
+
+    const again = await settleOrder(order, h.deps());
+    assert.equal(again.reused, true);
+    assert.equal(again.settlement.hash, first.settlement.hash);
+    assert.equal(h.submits.length, 1, "no hubo segundo pago");
+    // La consulta de estado tampoco recorre la historia: una sola lectura (la primera transacción del marcador).
+    h.txListRequests = 0;
+    const s = await findSettlement(order, hotOf(), h.deps());
+    assert.equal(s?.hash, first.settlement.hash);
+    assert.equal(h.txListRequests, 1);
+  });
+
+  it("orden nueva con 2,500 transacciones de historia (anteriores a la ventana de una hora): liquida sin recorrer la historia", async () => {
+    const h = new FakeHorizon();
+    h.addNoise(2_500, T0 - 2 * 60 * 60_000);
+    const { order } = newOrder();
+    h.txListRequests = 0;
+    assert.equal(await findSettlement(order, hotOf(), h.deps()), null, "v2 sin marcador = no pagada, sin recorrer");
+    assert.equal(h.txListRequests, 0);
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false);
+    assert.equal(h.submits.length, 1);
+    assert.equal(h.txListRequests, 1, "solo la primera página para el tope global por hora");
+  });
+
+  it("token v1 con la misma historia: la búsqueda anterior sigue fallando CERRADA (503) y no paga dos veces", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder({ v: 1 });
+    // Pagado por el código anterior (sin marcador) y escondido debajo de 2,500 transacciones de spam.
+    h.payments.push({
+      type: "payment",
+      created_at: new Date(T0 + 1000).toISOString(),
+      transaction_hash: "a".repeat(64),
+      transaction_successful: true,
+      from: HOT.publicKey(),
+      to: DEST,
+      amount: "50.0000000",
+      asset_type: "native",
+      transaction: { memo: orderMemo(order.id), memo_type: "text", ledger: 7, successful: true },
+    });
+    h.now += 60_000;
+    h.addNoise(2_500);
+    await assert.rejects(findSettlement(order, hotOf(), h.deps()), isApi("settlement_lookup_incomplete", 503));
+    await assert.rejects(settleOrder(order, h.deps()), isApi("settlement_lookup_incomplete", 503));
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("el marcador existe pero Horizon no muestra nuestra transacción: 503 sin pagar (falla cerrada)", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.landMarker(settlementMarker(HOT.secret(), order.id), { hash: "f".repeat(64), source: Keypair.random().publicKey(), memo: "otra cosa" });
+    await assert.rejects(settleOrder(order, h.deps()), isApi("settlement_lookup_incomplete", 503));
+    assert.equal(h.submits.length, 0);
+  });
+});
+
+describe("Tope global por hora contado en Horizon (todas las instancias)", () => {
+  const isApi = (code: string, status: number) => (e: unknown) => e instanceof ApiError && e.code === code && e.status === status;
+
+  it("con tope 3: la cuarta liquidación da 429 settlement_limited aunque sea otra instancia; pasada la hora, vuelve a haber cupo", async () => {
+    const h = new FakeHorizon();
+    for (let i = 0; i < 3; i++) {
+      await settleOrder(newOrder({}, h.now).order, h.deps(), 3);
+      h.now += 60_000;
+      resetSettlementState(); // cada liquidación en una instancia distinta: el conteo sale de Horizon, no de la memoria
+    }
+    const fourth = newOrder({}, h.now).order;
+    await assert.rejects(settleOrder(fourth, h.deps(), 3), (e: unknown) => {
+      assert.ok(isApi("settlement_limited", 429)(e));
+      assert.match((e as Error).message, /3 liquidaciones de prueba por hora/);
+      // La primera salió en T0: hay cupo cuando cumple una hora (T0 + 60 min; ahora es T0 + 3 min).
+      assert.equal((e as ApiError).headers?.["Retry-After"], String(57 * 60));
+      return true;
+    });
+    assert.equal(h.submits.length, 3);
+    h.now = T0 + SEND_WINDOW_MS + 1;
+    const late = newOrder({}, h.now).order;
+    await settleOrder(late, h.deps(), 3);
+    assert.equal(h.submits.length, 4);
+  });
+
+  it("los pagos y saldos reclamables no cuentan contra el tope de la rampa (y al revés)", async () => {
+    const h = new FakeHorizon();
+    await settleOrder(newOrder().order, h.deps(), 1);
+    // Otra liquidación ya no cabe (tope 1) …
+    await assert.rejects(settleOrder(newOrder().order, h.deps(), 1), isApi("settlement_limited", 429));
+    // … pero el tope de pagos no ve esa liquidación.
+    await requireGlobalRoom("movement", 1, h.deps(), hotOf());
+  });
+
+  it("Horizon caído al contar: 503 global_limit_unavailable y no se envía nada", async () => {
+    const h = new FakeHorizon();
+    const orig = h.fetch;
+    h.fetch = async (input, init) => {
+      if (String(input).includes(`/accounts/${HOT.publicKey()}/transactions`)) return new Response("{}", { status: 502 });
+      return orig(input, init);
+    };
+    await assert.rejects(settleOrder(newOrder().order, h.deps()), (e: unknown) => {
+      assert.ok(isApi("global_limit_unavailable", 503)(e));
+      assert.equal((e as ApiError).headers?.["Retry-After"], "30");
+      return true;
+    });
+    assert.equal(h.submits.length, 0);
+  });
+
+  it(`spam entrante en la última hora que no cabe en ${SEND_WINDOW_MAX_PAGES} páginas: 503 sin enviar (falla cerrada)`, async () => {
+    const h = new FakeHorizon();
+    h.addNoise(SEND_WINDOW_MAX_PAGES * 200 + 50);
+    await assert.rejects(settleOrder(newOrder().order, h.deps()), isApi("global_limit_unavailable", 503));
+    assert.equal(h.submits.length, 0);
+    assert.equal(h.txListRequests, SEND_WINDOW_MAX_PAGES);
+  });
+
+  it("cuenta también los envíos de esta instancia que Horizon todavía no muestra", async () => {
+    const h = new FakeHorizon();
+    noteSend("ramp", "1".repeat(64), h.now - 1_000);
+    noteSend("ramp", "2".repeat(64), h.now - SEND_WINDOW_MS - 1); // fuera de la ventana
+    await assert.rejects(requireGlobalRoom("ramp", 1, h.deps(), hotOf()), isApi("settlement_limited", 429));
+    await requireGlobalRoom("ramp", 2, h.deps(), hotOf());
   });
 });
 

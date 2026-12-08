@@ -10,8 +10,14 @@
  * - Topes por orden: 25 USDC o 50 XLM de prueba.
  * - Piso de la cuenta caliente (TREASURY_FLOOR_XLM): si Friendbot no la recarga y quedaría debajo del piso,
  *   respondemos 503 treasury_low sin enviar nada (la rampa, los pagos y los saldos reclamables).
- * - Idempotencia sin base: antes de pagar buscamos en Horizon un pago de la cuenta caliente con ese memo;
- *   si existe devolvemos ese hash. Además: candado en memoria por orden y cola única de envíos.
+ * - Idempotencia sin base: la transacción de cada liquidación crea también una «cuenta marcador» de 1 XLM de prueba
+ *   cuya llave sale de HMAC(secreto de la cuenta caliente, id de la orden). Es el índice único de la orden:
+ *   GET /accounts/{marcador} (404 = no se ha pagado) y su primera transacción es la nuestra. O(1): no depende de
+ *   cuánta historia tenga la cuenta caliente ni del spam que le llegue, y la red rechaza un segundo pago de la misma
+ *   orden (op_already_exists en el marcador). Los tokens v1 (emitidos antes del marcador) además recorren la historia
+ *   buscando el memo, como antes. Encima: candado en memoria por orden y cola única de envíos.
+ * - Tope GLOBAL por hora (rampa y pagos): se cuenta en Horizon con las transacciones de la cuenta caliente de la
+ *   última hora, así que vale para todas las instancias. Si Horizon no responde o no alcanzamos a contar, 503 sin enviar.
  * - Una respuesta ambigua de Horizon (timeout, 5xx) no se reintenta a ciegas: consultamos el hash hasta que
  *   Horizon ya ingirió un ledger cerrado DESPUÉS de la ventana de la transacción (30 s); entonces ya no puede entrar.
  * - La búsqueda del memo falla CERRADA: si Horizon va atrasado, si la historia no alcanza a cubrir la orden
@@ -20,13 +26,15 @@
  * Solo para el servidor. Todas las llamadas de red pasan por `deps.fetch` (las pruebas simulan Horizon).
  */
 
+import { createHmac } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Account, Asset, Keypair, Memo, Networks, Operation, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
-import { isProduction } from "./apikeys";
+import { deriveKey, isProduction } from "./apikeys";
 import { cached } from "./cache";
 import { ApiError } from "./http";
-import { orderIdFromMemo, orderMemo, type OrderPayload } from "./orders";
+import { parseIdempotencyMemo } from "./idempotency";
+import { orderIdFromMemo, orderMemo, SETTLEMENTS_PER_HOUR_GLOBAL, type OrderPayload } from "./orders";
 import { FRIENDBOT, HORIZON } from "./stellar";
 
 export const TESTNET_PASSPHRASE = Networks.TESTNET; // "Test SDF Network ; September 2015"
@@ -45,8 +53,14 @@ export const TX_WINDOW_SEC = 30;
 export const BASE_FEE_STROOPS = "10000";
 export const HORIZON_TIMEOUT_MS = 8_000;
 const FRIENDBOT_TIMEOUT_MS = 25_000;
-/** Páginas de 200 registros que revisamos para idempotencia y evidencia. */
+/** Páginas de 200 registros que revisamos para la evidencia y para la idempotencia de los tokens v1 (sin marcador). */
 export const MAX_PAGES = 10;
+/** Saldo con el que se crea la cuenta marcador de cada orden (la reserva mínima de testnet). */
+export const SETTLEMENT_MARKER_XLM = "1.0000000";
+/** Ventana del tope global por hora. */
+export const SEND_WINDOW_MS = 60 * 60_000;
+/** Páginas de 200 transacciones que revisamos para contar los envíos de la última hora. Más allá: 503 sin enviar. */
+export const SEND_WINDOW_MAX_PAGES = 10;
 /** Antes de pagar, la historia de Horizon no puede ir más atrasada que esto (testnet cierra un ledger cada ~5 s). */
 export const HISTORY_MAX_LAG_MS = 45_000;
 /** Tras una respuesta ambigua, cuánto más allá de la ventana esperamos a que Horizon se ponga al día. */
@@ -447,15 +461,80 @@ async function walkPayments(
 type HorizonTx = { hash: string; source_account?: string; memo?: string; memo_type?: string; successful?: boolean; created_at: string };
 type TxPage = { _links?: { next?: { href?: string } }; _embedded?: { records?: HorizonTx[] } };
 
+/** Cuenta marcador de una orden: determinista, pero imposible de calcular sin el secreto de la cuenta caliente. */
+export function settlementMarker(hotSecret: string, orderId: string): string {
+  const seed = createHmac("sha256", deriveKey(hotSecret, "ramp-marker:v1")).update(orderId).digest();
+  return Keypair.fromRawEd25519Seed(seed).publicKey();
+}
+
+const HASH_RE = /^[0-9a-f]{64}$/;
+
+const lookupIncomplete = (message: string) => new ApiError(503, "settlement_lookup_incomplete", message, { "Retry-After": "60" });
+
+/** Lee el pago de una transacción nuestra con el memo de la orden; 503 si existe pero no reconocemos su pago. */
+async function settlementFromHash(hash: string, memo: string, hot: HotAccount, deps: SettlementDeps): Promise<Settlement> {
+  const { data } = await hget<PaymentsPage>(deps, `${hot.horizon}/transactions/${hash}/operations?limit=10&join=transactions`);
+  for (const r of data?._embedded?.records ?? []) {
+    const s = toSettlement(r, hot.publicKey);
+    if (s && s.memo === memo) return s;
+  }
+  // La transacción con nuestro memo existe pero no reconocemos su operación: nunca la tratamos como «no pagada».
+  throw lookupIncomplete("Encontramos la transacción de esta orden en Horizon pero no pudimos leer su pago. Intenta más tarde.");
+}
+
 /**
- * Busca la liquidación de una orden por su memo.
- * - Recorre las TRANSACCIONES de la cuenta caliente (no los pagos): un atacante que manda spam de pagos a la cuenta
- *   mete hasta 100 operaciones por transacción, así que esconder el pago le cuesta 100 veces más.
- * - Deja de buscar al llegar a transacciones anteriores a la orden.
- * - Falla CERRADA: si revisamos el máximo de páginas sin llegar a la fecha de la orden, lanza 503 en vez de
- *   responder «no se ha pagado» (eso permitiría pagar dos veces).
+ * Búsqueda O(1) por la cuenta marcador: GET /accounts/{marcador} (404 = no se ha pagado) y su PRIMERA transacción
+ * (orden asc), que es la que la creó junto con el pago. Falla CERRADA: si el marcador existe pero su primera
+ * transacción no es nuestra con el memo de la orden, 503 sin pagar.
+ */
+async function findSettlementByMarker(orderId: string, hot: HotAccount, deps: SettlementDeps): Promise<Settlement | null> {
+  const marker = settlementMarker(hot.secret, orderId);
+  const { data: acc } = await hget<{ id?: string }>(deps, `${hot.horizon}/accounts/${marker}`);
+  if (!acc) return null;
+  const { data } = await hget<TxPage>(deps, `${hot.horizon}/accounts/${marker}/transactions?order=asc&limit=1`);
+  const first = data?._embedded?.records?.[0];
+  const memo = orderMemo(orderId);
+  if (
+    first &&
+    first.source_account === hot.publicKey &&
+    first.successful !== false &&
+    first.memo_type === "text" &&
+    first.memo === memo &&
+    HASH_RE.test(first.hash)
+  ) {
+    return settlementFromHash(first.hash, memo, hot, deps);
+  }
+  throw lookupIncomplete(
+    "La cuenta marcador de esta orden ya existe, pero Horizon de testnet todavía no muestra su pago. Por seguridad no enviamos nada; intenta en un minuto.",
+  );
+}
+
+/**
+ * Busca la liquidación de una orden.
+ * - Primero por su cuenta marcador: O(1), no depende del tamaño de la historia ni del spam de pagos entrantes.
+ * - Tokens v2: el marcador es la única fuente; 404 = no se ha pagado. Todo pago de una orden v2 lleva marcador: el
+ *   código anterior (sin marcador) rechaza los tokens v2, así que no puede pagarlos durante un despliegue.
+ * - Tokens v1 (emitidos antes del marcador; se consultan hasta 30 días): sin marcador, además se recorre la historia
+ *   buscando el memo, como antes (findSettlementInHistory).
  */
 export async function findSettlement(
+  order: Pick<OrderPayload, "id" | "iat" | "v">,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+): Promise<Settlement | null> {
+  const byMarker = await findSettlementByMarker(order.id, hot, deps);
+  if (byMarker || order.v === 2) return byMarker;
+  return findSettlementInHistory(order, hot, deps);
+}
+
+/**
+ * Búsqueda anterior, solo para tokens v1: recorre las TRANSACCIONES de la cuenta caliente buscando el memo.
+ * - Transacciones y no pagos: un atacante que manda spam de pagos mete hasta 100 operaciones por transacción.
+ * - Deja de buscar al llegar a transacciones anteriores a la orden.
+ * - Falla CERRADA: si revisamos MAX_PAGES páginas (~2,000 transacciones) sin llegar a la fecha de la orden, lanza 503
+ *   en vez de responder «no se ha pagado» (eso permitiría pagar dos veces).
+ */
+export async function findSettlementInHistory(
   order: Pick<OrderPayload, "id" | "iat">,
   hot: HotAccount,
   deps: SettlementDeps = defaultSettlementDeps,
@@ -473,7 +552,7 @@ export async function findSettlement(
         complete = true;
         break;
       }
-      if (r.source_account === hot.publicKey && r.successful !== false && r.memo_type === "text" && r.memo === memo && /^[0-9a-f]{64}$/.test(r.hash)) {
+      if (r.source_account === hot.publicKey && r.successful !== false && r.memo_type === "text" && r.memo === memo && HASH_RE.test(r.hash)) {
         hash = r.hash;
         complete = true;
         break;
@@ -488,21 +567,103 @@ export async function findSettlement(
     url = typeof next === "string" && next.startsWith(`${hot.horizon}/`) ? next : null;
   }
   if (!complete) {
-    throw new ApiError(
-      503,
-      "settlement_lookup_incomplete",
+    throw lookupIncomplete(
       "La cuenta de liquidación tiene demasiados movimientos recientes y no pudimos confirmar en Horizon que esta orden no se haya pagado. Por seguridad no enviamos nada; intenta más tarde.",
-      { "Retry-After": "60" },
     );
   }
-  if (!hash) return null;
-  const { data } = await hget<PaymentsPage>(deps, `${hot.horizon}/transactions/${hash}/operations?limit=10&join=transactions`);
-  for (const r of data?._embedded?.records ?? []) {
-    const s = toSettlement(r, hot.publicKey);
-    if (s && s.memo === memo) return s;
+  return hash ? settlementFromHash(hash, memo, hot, deps) : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tope global por hora (todas las instancias)                         */
+/* ------------------------------------------------------------------ */
+
+/** Qué cuenta contra cada tope: liquidaciones de la rampa, o pagos y saldos reclamables. */
+export type SendKind = "ramp" | "movement";
+
+/** Envíos de ESTA instancia por si Horizon todavía no los muestra: hash → tipo e instante (ms). */
+const recentSends = new Map<string, { kind: SendKind; at: number }>();
+
+/** Anota un envío que pudo entrar a la red (respuesta ok o ambigua) para el conteo global. */
+export function noteSend(kind: SendKind, hash: string, at: number): void {
+  recentSends.set(hash, { kind, at });
+  for (const [h, v] of recentSends) if (v.at < at - SEND_WINDOW_MS) recentSends.delete(h);
+}
+
+/** ¿La transacción es un envío nuestro, y de qué tipo? (cuenta de origen y marca en el memo). */
+function sendKindOf(r: HorizonTx, hot: string): SendKind | null {
+  if (r.source_account !== hot || r.successful === false) return null;
+  if (r.memo_type === "text") return orderIdFromMemo(r.memo) ? "ramp" : null;
+  if (r.memo_type === "hash") return parseIdempotencyMemo(r.memo) ? "movement" : null;
+  return null;
+}
+
+const GLOBAL_TEXT: Record<SendKind, { code: string; what: string }> = {
+  ramp: { code: "settlement_limited", what: "liquidaciones de prueba" },
+  movement: { code: "payment_limited", what: "pagos de prueba" },
+};
+
+const globalUnavailable = (detail: string) =>
+  new ApiError(
+    503,
+    "global_limit_unavailable",
+    `No pudimos confirmar en Horizon de testnet cuántos envíos hubo en la última hora (${detail}), así que no enviamos nada. Intenta en un minuto.`,
+    { "Retry-After": "30" },
+  );
+
+/**
+ * Tope GLOBAL por hora, el mismo para todas las instancias: cuenta en Horizon las transacciones de la cuenta caliente
+ * de la última hora con nuestra marca (memo «mongli:onr_test_…» = rampa; memo hash de idempotencia = pagos y saldos
+ * reclamables), más los envíos de esta instancia que Horizon todavía no muestra. 429 si ya se llegó a `limit`.
+ * Falla CERRADA: si Horizon no responde, o si la historia de la última hora no cabe en SEND_WINDOW_MAX_PAGES páginas
+ * (p. ej. spam entrante), 503 global_limit_unavailable sin enviar nada.
+ *
+ * Se llama dentro de la cola `serial`, justo antes de firmar. Dos instancias que cuentan al mismo tiempo pueden pasarse
+ * del tope por lo que tengan en vuelo (como mucho un envío por instancia).
+ */
+export async function requireGlobalRoom(kind: SendKind, limit: number, deps: SettlementDeps, hot: HotAccount): Promise<void> {
+  const now = deps.now();
+  const since = now - SEND_WINDOW_MS;
+  const seen = new Set<string>();
+  const times: number[] = [];
+  let complete = false;
+  let url: string | null = `${hot.horizon}/accounts/${hot.publicKey}/transactions?order=desc&limit=200`;
+  try {
+    for (let page = 0; page < SEND_WINDOW_MAX_PAGES && url && !complete; page++) {
+      const { data }: { data: TxPage | null } = await hget<TxPage>(deps, url);
+      const records = data?._embedded?.records ?? [];
+      for (const r of records) {
+        const at = Date.parse(r.created_at);
+        if (!Number.isFinite(at)) throw globalUnavailable("Horizon devolvió una transacción sin fecha");
+        if (at < since) {
+          complete = true;
+          break;
+        }
+        seen.add(r.hash);
+        if (sendKindOf(r, hot.publicKey) === kind) times.push(at);
+        if (times.length >= limit) break; // ya sabemos que no hay cupo
+      }
+      if (complete || times.length >= limit || records.length < 200) {
+        complete = true;
+        break;
+      }
+      const next: string | undefined = data?._links?.next?.href;
+      url = typeof next === "string" && next.startsWith(`${hot.horizon}/`) ? next : null;
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "global_limit_unavailable") throw err;
+    throw globalUnavailable("Horizon no respondió");
   }
-  // La transacción con nuestro memo existe pero no reconocemos su operación: nunca la tratamos como «no pagada».
-  throw new ApiError(503, "settlement_lookup_incomplete", "Encontramos la transacción de esta orden en Horizon pero no pudimos leer su pago. Intenta más tarde.");
+  if (!complete) throw globalUnavailable("hay demasiadas transacciones recientes en la cuenta de liquidación");
+  for (const [h, v] of recentSends) if (v.kind === kind && v.at >= since && !seen.has(h)) times.push(v.at);
+  if (times.length < limit) return;
+  // Vuelve a haber cupo cuando el envío número `limit` (contando desde el más nuevo) sale de la ventana.
+  times.sort((a, b) => b - a);
+  const retry = Math.max(60, Math.ceil((times[limit - 1] + SEND_WINDOW_MS - now) / 1000));
+  const { code, what } = GLOBAL_TEXT[kind];
+  throw new ApiError(429, code, `La beta llegó a su límite de ${limit} ${what} por hora. Intenta en ${Math.ceil(retry / 60)} min.`, {
+    "Retry-After": String(retry),
+  });
 }
 
 export type Evidence = {
@@ -644,6 +805,7 @@ export function isSettling(orderId: string): boolean {
 export function resetSettlementState(): void {
   inflight.clear();
   pending.clear();
+  recentSends.clear();
   hotPromise = null;
   queue = Promise.resolve();
 }
@@ -669,6 +831,8 @@ function buildTx(hot: HotAccount, sequence: string, order: OrderPayload, plan: S
   } else {
     builder.addOperation(Operation.payment({ destination: order.dest, asset: Asset.native(), amount: plan.amount }));
   }
+  // Siempre al final: la cuenta marcador hace única la orden en la red (op_already_exists si se intenta pagar otra vez).
+  builder.addOperation(Operation.createAccount({ destination: settlementMarker(hot.secret, order.id), startingBalance: SETTLEMENT_MARKER_XLM }));
   const tx = builder.addMemo(Memo.text(orderMemo(order.id))).build();
   tx.sign(Keypair.fromSecret(hot.secret));
   return { xdr: tx.toXDR(), hash: Buffer.from(tx.hash()).toString("hex"), maxTime };
@@ -714,7 +878,7 @@ export async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq
   }
 }
 
-async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<SettleResult> {
+async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHour: number): Promise<SettleResult> {
   const hot = await getHotAccount(deps);
   if (order.dest === hot.publicKey) {
     throw new ApiError(400, "invalid_destination", "El destino no puede ser la cuenta de liquidación de Mongli.mou.");
@@ -748,9 +912,12 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<Se
   let retriedSeq = false;
   let refilled = false;
 
+  // 3) Tope global por hora, contado en Horizon (vale para todas las instancias). Falla cerrada: 503 sin enviar.
+  await requireGlobalRoom("ramp", globalPerHour, deps, hot);
+
   for (let attempt = 0; attempt < 4; attempt++) {
-    // 3) Saldo de la cuenta caliente: recarga si está baja; debajo del piso, 503 treasury_low sin enviar.
-    const needXlm = (plan.asset === "USDC" ? Number(plan.sendMax) : Number(plan.amount)) + 5;
+    // 4) Saldo de la cuenta caliente: recarga si está baja; debajo del piso, 503 treasury_low sin enviar.
+    const needXlm = (plan.asset === "USDC" ? Number(plan.sendMax) : Number(plan.amount)) + Number(SETTLEMENT_MARKER_XLM) + 5;
     const fresh = await ensureTreasury(deps, hot, needXlm);
     if (fresh.sequence !== checkedSeq) {
       await requireHistory(deps, hot.horizon, deps.now() - HISTORY_MAX_LAG_MS, "horizon_lagging");
@@ -762,13 +929,14 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<Se
     const nowMs = deps.now();
     const { xdr, hash, maxTime } = buildTx(hot, fresh.sequence, order, plan, nowMs);
     const result = await submitTx(deps, hot.horizon, xdr);
+    if (result.kind !== "rejected") noteSend("ramp", hash, nowMs);
 
     if (result.kind === "ok") {
       return { settlement: settlementFromPlan(order, plan, result.hash, result.ledger, deps.now()), reused: false, plan };
     }
 
     if (result.kind === "unknown") {
-      // 4) Respuesta ambigua: la transacción pudo entrar. Consultamos su hash hasta que Horizon haya ingerido un
+      // 5) Respuesta ambigua: la transacción pudo entrar. Consultamos su hash hasta que Horizon haya ingerido un
       //    ledger cerrado después de maxTime (desde ahí ya no puede entrar). Primero leemos hasta dónde llega la
       //    historia y DESPUÉS el hash, para que «no está» sea definitivo.
       pending.set(order.id, maxTime);
@@ -801,8 +969,15 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<Se
       }
     }
 
-    // 5) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
+    // 6) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
     const ops = result.ops;
+    if (ops[1] === "op_already_exists") {
+      // La cuenta marcador de esta orden ya existe: otra instancia (o un envío ambiguo anterior) ya la pagó.
+      // Devolvemos ese pago; nunca enviamos otro.
+      const other = await findSettlement(order, hot, deps);
+      if (other) return { settlement: other, reused: true, plan: null };
+      throw lookupIncomplete("Esta orden ya tiene su pago en la red, pero Horizon de testnet todavía no lo muestra. Consulta el estado en un minuto: no se pagará dos veces.");
+    }
     if (result.tx === "tx_bad_seq" && !retriedSeq) {
       // Otra transacción de la cuenta caliente gastó esta secuencia (otra instancia, quizá con ESTA orden).
       // Esperamos a que Horizon la ingiera y volvemos a buscar el memo antes de construir otra.
@@ -836,10 +1011,14 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps): Promise<Se
 /**
  * Liquida una orden en testnet (idempotente por memo). Dos clics seguidos comparten el mismo envío.
  */
-export function settleOrder(order: OrderPayload, deps: SettlementDeps = defaultSettlementDeps): Promise<SettleResult> {
+export function settleOrder(
+  order: OrderPayload,
+  deps: SettlementDeps = defaultSettlementDeps,
+  globalPerHour: number = SETTLEMENTS_PER_HOUR_GLOBAL,
+): Promise<SettleResult> {
   const running = inflight.get(order.id);
   if (running) return running.then((r) => ({ ...r, reused: true }));
-  const p = serial(() => settleOnce(order, deps)).finally(() => {
+  const p = serial(() => settleOnce(order, deps, globalPerHour)).finally(() => {
     inflight.delete(order.id);
   });
   inflight.set(order.id, p);

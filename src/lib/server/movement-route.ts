@@ -26,7 +26,7 @@ import {
   type MovementKind,
   type MovementLimits,
 } from "./payments";
-import { getHotAccount } from "./settlement";
+import { getHotAccount, requireGlobalRoom } from "./settlement";
 import { checkWebhookUrl, resolvePublic, SsrfError, type SafeTarget } from "./ssrf";
 import { deliverWebhook, deriveWebhookSecret, newMessageId } from "./webhooks";
 
@@ -56,9 +56,12 @@ function limited(code: string, checks: Check[], spend: boolean): void {
 }
 
 /**
- * Límites por hora (en memoria de cada instancia; en desarrollo local ×5, porque todo sale de la misma IP):
- * - envíos: por app, por IP y en total; se revisan sin gastar antes de validar y se gastan al firmar.
- * - intentos: por app y por IP, para todo lo que llega a Horizon sin ser replay (también los 400 de destino).
+ * Límites por hora:
+ * - envíos por app y por IP (en memoria de cada instancia; en desarrollo local ×5, porque todo sale de la misma IP):
+ *   se revisan sin gastar antes de validar y se gastan al firmar.
+ * - envíos en total (`globalPerHour`, sin ×5): contados en Horizon dentro de la cola, justo antes de firmar, así que
+ *   valen para todas las instancias; si Horizon no responde, 503 global_limit_unavailable sin enviar.
+ * - intentos: por app y por IP (en memoria), para todo lo que llega a Horizon sin ser replay (también los 400 de destino).
  */
 export function movementLimits(app: string, ip: string, dev = !isProduction(), globalPerHour = MOVEMENTS_PER_HOUR_GLOBAL): MovementLimits {
   const factor = dev ? 5 : 1;
@@ -67,7 +70,6 @@ export function movementLimits(app: string, ip: string, dev = !isProduction(), g
   const sends: Check[] = [
     [`movements:app:${app}`, perApp, `Ya hiciste ${perApp} pagos o saldos reclamables de prueba en la última hora con esta app.`],
     [`movements:ip:${ip}`, perIp, `Ya hiciste ${perIp} pagos o saldos reclamables de prueba en la última hora desde esta conexión.`],
-    ["movements:global", globalPerHour, `La beta llegó a su límite de ${globalPerHour} pagos de prueba por hora.`],
   ];
   const attemptsApp = ATTEMPTS_PER_HOUR_PER_APP * factor;
   const attemptsIp = ATTEMPTS_PER_HOUR_PER_IP * factor;
@@ -79,6 +81,7 @@ export function movementLimits(app: string, ip: string, dev = !isProduction(), g
     check: () => limited("payment_limited", sends, false),
     attempt: () => limited("attempts_limited", attempts, true),
     take: () => limited("payment_limited", sends, true),
+    global: (deps, hot) => requireGlobalRoom("movement", globalPerHour, deps, hot),
   };
 }
 

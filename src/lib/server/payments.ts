@@ -48,6 +48,7 @@ import {
   historyClosedAt,
   HISTORY_MAX_LAG_MS,
   loadAccount,
+  noteSend,
   refill,
   serial,
   submitTx,
@@ -77,7 +78,11 @@ export const MARKER_XLM = "1.0000000";
 /** Pagos + saldos reclamables por hora (se multiplican ×5 en desarrollo local). */
 export const MOVEMENTS_PER_HOUR_PER_APP = 20;
 export const MOVEMENTS_PER_HOUR_PER_IP = 40;
-/** Global por hora y por instancia: con 40 por IP hacen falta 4 IPs para agotarlo; el tope de 10 por movimiento y el piso de 300 XLM limitan el gasto. */
+/**
+ * Global por hora para TODAS las instancias: se cuenta en Horizon (pagos y saldos reclamables de la cuenta caliente en
+ * la última hora, requireGlobalRoom en settlement.ts). Con 40 por IP hacen falta 4 IPs para agotarlo; el tope de 10
+ * por movimiento y el piso de 300 XLM limitan el gasto. Los límites por app e IP siguen en memoria de cada instancia.
+ */
 export const MOVEMENTS_PER_HOUR_GLOBAL = 150;
 /**
  * Intentos por hora que llegan a la red sin ser replay (incluye los que terminan en 400 destination_not_found,
@@ -583,6 +588,11 @@ export type MovementLimits = {
   attempt: () => void;
   /** Gasta los límites de envíos justo antes de firmar (dentro de la cola); lanza 429 si se agotaron. */
   take: () => void;
+  /**
+   * Tope global por hora, contado en Horizon (todas las instancias). Se revisa dentro de la cola, ANTES de `take`
+   * (un 429 o 503 global no gasta el cupo de la app ni de la IP). Lanza 429, o 503 si Horizon no deja contar.
+   */
+  global?: (deps: SettlementDeps, hot: HotAccount) => Promise<void>;
 };
 
 export const NO_LIMITS: MovementLimits = { check: () => {}, attempt: () => {}, take: () => {} };
@@ -630,7 +640,9 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
   const key = idem.memo.toString("hex");
   const hot = await getHotAccount(deps);
   let plan = plan0;
-  // Los límites se gastan aquí: solo cuando de verdad vamos a firmar.
+  // Primero el tope global (Horizon, sin gastar nada); después los límites por app e IP se gastan aquí: solo cuando
+  // de verdad vamos a firmar.
+  await limits.global?.(deps, hot);
   limits.take();
   const needXlm =
     (plan.op === "path" ? Number(plan.sendMax) : plan.op === "claim" && plan.buy ? Number(plan.buy.sendMax) : Number(input.amount)) + Number(MARKER_XLM) + 5;
@@ -641,8 +653,10 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
     // Saldo de la cuenta caliente: recarga con Friendbot si está baja; debajo del piso, 503 treasury_low sin enviar.
     const fresh = await ensureTreasury(deps, hot, needXlm);
 
-    const { tx, xdr, hash, maxTime } = buildMovementTx(hot, fresh.sequence, input, plan, idem, deps.now());
+    const sentAt = deps.now();
+    const { tx, xdr, hash, maxTime } = buildMovementTx(hot, fresh.sequence, input, plan, idem, sentAt);
     const result = await submitTx(deps, hot.horizon, xdr);
+    if (result.kind !== "rejected") noteSend("movement", hash, sentAt);
 
     if (result.kind === "ok") {
       unannounced.delete(key);

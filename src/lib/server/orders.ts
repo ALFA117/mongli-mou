@@ -13,6 +13,10 @@
  * - webhookUrl (opcional, con sk_test): la URL y el app viajan firmados en el token (campos «w» y «k»); al liquidar
  *   se manda ramp.order.completed. Los tokens viejos sin «w» siguen sirviendo.
  * - El payload usa claves de una letra para que el token mida ~260 caracteres (cabe en JSON y en una URL).
+ * - Versión del token («v»): 2 desde dic-2026 = la liquidación crea una «cuenta marcador» derivada del id de la orden
+ *   (settlement.ts) y la idempotencia se busca SOLO por ese marcador, en O(1). Los tokens v1 (anteriores) siguen
+ *   sirviendo y se buscan además recorriendo la historia. Un servidor con el código anterior rechaza los v2 (401):
+ *   así, durante un despliegue, una instancia vieja nunca liquida una orden nueva sin su marcador.
  *
  * Este archivo no hace red: la ruta valida el destino con Horizon antes de firmar.
  */
@@ -26,8 +30,13 @@ export const ORDER_TTL_MS = 25 * 60_000;
 export const ORDER_READ_GRACE_MS = 30 * 24 * 60 * 60_000;
 export const ORDERS_PER_HOUR_PER_IP = 20;
 export const SETTLEMENTS_PER_HOUR_PER_IP = 6;
-/** Global por hora y por instancia. Más alto que la suma de pocos IPs: con 6 por IP, un abusador necesita 14 IPs para agotarlo durante la evaluación. */
+/**
+ * Global por hora para TODAS las instancias: se cuenta en Horizon (liquidaciones de la cuenta caliente en la última
+ * hora, settlement.ts). Con 6 por IP, un abusador necesita 14 IPs para agotarlo durante la evaluación.
+ */
 export const SETTLEMENTS_PER_HOUR_GLOBAL = 80;
+/** Versión con la que se emiten los tokens nuevos (ver arriba). */
+export const ORDER_TOKEN_VERSION = 2;
 
 export const MEMO_PREFIX = "mongli:";
 const SIG_BYTES = 16;
@@ -37,7 +46,8 @@ const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 export type OrderAsset = "USDC" | "XLM";
 
 export type OrderPayload = {
-  v: 1;
+  /** 2 = liquidación con cuenta marcador (búsqueda O(1)); 1 = token anterior (búsqueda también en la historia). */
+  v: 1 | 2;
   /** onr_test_xxxxxxxxxxxx (21 caracteres). */
   id: string;
   /** Segundos Unix. */
@@ -183,7 +193,7 @@ const PREFIX = "ord_";
  * con HMAC, así que tampoco viajan.
  */
 type Compact = {
-  v: 1;
+  v: 1 | 2;
   i: string;
   t: number;
   m: number;
@@ -218,7 +228,7 @@ export function simulatedPaymentData(secret: string, id: string): { clabe: strin
 }
 
 export function encodeOrderToken(secret: string, p: Omit<OrderPayload, "clabe" | "ref">): string {
-  const c: Compact = { v: 1, i: p.id, t: p.iat, m: p.amountMxn, a: p.asset, o: p.amountOut, x: p.xlmPerUsdc, u: p.usdMxn, f: p.feesMxn, d: p.dest };
+  const c: Compact = { v: p.v, i: p.id, t: p.iat, m: p.amountMxn, a: p.asset, o: p.amountOut, x: p.xlmPerUsdc, u: p.usdMxn, f: p.feesMxn, d: p.dest };
   if (p.webhookUrl && p.app) {
     c.w = p.webhookUrl;
     c.k = p.app;
@@ -232,7 +242,7 @@ export type NewOrder = Omit<OrderPayload, "v" | "id" | "iat" | "exp" | "clabe" |
 export function createOrder(secret: string, data: NewOrder, now = Date.now(), id = newOrderId()) {
   const iat = Math.floor(now / 1000);
   const payload: OrderPayload = {
-    v: 1,
+    v: ORDER_TOKEN_VERSION,
     id,
     iat,
     exp: iat + ORDER_TTL_MS / 1000,
@@ -273,7 +283,7 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
   }
   if (
     !c ||
-    c.v !== 1 ||
+    (c.v !== 1 && c.v !== 2) ||
     !isOrderId(c.i) ||
     !Number.isInteger(c.t) ||
     !isNum(c.m, 0.01) ||
@@ -299,7 +309,7 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
     return { ok: false, status: 410, code: "order_expired", message: "La orden venció hace más de 30 días. Crea una nueva." };
   }
   const order: OrderPayload = {
-    v: 1,
+    v: c.v,
     id: c.i as string,
     iat,
     exp,

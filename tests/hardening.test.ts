@@ -151,12 +151,52 @@ describe("P1 · Topes contra el vaciado", () => {
     assert.equal(h.submits.length, 0);
   });
 
-  it("el tope global de movimientos por hora responde 429 payment_limited", () => {
-    const ip = (i: number) => `198.51.100.${i % 250}`;
-    for (let i = 0; i < MOVEMENTS_PER_HOUR_GLOBAL; i++) movementLimits(`app_global${i}x`, ip(i), false).take();
-    assert.throws(() => movementLimits("app_globalUltima", "198.51.100.251", false).take(), (e: unknown) =>
-      isCode("payment_limited", 429)(e) && new RegExp(`${MOVEMENTS_PER_HOUR_GLOBAL} pagos de prueba por hora`).test((e as Error).message),
-    );
+  /** Transacción de la cuenta caliente tal como la lista Horizon: un pago (memo hash de idempotencia) o la rampa. */
+  const mov = (i: number, minutesAgo: number, now: number) => ({
+    hash: i.toString(16).padStart(64, "0"),
+    source_account: HOT.publicKey(),
+    successful: true,
+    memo_type: "hash",
+    memo: idempotencyFor(SECRET, "payment", APP, `global-${i}`).memo.toString("base64"),
+    created_at: new Date(now - minutesAgo * 60_000).toISOString(),
+  });
+
+  it("el tope global de movimientos por hora se cuenta en Horizon (vale entre instancias) y responde 429 payment_limited", async () => {
+    const h = new MiniHorizon();
+    const hot = await getHotAccount(h.deps());
+    const ramp = { ...mov(9, 1, h.now), memo_type: "text", memo: orderMemo("onr_test_aaaaaaaaaaaa") };
+    const incoming = { ...mov(8, 2, h.now), source_account: DEST };
+    // 3 pagos en la última hora; la rampa, un pago entrante y uno de hace 2 h no cuentan.
+    h.txPages = [[ramp, incoming, mov(1, 5, h.now), mov(2, 10, h.now), mov(3, 50, h.now), mov(4, 120, h.now)]];
+    await assert.rejects(movementLimits("app_globalA1", "198.51.100.1", false, 3).global!(h.deps(), hot), (e: unknown) => {
+      assert.ok(isCode("payment_limited", 429)(e));
+      assert.match((e as Error).message, /3 pagos de prueba por hora/);
+      assert.equal((e as ApiError).headers?.["Retry-After"], String(10 * 60), "el tercero (hace 50 min) sale en 10 min");
+      return true;
+    });
+    h.txRequests = 0;
+    await movementLimits("app_globalA1", "198.51.100.1", false, 4).global!(h.deps(), hot);
+  });
+
+  it("tope global agotado: sendMovement da 429 sin firmar y sin gastar el cupo de la app ni de la IP", async () => {
+    const h = new MiniHorizon();
+    h.txPages = [[mov(1, 1, h.now)]];
+    const app = `app_globalB${Date.now()}`;
+    const idem = idempotencyFor(SECRET, "payment", APP, "k-global-agotado");
+    await assert.rejects(sendMovement(pay(), idem, movementLimits(app, "198.51.100.2", false, 1), h.deps()), isCode("payment_limited", 429));
+    assert.equal(h.submits.length, 0);
+    const l = movementLimits(app, "198.51.100.2", false);
+    for (let i = 0; i < 20; i++) l.take(); // los 20 por hora de la app siguen completos
+  });
+
+  it("Horizon no responde al contar: 503 global_limit_unavailable y no se envía nada", async () => {
+    const h = new MiniHorizon();
+    const orig = h.fetch;
+    h.fetch = async (input, init) =>
+      String(input).includes(`/accounts/${HOT.publicKey()}/transactions`) ? Promise.reject(new TypeError("fetch failed")) : orig(input, init);
+    const idem = idempotencyFor(SECRET, "payment", APP, "k-global-caido");
+    await assert.rejects(sendMovement(pay(), idem, movementLimits(`app_globalC${Date.now()}`, "198.51.100.3", false), h.deps()), isCode("global_limit_unavailable", 503));
+    assert.equal(h.submits.length, 0);
   });
 });
 

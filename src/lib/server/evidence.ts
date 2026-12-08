@@ -24,6 +24,7 @@ import {
   explorerTx,
   getHotAccount,
   hget,
+  SETTLEMENT_MARKER_XLM,
   TESTNET_PASSPHRASE,
   TESTNET_USDC_ISSUER,
   type SettlementDeps,
@@ -84,8 +85,12 @@ function rampFromTx(tx: HorizonTx, hot: string): EvidenceItem | null {
   } catch {
     return null;
   }
-  if (t.source !== hot || t.operations.length !== 1) return null;
-  const op = t.operations[0];
+  // Una operación (liquidaciones anteriores) o dos: el pago y, al final, la cuenta marcador de la orden (1 XLM).
+  const ops = t.operations;
+  const last = ops[ops.length - 1];
+  const withMarker = ops.length === 2 && last.type === "createAccount" && last.startingBalance === SETTLEMENT_MARKER_XLM;
+  if (t.source !== hot || (ops.length !== 1 && !withMarker)) return null;
+  const op = ops[0];
   const base = { type: "ramp" as const, id: orderId, hash: tx.hash, at: tx.created_at, explorerUrl: explorerTx(tx.hash) };
   if (op.type === "payment" && op.asset.isNative()) {
     return { ...base, asset: "XLM", amount: op.amount, destination: op.destination };
