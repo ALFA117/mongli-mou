@@ -68,3 +68,13 @@ describe("Idioma", () => {
     assert.equal(enIngles(null), false);
   });
 });
+
+describe("IP del cliente", () => {
+  it("solo confía en los encabezados detrás de un proxy de confianza", async () => {
+    const { confiarEnProxy } = await import("../src/lib/server/http");
+    assert.equal(confiarEnProxy({ NODE_ENV: "production" }), false);
+    assert.equal(confiarEnProxy({ NODE_ENV: "production", VERCEL: "1" }), true);
+    assert.equal(confiarEnProxy({ NODE_ENV: "production", TRUST_PROXY: "1" }), true);
+    assert.equal(confiarEnProxy({ NODE_ENV: "development" }), true);
+  });
+});

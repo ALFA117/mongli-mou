@@ -12,7 +12,8 @@ import { MonoHero } from "@/components/hero/MonoHero";
 import { QUICKSTART } from "./quickstart";
 
 export const metadata: Metadata = {
-  title: "For reviewers",
+  // Mismo segmento que su layout raíz: ahí no aplica el template «%s · Mongli.mou», va completo.
+  title: { absolute: "For reviewers · Mongli.mou" },
   description:
     "Mongli.mou for Instawards / SDF reviewers: a 10-minute curl quickstart, what runs live on Stellar testnet today, what is simulated, and the architecture.",
   alternates: { canonical: "/en", languages: { en: "/en", "es-MX": "/", "x-default": "/" } },

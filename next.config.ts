@@ -20,6 +20,8 @@ const SEGURIDAD = [
 const nextConfig: NextConfig = {
   /* config options here */
   poweredByHeader: false,
+  /* Dos layouts raíz ((es) y en/, para que /en lleve <html lang="en">): el 404 global vive en app/global-not-found.tsx. */
+  experimental: { globalNotFound: true },
   cacheComponents: true,
   partialPrefetching: true,
   images: { minimumCacheTTL: 2678400 },

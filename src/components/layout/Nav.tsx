@@ -42,20 +42,6 @@ const leerDesde = () => {
 };
 const desdeServidor = () => "/";
 
-/** Enlace para saltar al contenido, en el idioma de la página (vive en el layout raíz). */
-export function SaltarContenido() {
-  const en = enIngles(usePathname());
-  return (
-    <a
-      href="#contenido"
-      lang={en ? "en" : undefined}
-      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-banana focus:px-4 focus:py-3 focus:font-semibold focus:text-banana-ink"
-    >
-      {en ? "Skip to content" : "Saltar al contenido"}
-    </a>
-  );
-}
-
 /* Selector de idioma. Desde sm: los dos idiomas a la vista, el actual marcado y el otro como enlace.
    En celular angosto no cabe (a 360 px la barra se salía): un solo botón con el OTRO idioma, así siempre
    se puede volver. Cada botón mide 44 px para el dedo. */

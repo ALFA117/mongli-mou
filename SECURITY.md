@@ -39,9 +39,9 @@ In scope:
 Known limitations, documented and **not** considered vulnerabilities on their own:
 
 - Test keys (`sk_test_`/`pk_test_`) are stateless and cannot be revoked before their 30-day expiry.
-- Rate limits are kept in memory per server instance.
+- Rate limits are kept in memory per server instance. Client IPs come from `x-forwarded-for` / `x-real-ip` only behind a trusted proxy (Vercel, or `TRUST_PROXY=1`); a self-hosted `next start` without either puts every request in one shared bucket instead of trusting spoofable headers.
 - The development-only signing secret in `src/lib/server/apikeys.ts` is public by design; production refuses to use it and requires `MONGLI_KEY_SECRET`.
-- Ramp settlement, SPEI and webhook events are simulated and labelled as such.
+- SPEI deposits, the off-ramp and the Console's sample webhook events are simulated and labelled as such. Ramp settlement, payments and claimable balances are real, but only on Stellar testnet.
 
 Out of scope: third-party services we call (Stellar Horizon, Stellar RPC, Friendbot, FX providers, OpenZeppelin contracts, `smart-account-kit`). Please report those to their maintainers.
 

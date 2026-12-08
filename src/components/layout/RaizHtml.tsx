@@ -1,10 +1,11 @@
-import type { Metadata, Viewport } from "next";
+import type { Viewport } from "next";
 import { Geist_Mono, Instrument_Sans, Instrument_Serif } from "next/font/google";
-import "./globals.css";
 import { AmbientBackground } from "@/components/ambient/AmbientBackground";
 import { Providers } from "@/components/Providers";
-import { SaltarContenido } from "@/components/layout/Nav";
-import { SITE } from "@/lib/site";
+
+/* <html> y <body> compartidos por los dos layouts raíz: (es) para el sitio en español y en/ para la entrada
+   en inglés. Así /en sale con lang="en" desde el servidor (lectores de pantalla y buscadores), no solo
+   en el header. Pasar de un layout raíz al otro recarga la página completa (route-groups.md, «Full page load»). */
 
 const display = Instrument_Sans({
   variable: "--ff-display",
@@ -24,33 +25,7 @@ const mono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE.url),
-  title: {
-    default: "Mongli.mou — Infraestructura de dinero sobre Stellar",
-    template: "%s · Mongli.mou",
-  },
-  description: SITE.description,
-  applicationName: "Mongli.mou",
-  keywords: ["Stellar", "Soroban", "pagos", "API", "rampa MXN", "USDC", "XLM", "passkeys", "SEP-24", "SCF", "México"],
-  alternates: { canonical: "/" },
-  openGraph: {
-    type: "website",
-    locale: "es_MX",
-    url: "/",
-    siteName: "Mongli.mou",
-    title: "Mongli.mou — Ten tu propio Mongli",
-    description: SITE.description,
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Mongli.mou — Ten tu propio Mongli",
-    description: SITE.description,
-  },
-  robots: { index: true, follow: true },
-};
-
-export const viewport: Viewport = {
+export const VIEWPORT: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#0b0e0a" },
     { media: "(prefers-color-scheme: light)", color: "#faf7ee" },
@@ -62,20 +37,32 @@ export const viewport: Viewport = {
 
 const themeScript = `(function(){document.documentElement.setAttribute('data-js','');try{var t=localStorage.getItem('mongli-theme');if(t!=='light'&&t!=='dark'){t='dark'}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='dark'}})()`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+const SALTAR = {
+  "es-MX": "Saltar al contenido",
+  en: "Skip to content",
+} as const;
+
+export function RaizHtml({ lang, children }: { lang: keyof typeof SALTAR; children: React.ReactNode }) {
   return (
     <html
-      lang="es-MX"
+      lang={lang}
       data-theme="dark"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${display.variable} ${serif.variable} ${mono.variable} antialiased`}
     >
+      {/* Es el <head> del layout raíz (App Router), no el de pages/: la regla solo reconoce app/layout.tsx. */}
+      {/* eslint-disable-next-line @next/next/no-head-element */}
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-dvh">
-        <SaltarContenido />
+        <a
+          href="#contenido"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-banana focus:px-4 focus:py-3 focus:font-semibold focus:text-banana-ink"
+        >
+          {SALTAR[lang]}
+        </a>
         <Providers>
           <AmbientBackground />
           {children}

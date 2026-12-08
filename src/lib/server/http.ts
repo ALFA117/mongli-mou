@@ -52,8 +52,16 @@ let lastSweep = 0;
  *   encabezado se reescribe completo); las de la izquierda las puede escribir el propio cliente.
  * - Solo aceptamos una IP válida: un valor como "webhooks:app_x" no debe convertirse en el nombre
  *   de otra cubeta. Si no es IP, todas esas peticiones comparten la cubeta "unknown".
+ * - Esos encabezados solo valen detrás de un proxy de confianza (Vercel, o TRUST_PROXY=1 si lo pones tú).
+ *   Con `next start` expuesto directo, cualquiera los inventa y abriría una cubeta nueva por petición:
+ *   ahí todo comparte la cubeta "directo". En desarrollo y en las pruebas sí se leen.
  */
+export function confiarEnProxy(env: Record<string, string | undefined> = process.env): boolean {
+  return !!env.VERCEL || env.TRUST_PROXY === "1" || env.NODE_ENV !== "production";
+}
+
 export function clientIp(request: Request): string {
+  if (!confiarEnProxy()) return "directo";
   const valid = (v: string | undefined | null) => {
     const ip = v?.trim();
     return ip && ip.length <= 45 && isIP(ip) ? ip : null;
