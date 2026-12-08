@@ -74,6 +74,7 @@ describe("IP del cliente", () => {
     const { confiarEnProxy } = await import("../src/lib/server/http");
     assert.equal(confiarEnProxy({ NODE_ENV: "production" }), false);
     assert.equal(confiarEnProxy({ NODE_ENV: "production", VERCEL: "1" }), true);
+    assert.equal(confiarEnProxy({ NODE_ENV: "production", VERCEL_ENV: "production" }), true);
     assert.equal(confiarEnProxy({ NODE_ENV: "production", TRUST_PROXY: "1" }), true);
     assert.equal(confiarEnProxy({ NODE_ENV: "development" }), true);
   });

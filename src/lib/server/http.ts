@@ -57,7 +57,8 @@ let lastSweep = 0;
  *   ahí todo comparte la cubeta "directo". En desarrollo y en las pruebas sí se leen.
  */
 export function confiarEnProxy(env: Record<string, string | undefined> = process.env): boolean {
-  return !!env.VERCEL || env.TRUST_PROXY === "1" || env.NODE_ENV !== "production";
+  // VERCEL y VERCEL_ENV son variables de sistema de Vercel; con cualquiera de las dos basta.
+  return !!env.VERCEL || !!env.VERCEL_ENV || env.TRUST_PROXY === "1" || env.NODE_ENV !== "production";
 }
 
 export function clientIp(request: Request): string {
