@@ -4,6 +4,7 @@ import { AmbientBackground } from "@/components/ambient/AmbientBackground";
 import { Providers } from "@/components/Providers";
 import { IdiomaProvider } from "@/components/i18n/Idioma";
 import { MarcaDeAgua } from "@/components/i18n/MarcaDeAgua";
+import { AnclaEstable } from "@/components/compacto/AnclaEstable";
 import { HTML_LANG, type Lang } from "@/lib/i18n";
 import { TemaInicial } from "./TemaInicial";
 
@@ -67,6 +68,7 @@ export function RaizHtml({ lang, children }: { lang: Lang; children: React.React
           <Providers>
             <AmbientBackground />
             <MarcaDeAgua />
+            <AnclaEstable />
             {children}
           </Providers>
         </IdiomaProvider>

@@ -50,6 +50,10 @@ const nextConfig: NextConfig = {
     const ID_MALO = "((?!clm_[0-9a-f]{64}$)[^/]+)";
     return {
       beforeFiles: [
+        // /en es la página para revisores (vive en /en/en). Va antes del sistema de archivos: en Vercel la portada
+        // prerenderizada /en ganaba a la reescritura afterFiles y /en mostraba la portada en inglés. Por eso la regla
+        // afterFiles de abajo no toca nada que empiece con en/ (si no, /en/en se volvía /en/en/en).
+        { source: "/en", destination: "/en/en" },
         { source: `/es/reclamar/:id${ID_MALO}`, destination: "/es/reclamar/no-encontrado" },
         // Sin /en: la regla afterFiles de abajo se lo pone (las reescrituras se encadenan).
         { source: `/reclamar/:id${ID_MALO}`, destination: "/reclamar/no-encontrado" },
@@ -58,7 +62,7 @@ const nextConfig: NextConfig = {
         { source: "/", destination: "/en" },
         {
           source:
-            "/:ruta((?!es(?:/|$)|api(?:/|$)|_next(?:/|$)|\\.well-known(?:/|$)|(?:opengraph-image|twitter-image|icon|apple-icon|manifest|robots|sitemap)(?:[.?/-]|$))(?!.*\\.[A-Za-z0-9]+$).+)",
+            "/:ruta((?!es(?:/|$)|en(?:/|$)|api(?:/|$)|_next(?:/|$)|\\.well-known(?:/|$)|(?:opengraph-image|twitter-image|icon|apple-icon|manifest|robots|sitemap)(?:[.?/-]|$))(?!.*\\.[A-Za-z0-9]+$).+)",
           destination: "/en/:ruta",
         },
       ],
