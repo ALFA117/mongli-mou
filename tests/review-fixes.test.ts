@@ -181,7 +181,7 @@ describe("10 · /quote y 501", () => {
   });
 
   it("GET a un endpoint beta que es POST: el 501 dice el método recibido y el planeado", async () => {
-    const mod = await import("../src/app/api/v1/[...slug]/route");
+    const mod = await import("../src/app/api/v1/[[...slug]]/route");
     const res = await mod.GET(new Request("http://localhost/api/v1/customers", { headers: { "x-real-ip": "192.0.2.91" } }), {
       params: Promise.resolve({ slug: ["customers"] }),
     });

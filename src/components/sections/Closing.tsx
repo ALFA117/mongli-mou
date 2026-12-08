@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, Info } from "lucide-react";
 import { Reveal } from "@/components/ui/Reveal";
 import { Button, Input } from "@/components/ui/primitives";
 import { Logo } from "@/components/brand/Logo";
+import { enIngles } from "@/components/layout/Nav";
 import { BananaArt } from "@/components/brand/BananaArt";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
@@ -115,75 +117,83 @@ export function Cta() {
   );
 }
 
-const COLS: { title: string; links: { href: string; label: string; ext?: boolean }[] }[] = [
+/* en: el texto en la página en inglés (/en); los destinos siguen en español. */
+const COLS: { title: string; en: string; links: { href: string; label: string; en?: string; ext?: boolean }[] }[] = [
   {
     title: "Productos",
+    en: "Products",
     links: [
-      { href: "/rampas", label: "Rampas MXN ↔ USDC" },
-      { href: "/wallets", label: "Wallets con passkey" },
-      { href: "/desarrolladores#verificacion", label: "Verificación" },
-      { href: "/desarrolladores#webhooks", label: "Webhooks firmados" },
-      { href: "/precios", label: "Precios" },
+      { href: "/rampas", label: "Rampas MXN ↔ USDC", en: "MXN ↔ USDC ramps" },
+      { href: "/wallets", label: "Wallets con passkey", en: "Passkey wallets" },
+      { href: "/desarrolladores#verificacion", label: "Verificación", en: "Verification" },
+      { href: "/desarrolladores#webhooks", label: "Webhooks firmados", en: "Signed webhooks" },
+      { href: "/precios", label: "Precios", en: "Pricing" },
     ],
   },
   {
     title: "Desarrolladores",
+    en: "Developers",
     links: [
-      { href: "/desarrolladores", label: "Documentación" },
+      { href: "/desarrolladores", label: "Documentación", en: "Docs" },
       { href: "/openapi.json", label: "OpenAPI 3.1" },
-      { href: "/consola", label: "Consola (modo prueba)" },
-      { href: "/estado", label: "Estado del sistema" },
-      { href: "/hoja-de-ruta", label: "Hoja de ruta" },
+      { href: "/consola", label: "Consola (modo prueba)", en: "Console (test mode)" },
+      { href: "/estado", label: "Estado del sistema", en: "System status" },
+      { href: "/hoja-de-ruta", label: "Hoja de ruta", en: "Roadmap" },
     ],
   },
   {
     title: "Empresa",
+    en: "Company",
     links: [
-      { href: "/en", label: "For reviewers (English)" },
-      { href: "/recorrido", label: "Recorrido" },
-      { href: "/comparativa", label: "Comparativa" },
-      { href: "/marca", label: "Marca y mascota" },
+      { href: "/en", label: "For reviewers (English)", en: "For reviewers" },
+      { href: "/recorrido", label: "Recorrido", en: "Jungle tour" },
+      { href: "/comparativa", label: "Comparativa", en: "Comparison" },
+      { href: "/marca", label: "Marca y mascota", en: "Brand and mascot" },
       { href: "https://communityfund.stellar.org", label: "Stellar Community Fund", ext: true },
     ],
   },
   {
     title: "Confianza",
+    en: "Trust",
     links: [
-      { href: "/evidencia", label: "Evidencia en testnet" },
-      { href: "/seguridad", label: "Seguridad" },
-      { href: "/seguridad#divulgacion", label: "Divulgación responsable" },
-      { href: "/seguridad#regulacion", label: "Regulación" },
+      { href: "/evidencia", label: "Evidencia en testnet", en: "Testnet evidence" },
+      { href: "/seguridad", label: "Seguridad", en: "Security" },
+      { href: "/seguridad#divulgacion", label: "Divulgación responsable", en: "Responsible disclosure" },
+      { href: "/seguridad#regulacion", label: "Regulación", en: "Regulation" },
     ],
   },
 ];
 
 export function Footer() {
+  const en = enIngles(usePathname());
   return (
-    <footer className="border-t border-line bg-surface/60 backdrop-blur-md">
+    <footer lang={en ? "en" : undefined} className="border-t border-line bg-surface/60 backdrop-blur-md">
       <div className="mx-auto max-w-6xl px-5 pt-14 sm:px-6">
         <div className="grid gap-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
           <div className="max-w-xs">
             <Logo />
             <p className="mt-4 text-sm text-muted">
-              Infraestructura de dinero sobre Stellar: verificación, wallets, pagos y rampas de pesos en una sola API.
+              {en
+                ? "Money infrastructure on Stellar: verification, wallets, payments and peso ramps in one API."
+                : "Infraestructura de dinero sobre Stellar: verificación, wallets, pagos y rampas de pesos en una sola API."}
             </p>
             <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 font-mono text-xs text-subtle">
-              <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> Hecho en México
+              <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> {en ? "Made in Mexico" : "Hecho en México"}
             </p>
           </div>
           {COLS.map((c) => (
-            <nav key={c.title} aria-label={c.title}>
-              <p className="text-eyebrow mb-4 text-subtle">{c.title}</p>
+            <nav key={c.title} aria-label={en ? c.en : c.title}>
+              <p className="text-eyebrow mb-4 text-subtle">{en ? c.en : c.title}</p>
               <ul className="grid gap-1">
                 {c.links.map((l) => (
                   <li key={l.label}>
                     {l.ext ? (
                       <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
-                        {l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
+                        {en ? (l.en ?? l.label) : l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
                       </a>
                     ) : (
                       <Link href={l.href} prefetch={false} className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
-                        {l.label}
+                        {en ? (l.en ?? l.label) : l.label}
                       </Link>
                     )}
                   </li>
@@ -194,10 +204,11 @@ export function Footer() {
         </div>
         <div className="rule-fade mt-12" />
         <div className="flex flex-col gap-3 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs text-subtle sm:flex-row sm:items-start sm:justify-between">
-          <p>© 2026 Mongli.mou · Beta en testnet de Stellar: no opera dinero real.</p>
+          <p>{en ? "© 2026 Mongli.mou · Beta on Stellar testnet: no real money moves." : "© 2026 Mongli.mou · Beta en testnet de Stellar: no opera dinero real."}</p>
           <p className="max-w-xl sm:text-right">
-            Stellar, USDC, Etherfuse y los demás nombres pertenecen a sus dueños; Mongli.mou no está afiliado a ellos. Las cotizaciones usan
-            datos públicos en vivo y son informativas.
+            {en
+              ? "Stellar, USDC, Etherfuse and other names belong to their owners; Mongli.mou is not affiliated with them. Quotes use live public data and are informational."
+              : "Stellar, USDC, Etherfuse y los demás nombres pertenecen a sus dueños; Mongli.mou no está afiliado a ellos. Las cotizaciones usan datos públicos en vivo y son informativas."}
           </p>
         </div>
       </div>

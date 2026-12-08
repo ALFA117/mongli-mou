@@ -5,17 +5,18 @@ import { ApiError, handle } from "@/lib/server/http";
  * Comodín de /api/v1: cualquier ruta que no exista responde JSON (no la página 404 del sitio).
  * - Endpoints «beta» del OpenAPI (planeados, todavía sin implementar): 501 not_implemented.
  * - Todo lo demás: 404 not_found.
+ * Comodín opcional ([[...slug]]): también atiende la raíz /api/v1.
  * Las rutas reales (estáticas o dinámicas) siempre ganan sobre este comodín.
  */
 
 const BETA = ENDPOINTS.filter((e) => e.status === "beta").map((e) => ({ method: e.method, path: e.path }));
 
-type Ctx = { params: Promise<{ slug: string[] }> };
+type Ctx = { params: Promise<{ slug?: string[] }> };
 
 function respond(request: Request, ctx: Ctx) {
   return handle(async () => {
     const { slug } = await ctx.params;
-    const path = `/${slug.join("/")}`.replace(/[^\x21-\x7e]/g, "").replace(/\/+$/, "") || "/";
+    const path = `/${(slug ?? []).join("/")}`.replace(/[^\x21-\x7e]/g, "").replace(/\/+$/, "") || "/";
     const beta = BETA.filter((e) => e.path === path);
     if (beta.length) {
       const methods = beta.map((e) => e.method).join(", ");

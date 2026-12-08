@@ -194,6 +194,7 @@ const schemas: Record<string, object> = {
       },
       expiresAt: { type: "string", format: "date-time" },
       live: { const: true },
+      warnings: { type: "array", items: { type: "string" }, description: "Solo si mandaste parámetros que el retiro no usa (por ejemplo amountMxn)." },
     },
   },
   TestLimits: {
@@ -673,7 +674,7 @@ for (const ep of ENDPOINTS) {
     "x-status": ep.status,
   };
   if (ep.status === "beta" || ep.auth === "secret") op.security = [{ secretKey: [] }];
-  else if (ep.auth === "optional") op.security = [{}, { secretKey: [] }];
+  else if (ep.auth === "optional" || ep.group === "verificacion") op.security = [{}, { secretKey: [] }];
   else op.security = [];
   const params: object[] = ep.params
     .filter((p) => p.in === "path" || p.in === "query" || p.in === "header")
@@ -732,11 +733,17 @@ for (const ep of ENDPOINTS) {
   if (ep.errors) {
     Object.assign(responses, errorResponses(ep.errors));
   } else if (ep.method === "POST" && bodyParams.length) {
-    responses["400"] = errorResp("Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.");
+    responses["400"] = errorResp(
+      ep.id === "verify-clabe"
+        ? "Cuerpo inválido: invalid_json, invalid_body, missing_clabe o invalid_clabe_format."
+        : ep.id === "verify-stellar"
+          ? "Cuerpo inválido: invalid_json, invalid_body, missing_address, invalid_network o secret_key_detected (mandaste una llave secreta S…: no la guardamos, pero rótala)."
+          : "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+    );
     responses["413"] = errorResp("El cuerpo pasa de 8 KB (payload_too_large).");
     responses["415"] = errorResp("Content-Type distinto de application/json (unsupported_media_type).");
   }
-  if (ep.id === "quote") responses["400"] = errorResp("missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.");
+  if (ep.id === "quote") responses["400"] = errorResp("missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.");
   if (ep.id === "webhooks-test")
     responses["400"] = errorResp(
       "invalid_json, invalid_body, missing_url, invalid_url, invalid_type o URL rechazada: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
@@ -758,7 +765,10 @@ for (const ep of ENDPOINTS) {
     responses["401"] ??= errorResp("missing_api_key, invalid_api_key o expired_api_key. Trae WWW-Authenticate: Bearer.");
     responses["403"] ??= errorResp("Usaste una pk_test_ en un endpoint privado (publishable_key_not_allowed).");
   }
-  if (ep.auth === "optional") responses["401"] = errorResp("Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key).");
+  if (ep.auth === "optional" || ep.group === "verificacion") {
+    responses["401"] = errorResp("Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.");
+    responses["503"] ??= errorResp("Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).");
+  }
   if (ep.idempotent) {
     // Con errores declarados (endpoints en vivo), 409 y 422 ya traen sus ejemplos reales: no los pisamos.
     responses["409"] ??= errorResp("Otra petición con la misma Idempotency-Key sigue en curso.");

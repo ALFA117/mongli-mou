@@ -3,6 +3,7 @@ import { Geist_Mono, Instrument_Sans, Instrument_Serif } from "next/font/google"
 import "./globals.css";
 import { AmbientBackground } from "@/components/ambient/AmbientBackground";
 import { Providers } from "@/components/Providers";
+import { SaltarContenido } from "@/components/layout/Nav";
 import { SITE } from "@/lib/site";
 
 const display = Instrument_Sans({
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="es-MX"
       data-theme="dark"
+      data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${display.variable} ${serif.variable} ${mono.variable} antialiased`}
     >
@@ -73,12 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-dvh">
-        <a
-          href="#contenido"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-banana focus:px-4 focus:py-3 focus:font-semibold focus:text-banana-ink"
-        >
-          Saltar al contenido
-        </a>
+        <SaltarContenido />
         <Providers>
           <AmbientBackground />
           {children}

@@ -19,7 +19,7 @@ export const GET = handle(
   { cacheSeconds: 15, cors: true },
 );
 
-const notAllowed = methodNotAllowed("GET");
+const notAllowed = methodNotAllowed("GET", { cors: true });
 export const POST = notAllowed;
 export const PUT = notAllowed;
 export const PATCH = notAllowed;

@@ -458,7 +458,7 @@ describe("P8 · CORS solo en endpoints públicos", () => {
 
 describe("P9 · /api/v1 desconocido: JSON 404 o 501", () => {
   const call = async (method: string, path: string) => {
-    const mod = await import("../src/app/api/v1/[...slug]/route");
+    const mod = await import("../src/app/api/v1/[[...slug]]/route");
     const fn = (mod as unknown as Record<string, (r: Request, c: { params: Promise<{ slug: string[] }> }) => Promise<Response>>)[method];
     const slug = path.split("/").filter(Boolean);
     return fn(new Request(`http://localhost/api/v1/${slug.join("/")}`, { method, headers: { "x-real-ip": "192.0.2.43" } }), { params: Promise.resolve({ slug }) });

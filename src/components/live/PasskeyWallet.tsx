@@ -174,8 +174,13 @@ export function PasskeyWallet() {
   }, [diagnose, getSdk, refreshBalance]);
 
   // Al montar: ¿hay WebAuthn? ¿hay una wallet guardada? Todo en el navegador, nada en el render inicial.
+  // Solo una vez: con cacheComponents, volver a /wallets vuelve a correr este efecto y no hay que reconectar
+  // una wallet que ya está lista.
+  const revisado = useRef(false);
   useEffect(() => {
+    if (revisado.current) return;
     const t = setTimeout(() => {
+      revisado.current = true;
       const hasApi = "PublicKeyCredential" in window && !!navigator.credentials;
       if (!window.isSecureContext || !hasApi) {
         setUnsupportedWhy(

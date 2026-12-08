@@ -60,7 +60,12 @@
           "Verificación"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -136,6 +141,16 @@
               }
             }
           },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "405": {
             "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
             "content": {
@@ -193,6 +208,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -206,7 +231,12 @@
           "Verificación"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -275,7 +305,17 @@
             }
           },
           "400": {
-            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_clabe o invalid_clabe_format.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
             "content": {
               "application/json": {
                 "schema": {
@@ -341,6 +381,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -354,7 +404,12 @@
           "Verificación"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -429,6 +484,16 @@
               }
             }
           },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "405": {
             "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
             "content": {
@@ -486,6 +551,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -499,7 +574,12 @@
           "Verificación"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -578,6 +658,16 @@
               }
             }
           },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "405": {
             "description": "Método no permitido; usa POST (method_not_allowed). Trae el encabezado Allow.",
             "content": {
@@ -635,6 +725,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -648,7 +748,12 @@
           "Verificación"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -721,7 +826,17 @@
             }
           },
           "400": {
-            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_<campo> o invalid_<campo>.",
+            "description": "Cuerpo inválido: invalid_json, invalid_body, missing_address, invalid_network o secret_key_detected (mandaste una llave secreta S…: no la guardamos, pero rótala).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
             "content": {
               "application/json": {
                 "schema": {
@@ -780,6 +895,16 @@
           },
           "500": {
             "description": "Error inesperado (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Mandaste Authorization pero el servidor no tiene llaves configuradas (not_configured).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1024,7 +1149,7 @@
             }
           },
           "400": {
-            "description": "missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.",
+            "description": "missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset o invalid_pair.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1034,7 +1159,7 @@
             }
           },
           "401": {
-            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key).",
+            "description": "Mandaste Authorization con una llave inválida (invalid_api_key, expired_api_key). Sin Authorization no hace falta llave.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1889,6 +2014,14 @@
                     "type": "string",
                     "description": "Cuenta G… de la testnet de Stellar (no contratos C… ni M…). Fondéala antes con Friendbot."
                   },
+                  "network": {
+                    "type": "string",
+                    "enum": [
+                      "testnet"
+                    ],
+                    "default": "testnet",
+                    "description": "Solo testnet. «mainnet» responde 400 mainnet_not_supported; cualquier otro valor, invalid_network."
+                  },
                   "webhookUrl": {
                     "type": "string",
                     "description": "URL https (hasta 320 caracteres ya codificada, revisada contra SSRF) que recibe ramp.order.completed al liquidar, firmado con Standard Webhooks y tu whsec_. Pide Authorization: Bearer sk_test_… (sin llave, 401). Viaja firmada dentro del token."
@@ -1997,7 +2130,7 @@
             }
           },
           "400": {
-            "description": "invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found, invalid_webhook_url, url_scheme, url_blocked_ip.",
+            "description": "invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, mainnet_not_supported, invalid_network, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found, invalid_webhook_url, url_scheme, url_blocked_ip.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2055,6 +2188,24 @@
                       "error": {
                         "code": "invalid_asset",
                         "message": "El activo debe ser USDC o XLM."
+                      }
+                    }
+                  },
+                  "mainnet_not_supported": {
+                    "summary": "mainnet_not_supported",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_not_supported",
+                        "message": "Mongli.mou solo mueve dinero de prueba en la testnet de Stellar: mainnet no está disponible."
+                      }
+                    }
+                  },
+                  "invalid_network": {
+                    "summary": "invalid_network",
+                    "value": {
+                      "error": {
+                        "code": "invalid_network",
+                        "message": "El campo «network» solo acepta \"testnet\"."
                       }
                     }
                   },
@@ -7459,6 +7610,13 @@
           },
           "live": {
             "const": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Solo si mandaste parámetros que el retiro no usa (por ejemplo amountMxn)."
           }
         }
       },

@@ -180,8 +180,18 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
   );
   const [result, setResult] = useState<Result>({ kind: "idle" });
   const abortRef = useRef<AbortController | null>(null);
-  // Si el usuario sale de la página a mitad de una petición, se cancela.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Si el usuario sale de la página a mitad de una petición, se cancela y el panel vuelve a reposo
+  // (con cacheComponents la página queda oculta, no desmontada: al volver no debe decir «tardó más de 15 s»).
+  useEffect(
+    () => () => {
+      const ctrl = abortRef.current;
+      if (!ctrl) return;
+      abortRef.current = null;
+      ctrl.abort("salida");
+      setResult((r) => (r.kind === "loading" ? { kind: "idle" } : r));
+    },
+    [],
+  );
 
   const preview = buildRequest(method, path, fields, values);
 
@@ -189,7 +199,7 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort("tiempo"), TIMEOUT_MS);
     setResult({ kind: "loading" });
     const t0 = performance.now();
     try {
@@ -225,9 +235,9 @@ export function TryIt({ method, path, fields, auth }: { method: Method; path: st
         return;
       }
       setResult({ kind: "response", http: res.status, ms, body: body || "(sin cuerpo)", isJson });
-    } catch (err) {
+    } catch {
       if (ctrl !== abortRef.current) return; // otra petición la reemplazó
-      const timedOut = err instanceof DOMException && err.name === "AbortError";
+      const timedOut = ctrl.signal.aborted && ctrl.signal.reason === "tiempo";
       setResult({
         kind: "failed",
         cause: timedOut ? "La petición tardó más de 15 s." : "No pudimos conectar con la API.",

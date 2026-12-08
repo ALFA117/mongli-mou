@@ -7,7 +7,7 @@ export const POST = handle(async (request) => {
   return validateRfc(value);
 }, { cors: true });
 
-const notAllowed = methodNotAllowed("POST");
+const notAllowed = methodNotAllowed("POST", { cors: true });
 export const GET = notAllowed;
 export const PUT = notAllowed;
 export const PATCH = notAllowed;

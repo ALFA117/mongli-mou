@@ -703,7 +703,7 @@ export function DocsBody() {
 
         {/* ───────── Referencia ───────── */}
         {GROUPS.map((g) => (
-          <div key={g.id} className="pt-8">
+          <div key={g.id} id={g.id} className="scroll-mt-36 pt-8 lg:scroll-mt-24">
             <div className="rounded-2xl border border-line bg-surface/60 p-6 backdrop-blur-md">
               <div className="flex flex-wrap items-center gap-3">
                 <BookOpen className="size-5 text-banana-fg" aria-hidden />

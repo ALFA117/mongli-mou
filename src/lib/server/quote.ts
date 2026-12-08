@@ -142,11 +142,16 @@ export function parseQuoteParams(params: URLSearchParams): { amountMxn: number; 
     throw new ApiError(400, "missing_amount", "Falta el parámetro «amount» (monto en pesos; «amountMxn» también sirve).");
   }
   // Solo decimales simples: nada de hexadecimal (0x1F4), exponentes (5e2) ni separadores de miles.
+  // Primero la forma, luego los decimales y al final los límites: un número enorme es «demasiado alto», no «no es un número».
   const trimmed = rawAmount.trim();
-  const amountMxn = /^-?\d{1,9}(\.\d{1,6})?$/.test(trimmed) ? Number(trimmed) : Number.NaN;
-  if (!Number.isFinite(amountMxn)) {
+  const forma = /^-?(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!forma) {
     throw new ApiError(400, "invalid_amount", "El monto debe ser un número, por ejemplo 500.");
   }
+  if ((forma[2] ?? "").length > 6) {
+    throw new ApiError(400, "invalid_amount", "El monto en MXN admite hasta 6 decimales (se redondea a centavos), por ejemplo 500.25.");
+  }
+  const amountMxn = Number(trimmed);
   if (amountMxn < QUOTE_LIMITS.minMxn) {
     throw new ApiError(400, "amount_too_low", `El monto mínimo es de ${QUOTE_LIMITS.minMxn} MXN.`);
   }
@@ -181,15 +186,17 @@ export function parseQuoteRequest(params: URLSearchParams): QuoteRequest {
   }
   const trimmed = rawAmount.trim();
   const decimals = ASSET_DECIMALS[from];
-  const pattern = new RegExp(`^-?\\d{1,9}(\\.\\d{1,${decimals}})?$`);
-  const amountIn = pattern.test(trimmed) ? Number(trimmed) : Number.NaN;
-  if (!Number.isFinite(amountIn)) {
+  const forma = /^-?(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!forma || (forma[2] ?? "").length > decimals) {
     throw new ApiError(
       400,
       "invalid_amount",
-      `El monto debe ser un número en ${from} con hasta ${decimals} decimales, por ejemplo ${from === "USDC" ? "25.50" : "250"}.`,
+      forma
+        ? `${from} admite hasta ${decimals} decimales, por ejemplo ${from === "USDC" ? "25.50" : "250.1234567"}.`
+        : `El monto debe ser un número en ${from} con hasta ${decimals} decimales, por ejemplo ${from === "USDC" ? "25.50" : "250"}.`,
     );
   }
+  const amountIn = Number(trimmed);
   if (amountIn <= 0) {
     throw new ApiError(400, "amount_too_low", `El monto debe ser mayor que cero. El mínimo equivale a ${QUOTE_LIMITS.minMxn} MXN.`);
   }

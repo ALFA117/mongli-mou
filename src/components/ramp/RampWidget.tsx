@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDownUp, ArrowLeft, ArrowUpRight, Check, CircleAlert, Copy, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
@@ -236,6 +236,13 @@ const DEMO_DEPOSIT = "GB7AVFUROHQSNAJZLYD3Z7LBPMZ7KA7FETSJVXLFFHYF6GFX4K6PDJB2";
 /* CLABE de ejemplo de Banamex (dígito verificador correcto, publicada en la documentación de Banxico). */
 const EXAMPLE_CLABE = "002010077777777771";
 
+/* Pasos del retiro simulado: estado → [siguiente, ms de espera] (mismos tiempos que antes: 1.4 s, 2.9 s, 4.6 s). */
+const OFF_SIM: Partial<Record<OffStatus, [OffStatus, number]>> = {
+  deposit_received: ["converting", 1400],
+  converting: ["sending", 1500],
+  sending: ["completed", 1700],
+};
+
 const OFF_TIMELINE: { id: OffStatus; t: string }[] = [
   { id: "awaiting_deposit", t: "Esperando tu cripto" },
   { id: "deposit_received", t: "Cripto recibida" },
@@ -319,8 +326,29 @@ function OfframpFlow({ active }: { active: boolean }) {
   const [order, setOrder] = useState<OffOrder | null>(null);
   const [status, setStatus] = useState<OffStatus>("awaiting_deposit");
   const [now, setNow] = useState(0);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  /* La simulación avanza con efectos que dependen del estado (no con setTimeout encadenados en un clic):
+     con cacheComponents, Next oculta la página en <Activity> al salir y corre las limpiezas; al volver,
+     los efectos se vuelven a montar y la simulación sigue donde iba en vez de quedarse congelada. */
+  useEffect(() => {
+    if (!order || order.ready) return;
+    const id = setTimeout(() => setOrder((o) => (o ? { ...o, ready: true } : o)), 1100);
+    return () => clearTimeout(id);
+  }, [order]);
+  useEffect(() => {
+    const sig = OFF_SIM[status];
+    if (!sig) return;
+    const [siguiente, ms] = sig;
+    const id = setTimeout(() => {
+      if (siguiente === "sending") {
+        const d = new Date();
+        const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+        const tracking = `MGLDEMO${ymd}${randId(8, "0123456789")}`;
+        setOrder((o) => (o ? { ...o, tracking } : o));
+      }
+      setStatus(siguiente);
+    }, ms);
+    return () => clearTimeout(id);
+  }, [status]);
   useEffect(() => {
     if (!order) return;
     const tick = () => setNow(Date.now());
@@ -407,34 +435,11 @@ function OfframpFlow({ active }: { active: boolean }) {
     });
     setStatus("awaiting_deposit");
     go("enviar");
-    timers.current.push(setTimeout(() => setOrder((o) => (o ? { ...o, ready: true } : o)), 1100));
   };
 
-  const simulate = () => {
-    setStatus("deposit_received");
-    const seq: [OffStatus, number][] = [
-      ["converting", 1400],
-      ["sending", 2900],
-      ["completed", 4600],
-    ];
-    seq.forEach(([s, ms]) =>
-      timers.current.push(
-        setTimeout(() => {
-          if (s === "sending") {
-            const d = new Date();
-            const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-            const tracking = `MGLDEMO${ymd}${randId(8, "0123456789")}`;
-            setOrder((o) => (o ? { ...o, tracking } : o));
-          }
-          setStatus(s);
-        }, ms),
-      ),
-    );
-  };
+  const simulate = () => setStatus("deposit_received");
 
   const reset = () => {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
     setOrder(null);
     setStatus("awaiting_deposit");
     go("monto");
@@ -1106,13 +1111,9 @@ export function RampWidget() {
   const confirmRun = useRef(0);
   const [now, setNow] = useState(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(
-    () => () => {
-      confirmRun.current += 1;
-      timers.current.forEach(clearTimeout);
-    },
-    [],
-  );
+  /** Orden cuya confirmación está corriendo; si la página se oculta a media confirmación, se reanuda al volver. */
+  const enConfirmacion = useRef<RampOrder | null>(null);
+  const reanudar = useRef<RampOrder | null>(null);
   useEffect(() => {
     if (!order) return;
     const tick = () => setNow(Date.now());
@@ -1238,6 +1239,15 @@ export function RampWidget() {
   /** «Confirmando en la red…»: GET del estado con espera creciente (respetando Retry-After) hasta completed. */
   const confirm = async (o: RampOrder, firstRetryAfter: number | null) => {
     const run = ++confirmRun.current;
+    enConfirmacion.current = o;
+    try {
+      await confirmar(o, firstRetryAfter, run);
+    } finally {
+      // Si la cortó una navegación (run viejo), se queda marcada para reanudarse al volver.
+      if (confirmRun.current === run) enConfirmacion.current = null;
+    }
+  };
+  const confirmar = async (o: RampOrder, firstRetryAfter: number | null, run: number) => {
     const live = () => confirmRun.current === run;
     const stop = (message: string) => {
       setConfirming(null);
@@ -1313,11 +1323,29 @@ export function RampWidget() {
     setConfirmStuck(true);
   };
 
+  const reanudarConfirmacion = useEffectEvent((o: RampOrder) => void confirm(o, null));
+  /* Con cacheComponents, salir de /rampas oculta la página en <Activity> y corre esta limpieza (como al desmontar);
+     al volver, el efecto se monta otra vez. Así la confirmación sigue en vez de quedarse en «Consultando…». */
+  useEffect(() => {
+    if (reanudar.current) {
+      const o = reanudar.current;
+      reanudar.current = null;
+      timers.current.push(setTimeout(() => reanudarConfirmacion(o), 0));
+    }
+    return () => {
+      confirmRun.current += 1;
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
+      reanudar.current = enConfirmacion.current;
+    };
+  }, []);
+
   /** SPEI simulado → liquidación REAL en testnet. Idempotente en el servidor: reintentar nunca paga dos veces. */
   const simulate = async () => {
     if (!order || settling.current) return;
     settling.current = true;
     confirmRun.current += 1; // detiene una confirmación anterior
+    enConfirmacion.current = null;
     setConfirming(null);
     setConfirmStuck(false);
     setStep("seguimiento");
@@ -1359,6 +1387,7 @@ export function RampWidget() {
 
   const reset = () => {
     confirmRun.current += 1;
+    enConfirmacion.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     setConfirming(null);

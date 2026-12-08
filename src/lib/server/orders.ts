@@ -117,6 +117,15 @@ export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destinati
 export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrderInput | OrderFailure {
   const bad = (code: string, message: string): OrderFailure => ({ ok: false, status: 400, code, message });
 
+  // Igual que /payments y /claims: la rampa solo existe en testnet y no se ignora en silencio otra red.
+  if (body.network !== undefined && body.network !== null) {
+    const net = typeof body.network === "string" ? body.network.trim().toLowerCase() : "";
+    if (net === "mainnet" || net === "public" || net === "pubnet") {
+      return bad("mainnet_not_supported", "Mongli.mou solo mueve dinero de prueba en la testnet de Stellar: mainnet no está disponible.");
+    }
+    if (net !== "testnet") return bad("invalid_network", "El campo «network» solo acepta \"testnet\".");
+  }
+
   const rawAmount = body.amountMxn ?? body.amount;
   let amountMxn: number;
   if (typeof rawAmount === "number") amountMxn = rawAmount;

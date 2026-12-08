@@ -377,7 +377,12 @@ export function upstreamMessage(err: unknown): string {
 }
 
 /** Respuesta 405 con el formato de error para métodos no soportados. */
-export function methodNotAllowed(allowed: string): () => Response {
+/** 405 en JSON con Allow. En los endpoints públicos con CORS (cors: true) también lleva los encabezados CORS,
+    para que un navegador en otro sitio lea el JSON y no un error de red opaco. */
+export function methodNotAllowed(allowed: string, opts: { cors?: boolean } = {}): () => Response {
   return () =>
-    errorResponse(405, "method_not_allowed", `Método no permitido. Usa ${allowed}.`, { Allow: allowed });
+    errorResponse(405, "method_not_allowed", `Método no permitido. Usa ${allowed}.`, {
+      Allow: allowed,
+      ...(opts.cors ? PUBLIC_CORS_HEADERS : {}),
+    });
 }

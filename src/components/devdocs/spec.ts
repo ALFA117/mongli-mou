@@ -1045,6 +1045,7 @@ export const ENDPOINTS: Endpoint[] = [
       { name: "amountMxn", in: "body", type: "number", required: true, description: "Pesos a depositar (50–20,000, hasta 2 decimales)." },
       { name: "asset", in: "body", type: '"USDC" | "XLM"', required: false, default: "USDC", description: "Activo que quieres recibir." },
       { name: "destination", in: "body", type: "string", required: true, description: "Cuenta G… de la testnet de Stellar (no contratos C… ni M…). Fondéala antes con Friendbot." },
+      { name: "network", in: "body", type: '"testnet"', required: false, default: "testnet", description: "Solo testnet. «mainnet» responde 400 mainnet_not_supported; cualquier otro valor, invalid_network." },
       {
         name: "webhookUrl",
         in: "body",
@@ -1129,6 +1130,8 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.amount_too_low,
       RAMP_ERRORS.amount_too_high,
       RAMP_ERRORS.invalid_asset,
+      PAYMENT_ERRORS.mainnet_not_supported,
+      PAYMENT_ERRORS.invalid_network,
       RAMP_ERRORS.missing_destination,
       RAMP_ERRORS.invalid_destination,
       RAMP_ERRORS.secret_key_detected,

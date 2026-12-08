@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   title: "For reviewers",
   description:
     "Mongli.mou for Instawards / SDF reviewers: a 10-minute curl quickstart, what runs live on Stellar testnet today, what is simulated, and the architecture.",
-  alternates: { canonical: "/en", languages: { en: "/en", "es-MX": "/" } },
+  alternates: { canonical: "/en", languages: { en: "/en", "es-MX": "/", "x-default": "/" } },
   openGraph: {
     type: "website",
     siteName: "Mongli.mou",
