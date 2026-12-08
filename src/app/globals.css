@@ -296,11 +296,9 @@ body {
    0.05 s + 0.08 s por elemento (--i). El estado final es el natural (backwards: al terminar no queda
    capa). La cotización entra a los 0.7 s. */
 [data-hero-reveal] { animation: hero-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards; animation-delay: calc(0.05s + var(--i, 0) * 0.08s); }
-.hero-quote { animation: hero-quote 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.7s backwards; }
 @keyframes hero-in { from { opacity: 0; transform: translateY(14px); } }
-@keyframes hero-quote { from { opacity: 0; transform: translateY(16px); } }
 @media (prefers-reduced-motion: reduce) {
-  [data-hero-reveal], .hero-quote { animation: none; }
+  [data-hero-reveal] { animation: none; }
 }
 
 /* Loader de banana */
@@ -433,9 +431,19 @@ body {
   pointer-events: none;
   background: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
 }
+/* Pastilla oscura semitransparente: el amarillo se lee igual sobre cielo claro, follaje o tarjeta
+   (el escenario es el mismo en tema claro y oscuro, por eso los colores son fijos). */
 .cine-kicker {
+  display: inline-block;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(11, 14, 10, 0.74);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: #ffd23f;

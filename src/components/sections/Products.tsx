@@ -1,14 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, Check, Fingerprint } from "lucide-react";
 import { Section, SectionHead } from "./Section";
 import { StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
+import { Detalle } from "@/components/compacto/Detalle";
+import { QuoteCard } from "@/components/hero/Hero";
 import { IconBridge, IconBunch, IconPaw, IconShield, IconVineHook } from "@/components/brand/icons";
 
-/* Bento de 5 productos. Cada tarjeta muestra una mini-interfaz del producto en lugar de párrafos
-   y dice con honestidad qué funciona hoy: En vivo, Testnet, Modo prueba, Simulado o En construcción. */
+/* Bento de 5 productos. Cada tarjeta dice en una línea qué hace y qué funciona hoy (En vivo, Testnet, Modo prueba,
+   Simulado o En construcción) y enlaza a su página. La mini-interfaz de ejemplo y la letra chica van plegadas en
+   celular («Ver ejemplo») y abiertas en escritorio, donde sí caben. */
 
 type Status = "vivo" | "testnet" | "prueba" | "simulado" | "pronto";
 
@@ -20,22 +24,43 @@ const STATUS: Record<Status, { tone: string; label: string }> = {
   pronto: { tone: "bg-surface-3 text-subtle", label: "En construcción" },
 };
 
+/* true en pantallas anchas (lg). En el servidor y en la hidratación vale false: las tarjetas nacen plegadas. */
+const LG = "(min-width: 1024px)";
+function useAncho() {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(LG);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(LG).matches,
+    () => false,
+  );
+}
+
 function Card({
   icon: Icon,
   name,
   line,
+  vivo,
+  more,
   endpoint,
   status,
   cta,
+  abierto,
   children,
   className = "",
 }: {
   icon: (p: { className?: string }) => React.ReactNode;
   name: string;
-  line: string;
+  line: React.ReactNode;
+  /* Muestra en vivo, siempre a la vista (p. ej. la cotización real). */
+  vivo?: React.ReactNode;
+  more?: React.ReactNode;
   endpoint: string;
   status: Status;
   cta?: { href: string; label: string };
+  abierto: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -44,22 +69,30 @@ function Card({
     <motion.article
       whileHover={{ y: -3 }}
       transition={{ type: "spring", stiffness: 300, damping: 24 }}
-      className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface/85 p-6 backdrop-blur-md transition-colors hover:border-line-strong ${className}`}
+      className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface/85 p-5 backdrop-blur-md transition-colors hover:border-line-strong sm:p-6 ${className}`}
     >
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <span className="grid size-11 place-items-center rounded-xl bg-banana-soft text-banana-fg">
-          <Icon className="size-6" aria-hidden />
+      <div className="flex items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-banana-soft text-banana-fg">
+          <Icon className="size-5" aria-hidden />
         </span>
-        <span className={`rounded-full px-2.5 py-0.5 font-mono text-xs ${tone}`}>{label}</span>
+        <h3 className="text-h3 min-w-0 flex-1 text-ink">{name}</h3>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs ${tone}`}>{label}</span>
       </div>
-      <h3 className="text-h3 text-ink">{name}</h3>
-      <p className="mt-1.5 max-w-md text-[15px] text-muted">{line}</p>
-      <div className="mt-6 flex-1">{children}</div>
-      <p className="mt-5 truncate font-mono text-xs text-subtle">{endpoint}</p>
+      <div className={`mt-3 ${vivo ? "grid gap-4 sm:grid-cols-[1fr_auto] sm:items-start" : ""}`}>
+        <p className="max-w-md text-[15px] text-muted">{line}</p>
+        {vivo}
+      </div>
+      {/* «Ver ejemplo» y el enlace comparten renglón: el enlace va fijo abajo a la derecha y, con el ejemplo
+          abierto, el <details> le deja su espacio (pb). */}
+      <Detalle resumen="Ver ejemplo" abierto={abierto} className={`mt-2 flex-1 ${cta ? "[&[open]]:pb-12" : ""}`}>
+        {more && <p className="mb-3">{more}</p>}
+        {children}
+        <p className="mt-3 truncate font-mono text-xs text-subtle">{endpoint}</p>
+      </Detalle>
       {cta && (
         <Link
           href={cta.href}
-          className="group/cta mt-2 inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-semibold text-banana-fg underline-offset-4 hover:underline"
+          className="group/cta absolute bottom-[18px] right-5 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-banana-fg underline-offset-4 hover:underline sm:bottom-[22px] sm:right-6"
         >
           {cta.label}
           <ArrowRight className="size-4 transition-transform group-hover/cta:translate-x-0.5" aria-hidden />
@@ -183,21 +216,25 @@ function WebhookMini() {
 }
 
 export function Products() {
+  const abierto = useAncho();
   return (
     <Section id="productos">
       <SectionHead
         eyebrow="Productos"
         title="Cinco bloques. Una sola API."
-        lead="Se usan juntos o por separado. Cada tarjeta dice qué funciona hoy y qué sigue en construcción."
+        lead="Se usan juntos o por separado. Cada tarjeta dice qué funciona hoy."
       />
-      <StaggerGroup className="grid gap-4 lg:grid-cols-3">
+      <StaggerGroup className="grid gap-3 sm:gap-4 lg:grid-cols-3">
         <StaggerItem className="min-w-0 lg:col-span-2">
           <Card
             icon={IconBridge}
             name="Rampas MXN ↔ USDC"
-            line="Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. La cotización es real y el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. El SPEI y el retiro siguen simulados mientras llega el sandbox del proveedor."
+            line="Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. Cotización real y depósito liquidado de verdad en la testnet de Stellar; el SPEI y el retiro siguen simulados."
+            more="Cada depósito deja un hash público en /evidencia. El SPEI y el retiro seguirán simulados mientras llega el sandbox del proveedor."
             endpoint="GET /api/v1/quote · POST /api/v1/ramp/orders"
             status="testnet"
+            abierto={abierto}
+            vivo={<QuoteCard />}
             cta={{ href: "/rampas", label: "Probar la rampa" }}
           >
             <RampMini />
@@ -210,6 +247,7 @@ export function Products() {
             line="CLABE, RFC, CURP, correo y direcciones de Stellar, validados con reglas oficiales."
             endpoint="POST /api/v1/verify/*"
             status="vivo"
+            abierto={abierto}
             cta={{ href: "/desarrolladores#verificacion", label: "Probar la API" }}
           >
             <VerifyMini />
@@ -219,9 +257,10 @@ export function Products() {
           <Card
             icon={IconShield}
             name="Wallets con passkey"
-            line="Cuentas que se abren con huella o Face ID. Ya funcionan en la testnet de Stellar, desde el navegador."
+            line="Se abren con huella o Face ID. Ya funcionan en la testnet de Stellar, desde el navegador."
             endpoint="smart-account-kit · Soroban testnet"
             status="testnet"
+            abierto={abierto}
             cta={{ href: "/wallets", label: "Crear una wallet" }}
           >
             <WalletMini />
@@ -231,9 +270,11 @@ export function Products() {
           <Card
             icon={IconBunch}
             name="Pagos y dispersión"
-            line="Pagos y saldos reclamables reales en la testnet de Stellar con tu sk_test e Idempotency-Key. La dispersión a muchas personas en una llamada viene después."
+            line="Pagos y saldos reclamables reales en la testnet de Stellar. La dispersión a muchas personas en una llamada viene después."
+            more="Se usan con tu sk_test y una Idempotency-Key."
             endpoint="POST /api/v1/payments · /claims · testnet"
             status="testnet"
+            abierto={abierto}
             cta={{ href: "/desarrolladores#pagos-testnet-guia", label: "Ver la guía" }}
           >
             <PayoutMini />
@@ -243,10 +284,12 @@ export function Products() {
           <Card
             icon={IconVineHook}
             name="Webhooks y ledger"
-            line="Webhooks firmados con Standard Webhooks, ya en vivo con eventos de ejemplo. El ledger de doble partida hoy solo existe en el esquema de la base de datos."
+            line="Webhooks firmados ya en vivo, con eventos de ejemplo. El ledger de doble partida hoy solo existe en el esquema de la base de datos."
+            more="La firma sigue el estándar Standard Webhooks."
             endpoint="POST /api/v1/webhooks/test · Standard Webhooks"
             status="prueba"
-            cta={{ href: "/consola", label: "Mandar un webhook de prueba" }}
+            abierto={abierto}
+            cta={{ href: "/consola", label: "Probar webhooks" }}
           >
             <WebhookMini />
           </Card>

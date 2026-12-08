@@ -209,9 +209,14 @@ export function CodeTabs({
   const tab = tabs[active];
 
   const onKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const next =
+      e.key === "ArrowRight" ? (active + 1) % tabs.length
+      : e.key === "ArrowLeft" ? (active + tabs.length - 1) % tabs.length
+      : e.key === "Home" ? 0
+      : e.key === "End" ? tabs.length - 1
+      : -1;
+    if (next < 0) return;
     e.preventDefault();
-    const next = (active + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
     setActive(next);
     document.getElementById(`${uid}-tab-${next}`)?.focus();
   };

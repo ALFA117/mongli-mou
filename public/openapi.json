@@ -1224,7 +1224,7 @@
       "get": {
         "operationId": "status",
         "summary": "Estado del servicio",
-        "description": "Revisa en el momento cada dependencia (Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio) y el saldo de la cuenta caliente de testnet (treasury), y devuelve su latencia. ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
+        "description": "Revisa en el momento cada dependencia y devuelve su latencia. Dependencias: Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio. También revisa el saldo de la cuenta caliente de testnet (treasury). ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
         "tags": [
           "Red, precios y estado"
         ],
@@ -3619,7 +3619,7 @@
       "post": {
         "operationId": "paymentsCreate",
         "summary": "Enviar pago en testnet",
-        "description": "Envía XLM o USDC de prueba desde la cuenta de Mongli.mou a una cuenta G… de la testnet de Stellar. Es un pago REAL en testnet (hash y ledger verificables), sin valor real. XLM a una cuenta que no existe (1 XLM o más) la crea; USDC exige trustline al USDC de prueba de Circle y se compra en el DEX de testnet con XLM.",
+        "description": "Envía XLM o USDC de prueba desde la cuenta de Mongli.mou a una cuenta G… de la testnet de Stellar. Es un pago REAL en testnet (hash y ledger verificables), sin valor real. XLM a una cuenta que no existe (1 XLM o más) la crea. USDC exige trustline al USDC de prueba de Circle y se compra en el DEX de testnet con XLM.",
         "tags": [
           "Pagos en testnet"
         ],

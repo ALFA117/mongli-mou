@@ -10,6 +10,8 @@ import { CheckCircle2, CircleAlert, Droplets, RefreshCw, TriangleAlert, Wallet }
 import { Button, Card, ErrorState, Skeleton } from "@/components/ui/primitives";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { IconBanana, IconCode, IconLedger, IconNetwork } from "@/components/brand/icons";
+import { Detalle } from "@/components/compacto/Detalle";
+import { Pestanas } from "@/components/compacto/Pestanas";
 
 const REFRESH_MS = 20_000;
 
@@ -181,15 +183,61 @@ export function StatusBoard() {
           .filter(Boolean)
           .join(" ");
 
+  const netBad = !network?.data || !network.data.mainnet.ok || !network.data.testnet.ok;
+
+  const componentsSection = status?.data ? (
+    <section aria-labelledby="componentes">
+      <h2 id="componentes" className="sr-only scroll-mt-40">
+        Componentes
+      </h2>
+      {comps.length === 0 ? (
+        <Card className="p-6 text-sm text-muted">El servidor no reportó componentes en esta revisión.</Card>
+      ) : (
+        <ul className="grid gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
+          <AnimatePresence initial={false}>
+            {comps.map((c, i) => (
+              <motion.li
+                key={c.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, delay: i * 0.04 }}
+                className="min-w-0"
+              >
+                <ComponentCard c={c} />
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+    </section>
+  ) : null;
+
+  const networkSection = (
+    <section aria-labelledby="redes">
+      <h2 id="redes" className={status?.data ? "sr-only scroll-mt-40" : "text-eyebrow mb-3 text-muted"}>
+        Redes de Stellar
+      </h2>
+      {network?.data ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          <NetworkCard name="Mainnet" tag="Pública" info={network.data.mainnet} now={now} />
+          <NetworkCard name="Testnet" tag="Pruebas" info={network.data.testnet} now={now} />
+        </div>
+      ) : (
+        <InlineError title="No pudimos leer las redes de Stellar" detail={network?.error ?? ""} onRetry={() => void retry()} />
+      )}
+    </section>
+  );
+
   return (
-    <div ref={boardRef} tabIndex={-1} className="space-y-6 outline-none" aria-label="Tablero de estado">
+    <div ref={boardRef} tabIndex={-1} className="space-y-4 outline-none" aria-label="Tablero de estado">
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {summary}
       </p>
       {/* Barra de refresco (sin aria-live: el reloj cambia cada segundo y saturaría al lector de pantalla) */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3 text-sm text-muted">
-          <span className="relative flex size-2.5" aria-hidden>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2.5 text-sm text-muted">
+          <span className="relative flex size-2.5 shrink-0" aria-hidden>
             <span className={`absolute inline-flex size-full rounded-full opacity-60 ${loading ? "bg-banana motion-safe:animate-ping" : "bg-leaf"}`} />
             <span className={`relative inline-flex size-2.5 rounded-full ${loading ? "bg-banana" : "bg-leaf"}`} />
           </span>
@@ -211,10 +259,11 @@ export function StatusBoard() {
           aria-busy={loading || undefined}
           whileHover={loading ? {} : { scale: 1.03 }}
           whileTap={loading ? {} : { scale: 0.97 }}
-          className="self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:self-auto"
+          className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:w-11 max-sm:px-0"
         >
           {loading ? <BananaSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden />}
-          Actualizar ahora
+          {/* En celular solo el ícono (44 × 44) para que quepa en la misma fila; el nombre sigue para lectores de pantalla. */}
+          <span className="sr-only sm:not-sr-only">Actualizar ahora</span>
         </Button>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
@@ -272,52 +321,42 @@ export function StatusBoard() {
             <InlineError title="No pudimos leer el estado de los componentes" detail={status.error} onRetry={() => void retry()} />
           )}
 
-          {/* Componentes */}
-          {status.data && (
-            <section aria-labelledby="componentes">
-              <h2 id="componentes" className="text-eyebrow mb-3 text-muted">
-                Componentes
-              </h2>
-              {comps.length === 0 ? (
-                <Card className="p-6 text-sm text-muted">El servidor no reportó componentes en esta revisión.</Card>
-              ) : (
-                <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <AnimatePresence initial={false}>
-                    {comps.map((c, i) => (
-                      <motion.li
-                        key={c.id}
-                        layout
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.25, delay: i * 0.04 }}
-                        className="min-w-0"
-                      >
-                        <ComponentCard c={c} />
-                      </motion.li>
-                    ))}
-                  </AnimatePresence>
-                </ul>
-              )}
-            </section>
+          {/* Componentes y redes en pestañas: el resumen de arriba ya dice si algo falla, y la pestaña con
+              problemas lleva un punto rojo para que no pase desapercibida. */}
+          {status.data ? (
+            <Pestanas
+              etiqueta="Detalle del estado"
+              tabs={[
+                {
+                  id: "t-componentes",
+                  label: <TabLabel text="Componentes" n={comps.length} bad={down.length > 0} />,
+                  contenido: componentsSection,
+                },
+                { id: "t-redes", label: <TabLabel text="Redes de Stellar" n={2} bad={netBad} />, contenido: networkSection },
+              ]}
+            />
+          ) : (
+            networkSection
           )}
-
-          {/* Redes */}
-          <section aria-labelledby="redes">
-            <h2 id="redes" className="text-eyebrow mb-3 text-muted">
-              Redes de Stellar
-            </h2>
-            {network.data ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                <NetworkCard name="Mainnet" tag="Pública" info={network.data.mainnet} now={now} />
-                <NetworkCard name="Testnet" tag="Pruebas" info={network.data.testnet} now={now} />
-              </div>
-            ) : (
-              <InlineError title="No pudimos leer las redes de Stellar" detail={network.error} onRetry={() => void retry()} />
-            )}
-          </section>
         </>
       )}
     </div>
+  );
+}
+
+/* Etiqueta de pestaña: nombre, cuántos hay y un punto rojo si alguno falla. */
+function TabLabel({ text, n, bad }: { text: string; n: number; bad: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {text}{" "}
+      <span className="font-mono text-xs">{n}</span>
+      {bad && (
+        <>
+          <span className="size-2 rounded-full bg-danger" aria-hidden />
+          <span className="sr-only">(con fallas)</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -332,11 +371,11 @@ function TreasuryCard({ c }: { c: Component }) {
   // Sin monto leído (Horizon no respondió o la cuenta no está configurada) no es «saldo bajo»: es «no disponible».
   const label = c.ok ? "Con fondos" : m ? "Saldo bajo" : "No disponible";
   return (
-    <Card className="flex h-full flex-col gap-3 p-4">
+    <Card className="flex h-full flex-col gap-2 p-3.5 sm:p-4">
       <div className="flex items-start justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
-            <ComponentIcon id={c.id} className="size-5" />
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
+            <ComponentIcon id={c.id} className="size-[18px]" />
           </span>
           <span className="min-w-0 break-words font-semibold leading-snug text-ink">{NAME_ES[c.id] ?? c.name}</span>
         </span>
@@ -354,10 +393,15 @@ function TreasuryCard({ c }: { c: Component }) {
         <span className={`text-right font-mono font-semibold tabular-nums ${c.ok ? "text-ink" : "text-danger"}`}>{amount}</span>
       </div>
       {extra && <p className="break-words text-sm text-danger">{extra}</p>}
+      {/* Piso: TREASURY_FLOOR_XLM en src/lib/server/settlement.ts (300). Siempre a la vista: es un límite de envío. */}
       <p className="text-sm text-muted">
-        Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. XLM de prueba, sin valor. Debajo de su piso
-        no envía nada (<code className="font-mono text-[13px]">503 treasury_low</code>).
+        XLM de prueba, sin valor. Piso: 300 XLM; debajo no envía nada (
+        <code className="font-mono text-[13px]">503 treasury_low</code>).
       </p>
+      <Detalle resumen="Qué es esta cuenta" className="-my-1.5">
+        Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. Si un envío la dejaría debajo de su piso y Friendbot
+        no la recarga, responde 503 treasury_low sin enviar nada.
+      </Detalle>
     </Card>
   );
 }
@@ -368,11 +412,11 @@ function ComponentCard({ c }: { c: Component }) {
   const tone = latencyTone(ms, c.ok);
   const pct = ms === null ? 0 : Math.min(100, Math.max(4, (ms / 2000) * 100));
   return (
-    <Card className="flex h-full flex-col gap-3 p-4">
+    <Card className="flex h-full flex-col gap-2 p-3.5 sm:p-4">
       <div className="flex items-start justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
-            <ComponentIcon id={c.id} className="size-5" />
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
+            <ComponentIcon id={c.id} className="size-[18px]" />
           </span>
           <span className="min-w-0 break-words font-semibold leading-snug text-ink">{c.name}</span>
         </span>
@@ -385,35 +429,34 @@ function ComponentCard({ c }: { c: Component }) {
           {c.ok ? "Operando" : "Con fallas"}
         </span>
       </div>
-      <div>
-        <div className="flex items-baseline justify-between gap-2 text-sm">
-          <span className="text-subtle">Latencia</span>
-          <span className={`font-mono font-semibold tabular-nums ${tone.text}`}>
-            {ms === null ? "—" : `${nf.format(ms)} ms`}
-            <span className="sr-only"> ({tone.label})</span>
-          </span>
-        </div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-          <motion.div
-            className={`h-full origin-left rounded-full ${tone.bar}`}
-            initial={false}
-            animate={{ scaleX: pct / 100 }}
-            transition={{ duration: 0.4 }}
-          />
-        </div>
+      {/* Detalle a la izquierda y latencia a la derecha, en una sola línea cuando cabe. */}
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <p className="min-w-0 break-words text-muted">{c.detail}</p>
+        <span className={`shrink-0 font-mono font-semibold tabular-nums ${tone.text}`}>
+          <span className="sr-only">Latencia: </span>
+          {ms === null ? "—" : `${nf.format(ms)} ms`}
+          <span className="sr-only"> ({tone.label})</span>
+        </span>
       </div>
-      <p className="break-words text-sm text-muted">{c.detail}</p>
+      <div className="mt-auto h-1 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+        <motion.div
+          className={`h-full origin-left rounded-full ${tone.bar}`}
+          initial={false}
+          animate={{ scaleX: pct / 100 }}
+          transition={{ duration: 0.4 }}
+        />
+      </div>
     </Card>
   );
 }
 
 function NetworkCard({ name, tag, info, now }: { name: string; tag: string; info: NetInfo; now: number }) {
   return (
-    <Card className="p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <Card className="p-4 sm:p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <span className="flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-xl bg-surface-2 text-ink">
-            <IconNetwork className="size-5" />
+          <span className="grid size-8 place-items-center rounded-xl bg-surface-2 text-ink">
+            <IconNetwork className="size-[18px]" />
           </span>
           <span>
             <span className="block font-semibold text-ink">{name}</span>
@@ -431,7 +474,7 @@ function NetworkCard({ name, tag, info, now }: { name: string; tag: string; info
         )}
       </div>
       {info.ok ? (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        <dl className="grid grid-cols-3 gap-x-3 gap-y-2.5 text-sm">
           <Stat label="Último ledger">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.span

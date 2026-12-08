@@ -178,7 +178,12 @@ export function Nav() {
     href.startsWith("/#") ? pathname === "/" && hash === href.slice(2) : pathname.startsWith(href);
 
   return (
-    <header lang={en ? "en" : undefined} className="sticky top-0 z-50 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+    <header
+      data-barra-principal
+      lang={en ? "en" : undefined}
+      /* En /recorrido la barra va sobre la foto oscura de la selva: sin fondo propio, se lee con colores de noche. */
+      data-theme={pathname === "/recorrido" && !scrolled ? "dark" : undefined}
+      className="sticky top-0 z-50 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
       <nav
         aria-label={en ? "Main" : "Principal"}
         className={`mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-full border px-3 py-2 transition-[background-color,border-color,box-shadow] duration-300 sm:px-4 ${

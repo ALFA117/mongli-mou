@@ -10,8 +10,9 @@ import { MonoHero } from "./MonoHero";
 type Quote = { amountMxn: number; amountOut: number; to: string; fx?: { usdMxn?: number; source?: string }; fees?: { totalMxn?: number } };
 
 /* Tarjeta de cotización: pide una cotización real a /api/v1/quote (tipo de cambio público en vivo).
-   Si falla, muestra el ejemplo y lo dice. */
-function QuoteCard() {
+   Si falla, muestra el ejemplo y lo dice. Vive en la tarjeta de Rampas (Products), lejos del mono: regla de marca,
+   nada de montos junto a Mongli. */
+export function QuoteCard() {
   const [q, setQ] = useState<Quote | null>(null);
   const [state, setState] = useState<"loading" | "live" | "fallback">("loading");
   useEffect(() => {
@@ -67,8 +68,8 @@ function QuoteCard() {
 }
 
 const PROOF = [
-  "Validación de CLABE, RFC, CURP y correo en vivo",
-  "Wallets con passkey en la testnet de Stellar",
+  "Valida CLABE, RFC, CURP y correo en vivo",
+  "Wallets con passkey en testnet de Stellar",
   "Llaves de prueba y webhooks firmados",
 ];
 
@@ -78,66 +79,57 @@ const rv = (i: number) => ({ "--i": i }) as CSSProperties;
 
 export function Hero() {
   return (
-    <>
-      <section
-        className="relative mx-auto grid max-w-6xl items-center gap-2 px-5 pb-16 pt-4 sm:gap-4 sm:px-6 sm:pt-12 md:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-28"
-      >
-        <div className="relative z-10 min-w-0">
-          <p data-hero-reveal style={rv(0)} className="mb-6 inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1.5 font-mono text-xs text-muted backdrop-blur">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-leaf" />
-            </span>
-            Beta en testnet · Stellar
-          </p>
-          <h1 className="text-display text-ink">
-            <span data-hero-reveal style={rv(1)} className="block">
-              La infraestructura
-            </span>
-            <span data-hero-reveal style={rv(2)} className="block">
-              de pesos para <span className="serif-accent text-banana-fg">tu app</span>.
-            </span>
-          </h1>
-          <p data-hero-reveal style={rv(3)} className="text-lead mt-6 max-w-[34rem]">
-            Verifica a tus usuarios, ábreles una wallet con passkey y conecta sus pesos con USDC sobre Stellar. Hoy en testnet: lo
-            que ya funciona lo puedes probar y lo simulado lo decimos.
-          </p>
-          <div data-hero-reveal style={rv(4)} className="mt-8 flex flex-wrap items-center gap-3">
-            <ButtonLink href="/desarrolladores">
-              Probar la API <ArrowRight className="size-4" aria-hidden />
-            </ButtonLink>
-            <ButtonLink href="/rampas" variant="secondary">
-              Ver las rampas
-            </ButtonLink>
-            <Link
-              href="/recorrido"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
-            >
-              Ver el recorrido <ArrowRight className="size-3.5" aria-hidden />
-            </Link>
-          </div>
-          <ul data-hero-reveal style={rv(5)} className="mt-9 grid gap-2.5 text-sm text-muted">
-            {PROOF.map((p) => (
-              <li key={p} className="flex items-center gap-2.5">
-                <span className="grid size-5 place-items-center rounded-full bg-leaf-soft text-leaf-fg">
-                  <Check className="size-3" aria-hidden />
-                </span>
-                {p}
-              </li>
-            ))}
-          </ul>
+    <section className="relative mx-auto grid max-w-6xl items-center gap-1 px-5 pb-8 pt-2 sm:gap-4 sm:px-6 sm:pt-10 md:pt-16 lg:grid-cols-[1.05fr_0.95fr] lg:gap-8 lg:pb-20">
+      <div className="relative z-10 min-w-0">
+        <p data-hero-reveal style={rv(0)} className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1.5 font-mono text-xs text-muted backdrop-blur">
+          <span className="relative flex size-2">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-60" />
+            <span className="relative inline-flex size-2 rounded-full bg-leaf" />
+          </span>
+          Beta en testnet · Stellar
+        </p>
+        <h1 className="text-display text-ink">
+          <span data-hero-reveal style={rv(1)} className="block">
+            La infraestructura
+          </span>
+          <span data-hero-reveal style={rv(2)} className="block">
+            de pesos para <span className="serif-accent text-banana-fg">tu app</span>.
+          </span>
+        </h1>
+        <p data-hero-reveal style={rv(3)} className="text-lead mt-4 max-w-[32rem]">
+          Verifica a tus usuarios, ábreles una wallet con passkey y conecta sus pesos con USDC sobre Stellar. Hoy en testnet: lo que
+          funciona se prueba y lo simulado se dice.
+        </p>
+        <div data-hero-reveal style={rv(4)} className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <ButtonLink href="/desarrolladores">
+            Probar la API <ArrowRight className="size-4" aria-hidden />
+          </ButtonLink>
+          <ButtonLink href="/rampas" variant="secondary">
+            Ver las rampas
+          </ButtonLink>
+          <Link
+            href="/recorrido"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+          >
+            Ver el recorrido <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
         </div>
-
-        {/* Mascota 3D: en celular va arriba del título (compacta) para que se vea en la primera pantalla.
-            Sin montos cerca (regla de marca): la cotización va DESPUÉS de la sección del hero, fuera de la primera
-            pantalla en escritorio (1440×900) y lejos del mono en celular. */}
-        <MonoHero data-hero-reveal="" style={rv(6)} />
-      </section>
-      <div className="mx-auto max-w-6xl px-5 pb-12 sm:px-6 lg:pt-12">
-        <div className="hero-quote">
-          <QuoteCard />
-        </div>
+        <ul data-hero-reveal style={rv(5)} className="mt-6 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-muted">
+          {PROOF.map((p) => (
+            <li key={p} className="flex items-center gap-1.5">
+              <Check className="size-3.5 shrink-0 text-leaf-fg" aria-hidden />
+              {p}
+            </li>
+          ))}
+        </ul>
       </div>
-    </>
+
+      {/* Mascota 3D: en celular va arriba del título y más chica, para que el título, los botones y el índice
+          de la página quepan en la primera pantalla. Sin montos cerca (regla de marca): la cotización en vivo
+          va en la tarjeta de Rampas, más abajo. */}
+      <div className="order-first mx-auto w-full max-w-[15rem] sm:max-w-none lg:order-none">
+        <MonoHero data-hero-reveal="" style={rv(6)} />
+      </div>
+    </section>
   );
 }

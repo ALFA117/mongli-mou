@@ -32,17 +32,17 @@ export function Cta() {
   };
 
   return (
-    <section className="mx-auto max-w-6xl px-5 pb-24 sm:px-6">
+    <section className="mx-auto max-w-6xl px-5 pb-14 sm:px-6 md:pb-20">
       <Reveal>
-        <div className="relative overflow-hidden rounded-[1.75rem] border border-line-strong bg-surface p-7 shadow-2 sm:p-12">
+        <div className="relative overflow-hidden rounded-[1.75rem] border border-line-strong bg-surface p-6 shadow-2 sm:p-10">
           <BananaArt id="cta-bg" className="pointer-events-none absolute -bottom-24 -left-20 size-[26rem] rotate-[-18deg] opacity-[0.07]" />
-          <div className="relative grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="relative grid items-center gap-4 sm:gap-8 lg:grid-cols-[1.1fr_0.9fr]">
             <div>
-              <p className="text-eyebrow mb-3 text-subtle">Beta en testnet · cupo limitado</p>
-              <h2 className="text-h2 text-ink">
+              <p className="text-eyebrow mb-3 pr-24 text-subtle sm:pr-0">Beta en testnet · cupo limitado</p>
+              <h2 className="text-h2 pr-24 text-ink sm:pr-0">
                 Ten tu propio <span className="serif-accent text-banana-fg">Mongli</span>.
               </h2>
-              <p className="text-lead mt-4 max-w-lg">
+              <p className="text-lead mt-3 max-w-lg">
                 Abrimos la beta a pocos equipos en México. Aviso honesto: la lista de espera todavía no guarda correos, así que por ahora no
                 podemos escribirte.
               </p>
@@ -54,7 +54,7 @@ export function Cta() {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ type: "spring", stiffness: 280, damping: 24 }}
                     role="status"
-                    className="mt-7 flex max-w-lg items-start gap-3 rounded-2xl border border-line-strong bg-surface-2 p-5"
+                    className="mt-5 flex max-w-lg items-start gap-3 rounded-2xl border border-line-strong bg-surface-2 p-5"
                   >
                     <Info className="mt-0.5 size-6 shrink-0 text-subtle" aria-hidden />
                     <div>
@@ -74,7 +74,7 @@ export function Cta() {
                     onSubmit={submit}
                     noValidate
                     exit={{ opacity: 0, y: -8 }}
-                    className="mt-7 grid max-w-lg gap-3 sm:grid-cols-[1fr_auto] sm:items-start"
+                    className="mt-5 grid max-w-lg gap-3 sm:grid-cols-[1fr_auto] sm:items-start"
                   >
                     <Input
                       label="Correo de trabajo"
@@ -92,7 +92,7 @@ export function Cta() {
                 )}
               </AnimatePresence>
             </div>
-            <div className="relative mx-auto w-56 sm:w-64 lg:w-72">
+            <div className="absolute right-0 top-0 w-20 sm:relative sm:mx-auto sm:w-48 lg:w-64">
               <div aria-hidden className="absolute inset-x-6 bottom-2 h-10 rounded-[50%] bg-black/30 blur-xl" />
               <motion.div
                 initial={{ rotate: -2 }}
@@ -105,7 +105,7 @@ export function Cta() {
                   alt="Mongli, el mono de la marca, saluda con una banana en la mano"
                   width={567}
                   height={720}
-                  sizes="(min-width: 1024px) 18rem, 16rem"
+                  sizes="(min-width: 1024px) 16rem, (min-width: 640px) 12rem, 5rem"
                   className="relative h-auto w-full drop-shadow-[0_20px_30px_rgb(0_0_0/0.35)]"
                 />
               </motion.div>
@@ -168,9 +168,9 @@ export function Footer() {
   const en = enIngles(usePathname());
   return (
     <footer lang={en ? "en" : undefined} className="border-t border-line bg-surface/60 backdrop-blur-md">
-      <div className="mx-auto max-w-6xl px-5 pt-14 sm:px-6">
-        <div className="grid gap-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
-          <div className="max-w-xs">
+      <div className="mx-auto max-w-6xl px-5 pt-10 sm:px-6 md:pt-14">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-7 md:grid-cols-[1.3fr_repeat(4,1fr)] md:gap-10">
+          <div className="col-span-2 max-w-xs md:col-span-1">
             <Logo />
             <p className="mt-4 text-sm text-muted">
               {en
@@ -183,16 +183,16 @@ export function Footer() {
           </div>
           {COLS.map((c) => (
             <nav key={c.title} aria-label={en ? c.en : c.title}>
-              <p className="text-eyebrow mb-4 text-subtle">{en ? c.en : c.title}</p>
-              <ul className="grid gap-1">
+              <p className="text-eyebrow mb-2 text-subtle md:mb-4">{en ? c.en : c.title}</p>
+              <ul className="grid md:gap-1">
                 {c.links.map((l) => (
                   <li key={l.label}>
                     {l.ext ? (
-                      <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
+                      <a href={l.href} target="_blank" rel="noreferrer" className="flex min-h-10 items-center text-sm text-muted transition-colors hover:text-ink md:min-h-11">
                         {en ? (l.en ?? l.label) : l.label} <span className="ml-1 text-subtle" aria-hidden>↗</span>
                       </a>
                     ) : (
-                      <Link href={l.href} prefetch={false} className="flex min-h-11 items-center text-sm text-muted transition-colors hover:text-ink">
+                      <Link href={l.href} prefetch={false} className="flex min-h-10 items-center text-sm text-muted transition-colors hover:text-ink md:min-h-11">
                         {en ? (l.en ?? l.label) : l.label}
                       </Link>
                     )}
@@ -202,7 +202,7 @@ export function Footer() {
             </nav>
           ))}
         </div>
-        <div className="rule-fade mt-12" />
+        <div className="rule-fade mt-8 md:mt-12" />
         <div className="flex flex-col gap-3 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs text-subtle sm:flex-row sm:items-start sm:justify-between">
           <p>
             {en

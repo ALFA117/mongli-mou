@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Copy, Play, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Check, Copy, Play, RotateCcw } from "lucide-react";
 import { Section, SectionHead } from "./Section";
 import { Reveal, StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
@@ -47,6 +48,16 @@ export function HowItWorks() {
   const [loading, setLoading] = useState(false);
   const [run, setRun] = useState<Run>(null);
   const [error, setError] = useState("");
+  const tabId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const langs = Object.keys(SNIPPETS);
+
+  /* Pestañas accesibles: flechas, Inicio/Fin y foco móvil (solo la activa entra con Tab). */
+  const moveTab = (i: number) => {
+    const n = (i + langs.length) % langs.length;
+    setTab(langs[n]);
+    tabRefs.current[n]?.focus();
+  };
 
   const execute = async () => {
     setLoading(true);
@@ -82,39 +93,62 @@ export function HowItWorks() {
       <SectionHead
         eyebrow="Cómo funciona"
         title="De pesos a USDC en cuatro pasos."
-        lead="El primer paso ya está abierto: prueba la verificación de CLABE contra nuestra API, aquí mismo."
+        lead="El primer paso ya está abierto: prueba la verificación de CLABE aquí mismo."
       />
-      <div className="grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-14">
-        <StaggerGroup className="relative grid content-start gap-1">
-          <div aria-hidden className="absolute bottom-6 left-[19px] top-6 w-px bg-line" />
-          {STEPS.map((s, i) => (
-            <StaggerItem key={s.n} className="relative flex gap-4 rounded-xl p-2">
-              <span
-                className={`relative z-10 grid size-10 shrink-0 place-items-center rounded-full border font-mono text-sm ${
-                  i === 0 ? "border-banana bg-banana text-banana-ink" : "border-line-strong bg-surface text-muted"
-                }`}
-              >
-                {s.n}
-              </span>
-              <span className="pt-1.5">
-                <span className="block font-medium text-ink">{s.t}</span>
-                <span className="block text-[15px] text-muted">{s.d}</span>
-              </span>
-            </StaggerItem>
-          ))}
-        </StaggerGroup>
+      <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr] lg:gap-14">
+        <div className="min-w-0">
+          <StaggerGroup className="relative grid content-start gap-0.5 sm:gap-1">
+            <div aria-hidden className="absolute bottom-5 left-[21px] top-5 w-px bg-line" />
+            {STEPS.map((s, i) => (
+              <StaggerItem key={s.n} className="relative flex gap-3 rounded-xl p-1.5 sm:gap-4">
+                <span
+                  className={`relative z-10 grid size-8 shrink-0 place-items-center rounded-full border font-mono text-xs ${
+                    i === 0 ? "border-banana bg-banana text-banana-ink" : "border-line-strong bg-surface text-muted"
+                  }`}
+                >
+                  {s.n}
+                </span>
+                <span className="pt-0.5">
+                  <span className="block font-medium text-ink">{s.t}</span>
+                  <span className="block text-sm text-muted">{s.d}</span>
+                </span>
+              </StaggerItem>
+            ))}
+          </StaggerGroup>
+          <Link
+            href="/desarrolladores"
+            className="group mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-ink"
+          >
+            Ver la documentación completa
+            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </Link>
+        </div>
 
         <Reveal className="min-w-0">
           <div className="overflow-hidden rounded-2xl border border-line-strong bg-code shadow-2">
             <div className="flex items-center justify-between gap-2 border-b border-white/10 px-2 pt-2">
               <div role="tablist" aria-label="Lenguaje" className="flex">
-                {Object.keys(SNIPPETS).map((k) => (
+                {langs.map((k, i) => (
                   <button
                     key={k}
+                    ref={(el) => {
+                      tabRefs.current[i] = el;
+                    }}
+                    id={`${tabId}-tab-${i}`}
                     role="tab"
                     type="button"
                     aria-selected={tab === k}
+                    aria-controls={`${tabId}-panel`}
+                    tabIndex={tab === k ? 0 : -1}
                     onClick={() => setTab(k)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowRight") moveTab(i + 1);
+                      else if (e.key === "ArrowLeft") moveTab(i - 1);
+                      else if (e.key === "Home") moveTab(0);
+                      else if (e.key === "End") moveTab(langs.length - 1);
+                      else return;
+                      e.preventDefault();
+                    }}
                     className={`relative min-h-11 cursor-pointer px-3.5 font-mono text-[13px] transition-colors ${
                       tab === k ? "text-[#f3f0e5]" : "text-[#8f8a78] hover:text-[#d8d4c4]"
                     }`}
@@ -135,7 +169,13 @@ export function HowItWorks() {
                 {copied ? <Check className="size-4 text-[#4cd08a]" aria-hidden /> : <Copy className="size-4" aria-hidden />}
               </button>
             </div>
-            <pre className="code-scroll overflow-x-auto p-5 font-mono text-[13px] leading-relaxed text-[#e8e4d6]">
+            <pre
+              id={`${tabId}-panel`}
+              role="tabpanel"
+              aria-labelledby={`${tabId}-tab-${langs.indexOf(tab)}`}
+              tabIndex={0}
+              className="code-scroll overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-[#e8e4d6] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#ffd23f] sm:p-5"
+            >
               <code>{SNIPPETS[tab]}</code>
             </pre>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-4 py-3">

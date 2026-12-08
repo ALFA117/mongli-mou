@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { motion, useScroll, useSpring } from "motion/react";
 import { CheckCircle2, CircleDot, Circle } from "lucide-react";
 import { ROADMAP } from "@/lib/content";
-import { Section, SectionHead } from "./Section";
+import { Section } from "./Section";
 import { Reveal } from "@/components/ui/Reveal";
 
 const STATUS = {
@@ -14,51 +14,68 @@ const STATUS = {
   later: { Icon: Circle, cls: "text-subtle border-line-strong bg-surface-2", label: "Después" },
 };
 
+/* Ancla de cada fase (#fase-0 … #fase-5): el índice «En esta página» de /hoja-de-ruta lleva a cada una
+   (la página arma los mismos ids). */
+const faseId = (phase: string) => phase.toLowerCase().replace(/\s+/g, "-");
+
+/* Solo se usa en /hoja-de-ruta, bajo un PageHero con el mismo mensaje: aquí no se repite el encabezado grande.
+   Línea compacta: la fase en curso muestra su lista completa; las demás, sus entregables en una sola línea. */
 export function Roadmap() {
   const ref = useRef<HTMLOListElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start 75%", "end 55%"] });
   const scaleY = useSpring(scrollYProgress, { stiffness: 90, damping: 24 });
 
   return (
-    <Section id="ruta">
-      <SectionHead
-        eyebrow="Hoja de ruta"
-        title="De la demo a mainnet, con el SCF en medio."
-        lead="Primero beta en testnet, luego Instawards del Stellar Community Fund con entregables verificables, y con el award, producción."
-      />
-      <ol ref={ref} className="relative ml-3 space-y-6 border-l border-line-strong pl-8 sm:ml-6 sm:pl-12">
-        <motion.span
-          aria-hidden
-          className="absolute -left-px top-0 h-full w-0.5 origin-top bg-banana"
-          style={{ scaleY }}
-        />
+    <Section id="ruta" className="pt-4 md:pt-6">
+      <h2 className="sr-only">Fases, de la demo a mainnet</h2>
+      <ol ref={ref} className="relative ml-3 space-y-3 border-l border-line-strong pl-7 sm:ml-5 sm:pl-10">
+        <motion.span aria-hidden className="absolute -left-px top-0 h-full w-0.5 origin-top bg-banana" style={{ scaleY }} />
         {ROADMAP.map((r, i) => {
           const s = STATUS[r.status];
+          const enCurso = r.status === "now";
           return (
-            <Reveal as="li" key={r.phase} delay={i * 0.04} className="relative">
-              <span className={`absolute -left-[3.05rem] top-5 grid size-9 place-items-center rounded-full border sm:-left-[4.05rem] ${s.cls}`}>
-                <s.Icon className="size-4" aria-hidden />
-              </span>
-              <motion.div
-                whileHover={{ x: 4 }}
-                transition={{ type: "spring", stiffness: 300, damping: 24 }}
-                className="rounded-2xl border border-line bg-surface/80 p-6 backdrop-blur-md"
-              >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-mono text-xs font-semibold text-subtle">{r.phase}</span>
-                  <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-semibold ${s.cls}`}>{s.label}</span>
-                  <span className="ml-auto font-mono text-xs text-subtle">{r.when}</span>
+            /* El id va en el <li> fijo, fuera de Reveal: Reveal cambia de etiqueta al hidratar y el índice
+               «En esta página» perdería el elemento que observa. */
+            <li key={r.phase} id={faseId(r.phase)} className="relative scroll-mt-36">
+              <Reveal delay={i * 0.03}>
+                <span
+                  className={`absolute -left-[2.55rem] top-4 grid size-7 place-items-center rounded-full border sm:-left-[3.3rem] ${s.cls}`}
+                >
+                  <s.Icon className="size-3.5" aria-hidden />
+                </span>
+                <div
+                  className={`rounded-2xl border p-4 backdrop-blur-md sm:p-5 ${
+                    enCurso ? "border-banana/50 bg-surface/90" : "border-line bg-surface/80"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-mono text-xs font-semibold text-subtle">{r.phase}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-semibold ${s.cls}`}>{s.label}</span>
+                    <span className="ml-auto font-mono text-xs text-subtle">{r.when}</span>
+                  </div>
+                  <h3 className="mt-1.5 font-semibold text-ink sm:text-lg">{r.title}</h3>
+                  {enCurso ? (
+                    <ul className="mt-2 grid gap-1.5 text-sm text-muted md:grid-cols-2 md:gap-x-6">
+                      {r.items.map((it) => (
+                        <li key={it} className="flex gap-2">
+                          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-banana" />
+                          {it}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <ul className="mt-1.5 text-sm text-muted">
+                      {r.items.map((it, j) => (
+                        <li key={it} className="inline">
+                          {it}
+                          {j < r.items.length - 1 && <span aria-hidden className="px-1.5 text-subtle">·</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <h3 className="text-h3 mt-2 text-ink">{r.title}</h3>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {r.items.map((it) => (
-                    <li key={it} className="rounded-full border border-line bg-surface-2/60 px-3 py-1 text-sm text-muted">
-                      {it}
-                    </li>
-                  ))}
-                </ul>
-              </motion.div>
-            </Reveal>
+              </Reveal>
+            </li>
           );
         })}
       </ol>

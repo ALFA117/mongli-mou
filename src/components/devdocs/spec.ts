@@ -114,7 +114,7 @@ export const GROUPS: Group[] = [
     title: "Pagos en testnet",
     status: "live",
     description:
-      "Pagos y saldos reclamables REALES en la testnet de Stellar desde nuestra cuenta pública, con tu sk_test. Sin base de datos: el id sale del hash de la transacción y la Idempotency-Key viaja como marca en el memo hash, así que reintentar nunca paga dos veces. XLM y USDC de prueba, sin valor real. Topes: 10 XLM o 10 USDC por movimiento.",
+      "Pagos y saldos reclamables REALES en la testnet de Stellar, con tu sk_test. XLM y USDC de prueba, sin valor real. Topes: 10 XLM o 10 USDC por movimiento. Salen de nuestra cuenta pública. Sin base de datos: el id sale del hash de la transacción. La Idempotency-Key viaja como marca en el memo hash, así que reintentar nunca paga dos veces.",
   },
   {
     id: "beta",
@@ -840,6 +840,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
     ],
     notes: [
+      "Límite por operación: de 50 a 20,000 MXN. En retiro, el equivalente en USDC o XLM al precio del momento (limits.minIn y limits.maxIn). Fuera de rango: 400 amount_too_low o amount_too_high.",
       "El retiro responde direction:\"offramp\" con amountOutMxn (lo que recibirías en pesos) y limits con el mínimo y el máximo expresados también en el activo (minIn, maxIn). amountOut repite amountOutMxn para clientes genéricos.",
       "En retiro con USDC, dex.xlmPerUsdc y dex.usdcOut vienen en null: no hace falta el libro de órdenes.",
       "Combinaciones inválidas: from=MXN con to=MXN y from=USDC con to=XLM dan invalid_pair; to=MXN sin from da invalid_asset. El par se revisa antes que el monto.",
@@ -853,7 +854,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/status",
     title: "Estado del servicio",
     summary:
-      "Revisa en el momento cada dependencia (Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio) y el saldo de la cuenta caliente de testnet (treasury), y devuelve su latencia. ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
+      "Revisa en el momento cada dependencia y devuelve su latencia. Dependencias: Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio. También revisa el saldo de la cuenta caliente de testnet (treasury). ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
     status: "live",
     group: "red-y-precios",
     cache: "20 s",
@@ -1154,6 +1155,7 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.dex_unavailable,
     ],
     notes: [
+      "Límite por orden: de 50 a 20,000 MXN (amountMxn, hasta 2 decimales). Fuera de rango: 400 amount_too_low o amount_too_high.",
       "Límite propio: 20 órdenes por hora por IP (429 order_creation_limited, con Retry-After en segundos), además del general de 60 por minuto.",
       "El token mide ~300 caracteres (~750 con webhookUrl) y codifica id, monto, activo, destino y cotización; alterarlo invalida la firma (401 invalid_order_token). En el ejemplo va abreviado.",
       "La CLABE y la referencia son de demostración (se derivan del id): banco 999, que no existe, y dígito verificador inválido a propósito, así que POST /verify/clabe la rechaza y ningún banco aceptaría un SPEI. No transfieras.",
@@ -1510,7 +1512,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/payments",
     title: "Enviar pago en testnet",
     summary:
-      "Envía XLM o USDC de prueba desde la cuenta de Mongli.mou a una cuenta G… de la testnet de Stellar. Es un pago REAL en testnet (hash y ledger verificables), sin valor real. XLM a una cuenta que no existe (1 XLM o más) la crea; USDC exige trustline al USDC de prueba de Circle y se compra en el DEX de testnet con XLM.",
+      "Envía XLM o USDC de prueba desde la cuenta de Mongli.mou a una cuenta G… de la testnet de Stellar. Es un pago REAL en testnet (hash y ledger verificables), sin valor real. XLM a una cuenta que no existe (1 XLM o más) la crea. USDC exige trustline al USDC de prueba de Circle y se compra en el DEX de testnet con XLM.",
     status: "live",
     group: "pagos-testnet",
     auth: "secret",
@@ -1536,7 +1538,10 @@ export const ENDPOINTS: Endpoint[] = [
       "Idempotency-Key es obligatoria. No hay base de datos: la llave se convierte (con HMAC y tu app) en una marca de 32 bytes que va en el memo hash de la transacción, y la misma transacción crea una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar basta con buscar esa cuenta en Horizon. Si ya existe con el mismo cuerpo respondemos 200 con Idempotent-Replayed: true; con otro cuerpo, 422.",
       "Sin ventana: la llave se reconoce mientras exista la testnet (se reinicia cada cierto tiempo), sin importar cuánta historia tenga nuestra cuenta. Si dos envíos con la misma llave compiten, la red rechaza el segundo: nunca se paga dos veces. Por eso verás en el explorador una operación create_account de 1 XLM extra.",
       "El id es pay_ + el hash de la transacción: GET /payments/{id} lo reconstruye desde Horizon. Por eso no aceptamos «memo» propio todavía (400 memo_not_supported).",
-      "Límites (en la memoria de cada instancia del servidor): 20 pagos o saldos reclamables por hora por app, 40 por IP y 60 en total (429 payment_limited con Retry-After); 60 intentos por hora por app y 120 por IP, contando los rechazados por destino o trustline (429 attempts_limited); 16 movimientos en curso a la vez (503 movements_busy); y 60 peticiones por minuto. Los reintentos idempotentes no gastan límite y funcionan aunque el límite se haya agotado.",
+      "Límite de movimientos: 20 pagos o saldos reclamables por hora por app, 40 por IP y 60 en total (429 payment_limited con Retry-After).",
+      "Límite de intentos: 60 por hora por app y 120 por IP, contando los rechazados por destino o trustline (429 attempts_limited).",
+      "Límite de concurrencia: 16 movimientos en curso a la vez (503 movements_busy), además del general de 60 peticiones por minuto.",
+      "Los límites viven en la memoria de cada instancia del servidor. Los reintentos idempotentes no gastan límite y funcionan aunque el límite se haya agotado.",
       "Para USDC gastamos como máximo 150 XLM de prueba en el DEX de testnet; si no alcanza, 409 no_liquidity.",
       "Webhook: el evento sale una vez, después de responder. Un reintento idempotente no lo reenvía, salvo que el primer intento respondiera 503 payment_pending en la misma instancia. Si dudas, consulta GET /payments/{id}.",
     ],

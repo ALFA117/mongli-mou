@@ -596,7 +596,7 @@ function WalletCard({
         <span className="flex items-center gap-2 font-semibold text-ink">
           <span
             className={`grid size-8 place-items-center rounded-full font-mono text-sm font-bold ${
-              side === "a" ? "bg-banana text-banana-ink" : "bg-leaf text-bg"
+              side === "a" ? "bg-banana text-banana-ink" : "bg-leaf text-banana-ink"
             }`}
             aria-hidden
           >

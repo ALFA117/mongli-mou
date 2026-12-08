@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Nav } from "@/components/layout/Nav";
 import { Footer } from "@/components/sections/Closing";
 import { Recorrido } from "@/components/cine/Recorrido";
+import { Rutas } from "@/components/compacto/Rutas";
 
 export const metadata: Metadata = {
   title: "Recorrido",
@@ -14,7 +15,13 @@ export default function RecorridoPage() {
   return (
     <>
       <Nav />
-      <main id="contenido">
+      <main id="contenido" className="relative">
+        {/* Ruta sobre la portada del recorrido (oscura en los dos temas), debajo de la barra (que crece con el notch, igual que su padding): pastilla con tokens del tema oscuro. */}
+        <div data-theme="dark" className="pointer-events-none absolute inset-x-0 top-[calc(66px_+_max(0.75rem,env(safe-area-inset-top)))] z-[3] mx-auto max-w-6xl px-5 sm:px-6">
+          <div className="pointer-events-auto inline-flex rounded-full bg-black/55 px-2 backdrop-blur-md [&_nav]:mb-0">
+            <Rutas />
+          </div>
+        </div>
         <Recorrido />
       </main>
       <Footer />

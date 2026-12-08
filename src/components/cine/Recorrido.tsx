@@ -166,7 +166,7 @@ export function Recorrido() {
                     lianas.
                   </span>
                 </h1>
-                <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-[#d9d4c4]">
+                <p className="-ml-3 mt-4 w-fit max-w-xl rounded-xl bg-[rgba(11,14,10,0.42)] px-3 py-1.5 text-[17px] leading-relaxed text-[#f4efe1] backdrop-blur-[3px] [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]">
                   Seis escenas de la selva para contar qué hace Mongli.mou. Al final te espera el mono.
                 </p>
                 <p className="sr-only">Escena: {SCENES[0].alt}.</p>

@@ -9,6 +9,9 @@ import { PAYMENT_CAPS } from "@/lib/server/payments";
 import { SETTLEMENT_CAPS, TESTNET_USDC_ISSUER } from "@/lib/server/settlement";
 import { loadEvidence, type EvidenceItem, type EvidenceView } from "./source";
 import { RefreshButton } from "./Refresh";
+import { EnEstaPagina } from "@/components/compacto/EnEstaPagina";
+import { Detalle } from "@/components/compacto/Detalle";
+import { Pestanas } from "@/components/compacto/Pestanas";
 
 export const metadata: Metadata = {
   title: "Evidencia on-chain · On-chain evidence",
@@ -69,9 +72,9 @@ async function safeLoad(): Promise<{ ok: true; v: EvidenceView } | { ok: false; 
 
 function Counter({ label, value, plus, big }: { label: string; value: number; plus: boolean; big?: boolean }) {
   return (
-    <div className={`rounded-2xl border p-4 ${big ? "border-line-strong bg-surface-2" : "border-line bg-surface"}`}>
+    <div className={`rounded-2xl border px-4 py-3 ${big ? "border-line-strong bg-surface-2" : "border-line bg-surface"}`}>
       <dt className="text-xs text-subtle">{label}</dt>
-      <dd className="tabular mt-1 font-mono text-3xl text-ink">
+      <dd className="tabular mt-0.5 font-mono text-2xl text-ink">
         {value.toLocaleString("es-MX")}
         {plus && <span className="text-base text-subtle">+</span>}
       </dd>
@@ -96,15 +99,18 @@ async function LiveEvidence() {
   const { v } = res;
   const e = v.data;
   const plus = v.truncated;
+  const tipos = (v.scope === "all" ? (["ramp", "payment", "claim"] as const) : (["ramp"] as const)).filter(
+    (t) => v.scope === "ramp" || e.items.some((s) => s.type === t),
+  );
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-5">
       {v.scope === "ramp" && (
         <p role="status" className="rounded-2xl border border-line-strong bg-surface-2 p-4 text-sm text-muted">
           Por ahora solo pudimos leer las liquidaciones de la rampa; los pagos y saldos reclamables no se muestran en esta carga.{" "}
           <span className="text-subtle">Only ramp settlements could be loaded right now; payments and claims are not shown.</span>
         </p>
       )}
-      <dl className={`grid gap-3 ${v.scope === "all" ? "grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-1"}`}>
+      <dl className={`grid gap-2.5 ${v.scope === "all" ? "grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-1"}`}>
         <Counter label="Liquidaciones de rampa · Ramp settlements" value={e.counts.ramp} plus={plus} />
         {v.scope === "all" && (
           <>
@@ -115,17 +121,17 @@ async function LiveEvidence() {
         )}
       </dl>
 
-      <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
+      <div className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
         <p className="text-xs text-subtle">Cuenta que paga (testnet) · Paying account (testnet)</p>
         <p className="mt-1 break-all font-mono text-[13px] text-ink">{e.account}</p>
-        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-          <ExtLink href={v.explorerAccountUrl}>stellar.expert</ExtLink>
-          <ExtLink href={HORIZON_PAYMENTS(e.account)}>Horizon (JSON)</ExtLink>
-          <ExtLink href="/.well-known/stellar.toml">stellar.toml (SEP-1)</ExtLink>
+        <p className="mt-1 flex flex-wrap gap-x-4">
+          <ExtLink href={v.explorerAccountUrl} className="min-h-10">stellar.expert</ExtLink>
+          <ExtLink href={HORIZON_PAYMENTS(e.account)} className="min-h-10">Horizon (JSON)</ExtLink>
+          <ExtLink href="/.well-known/stellar.toml" className="min-h-10">stellar.toml (SEP-1)</ExtLink>
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 className="text-lg font-semibold text-ink">Últimos movimientos · Latest transactions</h3>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs text-subtle">
@@ -136,7 +142,7 @@ async function LiveEvidence() {
       </div>
 
       {e.items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line-strong p-8 text-center">
+        <div className="rounded-2xl border border-dashed border-line-strong p-6 text-center">
           <CircleDashed className="mx-auto size-8 text-subtle" aria-hidden />
           <p className="mt-3 font-semibold text-ink">Todavía no hay movimientos · No transactions yet</p>
           <p className="mt-1 text-sm text-muted">
@@ -147,71 +153,115 @@ async function LiveEvidence() {
             y aparecerá aquí · Create a test order and it will show up here.
           </p>
         </div>
+      ) : tipos.length > 1 ? (
+        <Pestanas
+          etiqueta="Movimientos por tipo · Transactions by type"
+          tabs={tipos.map((t) => {
+            const lista = e.items.filter((s) => s.type === t);
+            return {
+              id: `tipo-${t}`,
+              label: (
+                <>
+                  {TYPE_LABEL[t].es}
+                  <span className="sr-only"> · {TYPE_LABEL[t].en}</span>
+                </>
+              ),
+              contenido: <MovementList items={lista} />,
+            };
+          })}
+        />
       ) : (
-        <div>
-          <div
-            aria-hidden
-            className="hidden gap-x-4 px-4 pb-2 text-xs text-subtle md:grid md:grid-cols-[7.5rem_10rem_10.5rem_1fr_auto]"
-          >
-            <span>Tipo · Type</span>
-            <span>Fecha · Date</span>
-            <span>Monto · Amount</span>
-            <span>Destino · Destination</span>
-            <span>Hash</span>
-          </div>
-          <ol className="grid gap-2" aria-label="Movimientos en testnet · Testnet transactions">
-            {e.items.map((s) => (
-              <li
-                key={`${s.type}:${s.hash}`}
-                className="grid gap-x-4 gap-y-1.5 rounded-xl border border-line bg-surface p-4 text-sm md:grid-cols-[7.5rem_10rem_10.5rem_1fr_auto] md:items-center"
-              >
-                <p>
-                  <span
-                    className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[12px] ${
-                      s.type === "ramp" ? "bg-banana-soft text-banana-fg" : s.type === "payment" ? "bg-leaf-soft text-leaf-fg" : "bg-surface-3 text-ink"
-                    }`}
-                  >
-                    {TYPE_LABEL[s.type].es}
-                    <span className="sr-only"> · {TYPE_LABEL[s.type].en}</span>
-                  </span>
-                </p>
-                <p className="flex items-center gap-1.5 text-muted">
-                  <CircleCheck className="size-4 shrink-0 text-leaf-fg" aria-hidden />
-                  <time dateTime={s.at}>{fmtDate(s.at)}</time>
-                </p>
-                <p className="tabular font-mono text-ink">{fmtAmount(s.amount, s.asset)}</p>
-                <div className="min-w-0">
-                  <p className="text-xs text-subtle">
-                    a · to <span className="font-mono text-ink" title={s.destination}>{short(s.destination)}</span>
-                  </p>
-                  {s.id && (
-                    <p className="truncate font-mono text-xs text-subtle" title={s.id}>
-                      {s.type === "claim" && /^clm_[0-9a-f]{64}$/.test(s.id) ? (
-                        <Link href={`/reclamar/${s.id}`} className="text-banana-fg underline-offset-4 hover:underline">
-                          {short(s.id, 10)}
-                        </Link>
-                      ) : (
-                        s.id
-                      )}
-                    </p>
-                  )}
-                </div>
-                <ExtLink href={s.explorerUrl} className="min-h-11 font-mono text-[13px] md:justify-self-end">
-                  {short(s.hash, 8)}
-                </ExtLink>
-              </li>
-            ))}
-          </ol>
-        </div>
+        <MovementList items={e.items} conTipo={v.scope === "all"} />
       )}
       <p className="text-xs text-subtle">
-        Solo contamos transacciones exitosas que salen de la cuenta de arriba: pagos de la rampa (memo «mongli:onr_test_…»), pagos de la
-        API y saldos reclamables.{plus ? " Revisamos la historia más reciente: los conteos son un mínimo." : ""} La testnet se reinicia de vez
-        en cuando y borra esta historia; guardamos una copia de los hashes en docs/instawards/EVIDENCE.md.{" "}
-        <span lang="en">
-          Testnet resets wipe history; a snapshot of the hashes is kept in EVIDENCE.md.
+        La testnet se reinicia de vez en cuando y borra esta historia; guardamos una copia de los hashes en docs/instawards/EVIDENCE.md.{" "}
+        <span lang="en">Testnet resets wipe history; a snapshot of the hashes is kept in EVIDENCE.md.</span>
+      </p>
+      <Detalle resumen="Qué contamos · What we count" className="-mt-3">
+        <p>
+          Solo contamos transacciones exitosas que salen de la cuenta de arriba: pagos de la rampa (memo «mongli:onr_test_…»), pagos de la API y
+          saldos reclamables.{plus ? " Revisamos la historia más reciente: los conteos son un mínimo." : ""}{" "}
+          <span lang="en" className="text-subtle">
+            Only successful transactions sent from the account above: ramp payments, API payments and claimable balances.
+            {plus ? " We scan the most recent history, so counts are a minimum." : ""}
+          </span>
+        </p>
+      </Detalle>
+    </div>
+  );
+}
+
+/* Lista de un tipo: las primeras 5 a la vista y el resto plegado. */
+const VISIBLES = 5;
+function MovementList({ items, conTipo = false }: { items: EvidenceItem[]; conTipo?: boolean }) {
+  const fila = (s: EvidenceItem) => (
+    <li
+      key={`${s.type}:${s.hash}`}
+      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm md:grid-cols-[7rem_10rem_10.5rem_1fr_auto] md:gap-x-4 md:py-3"
+    >
+      {/* En celular el tipo lo dice la pestaña; sin pestañas (un solo tipo) se ve en la fila. */}
+      <p className={conTipo ? undefined : "hidden md:block"}>
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[12px] ${
+            s.type === "ramp" ? "bg-banana-soft text-banana-fg" : s.type === "payment" ? "bg-leaf-soft text-leaf-fg" : "bg-surface-3 text-ink"
+          }`}
+        >
+          {TYPE_LABEL[s.type].es}
+          <span className="sr-only"> · {TYPE_LABEL[s.type].en}</span>
         </span>
       </p>
+      <p className="flex items-center gap-1.5 text-xs text-muted md:text-sm">
+        <CircleCheck className="size-3.5 shrink-0 text-leaf-fg md:size-4" aria-hidden />
+        <time dateTime={s.at}>{fmtDate(s.at)}</time>
+      </p>
+      <p className="tabular order-first font-mono text-ink md:order-none">{fmtAmount(s.amount, s.asset)}</p>
+      <div className="min-w-0">
+        <p className="text-xs text-subtle">
+          a · to <span className="font-mono text-ink" title={s.destination}>{short(s.destination)}</span>
+        </p>
+        {s.id && (
+          <p className="truncate font-mono text-xs text-subtle" title={s.id}>
+            {s.type === "claim" && /^clm_[0-9a-f]{64}$/.test(s.id) ? (
+              <Link href={`/reclamar/${s.id}`} className="text-banana-fg underline-offset-4 hover:underline">
+                {short(s.id, 10)}
+              </Link>
+            ) : (
+              s.id
+            )}
+          </p>
+        )}
+      </div>
+      <ExtLink
+        href={s.explorerUrl}
+        className="col-start-2 row-span-3 row-start-1 min-h-11 font-mono text-[13px] md:col-start-auto md:row-span-1 md:row-start-auto md:justify-self-end"
+      >
+        {short(s.hash, 8)}
+      </ExtLink>
+    </li>
+  );
+  const resto = items.slice(VISIBLES);
+  return (
+    <div>
+      <div
+        aria-hidden
+        className="hidden gap-x-4 px-4 pb-2 text-xs text-subtle md:grid md:grid-cols-[7rem_10rem_10.5rem_1fr_auto]"
+      >
+        <span>Tipo · Type</span>
+        <span>Fecha · Date</span>
+        <span>Monto · Amount</span>
+        <span>Destino · Destination</span>
+        <span>Hash</span>
+      </div>
+      <ol className="grid gap-2" aria-label="Movimientos en testnet · Testnet transactions">
+        {items.slice(0, VISIBLES).map(fila)}
+      </ol>
+      {resto.length > 0 && (
+        <Detalle resumen={`Ver ${resto.length} más · Show ${resto.length} more`} className="mt-2">
+          <ol className="grid gap-2" aria-label="Más movimientos en testnet · More testnet transactions">
+            {resto.map(fila)}
+          </ol>
+        </Detalle>
+      )}
     </div>
   );
 }
@@ -243,6 +293,8 @@ const REAL_VS_SIM: { real: boolean; es: string; en: string }[] = [
 ];
 
 export default function EvidenciaPage() {
+  const real = REAL_VS_SIM.filter((r) => r.real);
+  const sim = REAL_VS_SIM.filter((r) => !r.real);
   return (
     <PageShell>
       <PageHero
@@ -253,39 +305,81 @@ export default function EvidenciaPage() {
             <span className="mt-2 block text-[0.55em] font-normal leading-tight text-muted">Real transactions on Stellar testnet</span>
           </>
         }
-        lead={
-          <>
-            Cada orden de prueba de la rampa cuyo depósito SPEI simulado se confirmó, cada pago y cada saldo reclamable de la API termina en una transacción verificable desde
-            nuestra cuenta de testnet. Esta lista se lee en vivo de Horizon, no de una base de datos nuestra.{" "}
-            <span className="text-subtle" lang="en">
-              Every test ramp order whose simulated SPEI deposit was confirmed, every API payment and every claimable balance ends in a verifiable transaction from our testnet account. This list
-              is read live from Horizon, not from our own database.
-            </span>
-          </>
-        }
+        lead="Cada orden de prueba (con SPEI simulado), cada pago y cada saldo reclamable termina en una transacción de testnet leída en vivo de Horizon."
+      >
+        <Detalle resumen="Más detalle · In English" className="-mt-2">
+          <p>
+            Cada orden de prueba de la rampa (con su depósito SPEI simulado ya confirmado), cada pago y cada saldo reclamable de la API termina en una
+            transacción verificable desde nuestra cuenta de testnet, leída en vivo de Horizon, no de nuestra base de datos.
+          </p>
+          <p className="mt-2 text-subtle" lang="en">
+            Every test ramp order with a confirmed (simulated) SPEI deposit, API payment and claimable balance ends in a verifiable transaction from our testnet
+            account, read live from Horizon, not from our database.
+          </p>
+        </Detalle>
+      </PageHero>
+
+      <EnEstaPagina
+        items={[
+          { id: "real-sim", label: "Real/simulado" },
+          { id: "en-vivo", label: "En vivo" },
+          { id: "verifica", label: "Verifícalo" },
+          { id: "mas-evidencia", label: "Más" },
+        ]}
       />
 
-      <div className="mx-auto max-w-6xl px-5 pb-20 sm:px-6">
-        <section aria-labelledby="real-sim" className="mb-12 grid gap-3 rounded-2xl border border-line p-5 md:grid-cols-2">
-          <h2 id="real-sim" className="text-lg font-semibold text-ink md:col-span-2">
+      <div className="mx-auto max-w-6xl px-5 pb-20 pt-6 sm:px-6">
+        <section id="real-sim" aria-labelledby="real-sim-titulo" className="mb-10 scroll-mt-36 rounded-2xl border border-line p-4 sm:p-5">
+          <h2 id="real-sim-titulo" className="text-lg font-semibold text-ink">
             Qué es real y qué es simulado · What is real and what is simulated
           </h2>
-          {REAL_VS_SIM.map((r) => (
-            <p key={r.es} className="flex gap-2.5 text-sm">
-              <span
-                className={`mt-0.5 h-fit shrink-0 rounded-full px-2 py-0.5 font-mono text-[12px] ${r.real ? "bg-banana-soft text-banana-fg" : "bg-surface-3 text-subtle"}`}
-              >
-                {r.real ? "Real" : "Simulado"}
-              </span>
-              <span>
-                <span className="text-ink">{r.es}</span> <span className="text-subtle">{r.en}</span>
-              </span>
-            </p>
-          ))}
+          <p className="mt-1 text-sm text-subtle" lang="en">
+            Testnet only · SPEI deposit simulated · no real value
+          </p>
+          <div className="mt-3 grid gap-4 md:grid-cols-2 md:gap-6">
+            <div>
+              <p className="mb-2">
+                <span className="rounded-full bg-banana-soft px-2 py-0.5 font-mono text-[12px] text-banana-fg">Real</span>
+              </p>
+              <ul className="grid gap-1.5 text-sm">
+                {real.map((r) => (
+                  <li key={r.es} className="flex gap-2 text-ink">
+                    <CircleCheck className="mt-0.5 size-4 shrink-0 text-leaf-fg" aria-hidden />
+                    {r.es}
+                  </li>
+                ))}
+              </ul>
+              <Detalle resumen="In English" className="mt-1">
+                <ul className="grid gap-1 text-subtle" lang="en">
+                  {real.map((r) => (
+                    <li key={r.en}>{r.en}</li>
+                  ))}
+                </ul>
+              </Detalle>
+            </div>
+            <div>
+              <p className="mb-2">
+                <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">Simulado · Simulated</span>
+              </p>
+              <ul className="grid gap-2 text-sm">
+                {sim.map((r) => (
+                  <li key={r.es} className="flex gap-2">
+                    <CircleDashed className="mt-0.5 size-4 shrink-0 text-subtle" aria-hidden />
+                    <span>
+                      <span className="text-ink">{r.es}</span>{" "}
+                      <span className="text-subtle" lang="en">
+                        {r.en}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </section>
 
-        <section aria-labelledby="en-vivo" className="scroll-mt-24">
-          <h2 id="en-vivo" className="text-h3 mb-5 text-ink">
+        <section id="en-vivo" aria-labelledby="en-vivo-titulo" className="scroll-mt-36">
+          <h2 id="en-vivo-titulo" className="text-h3 mb-4 text-ink">
             En vivo desde Horizon · Live from Horizon
           </h2>
           <Suspense fallback={<LiveSkeleton />}>
@@ -293,46 +387,57 @@ export default function EvidenciaPage() {
           </Suspense>
         </section>
 
-        <section aria-labelledby="verifica" className="mt-16 grid gap-8 lg:grid-cols-2">
-          <div>
-            <h2 id="verifica" className="text-h3 text-ink">
-              Verifícalo tú · Verify it yourself
-            </h2>
-            <ol className="mt-4 grid list-decimal gap-3 pl-5 text-sm text-muted marker:text-subtle">
-              <li>
-                Abre un hash en stellar.expert: el origen es la cuenta de arriba; las de la rampa llevan memo de texto{" "}
-                <span className="font-mono text-ink">mongli:onr_test_…</span>.{" "}
-                <span className="text-subtle">Open any hash: the source is the account above; ramp payments carry a text memo.</span>
-              </li>
-              <li>
-                La misma cuenta aparece en <span className="font-mono text-ink">ACCOUNTS</span> de nuestro{" "}
-                <a href="/.well-known/stellar.toml" className="text-banana-fg underline-offset-4 hover:underline">
-                  stellar.toml
-                </a>{" "}
-                (SEP-1, passphrase de testnet). <span className="text-subtle">The same account is listed in our SEP-1 file.</span>
-              </li>
-              <li>
-                Haz tu propia orden en{" "}
-                <Link href="/rampas" className="text-banana-fg underline-offset-4 hover:underline">
-                  /rampas
-                </Link>{" "}
-                o con la API, y mira tu pago aparecer aquí. <span className="text-subtle">Create your own order and watch it appear.</span>
-              </li>
-              <li>
-                Repetir «simular depósito» no paga dos veces: antes de enviar buscamos el memo en Horizon.{" "}
-                <span className="text-subtle">Retrying never pays twice: we look up the memo on Horizon first.</span>
-              </li>
-            </ol>
-            <p className="mt-4 text-xs text-subtle">
-              Topes · Caps: rampa {SETTLEMENT_CAPS.USDC} USDC o {SETTLEMENT_CAPS.XLM} XLM de prueba por orden; pagos y reclamables{" "}
-              {PAYMENT_CAPS.XLM} XLM o {PAYMENT_CAPS.USDC} USDC de prueba por movimiento. USDC de prueba de Circle:{" "}
-              <span className="break-all font-mono">{TESTNET_USDC_ISSUER}</span>.
-            </p>
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-ink">Con la API · With the API</h3>
-            <pre className="mt-3 overflow-x-auto rounded-xl bg-code p-4 font-mono text-[12px] leading-relaxed text-ink">
-              {`# 1. Orden de prueba (cotización real, SPEI simulado)
+        <section id="verifica" aria-labelledby="verifica-titulo" className="mt-12 scroll-mt-36">
+          <h2 id="verifica-titulo" className="text-h3 text-ink">
+            Verifícalo tú · Verify it yourself
+          </h2>
+          <p className="mt-2 text-xs text-subtle">
+            Topes · Caps: rampa {SETTLEMENT_CAPS.USDC} USDC o {SETTLEMENT_CAPS.XLM} XLM de prueba por orden; pagos y reclamables{" "}
+            {PAYMENT_CAPS.XLM} XLM o {PAYMENT_CAPS.USDC} USDC de prueba por movimiento. USDC de prueba de Circle:{" "}
+            <span className="break-all font-mono">{TESTNET_USDC_ISSUER}</span>.
+          </p>
+          <Pestanas
+            etiqueta="Cómo verificar · How to verify"
+            className="mt-4"
+            tabs={[
+              {
+                id: "pasos",
+                label: "Paso a paso · Steps",
+                contenido: (
+                  <ol className="grid max-w-3xl list-decimal gap-3 pl-5 text-sm text-muted marker:text-subtle">
+                    <li>
+                      Abre un hash en stellar.expert: el origen es la cuenta de arriba; las de la rampa llevan memo de texto{" "}
+                      <span className="font-mono text-ink">mongli:onr_test_…</span>.{" "}
+                      <span className="text-subtle">Open any hash: the source is the account above; ramp payments carry a text memo.</span>
+                    </li>
+                    <li>
+                      La misma cuenta aparece en <span className="font-mono text-ink">ACCOUNTS</span> de nuestro{" "}
+                      <a href="/.well-known/stellar.toml" className="text-banana-fg underline-offset-4 hover:underline">
+                        stellar.toml
+                      </a>{" "}
+                      (SEP-1, passphrase de testnet). <span className="text-subtle">The same account is listed in our SEP-1 file.</span>
+                    </li>
+                    <li>
+                      Haz tu propia orden en{" "}
+                      <Link href="/rampas" className="text-banana-fg underline-offset-4 hover:underline">
+                        /rampas
+                      </Link>{" "}
+                      o con la API, y mira tu pago aparecer aquí. <span className="text-subtle">Create your own order and watch it appear.</span>
+                    </li>
+                    <li>
+                      Repetir «simular depósito» no paga dos veces: antes de enviar buscamos el memo en Horizon.{" "}
+                      <span className="text-subtle">Retrying never pays twice: we look up the memo on Horizon first.</span>
+                    </li>
+                  </ol>
+                ),
+              },
+              {
+                id: "api",
+                label: "Con la API · With the API",
+                contenido: (
+                  <div className="min-w-0 max-w-3xl">
+                    <pre className="overflow-x-auto rounded-xl bg-code p-4 font-mono text-[12px] leading-relaxed text-ink">
+                      {`# 1. Orden de prueba (cotización real, SPEI simulado)
 curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":500,"asset":"USDC","destination":"G…"}'
@@ -345,18 +450,26 @@ curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders/onr_test_…/simul
 # 3. Evidencia en JSON: todo (rampa, pagos, reclamables) o solo la rampa
 curl https://mongli-mou.vercel.app/api/v1/evidence
 curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`}
-            </pre>
-            <p className="mt-3 text-sm text-muted">
-              Pagos y saldos reclamables, paso a paso:{" "}
-              <Link href="/en#quickstart" hrefLang="en" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
-                quickstart con curl (en inglés)
-              </Link>
-              . <span className="text-subtle" lang="en">Full curl quickstart in English.</span>
-            </p>
-          </div>
+                    </pre>
+                    <p className="mt-3 text-sm text-muted">
+                      Pagos y saldos reclamables, paso a paso:{" "}
+                      <Link href="/en#quickstart" hrefLang="en" className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                        quickstart con curl (en inglés)
+                      </Link>
+                      . <span className="text-subtle" lang="en">Full curl quickstart in English.</span>
+                    </p>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </section>
 
-        <nav aria-label="Más evidencia · More evidence" className="mt-16 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <nav
+          id="mas-evidencia"
+          aria-label="Más evidencia · More evidence"
+          className="mt-12 grid scroll-mt-36 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4"
+        >
           {[
             { href: "/estado", t: "Estado en vivo", en: "Live status", d: "Horizon, RPC, Friendbot y tipo de cambio." },
             { href: "/wallets", t: "Wallets con passkey", en: "Passkey wallets", d: "Smart accounts reales en testnet." },
@@ -366,13 +479,13 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`}
             <Link
               key={l.href}
               href={l.href}
-              className="group flex min-h-11 flex-col gap-1 rounded-2xl border border-line p-4 transition-colors hover:border-banana"
+              className="group flex min-h-11 flex-col gap-0.5 rounded-2xl border border-line p-3 transition-colors hover:border-banana sm:p-4"
             >
-              <span className="flex items-center gap-2 font-semibold text-ink">
-                <FileText className="size-4 text-subtle" aria-hidden /> {l.t}
+              <span className="flex items-start gap-2 text-sm font-semibold text-ink sm:text-base">
+                <FileText className="mt-0.5 size-4 shrink-0 text-subtle" aria-hidden /> {l.t}
               </span>
               <span className="text-xs text-subtle">{l.en}</span>
-              <span className="text-sm text-muted">{l.d}</span>
+              <span className="text-xs text-muted sm:text-sm">{l.d}</span>
             </Link>
           ))}
         </nav>

@@ -122,29 +122,69 @@ export const PRICING = [
   { name: "Pro", price: "$1,999", unit: "/mes", lines: ["SLA 99.9 % y 100 rps", "Soporte prioritario", "Logs de 90 días"] },
 ];
 
-export const FAQ = [
+/* Cada respuesta: una frase corta (`a`) y viñetas cortas (`puntos`) con el resto de los datos. */
+export const FAQ: { q: string; a: string; puntos: string[] }[] = [
   {
     q: "¿Mongli.mou ya mueve dinero real?",
-    a: "Todavía no. Ya funcionan de verdad la API de verificación (CLABE, RFC, CURP, correo y direcciones de Stellar), las cotizaciones de depósito y de retiro con datos públicos, las wallets con passkey en testnet, y las llaves de prueba con webhooks firmados de ejemplo. Lo que mueve pesos (el SPEI) está simulado y marcado así. En el depósito, la liquidación sí sale de verdad en la testnet de Stellar, con USDC o XLM de prueba sin valor, y cada pago queda listado con su hash en /evidencia. Mainnet llega después de la auditoría y del award del SCF.",
+    a: "Todavía no: lo que mueve pesos (el SPEI) está simulado y marcado así.",
+    puntos: [
+      "Ya funciona de verdad la API de verificación: CLABE, RFC, CURP, correo y direcciones de Stellar.",
+      "También las cotizaciones de depósito y de retiro, con datos públicos.",
+      "Wallets con passkey en testnet y llaves de prueba con webhooks firmados de ejemplo.",
+      "En el depósito, la liquidación sí sale en la testnet de Stellar, con USDC o XLM de prueba sin valor.",
+      "Cada pago queda listado con su hash en /evidencia.",
+      "Mainnet llega después de la auditoría y del award del SCF.",
+    ],
   },
   {
     q: "¿Quién guarda las llaves de mis usuarios?",
-    a: "Nadie más que ellos. Las wallets son cuentas de contrato en Soroban firmadas con la passkey del dispositivo; la llave privada no sale del teléfono. Ya puedes probarlo en la testnet en /wallets. En esa demo las comisiones de red las paga una cuenta de prueba creada en tu navegador, que no puede mover tus fondos; el patrocinio con un relayer propio y las políticas por app vienen después.",
+    a: "Nadie más que ellos: la llave privada no sale del teléfono.",
+    puntos: [
+      "Las wallets son cuentas de contrato en Soroban, firmadas con la passkey del dispositivo.",
+      "Ya puedes probarlo en la testnet en /wallets.",
+      "En esa demo, las comisiones de red las paga una cuenta de prueba creada en tu navegador, que no puede mover tus fondos.",
+      "Después: patrocinio con un relayer propio y políticas por app.",
+    ],
   },
   {
     q: "¿Cómo entran los pesos?",
-    a: "Entrarán por SPEI o CoDi. El cobro CoDi partirá de lo que ya probamos en KioPay. Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar; todavía no hay acuerdo firmado con ellos, así que hoy el SPEI está simulado. La cotización sí es real, y en la beta el pago en Stellar sale de verdad en testnet con activos de prueba. Cada depósito se conciliará contra su referencia antes de acreditar.",
+    a: "Entrarán por SPEI o CoDi; hoy el SPEI está simulado.",
+    puntos: [
+      "El cobro CoDi partirá de lo que ya probamos en KioPay.",
+      "Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar. Todavía no hay acuerdo firmado.",
+      "La cotización sí es real.",
+      "En la beta, el pago en Stellar sale de verdad en testnet, con activos de prueba.",
+      "Cada depósito se conciliará contra su referencia antes de acreditar.",
+    ],
   },
   {
     q: "¿Qué pasa si algo falla a media rampa?",
-    a: "Así lo diseñamos: la operación queda en un estado claro del ledger, se reembolsa con el proveedor del riel y tu servidor recibe un webhook con la causa. Las transiciones ya están validadas en el esquema de la base de datos y la firma de webhooks ya se puede probar en /consola; el flujo completo llega con la rampa real.",
+    a: "Así lo diseñamos; el flujo completo llega con la rampa real.",
+    puntos: [
+      "La operación queda en un estado claro del ledger.",
+      "Se reembolsa con el proveedor del riel.",
+      "Tu servidor recibe un webhook con la causa.",
+      "Ya están validadas las transiciones en el esquema de la base de datos.",
+      "La firma de webhooks ya se puede probar en /consola.",
+    ],
   },
   {
     q: "¿En qué se diferencia de Accesly o Pollar?",
-    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros. Nuestro plan es la infraestructura completa: rampa en México, anchor con SEPs, cobros, verificación como API y un ledger auditable, con precios públicos. Hoy, en la beta, ya funcionan la verificación como API, las cotizaciones, las wallets con passkey en testnet, los webhooks de prueba y la liquidación de depósitos en testnet (con SPEI simulado); la rampa con pesos reales, el anchor y los cobros vienen después.",
+    a: "Ellos se enfocan en wallets embebidas y en orquestar rampas de terceros.",
+    puntos: [
+      "Nuestro plan es la infraestructura completa: rampa en México, anchor con SEPs, cobros, verificación como API y un ledger auditable.",
+      "Con precios públicos.",
+      "Hoy, en la beta: verificación como API, cotizaciones, wallets con passkey en testnet y webhooks de prueba.",
+      "La liquidación de depósitos ya sale en testnet (con SPEI simulado).",
+      "Después: la rampa con pesos reales, el anchor y los cobros.",
+    ],
   },
   {
     q: "¿Qué es «Stellar reinbet»?",
-    a: "Así nos llegó por dictado. Lo más probable es Rabet, la wallet de Stellar, que soportamos con Stellar Wallets Kit. La otra opción es Stellar Wave, el programa que paga por resolver issues de repos abiertos; también lo usaremos.",
+    a: "Así nos llegó por dictado.",
+    puntos: [
+      "Lo más probable es Rabet, la wallet de Stellar, que soportamos con Stellar Wallets Kit.",
+      "La otra opción es Stellar Wave, el programa que paga por resolver issues de repos abiertos; también lo usaremos.",
+    ],
   },
 ];
