@@ -1,17 +1,15 @@
 /* Tarjeta para redes en el idioma de la página: inglés sin /es, español bajo /es y la de revisores en /en.
-   Sus URL no deben pasar por la reescritura /x → /en/x de next.config.ts (si pasan, dan 404). */
+   Sus URL no deben pasar por la reescritura /x → /en/x de src/proxy.ts (si pasan, dan 404). */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { OG_TEXTOS, ogImage } from "../src/lib/site";
-import nextConfig from "../next.config";
+import { config as proxyConfig } from "../src/proxy";
 
-type Regla = { source: string; destination: string };
-
-/* Convierte el source de una reescritura (sintaxis path-to-regexp con un parámetro y su patrón) a RegExp. */
+/* El matcher del proxy tiene la forma "/(patrón)": se convierte a RegExp. */
 function aRegExp(source: string): RegExp {
-  const m = source.match(/^\/:(\w+)\((.*)\)$/);
+  const m = source.match(/^\/\((.*)\)$/);
   assert.ok(m, `forma inesperada: ${source}`);
-  return new RegExp(`^/(?:${m[2]})$`);
+  return new RegExp(`^/(?:${m[1]})$`);
 }
 
 describe("Imagen para redes por idioma", () => {
@@ -30,10 +28,7 @@ describe("Imagen para redes por idioma", () => {
   });
 
   it("las URL de las imágenes no se reescriben a /en/…", async () => {
-    const rw = (await nextConfig.rewrites!()) as { afterFiles: Regla[] };
-    const general = rw.afterFiles.find((r) => r.destination === "/en/:ruta");
-    assert.ok(general, "falta la regla /:ruta → /en/:ruta");
-    const re = aRegExp(general.source);
+    const re = aRegExp(proxyConfig.matcher[0]);
     for (const v of ["en", "es", "revisores"] as const) assert.ok(!re.test(ogImage(v).url), `${ogImage(v).url} se reescribiría`);
     // Control: una página normal sí se reescribe.
     assert.ok(re.test("/rampas"));
