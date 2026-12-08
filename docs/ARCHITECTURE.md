@@ -199,7 +199,7 @@ sequenceDiagram
 | Database (planned deployment) | Defensive schema: balanced double-entry enforced at commit, immutable postings, legal state transitions only, idempotency keys, KYC limits, hash-chained append-only `audit_log`, RLS per app and a least-privilege `mongli_api` role. |
 | Disclosure | [SECURITY.md](../SECURITY.md), `/.well-known/security.txt` (RFC 9116) and `/seguridad#divulgacion`. |
 
-Known limitations: in-memory rate limits and caches are per serverless instance; test keys cannot be revoked early. `next.config.ts` sets `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY` and a `Permissions-Policy` that leaves WebAuthn (passkeys) allowed; there is no Content-Security-Policy yet.
+Known limitations: in-memory rate limits and caches are per serverless instance (client IPs are read from proxy headers only on Vercel or with `TRUST_PROXY=1`); test keys cannot be revoked early. `next.config.ts` sets `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, a `Permissions-Policy` that leaves WebAuthn (passkeys) allowed and a minimal Content-Security-Policy (`frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`); there is no `script-src` policy yet, because the 3D scenes and passkeys load resources a strict policy would break.
 
 ## 7. Testing
 

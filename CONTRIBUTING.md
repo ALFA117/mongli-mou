@@ -4,6 +4,10 @@ Thanks for your interest. Mongli.mou is a testnet beta: issues, test cases and s
 
 By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). **Do not report security problems in public issues**: see [SECURITY.md](SECURITY.md).
 
+## Just want to try it?
+
+No clone and no account needed: follow the six curl steps at [mongli-mou.vercel.app/en#quickstart](https://mongli-mou.vercel.app/en#quickstart) (testnet only), then tell us how it went with the [quickstart feedback form](https://github.com/ALFA117/mongli-mou/issues/new?template=quickstart_feedback.yml).
+
 ## Getting started
 
 Requirements: Node.js 22 or newer and pnpm 12. On Node 22 and 24, `corepack enable` picks the exact pnpm version from `package.json`; Node 25 and newer no longer bundle Corepack, so use `npm install -g pnpm@12` there.

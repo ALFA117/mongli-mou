@@ -204,7 +204,11 @@ export function Footer() {
         </div>
         <div className="rule-fade mt-12" />
         <div className="flex flex-col gap-3 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs text-subtle sm:flex-row sm:items-start sm:justify-between">
-          <p>{en ? "© 2026 Mongli.mou · Beta on Stellar testnet: no real money moves." : "© 2026 Mongli.mou · Beta en testnet de Stellar: no opera dinero real."}</p>
+          <p>
+            {en
+              ? "© 2026 Mongli.mou · Beta on Stellar testnet: no real money moves. Not a bank, payment institution or financial advisor."
+              : "© 2026 Mongli.mou · Beta en testnet de Stellar: no opera dinero real. No es banco, institución de pago ni asesor financiero."}
+          </p>
           <p className="max-w-xl sm:text-right">
             {en
               ? "Stellar, USDC, Etherfuse and other names belong to their owners; Mongli.mou is not affiliated with them. Quotes use live public data and are informational."

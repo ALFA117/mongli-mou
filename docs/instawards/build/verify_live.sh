@@ -41,6 +41,10 @@ check "/desarrolladores/sdk sin marcador de repo" '! body /desarrolladores/sdk |
 check "/openapi.json incluye /evidence" 'body /openapi.json | grep -q "\"/evidence\""'
 check "stellar.toml declara testnet" 'body /.well-known/stellar.toml | grep -q "Test SDF Network"'
 check "POST-only: GET /api/v1/payments → 405" '[ "$(status /api/v1/payments)" = 405 ]'
+check "/en declara <html lang=\"en\">" 'grep -q "<html lang=\"en\"" <<<"$EN"'
+check "/ declara <html lang=\"es-MX\">" 'body / | grep -q "<html lang=\"es-MX\""'
+check "/ruta-inventada → 404 con página propia" '[ "$(status /ruta-inventada-qa)" = 404 ] && body /ruta-inventada-qa | grep -q "Página no encontrada"'
+check "/en/no-existe → 404" '[ "$(status /en/no-existe-qa)" = 404 ]'
 
 printf '\n%s correctas, %s con falla (%s)\n' "$pass" "$fail" "$BASE"
 [ "$fail" = 0 ]

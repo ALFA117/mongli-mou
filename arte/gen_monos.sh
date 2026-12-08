@@ -1,6 +1,6 @@
 #!/bin/bash
 # Genera las imágenes de marca de Mongli con FLUX.2 Klein local, una a la vez.
-OUT=/Users/alfa/Documents/personal/mongli-mou/arte/raw
+OUT="$(cd "$(dirname "$0")" && pwd)/raw"
 BIN=~/.cache/mflux-venv/bin/mflux-generate-flux2
 STYLE="cute original monkey mascot character, glossy 3D vinyl toy, soft rounded shapes, warm chocolate brown fur, cream colored face and belly, big friendly eyes, banana yellow and deep jungle green accents, soft studio lighting, high detail, centered, full body visible with small margin, simple solid flat magenta background #FF00FF, no text, no logos, no letters"
 gen () { # id seed prompt

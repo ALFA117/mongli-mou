@@ -795,6 +795,4 @@ En el **modo test de la API**, los tenants obtienen todo en testnet: USDC de pru
 - https://www.banxico.org.mx/cep-scl/
 
 **Internas (KioPay)**
-- `/Users/alfa/Documents/personal/kiopay/docs/PAGOS.md`
-- `/Users/alfa/Documents/personal/kiopay/docs/INTEGRACION-COBROS.md`
-- `/Users/alfa/Documents/personal/kiopay/lib/peyValidate.js`
+- KioPay: notas de pagos e integración de cobros y sus validaciones de Pey (repositorio privado del equipo; no se enlaza).

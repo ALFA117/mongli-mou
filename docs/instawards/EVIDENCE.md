@@ -34,7 +34,7 @@ All URLs answered HTTP 200 at the time above, except where noted.
 | `GET /webhooks/secret` · `POST /webhooks/test` | Per-key `whsec_` secret and signed sample deliveries (up to 3 attempts, SSRF protection) |
 | `POST /ramp/orders` · `GET /ramp/orders/{id}` · `POST /ramp/orders/{id}/simulate-deposit` · `GET /ramp/evidence` | Test on-ramp: simulated SPEI deposit, real testnet settlement, public evidence |
 | `POST /payments` · `GET /payments/{id}` · `POST /claims` · `GET /claims/{id}` | Real testnet payments and claimable balances, idempotent, capped per movement |
-| `GET /evidence` | Every ramp settlement, payment and claimable balance from our account, classified from Horizon (`counts`, `truncated`). Added on December 6, 2026: live once the current code is deployed |
+| `GET /evidence` | Every ramp settlement, payment and claimable balance from our account, classified from Horizon (`counts`, `truncated`). Added on December 6, 2026; live in production |
 
 Reproduce (read-only):
 
@@ -55,6 +55,7 @@ Source account (our testnet settlement account, declared in `stellar.toml`): `GD
 - Counts in the snapshot: **at least 18 ramp settlements, 10 payments, 10 claimable balances = 38 transactions.** Not counted: the first transaction, which funded the account from Friendbot (`e7c860581e72…`).
 - To our knowledge every transaction was created by the team while testing; there are no documented external users. Testnet assets have no value.
 - **Testnet resets wipe history.** If SDF resets testnet, these links will stop resolving; this table is the record of what existed on this date.
+- A newer machine-readable backup is kept in [`respaldos/evidence-2026-12-08.json`](respaldos/evidence-2026-12-08.json): the full `GET /api/v1/evidence?limit=200` response on December 8, 2026 with **51 transactions** (23 ramp settlements, 14 payments, 14 claimable balances), each with its hash. The table below is the December 5 snapshot and is a minimum.
 
 | # | Date (UTC) | Type | Amount (testnet) | To | Transaction hash (stellar.expert) |
 |---:|---|---|---:|---|---|
@@ -110,11 +111,11 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 | 5 · Ramp order + simulated SPEI | `completed`; 10.03 test USDC delivered on testnet: https://stellar.expert/explorer/testnet/tx/40214e3aa08742a2f27d1e15b181a570eb56a9b7fc84039acbf22aefbe1299a1 (repeating simulate-deposit returned the same hash, `reused: true`) |
 | 6 · Payment and claimable balance | Payment `completed`: https://stellar.expert/explorer/testnet/tx/15e3dd30968f2c9c498b88e08446d2fd0609d21beacc489de53ad23b86c32e24 · Claim `pending`: https://stellar.expert/explorer/testnet/tx/f687034a098bf3625617400d62e2b8e71d4e8c4bf3d3e2a0d0f5a54bdc0d5adb |
 
-## 3. Code and tests (local repo; public once pushed to GitHub)
+## 3. Code and tests (public repo: https://github.com/ALFA117/mongli-mou)
 
 | What | Where | Result on December 5, 2026 |
 |---|---|---|
-| Unit and API tests (validators, quotes, HTTP layer, keys, webhooks, test on-ramp, settlement, payments, claims, SDK) | `tests/*.test.ts` | `pnpm exec tsx --test tests/*.test.ts` → **331/331 pass** on December 6, 2026 (stated as "330+" elsewhere) |
+| Unit and API tests (validators, quotes, HTTP layer, keys, webhooks, test on-ramp, settlement, payments, claims, SDK) | `tests/*.test.ts` | `pnpm exec tsx --test tests/*.test.ts` → **331/331 pass** on December 6, 2026 and **346/346 pass** on December 7, 2026 (stated as "330+" elsewhere) |
 | Database schema: double-entry ledger (deferred zero-sum trigger, immutable entries), idempotency keys, `ramp_orders` state machine, hash-chained audit log, RLS, least-privilege `mongli_api` role | `supabase/migrations/`, `docs/BASE-DE-DATOS.md` | `node scripts/test-db.mjs` → **40/40 pass** (Postgres in memory via PGlite). **Not deployed**: the live API is stateless |
 | TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0) | `packages/mongli-js` | In the repo; **not published on npm** |
 | Passkey wallet code | `src/lib/passkey/*`, `src/components/live/PasskeyWallet.tsx` | Runs on testnet from `/wallets` |

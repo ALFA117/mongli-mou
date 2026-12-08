@@ -10,7 +10,7 @@ La idea central es que **la base de datos se defiende sola**. Aunque la API teng
 ## 1. Cómo correr las pruebas
 
 ```bash
-cd /Users/alfa/Documents/personal/mongli-mou
+cd mongli-mou   # raíz del repo
 node scripts/test-db.mjs
 ```
 

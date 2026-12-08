@@ -1,0 +1,44 @@
+name: Vigilancia del sitio
+
+# Revisa producción cada hora con peticiones GET de solo lectura: no crea nada, no mueve fondos ni usa secretos.
+# Si algo falla, la ejecución sale en rojo y GitHub avisa por correo a quien tenga activadas las notificaciones
+# de Actions. Se puede correr a mano desde la pestaña Actions (workflow_dispatch).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigilancia
+  cancel-in-progress: true
+
+jobs:
+  vigilar:
+    name: Producción sana y con tesorería
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Comprobaciones de la solicitud (verify_live.sh)
+        run: bash docs/instawards/build/verify_live.sh https://mongli-mou.vercel.app
+
+      - name: Estado de servicios y tesorería de testnet (mínimo 1,000 XLM)
+        run: |
+          curl -sf --max-time 30 https://mongli-mou.vercel.app/api/v1/status -o status.json
+          python3 - <<'PY'
+          import json, re, sys
+          d = json.load(open("status.json"))
+          malos = [c["name"] for c in d["components"] if not c.get("ok")]
+          t = next((c for c in d["components"] if c["id"] == "treasury"), None)
+          xlm = float(re.sub(r"[^0-9.]", "", t["detail"].split(" ")[0])) if t else 0.0
+          print(f"ok={d['ok']} tesorería={xlm:,.0f} XLM caídos={malos or 'ninguno'}")
+          if not d["ok"] or malos or xlm < 1000:
+              sys.exit(1)
+          PY

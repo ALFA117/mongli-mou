@@ -20,6 +20,11 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "smart-account-kit"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Mayores a mano: typescript-eslint todavía no soporta TypeScript 7, y @types/node sigue a la versión de Node de CI.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

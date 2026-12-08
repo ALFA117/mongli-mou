@@ -459,4 +459,4 @@ Referencias del mercado: Crossmint US$0.01 por wallet activa tras 5,000 gratis; 
 - Stripe e ingeniería de ledger: https://brandur.org/idempotency-keys · https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement · https://docs.moderntreasury.com/ledgers/docs
 - Standard Webhooks: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
 - Regulación México (resumen, no es asesoría legal): https://achivx.org/regulation/mexico/ · https://www.banxico.org.mx/cep/
-- KioPay (local): `/Users/alfa/Documents/personal/kiopay/docs/PAGOS.md` · `/Users/alfa/Documents/personal/kiopay/docs/INTEGRACION-COBROS.md`
+- KioPay: proyecto propio del equipo (repositorio privado; sus notas de pagos y de integración de cobros no se publican).

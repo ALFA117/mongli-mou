@@ -1,9 +1,10 @@
 #!/bin/zsh
 # Recorrido v2: imágenes locales con FLUX.2 Klein 4B a 1920x1088 (escritorio) y 1088x1920 (celular) + profundidad.
 set -e
-S=/Users/alfa/.claude/skills/scroll-cine/scripts
+R=${0:A:h:h:h}  # raíz del repo (este script vive en arte/<carpeta>/)
+S=${SCROLL_CINE_SCRIPTS:-$HOME/.claude/skills/scroll-cine/scripts}
 PY=~/.cache/mflux-venv/bin/python
-D=/Users/alfa/Documents/personal/mongli-mou/arte/cine2/raw
+D=$R/arte/cine2/raw
 mkdir -p $D
 STYLE="ultra detailed, crisp focus, high dynamic range, professional cinematic color grading, emerald green and warm banana-gold palette, volumetric light, shot on ARRI Alexa with 35mm anamorphic lens, award-winning nature photography, no text, no letters, no logos, no people"
 typeset -A PR
@@ -20,7 +21,7 @@ gen() { # salida ancho alto semilla prompt
     --width $2 --height $3 --steps 4 --seed $4 --prompt "$5" --output $1 >/dev/null 2>&1
   echo "ok $1 $(date +%T)"
 }
-[[ -f /Users/alfa/Documents/personal/mongli-mou/arte/cine2/raw/prueba.png && ! -f $D/hero_a.png ]] && cp /Users/alfa/Documents/personal/mongli-mou/arte/cine2/raw/prueba.png $D/hero_a.png
+[[ -f $D/prueba.png && ! -f $D/hero_a.png ]] && cp $D/prueba.png $D/hero_a.png
 i=0
 for k in hero e1 e2 e3 e4 e5 e6; do
   i=$((i+1))

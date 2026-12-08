@@ -1,0 +1,49 @@
+name: Quickstart feedback
+description: You tried the /en quickstart (or part of it). Tell us how it went; it takes 2 minutes.
+title: "Quickstart feedback: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Mongli.mou. **Testnet only.** Do not paste `sk_test_` keys, Stellar secret keys (`S…`),
+        real CLABEs, RFCs, CURPs or any personal data here. Order IDs, transaction hashes and public `G…` addresses are fine.
+  - type: dropdown
+    id: hasta
+    attributes:
+      label: How far did you get?
+      options:
+        - "Step 1: keys"
+        - "Step 2: funded testnet account"
+        - "Step 3: quote"
+        - "Step 4: ramp order settled on testnet"
+        - "Step 5: payment"
+        - "Step 6: claimable balance (all steps)"
+    validations:
+      required: true
+  - type: input
+    id: tiempo
+    attributes:
+      label: How long did it take?
+      placeholder: "e.g. 12 minutes"
+  - type: textarea
+    id: atorado
+    attributes:
+      label: Where did you get stuck or confused?
+      description: The step, the command and the error code or message (without secrets).
+  - type: input
+    id: hash
+    attributes:
+      label: Testnet transaction hash or order ID (optional)
+      placeholder: "e.g. onr_test_… or a 64-character hash"
+  - type: textarea
+    id: idea
+    attributes:
+      label: Anything you would change?
+  - type: checkboxes
+    id: permiso
+    attributes:
+      label: Permission
+      options:
+        - label: The team may quote this feedback and my GitHub handle in public reports (for example, grant reports).
+        - label: I did not paste any secret key or personal data.
+          required: true

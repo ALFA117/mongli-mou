@@ -15,14 +15,14 @@
 ## Instawards reviewers: start here
 
 1. **[/en](https://mongli-mou.vercel.app/en)**: the English entry point, with what exists vs. what is simulated.
-2. **[/en#quickstart](https://mongli-mou.vercel.app/en#quickstart)**: six copy-and-paste curl steps (test keys → funded testnet account → quote → ramp order settled on testnet with a simulated SPEI → payment and claimable balance). About 10 minutes, testnet only.
+2. **[/en#quickstart](https://mongli-mou.vercel.app/en#quickstart)**: six copy-and-paste curl steps (test keys → funded testnet account → quote → ramp order settled on testnet with a simulated SPEI → payment and claimable balance). About 10 minutes, testnet only. Tried it? Leave [quickstart feedback](https://github.com/ALFA117/mongli-mou/issues/new?template=quickstart_feedback.yml) (no secrets).
 3. **[/evidencia](https://mongli-mou.vercel.app/evidencia)**: every ramp settlement, payment and claimable balance sent by our testnet account, read live from Horizon, each linked to stellar.expert. JSON: [`/api/v1/ramp/evidence`](https://mongli-mou.vercel.app/api/v1/ramp/evidence).
 4. **[/estado](https://mongli-mou.vercel.app/estado)**: live status of Horizon, Stellar RPC, Friendbot and the FX sources.
 5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli/sdk` 0.1.0, not on npm yet) and the OpenAPI 3.1 file.
 
 ## What works today vs. what is simulated
 
-Checked against `https://mongli-mou.vercel.app` on 2026-12-05.
+Checked against `https://mongli-mou.vercel.app` on 2026-12-07 (`bash docs/instawards/build/verify_live.sh`: all checks pass).
 
 | Area | Status | Try it | What is real |
 |:--|:--|:--|:--|
@@ -85,7 +85,7 @@ pnpm build                                               # production build
 | Path | What it holds |
 |:--|:--|
 | `src/app/` | Pages (App Router): home, `/rampas`, `/wallets`, `/consola`, `/desarrolladores` (+ `/sdk`), `/estado`, `/recorrido`, `/precios`, `/seguridad`, `/comparativa`, `/hoja-de-ruta`, `/marca`, `/en`, `/evidencia`, `/reclamar/{id}`; `.well-known/stellar.toml` |
-| `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}` |
+| `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}`, plus a catch-all `[[...slug]]` that answers JSON 404 (or 501 for planned beta endpoints) |
 | `src/lib/server/` | Server code: HTTP wrapper and rate limits (`http.ts`), validators, FX and quotes, Stellar helpers, stateless keys (`apikeys.ts`), webhooks (`webhooks.ts`), SSRF guard (`ssrf.ts`), test-ramp orders (`orders.ts`), testnet settlement (`settlement.ts`), payments and claimable balances (`payments.ts`, `idempotency.ts`, `movement-route.ts`), cache |
 | `packages/mongli-js/` | TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0, zero dependencies, not published on npm) |
 | `src/lib/passkey/` | Passkey wallet demo: smart-account-kit config, fee-payer test account |

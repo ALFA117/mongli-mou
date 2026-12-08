@@ -1,10 +1,11 @@
 #!/bin/zsh
 # Recorrido cinematográfico de Mongli.mou: imágenes locales con FLUX.2 Klein, profundidad y cámara 2.5D.
 set -e
-S=/Users/alfa/.claude/skills/scroll-cine/scripts
+R=${0:A:h:h:h}  # raíz del repo (este script vive en arte/<carpeta>/)
+S=${SCROLL_CINE_SCRIPTS:-$HOME/.claude/skills/scroll-cine/scripts}
 PY=~/.cache/mflux-venv/bin/python
-D=/Users/alfa/Documents/personal/mongli-mou/arte/cine
-P=/Users/alfa/Documents/personal/mongli-mou/public/cine
+D=$R/arte/cine
+P=$R/public/cine
 mkdir -p $D/raw $P
 STYLE="cinematic film still, lush tropical rainforest, deep emerald greens with warm banana-yellow glowing light, volumetric mist, 35mm anamorphic lens, shallow depth of field, rich detail, no text, no letters, no logos, no people"
 typeset -A PR MOV FZ SEED

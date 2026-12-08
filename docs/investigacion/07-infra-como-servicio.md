@@ -340,4 +340,4 @@ Leyenda: ✅ sí, documentado · ◐ parcial / solo en plan alto / solo por terc
 - Accesly: https://github.com/Accesly/SDKAccesly · https://github.com/Accesly/SmartContracts · https://accesly-landing.vercel.app/
 
 **Interno**
-- KioPay, integración de cobros (idempotencia, pagos tardíos y dobles): /Users/alfa/Documents/personal/kiopay/docs/INTEGRACION-COBROS.md
+- KioPay, integración de cobros (idempotencia, pagos tardíos y dobles) (repositorio privado del equipo)/docs/INTEGRACION-COBROS.md

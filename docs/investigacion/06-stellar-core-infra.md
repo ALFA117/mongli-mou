@@ -466,4 +466,4 @@ Inspirado en los arreglos de seguridad de Anchor Platform 5.0.1 y SDP 7.x:
 - https://stellar.org/blog/ecosystem/introducing-scf-v7
 
 **Proyecto propio**
-- /Users/alfa/Documents/personal/kiopay/docs/PAGOS.md (cobros CoDi con Pey, webhooks firmados, WebAuthn atado al pago)
+- KioPay (repositorio privado del equipo), notas de pagos (cobros CoDi con Pey, webhooks firmados, WebAuthn atado al pago)

@@ -265,7 +265,7 @@ Otros que aparecen en el Anchor Directory para México (sin verificar a fondo): 
 
 ## 5. KioPay: qué tiene y cómo reutilizarlo para una rampa MXN→XLM/USDC en testnet
 
-### 5.1 Lo que ya existe en `/Users/alfa/Documents/personal/kiopay`
+### 5.1 Lo que ya existe en KioPay (repositorio privado del equipo)
 | Pieza | Archivo | Qué hace |
 |---|---|---|
 | Cliente Pey | `lib/peyClient.js` | `createCodiQr`, `sendCodiPush`, `registerBankAccount`, `getBankAccount`, `getTransaction`, `getQrTransactions`. Timeout, errores por `error.type` y logs con `requestId` sin la llave |
@@ -449,15 +449,7 @@ Usuario ─(passkey)─► Mongli.mou API ─► Etherfuse sandbox
 - https://www.spark.money/research/stablecoin-corridor-us-mexico-remittance
 
 **KioPay y Pey (locales y oficiales)**
-- `/Users/alfa/Documents/personal/kiopay/docs/PAGOS.md`
-- `/Users/alfa/Documents/personal/kiopay/docs/INTEGRACION-COBROS.md`
-- `/Users/alfa/Documents/personal/kiopay/api/codi/qr.js`
-- `/Users/alfa/Documents/personal/kiopay/api/codi/status.js`
-- `/Users/alfa/Documents/personal/kiopay/api/webhooks/pey-events.js`
-- `/Users/alfa/Documents/personal/kiopay/lib/peyValidate.js`
-- `/Users/alfa/Documents/personal/kiopay/lib/cobros/core.js`
-- `/Users/alfa/Documents/personal/kiopay/lib/transferAuth.js`
-- `/Users/alfa/Documents/personal/kiopay/supabase/*.sql`
+- KioPay: documentación de pagos e integración de cobros, módulos de CoDi, webhooks de Pey, validaciones y esquema SQL (repositorio privado del equipo; no se enlaza).
 - https://docs.pey.mx/docs/api/codi-api
 
 **Regulación México**

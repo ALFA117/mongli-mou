@@ -308,6 +308,21 @@ export default function ReviewersPage() {
           <p className="mt-5 max-w-3xl text-sm text-subtle">
             The API answers in Spanish (error messages and notes); field names and error codes are stable English identifiers. Per-IP
             and global hourly limits apply; a 429 says when to retry.
+            {REPO_URL && (
+              <>
+                {" "}
+                Tried it? Leave two minutes of{" "}
+                <a
+                  href={`${REPO_URL}/issues/new?template=quickstart_feedback.yml`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-banana-fg underline-offset-4 hover:underline"
+                >
+                  quickstart feedback<span className="sr-only"> (opens GitHub in a new tab)</span>
+                </a>{" "}
+                (no secrets, testnet only).
+              </>
+            )}
           </p>
         </Section>
 
