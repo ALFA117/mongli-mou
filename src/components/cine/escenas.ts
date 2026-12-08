@@ -6,11 +6,11 @@
    arte/cine3/cadena.py. Cada cuadro es el centro del anterior ampliado CADENA.z veces y redibujado, así
    la cámara se mete en la selva sin cortes: el motor dibuja el cuadro actual y, dentro de su centro, el
    siguiente. Cada escena tiene su PARADA (el cuadro donde su lugar se ve encuadrado).
-     h  c{NN}-s1-h.webp  2048×1152  · profundidad c{NN}-s1-h-prof.webp 1024×576
-     v  c{NN}-s1-v.webp  1152×2048  · profundidad c{NN}-s1-v-prof.webp 576×1024
+     h  c{NN}-s2-h.webp  2048×1152  · profundidad c{NN}-s2-h-prof.webp 1024×576
+     v  c{NN}-s2-v.webp  1152×2048  · profundidad c{NN}-s2-v-prof.webp 576×1024
    La profundidad es WebP sin pérdida en gris (blanco = cerca); el motor la sube en un solo canal.
-   La revisión va en el nombre (-s1-): nunca se sobrescriben (caché inmutable, next.config.ts); una
-   cadena nueva sube a -s2-.
+   La revisión va en el nombre (-s2-): nunca se sobrescriben (caché inmutable, next.config.ts); una
+   cadena nueva sube a -s3-.
    Mongli: import estático (URL con hash y caché inmutable automáticos). */
 
 import monoSaluda from "../../../public/brand/mono-saluda.webp";
@@ -34,7 +34,16 @@ export type Rotulo = {
   b: LugarRotulo;
 };
 /** Lugar de Mongli: centro y alto (fracción del alto de pantalla). Con `vuelo`, curva de Bézier cúbica. */
-export type LugarMongli = { c: Pt; alto: number; vuelo?: [Pt, Pt, Pt, Pt]; /** profundidad propia de esta orientación */ d?: number };
+export type LugarMongli = {
+  c: Pt;
+  alto: number;
+  vuelo?: [Pt, Pt, Pt, Pt];
+  /** profundidad propia de esta orientación */
+  d?: number;
+  /** siempre delante de lo que se vea (la profundidad sigue moviendo su paralaje): p. ej. sentado en una
+      liana que está más cerca que él */
+  frente?: boolean;
+};
 /** Mongli de plastilina compuesto en la escena (solo en escenas que no hablan de dinero ni llaves). */
 export type Mongli = {
   src: string;
@@ -74,9 +83,9 @@ export type Nivel = "h2560" | "v1456";
 export const NIVELES: readonly Nivel[] = ["h2560", "v1456"];
 
 /** Cadena de cuadros encajados: carpeta, revisión, número de cuadros y factor de zoom entre cuadros. */
-export const CADENA = { dir: "/cine/v3", rev: "s1", n: 15, z: 2 } as const;
+export const CADENA = { dir: "/cine/v3", rev: "s2", n: 15, z: 2 } as const;
 /** Cuadro de la cadena en que cada escena está en su parada (portada, lianas, verifica, puente, red, API, cuadra). */
-export const PARADA: readonly number[] = [0, 2, 4, 6, 8, 10, 12];
+export const PARADA: readonly number[] = [0, 2, 5, 6, 8, 10, 12];
 export type Banda = "h" | "v";
 export const bandaDe = (n: Nivel): Banda => (n === "h2560" ? "h" : "v");
 const dd = (i: number) => (i < 10 ? `0${i}` : `${i}`);
@@ -140,7 +149,7 @@ export const SCENES: Scene[] = [
   {
     id: "e2",
     luz: { h: [0.44, 0.08], v: [0.4, 0.07] },
-    alt: "Claro de la selva al anochecer con un disco de piedra cubierto de musgo y glifos dorados que brillan",
+    alt: "Ruinas de piedra cubiertas de selva al anochecer; a lo lejos, un puente colgante entra en la neblina dorada",
     deriva: [0, 1],
     rotulo: { palabra: "VERIFICA", d: 0.28, h: { x: 0.5, y: 0.33, w: 0.7, h: 0.24 }, v: { x: 0.5, y: 0.36, w: 0.88, h: 0.12 }, b: { x: 0.5, y: 0.3, w: 0.5, h: 0.2 } },
     tarjetas: [
@@ -175,15 +184,15 @@ export const SCENES: Scene[] = [
     luz: { h: [0.72, 0.32], v: [0.74, 0.26] },
     alt: "Platanar de noche: racimos de bananas maduras que brillan a los lados del sendero",
     deriva: [1, 0],
-    rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.17, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
+    rotulo: { palabra: "API", d: 0.4, h: { x: 0.18, y: 0.36, w: 0.28, h: 0.3 }, v: { x: 0.5, y: 0.3, w: 0.62, h: 0.14, d: 0.7 }, b: { x: 0.2, y: 0.33, w: 0.3, h: 0.22 } },
     mongli: {
       src: monoDev.src,
       asp: 487 / 720,
       d: 0.5,
-      // sentado en la hoja grande de abajo a la derecha; en vertical, sentado en las bananas de abajo a la derecha
-      // (delante del racimo y del todo: una profundidad intermedia lo dejaba medio transparente)
-      h: { c: [0.84, 0.7], alto: 0.3 },
-      v: { c: [0.8, 0.565], alto: 0.14, d: 0.86 },
+      // sentado en la liana que cruza el platanar en diagonal (en las dos orientaciones): la liana está más
+      // cerca (profundidad 0.96–0.98) y le tapaba las piernas, así que va siempre al frente
+      h: { c: [0.73, 0.7], alto: 0.3, d: 0.86, frente: true },
+      v: { c: [0.8, 0.565], alto: 0.14, d: 0.86, frente: true },
       ventana: [0.3, 0.45, 0.62, 0.77],
       fondo: [1.35, 1],
       sombra: 0.4,

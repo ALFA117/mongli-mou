@@ -6,7 +6,7 @@ Cada cuadro F[i] (2048×2048) es el centro de F[i−1] ampliado al doble y redib
      evolucione hacia la siguiente parada del camino);
   3. candado de borde: la franja exterior vuelve a ser el recorte original (con fundido), así el
      cuadro encaja sin costura dentro del anterior;
-  4. Lanczos a 2048 + pasada de nitidez img2img (conserva 0.78: solo agrega detalle fino).
+  4. Lanczos a 2048 + pasada de nitidez img2img (conserva 0.72: solo agrega detalle fino).
 Niveles: el centro de cada cuadro es la parte más clara (el fondo del camino) y, sin corrección, cada
 cuadro sale más lavado que el anterior. Antes del paso 2 el recorte se estira (afín en luminancia,
 igual en R, G y B) a los niveles objetivo de su tramo (atardecer → noche → cueva) y la transformación
@@ -30,20 +30,26 @@ from PIL import Image, ImageFilter
 AQUI = os.path.dirname(os.path.abspath(__file__))
 GEN = os.path.join(AQUI, "gen")
 PUB = os.path.normpath(os.path.join(AQUI, "..", "..", "public", "cine", "v3"))
-REV = "s1"
+REV = "s2"
 S = 2048  # lado del cuadro maestro
 C = S // 2  # recorte central (Z = 2)
 BORDE = 0.14  # franja que se fija al recorte original (fracción del lado)
+# Cuadros cuyo centro se despeja antes del img2img: lo que cruza el centro (la liana del platanar) crece
+# al doble en cada cuadro y terminaría tapando la pantalla. El centro del recorte se difumina fuerte (queda
+# solo el color) con grano encima (sin grano el modelo deja la mancha borrosa) y el modelo lo redibuja
+# según el prompt; el borde sigue fijo al cuadro anterior. Con keep < 0.45 ignora la imagen entera.
+DESPEJAR = {11: 0.5, 12: 0.5}  # cuadro -> keep del img2img
 
 ESTILO = (
     "cinematic wide-angle photograph of one continuous ancient tropical rainforest, centered one-point "
     "perspective, the trail recedes to a vanishing point exactly at the center of the frame, emerald green "
     "foliage, volumetric mist, ultra detailed, sharp focus, rich natural texture, professional color grading, "
-    "no text, no letters, no logos, no people, no animals, no monkeys"
+    "deep depth of field, everything in crisp focus from foreground to background, no bokeh, no blur, "
+    "no text, no letters, no symbols, no glyphs, no logos, no people, no animals, no insects, no bugs, no monkeys"
 )
 
 # (prompt, keep) por cuadro. keep = cuánto de la imagen anterior se conserva en el paso 2.
-# Paradas (escenas del sitio): f00 portada · f02 lianas · f04 verifica · f06 puente · f08 la red ·
+# Paradas (escenas del sitio): f00 portada · f02 lianas · f05 verifica · f06 puente · f08 la red ·
 # f10 API (platanal) · f12 cuadra (cascada y cueva). Los impares son el tramo entre dos paradas.
 CUADROS = [
     ("view from the edge of a giant rainforest at golden hour sunset, a single ripe glowing yellow banana hanging from a liana in the left foreground, giant kapok trees framing both sides, a narrow mossy trail leads from the bottom center into a tunnel of trees toward a bright golden misty opening exactly in the center, warm banana-gold sunlight", None),
@@ -53,14 +59,14 @@ CUADROS = [
     ("a jungle clearing at dusk, an ancient round carved stone disc covered in moss stands beside the trail, golden glyphs glowing softly on its face, overgrown temple ruins, the trail continues past it toward a misty golden opening at the center", 0.55),
     ("beyond the stone ruins the trail reaches the edge of a deep misty canyon at dusk, a long rope suspension bridge begins at the center and crosses into golden mist", 0.6),
     ("a long rope and wooden plank suspension bridge starting at the bottom center and crossing a deep misty rainforest canyon straight toward the center, blue hour, last orange glow on the horizon, a distant waterfall, mist below", 0.55),
-    ("the far end of the rope suspension bridge enters a dark rainforest at nightfall, the first golden fireflies glowing at the center of the trail, deep blue sky", 0.6),
-    ("rainforest at night under a sky full of stars and the milky way, hundreds of golden fireflies connected by thin luminous threads forming a glowing constellation network between the trees, the trail continues to the center", 0.55),
-    ("a night rainforest trail lit by golden fireflies and luminous threads, in the distance at the center a grove of banana plants glowing with warm light", 0.6),
-    ("a banana grove at night, huge bunches of ripe yellow bananas glowing warm gold hanging on the left and right, large glossy banana leaves framing the view, fireflies, the trail continues toward a glowing waterfall far away at the center", 0.55),
-    ("past the banana grove the trail reaches a pool at the foot of a tall waterfall at the center, warm golden light glowing behind the falling water, night, mist", 0.6),
-    ("a tall rainforest waterfall at night with a hidden cave behind it glowing with warm golden light at the center, wet mossy rocks and hanging roots framing the view, mist and spray", 0.55),
-    ("approaching the curtain of falling water, the golden glowing cave chamber behind it at the center, wet rocks, spray catching the warm light", 0.6),
-    ("inside a calm cave behind a waterfall, glowing with warm golden light at the center, wet stone walls and hanging roots, soft mist", 0.62),
+    ("the far end of the rope suspension bridge enters a dark rainforest at nightfall, tiny warm golden points of light float in the air above the trail like glowing sparks, deep blue sky", 0.5),
+    ("rainforest at night under a sky full of stars and the milky way, hundreds of tiny glowing golden light points floating between the trees connected by thin luminous threads, forming a glowing constellation network, the trail continues to the center", 0.5),
+    ("a night rainforest trail lit by floating golden light points and luminous threads, in the distance at the center a grove of banana plants glowing with warm light", 0.5),
+    ("a banana grove at night, huge bunches of ripe yellow bananas glowing warm gold hanging on the left and right, large glossy banana leaves, a mossy stone path continues toward a glowing waterfall far away at the center, everything sharp", 0.5),
+    ("past the banana grove the stone path reaches a calm pool at the foot of a tall waterfall at the center, flat mossy rocks at the water's edge, warm golden light glowing behind the falling water, night, light mist, open unobstructed view straight to the center, nothing between the camera and the waterfall, no logs, no beams, no branches crossing the view", 0.52),
+    ("a tall rainforest waterfall at night with a hidden cave behind it glowing with warm golden light at the center, wet mossy rocks and hanging roots framing the view, light spray, open unobstructed view straight to the center, nothing between the camera and the waterfall, no logs, no beams, no branches crossing the view", 0.52),
+    ("approaching the curtain of falling water, the golden glowing cave chamber behind it at the center, wet rocks, spray catching the warm light, open unobstructed view straight to the center, nothing between the camera and the waterfall, no logs, no beams, no branches crossing the view", 0.55),
+    ("inside a calm cave behind a waterfall, glowing with warm golden light at the center, wet stone walls and hanging roots, soft mist, open unobstructed view straight to the center, nothing between the camera and the waterfall, no logs, no beams, no branches crossing the view", 0.58),
 ]
 N = len(CUADROS)
 f = lambda i: os.path.join(GEN, f"f{i:02d}.png")
@@ -141,10 +147,25 @@ def mascara(lado, borde):
     return np.outer(r, r)[..., None]
 
 
+def despejado(rec, semilla=7):
+    """El centro (disco de radio 0.30 del lado, fundido hasta 0.44) pasa a un difuminado muy fuerte con grano."""
+    lado = rec.size[0]
+    y, x = np.mgrid[0:lado, 0:lado] / (lado - 1) - 0.5
+    d = np.sqrt(x * x + y * y)
+    m = np.clip((0.44 - d) / (0.44 - 0.30), 0, 1)
+    m = (0.5 - 0.5 * np.cos(np.pi * m))[..., None]
+    a = np.asarray(rec, dtype=np.float32)
+    b = np.asarray(rec.filter(ImageFilter.GaussianBlur(lado * 0.09)), dtype=np.float32)
+    ruido = np.random.default_rng(semilla).normal(0, 38, a.shape).astype(np.float32)
+    ruido = Image.fromarray(np.clip(128 + ruido, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+    b = b + 1.6 * (np.asarray(ruido, dtype=np.float32) - 128)
+    return Image.fromarray(np.clip(a * (1 - m) + b * m, 0, 255).astype(np.uint8))
+
+
 def nitidez(src_png, out, prompt, seed):
     tmp = out[:-4] + "_lz.png"
     Image.open(src_png).convert("RGB").resize((S, S), Image.LANCZOS).save(tmp)
-    gen(prompt + ", razor sharp, crisp fine detail", S, S, seed, out, init=tmp, keep=0.78)
+    gen(prompt + ", razor sharp, crisp fine detail", S, S, seed, out, init=tmp, keep=0.72)
     os.remove(tmp)
 
 
@@ -172,7 +193,11 @@ def cadena(desde=1, hasta=N - 1):
         rec, so = niveles(prev.crop((C // 2, C // 2, C // 2 + C, C // 2 + C)), i)
         print(f"  niveles f{i:02d}: s={so[0]:.3f} o={so[1]:+.3f}", flush=True)
         p_rec = os.path.join(GEN, f"f{i:02d}_rec.png")
-        rec.save(p_rec)
+        if i in DESPEJAR:
+            despejado(rec).save(p_rec)
+            keep = min(keep, DESPEJAR[i])
+        else:
+            rec.save(p_rec)
         p_evo = os.path.join(GEN, f"f{i:02d}_evo.png")
         gen(prompt, C, C, 100 + i, p_evo, init=p_rec, keep=keep)
         # candado de borde: el exterior vuelve al recorte original

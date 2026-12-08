@@ -18,12 +18,15 @@ export function PageHero({
   title,
   lead,
   image,
+  aside,
   children,
 }: {
   eyebrow: string;
   title: React.ReactNode;
   lead?: React.ReactNode;
   image?: { src: string; alt: string; w: number; h: number };
+  /** En lugar de la imagen: algo vivo a la derecha (en celular va arriba), como el mono 3D. */
+  aside?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
@@ -37,7 +40,7 @@ export function PageHero({
         {lead && <p className="text-lead mt-5 max-w-2xl">{lead}</p>}
         {children && <div className="mt-7">{children}</div>}
       </div>
-      {image && <Mono image={image} />}
+      {aside ?? (image && <Mono image={image} />)}
     </header>
   );
 }

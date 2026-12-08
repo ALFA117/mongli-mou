@@ -594,6 +594,7 @@ export function iniciar(el: Els): () => void {
     dst.sheen = src.sheen;
     dst.tSh = src.tSh;
     dst.sD = src.sD;
+    dst.sF = src.sF;
     dst.sA = src.sA;
     dst.shS = src.shS;
   };

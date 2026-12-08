@@ -81,14 +81,24 @@ export function uDe(j: number, y: number, tops: number[]): number {
 /** Frenado de la cámara a media escena (0 = avance parejo; 0.75 = a media escena va a 1/4 de la
     velocidad media y en el paso entre escenas a 1.75×): da tiempo de leer y luego se mete. */
 export const FRENO = 0.75;
-/** A media escena la cámara va un poco pasada de su parada (en cuadros). */
-const ANTES = 0.75;
+/** A media escena la cámara va un poco pasada de su cuadro de parada (en cuadros; igual que el modo quieto). */
+const PASADA = 0.25;
+/** t donde la escena j se ve quieta (su parada) y t donde la escena j empieza: a medio camino entre dos
+    paradas (con paradas cada 2 cuadros, PARADA[j] − 0.75). La última sale 1 cuadro más allá de su parada. */
+const quietaT = (j: number) => PARADA[j] + PASADA;
+function inicioT(j: number): number {
+  const N = SCENES.length;
+  if (j <= 0) return 0;
+  if (j >= N) return quietaT(N - 1) + 1;
+  return (quietaT(j - 1) + quietaT(j)) / 2;
+}
 
 /**
  * Posición t en la cadena (en cuadros: el cuadro floor(t) llena la pantalla ampliado CADENA.z^(t mod 1))
  * para la coordenada de escena s = j + u. Continua y creciente: la cámara nunca salta ni retrocede.
- * Portada: sale casi quieta y acelera hacia las lianas. Escena j: de PARADA[j] − 0.75 a PARADA[j+1] − 0.75,
- * lenta a media escena (tarjetas) y rápida en el paso a la siguiente.
+ * Portada: sale casi quieta y acelera hacia las lianas. Escena j: de inicioT(j) a inicioT(j+1), pasando
+ * por su parada a media escena (lenta: tarjetas) y rápida en el paso a la siguiente. Las paradas pueden
+ * estar a distinta distancia: cada mitad de la escena se estira por separado.
  */
 export function cadenaT(s: number): number {
   const N = SCENES.length;
@@ -96,12 +106,13 @@ export function cadenaT(s: number): number {
   if (!(s > 0)) return 0;
   const j = Math.floor(s);
   const u = s - j;
-  if (j === 0) return (PARADA[1] - ANTES) * u * u;
-  if (j >= N) return Math.min(fin, PARADA[N - 1] + 2 - ANTES + 0.5 * (s - N));
-  const a = PARADA[j] - ANTES;
-  const b = (j + 1 < N ? PARADA[j + 1] : PARADA[j] + 2) - ANTES;
+  if (j === 0) return inicioT(1) * u * u;
+  if (j >= N) return Math.min(fin, inicioT(N) + 0.5 * (s - N));
+  const a = inicioT(j);
+  const m = quietaT(j);
+  const b = inicioT(j + 1);
   const h = u + (FRENO / (2 * Math.PI)) * Math.sin(2 * Math.PI * u);
-  return Math.min(fin, a + (b - a) * h);
+  return Math.min(fin, h < 0.5 ? a + (m - a) * 2 * h : m + (b - m) * 2 * (h - 0.5));
 }
 
 /* ---------- cámara ---------- */

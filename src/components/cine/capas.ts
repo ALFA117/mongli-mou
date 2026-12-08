@@ -294,6 +294,7 @@ export function poseCapas(o: Over, j: number, r: Ritmo, sA: number, now: number,
     const pcy = y - 0.5;
     homografia(o.sH, pcx, pcy - bob, w, h, k, 0, 0, rz, !!mg.espejo);
     o.sD = ML.d ?? mg.d;
+    o.sF = ML.frente ? 1 : 0;
     o.sA = sA;
     // sombra de contacto: se queda en el "suelo" y se aclara cuando Mongli sube
     o.shS = mg.sombra * (1 - clamp(bob * 25, 0, 0.35));

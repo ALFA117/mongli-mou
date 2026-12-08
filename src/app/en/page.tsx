@@ -8,6 +8,7 @@ import { CodeBlock } from "@/components/devdocs/CodeBlock";
 import { PAYMENT_CAPS } from "@/lib/server/payments";
 import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
 import { REPO_URL, TEST_COUNTS } from "@/lib/site";
+import { MonoHero } from "@/components/hero/MonoHero";
 import { QUICKSTART } from "./quickstart";
 
 export const metadata: Metadata = {
@@ -159,6 +160,7 @@ export default function ReviewersPage() {
       <div lang="en">
         <PageHero
           eyebrow="For Instawards / SDF reviewers · Testnet beta"
+          aside={<MonoHero />}
           title={
             <>
               Peso infrastructure for apps, built on <span className="serif-accent text-banana-fg">Stellar</span>.

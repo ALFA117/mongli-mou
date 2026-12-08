@@ -45,6 +45,8 @@ export type Over = {
   /** Mongli: homografía inversa, profundidad, opacidad, sombra de contacto y su elipse, tinte. */
   sH: Float32Array;
   sD: number;
+  /** 1 = siempre al frente (sin oclusión por profundidad). */
+  sF: number;
   sA: number;
   shS: number;
   shE: Float32Array;
@@ -60,6 +62,7 @@ export const newOver = (): Over => ({
   tSal: 0,
   sH: new Float32Array(9),
   sD: 0.7,
+  sF: 0,
   sA: 0,
   shS: 0,
   shE: new Float32Array(4),
@@ -242,7 +245,8 @@ vec3 capas(vec3 col,sampler2D tit,sampler2D spr,float zoom,vec2 pan,float dolly,
     TGRAD
     if(h.z>0.){
       vec2 t=t0;
-      float vis=TL.y*(1.-smoothstep(TL.x-.04,TL.x+.04,ds));
+      // el título nunca queda tapado por plantas: siempre al frente (el halo lo despega del fondo)
+      float vis=TL.y;
       float lb=blur;
       if(LP.x<1.){
         // letra i: entra con retraso, sube, se despliega desde la línea base (como un giro en X)
@@ -267,7 +271,7 @@ vec3 capas(vec3 col,sampler2D tit,sampler2D spr,float zoom,vec2 pan,float dolly,
   }
   if(SL.y>0.){
     vec2 P=plano(c+par(c,pan,dolly,SL.x),uCov);
-    float vis=SL.y*(1.-smoothstep(SL.x-.04,SL.x+.04,ds));
+    float vis=SL.y*(SL.w>.5?1.:1.-smoothstep(SL.x-.04,SL.x+.04,ds));
     if(SL.z>0.){
       float e=length((P-SE.xy)/SE.zw);
       col*=1.-(1.-smoothstep(.15,1.,e))*SL.z*SL.y*(1.-smoothstep(SL.x,SL.x+.08,ds));
@@ -1133,7 +1137,7 @@ export class Motor {
     gl.uniformMatrix3fv(U.uLE, false, en.tLE);
     gl.uniform4f(U.uLP, o.tE, en.tLP[0], en.tLP[1], en.tLP[2]);
     gl.uniformMatrix3fv(U.uSH, false, o.sH);
-    gl.uniform4f(U.uSL, o.sD, sA, o.shS * ks, 0);
+    gl.uniform4f(U.uSL, o.sD, sA, o.shS * ks, o.sF);
     gl.uniform4fv(U.uSE, o.shE);
     gl.uniform3fv(U.uST, o.tint);
   }

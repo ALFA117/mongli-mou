@@ -1,21 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { ButtonLink } from "@/components/ui/primitives";
-import { MonkeyMark } from "@/components/brand/Logo";
 import { BananaDots } from "@/components/brand/BananaLoader";
-
-const MonkeyScene = dynamic(() => import("./MonkeyScene"), {
-  ssr: false,
-  loading: () => (
-    <div className="grid size-full place-items-center">
-      <MonkeyMark className="size-40 opacity-90" />
-    </div>
-  ),
-});
+import { MonoHero } from "./MonoHero";
 
 type Quote = { amountMxn: number; amountOut: number; to: string; fx?: { usdMxn?: number; source?: string }; fees?: { totalMxn?: number } };
 
@@ -87,17 +77,6 @@ const PROOF = [
 const rv = (i: number) => ({ "--i": i }) as CSSProperties;
 
 export function Hero() {
-  // el mono 3D (three.js) se baja y se monta en un momento ocioso: no compite con la primera carga
-  const [mono, setMono] = useState(false);
-  useEffect(() => {
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => setMono(true), { timeout: 1500 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(() => setMono(true), 200);
-    return () => window.clearTimeout(id);
-  }, []);
-
   return (
     <>
       <section
@@ -152,18 +131,7 @@ export function Hero() {
         {/* Mascota 3D: en celular va arriba del título (compacta) para que se vea en la primera pantalla.
             Sin montos cerca (regla de marca): la cotización va DESPUÉS de la sección del hero, fuera de la primera
             pantalla en escritorio (1440×900) y lejos del mono en celular. */}
-        <div data-hero-reveal style={rv(6)} className="relative order-first mx-auto w-full max-w-[26rem] sm:max-w-[30rem] lg:order-none lg:max-w-[32rem]">
-          <div className="relative aspect-[3/2] w-full lg:aspect-[6/5]">
-            <div aria-hidden className="absolute inset-[8%_22%] rounded-full lg:inset-[10%] bg-[radial-gradient(circle,var(--banana-soft),transparent_68%)]" />
-            {mono ? (
-              <MonkeyScene />
-            ) : (
-              <div className="grid size-full place-items-center">
-                <MonkeyMark className="size-40 opacity-90" />
-              </div>
-            )}
-          </div>
-        </div>
+        <MonoHero data-hero-reveal="" style={rv(6)} />
       </section>
       <div className="mx-auto max-w-6xl px-5 pb-12 sm:px-6 lg:pt-12">
         <div className="hero-quote">
