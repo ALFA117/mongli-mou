@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { Asset, Keypair, Networks, TransactionBuilder, type Transaction } from "@stellar/stellar-sdk";
 import { clearCache } from "../src/lib/server/cache";
+import { classifyTx } from "../src/lib/server/evidence";
 import { ApiError } from "../src/lib/server/http";
 import {
   createOrder,
@@ -516,6 +517,15 @@ describe("Liquidación idempotente por memo", () => {
       assert.equal(last.destination, settlementMarker(HOT.secret(), order.id));
       assert.equal(last.startingBalance, "1.0000000");
     }
+    // La evidencia (/evidencia) sigue reconociendo la liquidación con el marcador al final.
+    const hash = Buffer.from(h.submits[0].hash()).toString("hex");
+    const item = classifyTx(
+      { hash, created_at: new Date(T0).toISOString(), source_account: HOT.publicKey(), successful: true, memo_type: "text", memo: orderMemo(order.id), envelope_xdr: h.submits[0].toXDR() },
+      HOT.publicKey(),
+    );
+    assert.equal(item?.type, "ramp");
+    assert.equal(item?.id, order.id);
+    assert.equal(item?.amount, "50.0000000");
     // Determinista por orden, distinto entre órdenes y sin el secreto no se puede calcular.
     assert.notEqual(settlementMarker(HOT.secret(), newOrder().order.id), last.type === "createAccount" ? last.destination : "");
     assert.notEqual(settlementMarker(Keypair.random().secret(), order.id), settlementMarker(HOT.secret(), order.id));
