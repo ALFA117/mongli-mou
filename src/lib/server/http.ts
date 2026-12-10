@@ -119,10 +119,11 @@ export function takeRateLimit(
 }
 
 /** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
- *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. */
-export function releaseRateLimit(key: string, now = Date.now()): void {
+ *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
+ *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
+export function releaseRateLimit(key: string, resetAt: number, now = Date.now()): void {
   const bucket = buckets.get(key);
-  if (bucket && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;
+  if (bucket && bucket.resetAt === resetAt && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;
 }
 
 /* ------------------------------------------------------------------ */

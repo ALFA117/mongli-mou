@@ -704,16 +704,18 @@ describe("Tope global por hora contado en Horizon (todas las instancias)", () =>
 
   it(`spam entrante en la última hora que no cabe en ${SEND_WINDOW_MAX_PAGES} páginas: no bloquea el servicio y sigue contando lo visto`, async () => {
     const h = new FakeHorizon();
-    h.addNoise(SEND_WINDOW_MAX_PAGES * 200 + 50);
-    await settleOrder(newOrder().order, h.deps(), 1);
+    // Otra instancia liquidó hace un momento; el spam es más viejo que ese envío, así que sí aparece en la primera página.
+    h.addNoise(SEND_WINDOW_MAX_PAGES * 200 + 50, h.now - 60_000);
+    await settleOrder(newOrder().order, h.deps(), 5);
     assert.equal(h.submits.length, 1);
-    assert.equal(h.txListRequests, SEND_WINDOW_MAX_PAGES, "recorre como mucho SEND_WINDOW_MAX_PAGES páginas");
-    // La liquidación de esta instancia sí cuenta: con tope 1 la siguiente da 429.
-    await assert.rejects(settleOrder(newOrder().order, h.deps(), 1), isApi("settlement_limited", 429));
+    assert.ok(h.txListRequests <= SEND_WINDOW_MAX_PAGES, "recorre como mucho SEND_WINDOW_MAX_PAGES páginas");
+    resetSettlementState(); // esta instancia no sabe nada en memoria: el envío sale de lo que leyó en Horizon
+    h.now += 1_000;
+    await assert.rejects(settleOrder(newOrder({}, h.now).order, h.deps(), 1), isApi("settlement_limited", 429));
     assert.equal(h.submits.length, 1);
   });
 
-  it(`reutiliza la lectura de Horizon ${GLOBAL_COUNT_TTL_MS / 1000} s y suma los envíos nuevos de esta instancia`, async () => {
+  it(`reutiliza la lectura de Horizon ${GLOBAL_COUNT_TTL_MS / 1000} s, suma los envíos nuevos de esta instancia y no los cuenta dos veces`, async () => {
     const h = new FakeHorizon();
     await settleOrder(newOrder().order, h.deps(), 3);
     const lecturas = h.txListRequests;
@@ -724,8 +726,10 @@ describe("Tope global por hora contado en Horizon (todas las instancias)", () =>
     assert.equal(h.submits.length, 2);
     assert.equal(h.txListRequests, lecturas, "dentro del TTL no vuelve a recorrer la historia para el tope");
     h.now += GLOBAL_COUNT_TTL_MS;
-    await assert.rejects(settleOrder(newOrder({}, h.now).order, h.deps(), 2), isApi("settlement_limited", 429));
+    // Pasado el TTL vuelve a leer Horizon: ve los 2 envíos y no los suma otra vez desde la memoria (2 < 3 → pasa).
+    await settleOrder(newOrder({}, h.now).order, h.deps(), 3);
     assert.ok(h.txListRequests > lecturas, "pasado el TTL vuelve a leer Horizon");
+    assert.equal(h.submits.length, 3);
   });
 
   it("cuenta también los envíos de esta instancia que Horizon todavía no muestra", async () => {

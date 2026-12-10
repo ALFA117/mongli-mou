@@ -69,7 +69,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     } catch (err) {
       // El tope global (429) y «no se pudo contar» (503) se revisan ANTES de firmar: no salió nada, así que el
       // intento no gasta el cupo por IP (igual que en /payments y /claims).
-      if (err instanceof ApiError && (err.code === "global_limit_unavailable" || err.code === "settlement_limited")) releaseRateLimit(ipKey);
+      if (err instanceof ApiError && (err.code === "global_limit_unavailable" || err.code === "settlement_limited")) releaseRateLimit(ipKey, perIp.resetAt);
       throw err;
     }
     const view = orderView(order, "completed", hot, result.settlement, result.plan, {

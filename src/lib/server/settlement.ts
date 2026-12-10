@@ -1040,7 +1040,7 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
 }
 
 /**
- * Liquida una orden en testnet (idempotente por memo). Dos clics seguidos comparten el mismo envío.
+ * Liquida una orden en testnet (idempotente con la cuenta marcador). Dos clics seguidos comparten el mismo envío.
  */
 export function settleOrder(
   order: OrderPayload,

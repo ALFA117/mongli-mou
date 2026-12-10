@@ -140,7 +140,7 @@ export async function liquidar(id: string, token: string) {
     if (res.ok && data.status === "expired") throw new Error("La orden venció sin pago");
     if (!res.ok && !REINTENTABLES.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
     if (res.ok && data.status === "awaiting_deposit") {
-      res = await simular(); // nada salió: volver a simular es seguro (idempotente por memo)
+      res = await simular(); // nada salió: volver a simular es seguro (idempotente con la cuenta marcador)
       continue;
     }
     // 503 o «sending»: espera lo que pida Retry-After, nunca menos que la pausa creciente
@@ -172,7 +172,7 @@ export async function settle(id: string, token: string) {
     if (res.ok && data.status === "expired") throw new Error("The order expired without a payment");
     if (!res.ok && !RETRYABLE.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
     if (res.ok && data.status === "awaiting_deposit") {
-      res = await simulate(); // nothing went out: simulating again is safe (idempotent by memo)
+      res = await simulate(); // nothing went out: simulating again is safe (idempotent through the marker account)
       continue;
     }
     // 503 or "sending": wait as long as Retry-After asks, never less than the growing pause

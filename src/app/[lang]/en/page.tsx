@@ -87,7 +87,7 @@ const LIVE: Live[] = [
     tag: "Testnet",
     short: "Simulated SPEI deposit, then a real Stellar testnet payment, listed live on /evidencia.",
     cap: `At most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order (test assets).`,
-    body: `Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simulate SPEI received”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM; at most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order) with memo mongli:<order id>, idempotent by memo. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.`,
+    body: `Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simulate SPEI received”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM; at most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order) with memo mongli:<order id>, idempotent through a marker account created in the same transaction. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.`,
   },
   {
     href: "/desarrolladores#pagos-testnet-guia",

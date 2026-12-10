@@ -40,16 +40,24 @@ describe("HTTP", () => {
     assert.equal(takeRateLimit(key, 60, 60_000, t + 60_001).allowed, true);
   });
 
-  it("releaseRateLimit devuelve un cupo gastado (y no hace nada si la cubeta venció o no existe)", () => {
+  it("releaseRateLimit devuelve un cupo gastado, y no toca una cubeta vencida ni otra más nueva", () => {
     const key = `test-${Math.random()}`;
-    const t = 2_000_000;
-    for (let i = 0; i < 6; i++) assert.equal(takeRateLimit(key, 6, 3_600_000, Date.now()).allowed, true);
-    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, false);
-    releaseRateLimit(key);
-    releaseRateLimit(key);
-    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, true, "devolver el rechazado y uno más deja un cupo libre");
-    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, false);
-    releaseRateLimit(`otra-${Math.random()}`, t); // sin cubeta: no truena
+    const t = 5_000_000;
+    const H = 3_600_000;
+    let last = takeRateLimit(key, 6, H, t);
+    for (let i = 1; i < 6; i++) last = takeRateLimit(key, 6, H, t);
+    assert.equal(takeRateLimit(key, 6, H, t).allowed, false);
+    releaseRateLimit(key, last.resetAt, t);
+    releaseRateLimit(key, last.resetAt, t);
+    assert.equal(takeRateLimit(key, 6, H, t).allowed, true, "devolver el rechazado y uno más deja un cupo libre");
+    assert.equal(takeRateLimit(key, 6, H, t).allowed, false);
+    // La cubeta vence y la IP abre otra: devolver con el recibo viejo no descuenta en la nueva.
+    const nueva = takeRateLimit(key, 1, H, t + H + 1);
+    releaseRateLimit(key, last.resetAt, t + H + 1);
+    assert.equal(takeRateLimit(key, 1, H, t + H + 1).allowed, false, "la cubeta nueva sigue con su intento contado");
+    // Y una cubeta vencida no se toca aunque el recibo coincida.
+    releaseRateLimit(key, nueva.resetAt, nueva.resetAt + 1);
+    releaseRateLimit(`otra-${Math.random()}`, t, t); // sin cubeta: no truena
   });
 
   it("devuelve errores con el formato { error: { code, message } }", async () => {

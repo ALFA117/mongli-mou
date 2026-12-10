@@ -1801,7 +1801,7 @@ export function RampWidget() {
         finish(d);
         return;
       }
-      // Horizon ya está al día y el pago no aparece: nada salió. Volver a simular es seguro (idempotente por memo).
+      // Horizon ya está al día y el pago no aparece: nada salió. Volver a simular es seguro (idempotente con la cuenta marcador).
       if ((d?.status === "awaiting_deposit" || d?.status === "expired") && resimulated < CONFIRM_RESIMULATE_MAX) {
         resimulated++;
         let p: Response | null = null;
