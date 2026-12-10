@@ -2,35 +2,55 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
-import { config, proxy } from "../src/proxy";
+import { config, crearProxy } from "../src/proxy";
 
-const reescribe = (path: string): string | null => {
-  const res = proxy(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
+const consultados: string[] = [];
+/* Horizon falso: solo existe el saldo clm_aaaa…; cualquier otro con forma válida «no existe». */
+const EXISTE = "clm_" + "a".repeat(64);
+const proxy = crearProxy(async (id) => {
+  consultados.push(id);
+  return id !== EXISTE;
+});
+const reescribe = async (path: string): Promise<string | null> => {
+  const res = await proxy(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
   const h = res.headers.get("x-middleware-rewrite");
   return h ? new URL(h).pathname : null;
 };
 const re = new RegExp(`^/(?:${config.matcher[0].slice(2, -1)})$`);
 
 describe("Proxy de idiomas", () => {
-  it("inglés sin prefijo se sirve desde /en", () => {
-    assert.equal(reescribe("/"), "/en");
-    assert.equal(reescribe("/rampas"), "/en/rampas");
-    assert.equal(reescribe("/desarrolladores/sdk"), "/en/desarrolladores/sdk");
-    assert.equal(reescribe("/en"), "/en/en");
+  it("inglés sin prefijo se sirve desde /en", async () => {
+    assert.equal(await reescribe("/"), "/en");
+    assert.equal(await reescribe("/rampas"), "/en/rampas");
+    assert.equal(await reescribe("/desarrolladores/sdk"), "/en/desarrolladores/sdk");
+    assert.equal(await reescribe("/en"), "/en/en");
   });
-  it("español y las URL internas /en/... pasan tal cual", () => {
-    assert.equal(reescribe("/es"), null);
-    assert.equal(reescribe("/es/rampas"), null);
-    assert.equal(reescribe("/en/rampas"), null);
+  it("español y las URL internas /en/... pasan tal cual", async () => {
+    assert.equal(await reescribe("/es"), null);
+    assert.equal(await reescribe("/es/rampas"), null);
+    assert.equal(await reescribe("/en/rampas"), null);
   });
-  it("/reclamar con un id mal formado va a la página 404 del idioma", () => {
-    assert.equal(reescribe("/reclamar/abc"), "/en/reclamar/no-encontrado");
-    assert.equal(reescribe("/es/reclamar/abc"), "/es/reclamar/no-encontrado");
+  it("/reclamar con un id mal formado va a la página 404 del idioma", async () => {
+    assert.equal(await reescribe("/reclamar/abc"), "/en/reclamar/no-encontrado");
+    assert.equal(await reescribe("/es/reclamar/abc"), "/es/reclamar/no-encontrado");
     const bueno = "clm_" + "a".repeat(64);
-    assert.equal(reescribe(`/reclamar/${bueno}`), `/en/reclamar/${bueno}`);
-    assert.equal(reescribe(`/es/reclamar/${bueno}`), null);
+    assert.equal(await reescribe(`/reclamar/${bueno}`), `/en/reclamar/${bueno}`);
+    assert.equal(await reescribe(`/es/reclamar/${bueno}`), null);
   });
-  it("el matcher deja fuera la API, lo interno, los metadatos y los archivos", () => {
+  it("/reclamar con forma válida pero sin saldo en testnet también va al 404 del idioma", async () => {
+    consultados.length = 0;
+    const falso = "clm_" + "b".repeat(64);
+    assert.equal(await reescribe(`/reclamar/${falso}`), "/en/reclamar/no-encontrado");
+    assert.equal(await reescribe(`/es/reclamar/${falso}`), "/es/reclamar/no-encontrado");
+    assert.deepEqual(consultados, [falso, falso]);
+  });
+  it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
+    consultados.length = 0;
+    for (const p of ["/", "/rampas", "/es/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/" + EXISTE, "/reclamar/no-encontrado"])
+      await reescribe(p);
+    assert.deepEqual(consultados, []);
+  });
+  it("el matcher deja fuera la API, lo interno, los metadatos y los archivos", async () => {
     for (const p of ["/", "/rampas", "/es", "/es/rampas", "/en", "/reclamar/abc", "/estado"]) assert.ok(re.test(p), p);
     for (const p of ["/api/v1/status", "/api", "/_next/static/x.js", "/.well-known/stellar.toml", "/opengraph-image", "/opengraph-image-es", "/icon.svg", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/openapi.json", "/brand/mono-saluda.webp", "/apple-icon"])
       assert.ok(!re.test(p), p);

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { meta404 } from "@/lib/idioma-servidor";
 
-/* Destino de la reescritura de next.config.ts para /reclamar/{id} con un id mal formado: llama a notFound() sin
-   leer nada de la petición, así que la respuesta sale con HTTP 404 (no hay streaming previo). La UI es la de
+/* Destino del Proxy (src/proxy.ts) para /reclamar/{id} con un id mal formado, o con forma válida pero sin saldo en
+   testnet (lo confirma Horizon): llama a notFound() sin leer nada de la petición, así que la respuesta sale con HTTP 404 (no hay streaming previo). La UI es la de
    ./not-found.tsx: el mismo aviso de /reclamar/[id], sin mascota. */
 
 /* Siempre termina en notFound(): la validación de navegación instantánea (solo en desarrollo) no puede renderizar el

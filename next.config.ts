@@ -35,19 +35,11 @@ const nextConfig: NextConfig = {
       { source: "/brand/:path*", headers: [{ key: "Cache-Control", value: DIA }] },
     ];
   },
-  /* Idiomas: inglés es el idioma por omisión y va SIN prefijo; español va bajo /es. Las dos versiones viven en
-     app/[lang], así que toda ruta pública que no empieza con /es se sirve por dentro desde /en/… (afterFiles:
-     después de /public y de los archivos de app/, antes de las rutas dinámicas). La página para revisores /en
-     queda por dentro en /en/en. Quedan fuera /api, /_next, /.well-known, los archivos de metadatos de la raíz
-     (opengraph-image, icon, apple-icon, manifest, robots, sitemap) y cualquier ruta con extensión.
-
-     /reclamar/{id} con un id que no tiene la forma clm_ + 64 hex: 404 real ANTES de renderizar. Con Cache Components
-     la página manda el esqueleto con 200 antes de leer params, así que un notFound() adentro ya no cambia el estado
-     (node_modules/next/dist/docs/app/guides/streaming.md, «Status codes»). La ruta destino llama a notFound() sin
-     leer nada en tiempo de petición y muestra el mismo aviso sin mascota. Un id con la forma correcta que no existe
-     en testnet sigue en 200 + noindex (saberlo exige leer Horizon). */
-  /* Las rutas por idioma (/rampas → /en/rampas, /reclamar/{id malo} → 404) están en src/proxy.ts. Aquí solo queda el
-     404 de lo que no es ninguna página, dentro del layout de su idioma (ver app/[lang]/no-encontrada/page.tsx). */
+  /* Las rutas por idioma están en src/proxy.ts: /rampas → /en/rampas, /es/… tal cual, /en → /en/en (revisores) y
+     /reclamar/{id} → 404 real ANTES de renderizar si el id está mal formado o si Horizon confirma que el saldo no
+     existe. Con Cache Components la página manda el esqueleto con 200 antes de leer params, así que un notFound()
+     adentro ya no cambia el estado (node_modules/next/dist/docs/app/guides/streaming.md, «Status codes»). Aquí solo
+     queda el 404 de lo que no es ninguna página, dentro del layout de su idioma (ver app/[lang]/no-encontrada/page.tsx). */
   async rewrites() {
     return {
       beforeFiles: [],
