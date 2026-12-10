@@ -171,7 +171,7 @@ async function load(id: string, lang: Lang): Promise<Loaded> {
 async function ClaimDetail({ params, lang }: { params: Promise<{ id: string }>; lang: Lang }) {
   const x = TX[lang];
   await connection();
-  // El enrutador de Next no distingue mayúsculas en la reescritura de next.config.ts: «CLM_<HEX>» llega aquí.
+  // El Proxy (src/proxy.ts) deja pasar «CLM_<HEX>» sin distinguir mayúsculas: llega aquí.
   // Es el mismo hash en hex, así que se normaliza a minúsculas y se muestra el mismo saldo (no un 200 vacío).
   const id = (await params).id.toLowerCase();
   if (!CLAIM_ID_RE.test(id)) notFound();

@@ -111,6 +111,7 @@ function apiEn(code: string, apiMessage?: string): string | undefined {
     cross_site_forbidden: "Create orders from Mongli.mou or with curl from your server, not from another website.",
     order_creation_limited: "Too many test orders from your connection. Try again in a little while.",
     settlement_limited: "Too many test settlements right now. Try again in a little while.",
+    global_limit_unavailable: "We couldn't count the last hour's test settlements on Horizon, so nothing was sent. Try again in a minute.",
     invalid_destination: "The destination can't be the Mongli.mou settlement account.",
     destination_not_found: "That account doesn't exist on testnet. Fund it with Friendbot on the Status page (testnet section).",
     invalid_webhook_url: "The webhook URL is not valid.",
@@ -1504,7 +1505,7 @@ async function apiError(r: Response, fallback: string, lang: Lang): Promise<stri
 /* «Confirmando en la red…»: si el servidor responde 503 settlement_pending u horizon_lagging, el pago pudo salir (o Horizon
    va atrasado y no podemos descartarlo). No es un error: consultamos GET /ramp/orders/{id} con espera creciente, nunca
    antes de lo que pide Retry-After, hasta ver completed. Si sigue en awaiting_deposit, volvemos a simular (idempotente
-   por memo: nunca paga dos veces). Con un límite de intentos y, al final, un botón Reintentar. */
+   con la cuenta marcador: nunca paga dos veces). Con un límite de intentos y, al final, un botón Reintentar. */
 /** El servidor pide esperar: el pago pudo salir o la red todavía no deja confirmarlo. */
 const CONFIRM_CODES = new Set(["settlement_pending", "horizon_lagging"]);
 /** Al consultar el estado, estos códigos son pasajeros: se reintenta con la siguiente espera. */

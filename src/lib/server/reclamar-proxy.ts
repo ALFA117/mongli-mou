@@ -22,7 +22,7 @@ import { readMovement } from "./payments";
 import { defaultSettlementDeps, readSettlementConfig, type SettlementDeps } from "./settlement";
 
 /** El Proxy no es para consultas lentas: si Horizon tarda más, dejamos pasar a la página. */
-export const PROXY_TIMEOUT_MS = 2_500;
+export const PROXY_TIMEOUT_MS = 1_000;
 
 /** Igual que las dependencias de siempre, pero cada consulta a Horizon se corta a los PROXY_TIMEOUT_MS. */
 const proxyDeps: SettlementDeps = {
@@ -46,7 +46,28 @@ export async function claimExists(id: string, deps: SettlementDeps = proxyDeps):
   }
 }
 
+/* Saldos que ya se confirmaron como existentes: un saldo reclamable no deja de existir (salvo con el reinicio de la
+   testnet), así que las visitas repetidas y las precargas no vuelven a esperar a Horizon antes del esqueleto. Los que
+   «no existen» no se guardan: uno recién creado puede tardar unos segundos en aparecer en Horizon. */
+const CONFIRMED_TTL_MS = 60 * 60_000;
+const CONFIRMED_MAX = 500;
+const confirmed = new Map<string, number>();
+
 /** true si el Proxy debe mandar este saldo a la página de 404: solo cuando Horizon confirma que no existe. */
 export async function claimMissing(id: string, deps: SettlementDeps = proxyDeps): Promise<boolean> {
-  return (await claimExists(id, deps)) === false;
+  const key = id.toLowerCase();
+  const now = deps.now();
+  const until = confirmed.get(key);
+  if (until !== undefined && until > now) return false;
+  const exists = await claimExists(key, deps);
+  if (exists === true) {
+    if (confirmed.size >= CONFIRMED_MAX) confirmed.clear();
+    confirmed.set(key, now + CONFIRMED_TTL_MS);
+  }
+  return exists === false;
+}
+
+/** Solo para pruebas. */
+export function resetClaimCache(): void {
+  confirmed.clear();
 }

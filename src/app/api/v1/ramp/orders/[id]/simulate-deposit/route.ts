@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, takeRateLimit } from "@/lib/server/http";
+import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, releaseRateLimit, takeRateLimit } from "@/lib/server/http";
 import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
 import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
@@ -50,7 +50,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const perIpLimit = isProduction() ? SETTLEMENTS_PER_HOUR_PER_IP : SETTLEMENTS_PER_HOUR_PER_IP * 5;
     // El límite por IP vive en la memoria de cada instancia. El GLOBAL (SETTLEMENTS_PER_HOUR_GLOBAL) lo revisa
     // settleOrder contando en Horizon las liquidaciones de la última hora: vale para todas las instancias.
-    const perIp = takeRateLimit(`ramp-settle:${ip}`, perIpLimit, 60 * 60 * 1000);
+    const ipKey = `ramp-settle:${ip}`;
+    const perIp = takeRateLimit(ipKey, perIpLimit, 60 * 60 * 1000);
     if (!perIp.allowed) {
       const retry = Math.max(1, Math.ceil((perIp.resetAt - Date.now()) / 1000));
       throw new ApiError(
@@ -62,7 +63,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     }
 
     const speiAt = new Date().toISOString();
-    const result = await settleOrder(order);
+    let result: Awaited<ReturnType<typeof settleOrder>>;
+    try {
+      result = await settleOrder(order);
+    } catch (err) {
+      // El tope global (429) y «no se pudo contar» (503) se revisan ANTES de firmar: no salió nada, así que el
+      // intento no gasta el cupo por IP (igual que en /payments y /claims).
+      if (err instanceof ApiError && (err.code === "global_limit_unavailable" || err.code === "settlement_limited")) releaseRateLimit(ipKey);
+      throw err;
+    }
     const view = orderView(order, "completed", hot, result.settlement, result.plan, {
       spei: { simulated: true, receivedAt: speiAt },
       reused: result.reused,

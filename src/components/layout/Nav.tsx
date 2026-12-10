@@ -31,6 +31,11 @@ const subscribeHash = (cb: () => void) => {
 };
 const leerHash = () => window.location.hash;
 const hashServidor = () => "";
+const subscribeRuta = (cb: () => void) => {
+  window.addEventListener("popstate", cb);
+  return () => window.removeEventListener("popstate", cb);
+};
+const leerRuta = () => window.location.pathname;
 
 /* Selector de idioma: la MISMA página en el otro idioma (/rampas ↔ /es/rampas). Desde sm: los dos idiomas a
    la vista, el actual marcado y el otro como enlace. En celular angosto no cabe: un solo botón con el OTRO
@@ -38,7 +43,12 @@ const hashServidor = () => "";
 function Idioma({ pathname, cerrar }: { pathname: string; cerrar: () => void }) {
   const lang = partirRuta(pathname).lang;
   const hash = useSyncExternalStore(subscribeHash, leerHash, hashServidor);
-  const otro = otroIdioma(pathname);
+  /* En las páginas de 404 la ruta de los segmentos es la de destino (/reclamar/no-encontrado, /no-encontrada), no la
+     que pidió el usuario. Ya en el navegador se usa la URL real, para que el otro idioma muestre la misma dirección.
+     En el servidor y al hidratar se usa la de los segmentos (igual en los dos lados: sin #418). Solo en esas páginas:
+     en una navegación normal la URL del navegador cambia después del render y por un momento sería la anterior. */
+  const real = useSyncExternalStore(subscribeRuta, leerRuta, () => pathname);
+  const otro = otroIdioma(/\/no-encontrad[ao]$/.test(pathname) ? real : pathname);
   const base = "grid h-11 w-11 place-items-center rounded-full font-mono text-xs font-semibold transition-colors";
   const actualCls = `${base} bg-banana text-banana-ink`;
   const otroCls = `${base} text-muted hover:text-banana-fg`;

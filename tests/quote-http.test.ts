@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ApiError, handle, takeRateLimit } from "../src/lib/server/http";
+import { ApiError, handle, releaseRateLimit, takeRateLimit } from "../src/lib/server/http";
 import { computeFees, parseQuoteParams } from "../src/lib/server/quote";
 
 const q = (s: string) => parseQuoteParams(new URLSearchParams(s));
@@ -38,6 +38,18 @@ describe("HTTP", () => {
     for (let i = 0; i < 60; i++) assert.equal(takeRateLimit(key, 60, 60_000, t).allowed, true);
     assert.equal(takeRateLimit(key, 60, 60_000, t).allowed, false);
     assert.equal(takeRateLimit(key, 60, 60_000, t + 60_001).allowed, true);
+  });
+
+  it("releaseRateLimit devuelve un cupo gastado (y no hace nada si la cubeta venció o no existe)", () => {
+    const key = `test-${Math.random()}`;
+    const t = 2_000_000;
+    for (let i = 0; i < 6; i++) assert.equal(takeRateLimit(key, 6, 3_600_000, Date.now()).allowed, true);
+    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, false);
+    releaseRateLimit(key);
+    releaseRateLimit(key);
+    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, true, "devolver el rechazado y uno más deja un cupo libre");
+    assert.equal(takeRateLimit(key, 6, 3_600_000).allowed, false);
+    releaseRateLimit(`otra-${Math.random()}`, t); // sin cubeta: no truena
   });
 
   it("devuelve errores con el formato { error: { code, message } }", async () => {

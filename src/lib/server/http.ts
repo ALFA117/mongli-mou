@@ -118,6 +118,13 @@ export function takeRateLimit(
   };
 }
 
+/** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
+ *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. */
+export function releaseRateLimit(key: string, now = Date.now()): void {
+  const bucket = buckets.get(key);
+  if (bucket && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* Envoltorio de rutas                                                 */
 /* ------------------------------------------------------------------ */

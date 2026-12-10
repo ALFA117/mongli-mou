@@ -2893,14 +2893,14 @@
             }
           },
           "503": {
-            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, treasury_low: 300 s).",
+            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, treasury_low: 300 s)."
+                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s)."
               }
             },
             "content": {
@@ -2933,6 +2933,15 @@
                       "error": {
                         "code": "settlement_lookup_incomplete",
                         "message": "La cuenta de liquidación tiene demasiados movimientos recientes y no pudimos confirmar en Horizon que esta orden no se haya pagado. Por seguridad no enviamos nada; intenta más tarde."
+                      }
+                    }
+                  },
+                  "global_limit_unavailable": {
+                    "summary": "global_limit_unavailable · Retry-After: 30",
+                    "value": {
+                      "error": {
+                        "code": "global_limit_unavailable",
+                        "message": "No pudimos confirmar en Horizon de testnet cuántos envíos hubo en la última hora (Horizon no respondió), así que no enviamos nada. Intenta en un minuto."
                       }
                     }
                   },
@@ -4354,14 +4363,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s)."
+                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s)."
               }
             },
             "content": {
@@ -4403,6 +4412,15 @@
                       "error": {
                         "code": "movements_busy",
                         "message": "Hay demasiados pagos de prueba en curso en este momento. Reintenta en unos segundos con la misma Idempotency-Key."
+                      }
+                    }
+                  },
+                  "global_limit_unavailable": {
+                    "summary": "global_limit_unavailable · Retry-After: 30",
+                    "value": {
+                      "error": {
+                        "code": "global_limit_unavailable",
+                        "message": "No pudimos confirmar en Horizon de testnet cuántos envíos hubo en la última hora (Horizon no respondió), así que no enviamos nada. Intenta en un minuto."
                       }
                     }
                   },
@@ -5409,14 +5427,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, horizon_unavailable, hot_account_empty, treasury_low, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s)."
+                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s)."
               }
             },
             "content": {
@@ -5458,6 +5476,15 @@
                       "error": {
                         "code": "movements_busy",
                         "message": "Hay demasiados pagos de prueba en curso en este momento. Reintenta en unos segundos con la misma Idempotency-Key."
+                      }
+                    }
+                  },
+                  "global_limit_unavailable": {
+                    "summary": "global_limit_unavailable · Retry-After: 30",
+                    "value": {
+                      "error": {
+                        "code": "global_limit_unavailable",
+                        "message": "No pudimos confirmar en Horizon de testnet cuántos envíos hubo en la última hora (Horizon no respondió), así que no enviamos nada. Intenta en un minuto."
                       }
                     }
                   },

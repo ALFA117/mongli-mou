@@ -9,7 +9,7 @@ const consultados: string[] = [];
 const EXISTE = "clm_" + "a".repeat(64);
 const proxy = crearProxy(async (id) => {
   consultados.push(id);
-  return id !== EXISTE;
+  return id.toLowerCase() !== EXISTE;
 });
 const reescribe = async (path: string): Promise<string | null> => {
   const res = await proxy(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
@@ -43,6 +43,18 @@ describe("Proxy de idiomas", () => {
     assert.equal(await reescribe(`/reclamar/${falso}`), "/en/reclamar/no-encontrado");
     assert.equal(await reescribe(`/es/reclamar/${falso}`), "/es/reclamar/no-encontrado");
     assert.deepEqual(consultados, [falso, falso]);
+  });
+  it("/reclamar/CLM_… en mayúsculas es el mismo saldo: no va al 404 por la forma", async () => {
+    const mayus = EXISTE.toUpperCase();
+    assert.equal(await reescribe(`/reclamar/${mayus}`), `/en/reclamar/${mayus}`);
+  });
+  it("si el verificador falla, deja pasar a la página (no responde 500)", async () => {
+    const roto = crearProxy(async () => {
+      throw new Error("Horizon explotó");
+    });
+    const id = "clm_" + "c".repeat(64);
+    const res = await roto(new NextRequest(new URL(`/reclamar/${id}`, "https://mongli-mou.vercel.app")));
+    assert.equal(new URL(res.headers.get("x-middleware-rewrite")!).pathname, `/en/reclamar/${id}`);
   });
   it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
     consultados.length = 0;

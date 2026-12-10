@@ -111,7 +111,7 @@ export const GROUPS: Group[] = [
     title: "Rampa de prueba con liquidación en testnet",
     status: "live",
     description:
-      "Órdenes de depósito MXN → USDC/XLM sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago REAL en la testnet de Stellar desde nuestra cuenta pública, con memo «mongli:<id>» y hash verificable. Idempotente por memo: reintentar nunca paga dos veces.",
+      "Órdenes de depósito MXN → USDC/XLM sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago REAL en la testnet de Stellar desde nuestra cuenta pública, con memo «mongli:<id>» y hash verificable. Idempotente con una «cuenta marcador» creada en la misma transacción: reintentar nunca paga dos veces.",
   },
   {
     id: "pagos-testnet",
@@ -1317,7 +1317,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Si la cuenta caliente de testnet quedaría debajo de su piso de 300 XLM y Friendbot no la recarga, responde 503 treasury_low (Retry-After: 300) sin enviar nada.",
       "Si la orden se creó con webhookUrl (y sk_test), la primera liquidación programa ramp.order.completed firmado con tu whsec_: el cuerpo trae el hash real y simulatedDeposit: true, y esta respuesta trae webhook: { id, type, url, scheduled }. Una orden ya liquidada (reused: true) no lo reenvía.",
       "503 settlement_pending o horizon_lagging (Retry-After: 30) no son fallas del pago: el envío pudo salir y Horizon todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Espera lo que diga Retry-After y consulta GET /ramp/orders/{id}; si sigue en awaiting_deposit, vuelve a llamar este endpoint: nunca paga dos veces.",
-      "503 settlement_lookup_incomplete (Retry-After: 60): no pudimos revisar toda la historia reciente de la cuenta, así que por seguridad no enviamos nada.",
+      "503 settlement_lookup_incomplete (Retry-After: 60): la cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar toda la historia reciente de la cuenta. Por seguridad no enviamos nada.",
       "Con XLM, amount llega con 7 decimales; con USDC, la respuesta de este POST lo redondea a 2 y GET /ramp/orders/{id} lo devuelve con 7 (como lo guarda Horizon).",
     ],
   },
@@ -1820,7 +1820,7 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 502, code: "settlement_failed", when: "La testnet rechazó el envío o la transacción ya no puede entrar. Reintentar es seguro: no se paga dos veces.", live: true },
   { http: 503, code: "settlement_pending · horizon_lagging", when: "El pago pudo salir pero Horizon de testnet todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Trae Retry-After: 30. Consulta GET /ramp/orders/{id} y, si sigue en awaiting_deposit, vuelve a simular: nunca paga dos veces.", live: true },
   { http: 503, code: "settlement_lookup_incomplete", when: "La cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar en Horizon toda la historia reciente de la cuenta de liquidación; por seguridad no enviamos nada. Trae Retry-After: 60.", live: true },
-  { http: 503, code: "global_limit_unavailable", when: "No pudimos contar en Horizon los envíos de la última hora (tope global de la rampa y de los pagos): Horizon no respondió o hay demasiadas transacciones recientes. No se envía nada. Trae Retry-After: 30.", live: true },
+  { http: 503, code: "global_limit_unavailable", when: "No pudimos contar en Horizon los envíos de la última hora (tope global de la rampa y de los pagos) porque Horizon no respondió. No se envía nada y, en la rampa, el intento no gasta tu límite por IP. Trae Retry-After: 30.", live: true },
   { http: 503, code: "horizon_unavailable · friendbot_unavailable · hot_account_empty", when: "Horizon de testnet o Friendbot no respondieron, o la cuenta de liquidación de testnet no existe y Friendbot no la creó.", live: true },
   { http: 503, code: "treasury_low", when: "La cuenta caliente de testnet (la que paga la rampa, los pagos y los saldos reclamables) quedaría debajo de su piso de 300 XLM y Friendbot no la recargó. No se envía nada. Trae Retry-After: 300. Su saldo se ve en GET /status (componente treasury).", live: true },
   { http: 400, code: "conflicting_amount", when: "GET /quote con «amount» y «amountMxn» (alias) con valores distintos. Usa solo uno.", live: true },
@@ -1889,7 +1889,7 @@ const GROUPS_EN: Record<string, Pick<Group, "title" | "description">> = {
   "rampa-testnet": {
     title: "Test ramp with testnet settlement",
     description:
-      "MXN → USDC/XLM deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a REAL payment on the Stellar testnet from our public account, with memo “mongli:<id>” and a verifiable hash. Idempotent by memo: retrying never pays twice.",
+      "MXN → USDC/XLM deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a REAL payment on the Stellar testnet from our public account, with memo “mongli:<id>” and a verifiable hash. Idempotent through a «marker» account created in the same transaction: retrying never pays twice.",
   },
   "pagos-testnet": {
     title: "Testnet payments",
@@ -2076,12 +2076,12 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "Horizon hasn't confirmed yet: check GET /ramp/orders/{id} (Retry-After: 30)",
     ],
     notes: [
-      "Idempotent with no database: before paying we look on Horizon for a payment from our account with that memo; if it exists we return that hash with reused: true, without using up the limit. Two simultaneous clicks share the same payment.",
-      "Per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 40 per hour in total (429 settlement_limited, with Retry-After).",
+      "Idempotent with no database: each settlement transaction also creates a 1 test XLM «marker» account that only our server can derive from the order id. Before paying we just look that account up on Horizon (no history scan); if it exists we return that hash with reused: true, without using up the limit, and if two sends race the network rejects the second one. Two simultaneous clicks share the same payment.",
+      "Per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 80 per hour in total, counted on Horizon across all instances (429 settlement_limited, with Retry-After; if Horizon won't let us count them, 503 global_limit_unavailable without sending anything).",
       "If the testnet hot account would fall below its 300 XLM floor and Friendbot doesn't top it up, it returns 503 treasury_low (Retry-After: 300) without sending anything.",
       "If the order was created with webhookUrl (and sk_test), the first settlement schedules ramp.order.completed signed with your whsec_: the body includes the real hash and simulatedDeposit: true, and this response includes webhook: { id, type, url, scheduled }. An order that was already settled (reused: true) doesn't resend it.",
       "503 settlement_pending or horizon_lagging (Retry-After: 30) aren't payment failures: the payment may have gone out and Horizon doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Wait as long as Retry-After says and check GET /ramp/orders/{id}; if it's still awaiting_deposit, call this endpoint again: it never pays twice.",
-      "503 settlement_lookup_incomplete (Retry-After: 60): we couldn't check the account's full recent history, so for safety we didn't send anything.",
+      "503 settlement_lookup_incomplete (Retry-After: 60): the order's marker account exists but Horizon doesn't show its payment yet, or (orders from before Dec 2026) we couldn't check the account's full recent history. For safety we didn't send anything.",
       "With XLM, amount comes with 7 decimals; with USDC, this POST's response rounds it to 2 and GET /ramp/orders/{id} returns it with 7 (as Horizon stores it).",
     ],
   },
@@ -2139,10 +2139,10 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "Idempotency-Key is required. There's no database: the key is turned (with HMAC and your app) into a 32-byte marker that goes in the transaction's memo hash, and the same transaction creates a 1 test XLM “marker account” that only our server can compute. Before sending, all we need is to look up that account on Horizon. If it already exists with the same body we return 200 with Idempotent-Replayed: true; with a different body, 422.",
       "No time window: the key is recognized as long as the testnet exists (it resets every so often), no matter how much history our account has. If two sends with the same key race each other, the network rejects the second one: it never pays twice. That's why you'll see an extra 1 XLM create_account operation in the explorer.",
       "The id is pay_ + the transaction hash: GET /payments/{id} rebuilds it from Horizon. That's why we don't accept your own “memo” yet (400 memo_not_supported).",
-      "Movement limit: 20 payments or claimable balances per hour per app, 40 per IP and 60 in total (429 payment_limited with Retry-After).",
+      "Movement limit: 20 payments or claimable balances per hour per app, 40 per IP and 150 in total (429 payment_limited with Retry-After). The total is counted on Horizon across all instances; if Horizon won't let us count it, 503 global_limit_unavailable without sending anything.",
       "Attempt limit: 60 per hour per app and 120 per IP, counting those rejected for destination or trustline (429 attempts_limited).",
       "Concurrency limit: 16 movements in progress at once (503 movements_busy), on top of the general 60 requests per minute.",
-      "Limits live in the memory of each server instance. Idempotent retries don't use up the limit and work even when the limit has run out.",
+      "Per-app, per-IP and attempt limits live in the memory of each server instance; the hourly total is counted on Horizon. Idempotent retries don't use up the limit and work even when the limit has run out.",
       "For USDC we spend at most 150 test XLM on the testnet DEX; if that's not enough, 409 no_liquidity.",
       "Webhook: the event goes out once, after the response. An idempotent retry doesn't resend it, unless the first attempt returned 503 payment_pending on the same instance. If in doubt, check GET /payments/{id}.",
     ],
@@ -2315,7 +2315,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "More than 5 key pairs per hour from one IP, or more than 10 test webhooks per minute with one key. Includes Retry-After.",
   },
   "429 order_creation_limited · settlement_limited": {
-    when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (40 in total). Includes Retry-After.",
+    when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (80 in total, counted on Horizon). Includes Retry-After.",
   },
   "500 internal_error": { when: "Our fault. Retry; if it keeps happening, let us know the time." },
   "502 settlement_failed": {
@@ -2325,7 +2325,10 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "The payment may have gone out but Horizon testnet doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Includes Retry-After: 30. Check GET /ramp/orders/{id} and, if it's still awaiting_deposit, simulate again: it never pays twice.",
   },
   "503 settlement_lookup_incomplete": {
-    when: "We couldn't check the settlement account's full recent history on Horizon; for safety we didn't send anything. Includes Retry-After: 60.",
+    when: "The order's marker account exists but Horizon doesn't show its payment yet, or (orders from before Dec 2026) we couldn't check the settlement account's full recent history on Horizon; for safety we didn't send anything. Includes Retry-After: 60.",
+  },
+  "503 global_limit_unavailable": {
+    when: "We couldn't count last hour's sends on Horizon (the overall cap for the ramp and for payments) because Horizon didn't respond. Nothing is sent and, on the ramp, the attempt doesn't use up your per-IP limit. Includes Retry-After: 30.",
   },
   "503 horizon_unavailable · friendbot_unavailable · hot_account_empty": {
     when: "Horizon testnet or Friendbot didn't respond, or the testnet settlement account doesn't exist and Friendbot didn't create it.",
@@ -2368,7 +2371,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "You reused an Idempotency-Key with a different destination, asset, amount or days. For payments it's compared against the transaction already on testnet.",
   },
   "429 payment_limited": {
-    when: "More than 20 payments or claimable balances per hour per app, 40 per IP or 60 in total. Includes Retry-After.",
+    when: "More than 20 payments or claimable balances per hour per app, 40 per IP or 150 in total (counted on Horizon). Includes Retry-After.",
   },
   "429 attempts_limited": {
     when: "More than 60 payment attempts per hour per app or 120 per IP, counting those rejected for destination or trustline. Includes Retry-After.",

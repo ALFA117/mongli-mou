@@ -611,42 +611,50 @@ const globalUnavailable = (detail: string) =>
     { "Retry-After": "30" },
   );
 
-/**
- * Tope GLOBAL por hora, el mismo para todas las instancias: cuenta en Horizon las transacciones de la cuenta caliente
- * de la última hora con nuestra marca (memo «mongli:onr_test_…» = rampa; memo hash de idempotencia = pagos y saldos
- * reclamables), más los envíos de esta instancia que Horizon todavía no muestra. 429 si ya se llegó a `limit`.
- * Falla CERRADA: si Horizon no responde, o si la historia de la última hora no cabe en SEND_WINDOW_MAX_PAGES páginas
- * (p. ej. spam entrante), 503 global_limit_unavailable sin enviar nada.
- *
- * Se llama dentro de la cola `serial`, justo antes de firmar. Dos instancias que cuentan al mismo tiempo pueden pasarse
- * del tope por lo que tengan en vuelo (como mucho un envío por instancia).
- */
-export async function requireGlobalRoom(kind: SendKind, limit: number, deps: SettlementDeps, hot: HotAccount): Promise<void> {
+/** Cuánto se reutiliza una lectura de Horizon para el tope global. Los envíos de esta instancia posteriores a la
+ *  lectura se suman desde recentSends, así que el conteo sigue exacto para esta instancia. */
+export const GLOBAL_COUNT_TTL_MS = 15_000;
+
+type SendCount = {
+  /** Instante (ms) de la lectura. */
+  at: number;
+  /** Hashes de la ventana que ya se vieron en Horizon (para no contarlos dos veces con recentSends). */
+  seen: Set<string>;
+  /** Envíos nuestros de la última hora vistos en Horizon, por tipo (instantes en ms). */
+  times: Record<SendKind, number[]>;
+  /** false = la historia de la última hora no cupo en SEND_WINDOW_MAX_PAGES páginas (p. ej. spam entrante). */
+  complete: boolean;
+};
+
+let lastCount: { key: string; count: SendCount } | null = null;
+
+/** Lee en Horizon los envíos nuestros de la última hora (los dos tipos a la vez). Lanza 503 si Horizon no responde. */
+async function countSends(deps: SettlementDeps, hot: HotAccount): Promise<SendCount> {
   const now = deps.now();
+  const key = `${hot.horizon}|${hot.publicKey}`;
+  if (lastCount && lastCount.key === key && now - lastCount.count.at >= 0 && now - lastCount.count.at < GLOBAL_COUNT_TTL_MS) {
+    return lastCount.count;
+  }
   const since = now - SEND_WINDOW_MS;
-  const seen = new Set<string>();
-  const times: number[] = [];
-  let complete = false;
+  const count: SendCount = { at: now, seen: new Set(), times: { ramp: [], movement: [] }, complete: false };
   let url: string | null = `${hot.horizon}/accounts/${hot.publicKey}/transactions?order=desc&limit=200`;
   try {
-    for (let page = 0; page < SEND_WINDOW_MAX_PAGES && url && !complete; page++) {
+    for (let page = 0; page < SEND_WINDOW_MAX_PAGES && url && !count.complete; page++) {
       const { data }: { data: TxPage | null } = await hget<TxPage>(deps, url);
       const records = data?._embedded?.records ?? [];
       for (const r of records) {
         const at = Date.parse(r.created_at);
         if (!Number.isFinite(at)) throw globalUnavailable("Horizon devolvió una transacción sin fecha");
         if (at < since) {
-          complete = true;
+          count.complete = true;
           break;
         }
-        seen.add(r.hash);
-        if (sendKindOf(r, hot.publicKey) === kind) times.push(at);
-        if (times.length >= limit) break; // ya sabemos que no hay cupo
+        count.seen.add(r.hash);
+        const kind = sendKindOf(r, hot.publicKey);
+        if (kind) count.times[kind].push(at);
       }
-      if (complete || times.length >= limit || records.length < 200) {
-        complete = true;
-        break;
-      }
+      if (records.length < 200) count.complete = true;
+      if (count.complete) break;
       const next: string | undefined = data?._links?.next?.href;
       url = typeof next === "string" && next.startsWith(`${hot.horizon}/`) ? next : null;
     }
@@ -654,8 +662,30 @@ export async function requireGlobalRoom(kind: SendKind, limit: number, deps: Set
     if (err instanceof ApiError && err.code === "global_limit_unavailable") throw err;
     throw globalUnavailable("Horizon no respondió");
   }
-  if (!complete) throw globalUnavailable("hay demasiadas transacciones recientes en la cuenta de liquidación");
-  for (const [h, v] of recentSends) if (v.kind === kind && v.at >= since && !seen.has(h)) times.push(v.at);
+  lastCount = { key, count };
+  return count;
+}
+
+/**
+ * Tope GLOBAL por hora, el mismo para todas las instancias: cuenta en Horizon las transacciones de la cuenta caliente
+ * de la última hora con nuestra marca (memo «mongli:onr_test_…» = rampa; memo hash de idempotencia = pagos y saldos
+ * reclamables), más los envíos de esta instancia que Horizon todavía no muestra. 429 si ya se llegó a `limit`.
+ * - Si Horizon no responde: falla CERRADA, 503 global_limit_unavailable sin enviar nada.
+ * - Si la historia de la última hora no cabe en SEND_WINDOW_MAX_PAGES páginas (spam entrante: Horizon lista también
+ *   las transacciones de terceros hacia la cuenta), NO se bloquea el servicio: cuenta lo que sí vio (envíos nuestros
+ *   seguros dentro de la hora) más los de esta instancia. En ese caso el tope puede quedar corto entre instancias,
+ *   como antes de contarlo en Horizon; los topes por envío y por app siguen igual.
+ * - La lectura se reutiliza GLOBAL_COUNT_TTL_MS para no recorrer Horizon en cada envío dentro de la cola.
+ *
+ * Se llama dentro de la cola `serial`, justo antes de firmar. Dos instancias que cuentan al mismo tiempo pueden pasarse
+ * del tope por lo que tengan en vuelo (como mucho un envío por instancia, más lo de los últimos GLOBAL_COUNT_TTL_MS).
+ */
+export async function requireGlobalRoom(kind: SendKind, limit: number, deps: SettlementDeps, hot: HotAccount): Promise<void> {
+  const now = deps.now();
+  const since = now - SEND_WINDOW_MS;
+  const count = await countSends(deps, hot);
+  const times = count.times[kind].filter((t) => t >= since);
+  for (const [h, v] of recentSends) if (v.kind === kind && v.at >= since && !count.seen.has(h)) times.push(v.at);
   if (times.length < limit) return;
   // Vuelve a haber cupo cuando el envío número `limit` (contando desde el más nuevo) sale de la ventana.
   times.sort((a, b) => b - a);
@@ -806,6 +836,7 @@ export function resetSettlementState(): void {
   inflight.clear();
   pending.clear();
   recentSends.clear();
+  lastCount = null;
   hotPromise = null;
   queue = Promise.resolve();
 }

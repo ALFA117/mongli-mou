@@ -2,10 +2,10 @@
    Sin red: Horizon se simula. Ver src/lib/server/reclamar-proxy.ts. */
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { beforeEach, describe, it } from "node:test";
 import { Account, Asset, Claimant, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { idempotencyFor } from "../src/lib/server/idempotency";
-import { claimExists, claimMissing } from "../src/lib/server/reclamar-proxy";
+import { claimExists, claimMissing, resetClaimCache } from "../src/lib/server/reclamar-proxy";
 import type { SettlementDeps } from "../src/lib/server/settlement";
 
 const SECRET = "secreto-de-pruebas-unitarias-con-mas-de-32-caracteres";
@@ -69,6 +69,8 @@ function horizon(txs: Map<string, unknown>, mode: "ok" | "down" | "slow" = "ok")
 }
 
 describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
+  beforeEach(() => resetClaimCache());
+
   it("id con forma válida que no existe en testnet → falta (404), con una sola consulta", async () => {
     const { deps, urls } = horizon(new Map());
     assert.equal(await claimMissing(`clm_${"ab".repeat(32)}`, deps()), true);
@@ -98,5 +100,16 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     const { deps, urls } = horizon(new Map());
     assert.equal(await claimExists(`clm_${"cd".repeat(32)}`, deps({ NODE_ENV: "development" })), null);
     assert.equal(urls.length, 0, "sin MONGLI_TESTNET_SECRET no consulta nada ni genera cuentas");
+  });
+  it("un saldo confirmado no vuelve a consultar Horizon; uno que no existe sí se vuelve a consultar", async () => {
+    const { hash, record } = claimTx();
+    const { deps, urls } = horizon(new Map([[hash, record]]));
+    assert.equal(await claimMissing(`clm_${hash}`, deps()), false);
+    assert.equal(await claimMissing(`CLM_${hash.toUpperCase()}`, deps()), false);
+    assert.equal(urls.length, 1, "la segunda visita sale de la memoria");
+    const falso = `clm_${"ef".repeat(32)}`;
+    assert.equal(await claimMissing(falso, deps()), true);
+    assert.equal(await claimMissing(falso, deps()), true);
+    assert.equal(urls.length, 3, "los que no existen no se guardan");
   });
 });

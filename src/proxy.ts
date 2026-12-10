@@ -16,7 +16,8 @@ export type SaldoFaltante = (id: string) => Promise<boolean>;
 /** /reclamar/{id} con un id que no tiene la forma clm_ + 64 hex: va a una página estática que responde 404 de verdad.
  *  Con la forma correcta pero sin saldo en testnet, también (lo confirma Horizon: src/lib/server/reclamar-proxy.ts). */
 const RECLAMAR = /^\/reclamar\/([^/]+)$/;
-const ID_BUENO = /^clm_[0-9a-f]{64}$/;
+/* Sin distinguir mayúsculas: «CLM_<HEX>» es el mismo hash; la página lo pasa a minúsculas y muestra el mismo saldo. */
+const ID_BUENO = /^clm_[0-9a-f]{64}$/i;
 
 function destino(lang: "en" | "es", path: string): string {
   const m = RECLAMAR.exec(path);
@@ -33,7 +34,11 @@ const saldoFaltante: SaldoFaltante = async (id) => (await import("@/lib/server/r
 async function saldoInexistente(lang: "en" | "es", path: string, faltante: SaldoFaltante): Promise<string | null> {
   const m = RECLAMAR.exec(path);
   if (!m || !ID_BUENO.test(m[1])) return null;
-  return (await faltante(m[1])) ? `/${lang}/reclamar/no-encontrado` : null;
+  try {
+    return (await faltante(m[1])) ? `/${lang}/reclamar/no-encontrado` : null;
+  } catch {
+    return null; // ante cualquier falla (import, red), dejar pasar: la página muestra su propio aviso
+  }
 }
 
 /** Arma el proxy con un verificador de saldos (las pruebas pasan uno falso; Next usa `proxy`, abajo). */

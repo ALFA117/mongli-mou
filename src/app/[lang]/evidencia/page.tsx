@@ -416,7 +416,7 @@ function MovementList({ items, conTipo = false, lang }: { items: EvidenceItem[];
         {s.id && (
           <p className="truncate font-mono text-xs text-subtle" title={s.id}>
             {s.type === "claim" && /^clm_[0-9a-f]{64}$/.test(s.id) ? (
-              <Link href={ruta(lang, `/reclamar/${s.id}`)} className="text-banana-fg underline-offset-4 hover:underline">
+              <Link href={ruta(lang, `/reclamar/${s.id}`)} prefetch={false} className="text-banana-fg underline-offset-4 hover:underline">
                 {short(s.id, 10)}
               </Link>
             ) : (
