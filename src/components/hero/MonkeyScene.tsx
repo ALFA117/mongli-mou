@@ -148,7 +148,7 @@ function montar(host: HTMLElement, bananas: number, alPrimerCuadro: () => void):
       canvas.remove();
     };
     limpiar = soltar;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 2 : 2.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // tope de 2 también en escritorio: más no se nota y cuesta GPU
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;

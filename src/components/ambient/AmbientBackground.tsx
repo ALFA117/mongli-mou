@@ -21,6 +21,7 @@ const BANANAS: B[] = [
   { id: "bg-c", size: 34, top: "86%", right: "7%", speed: -300, spin: 14, tilt: -8, float: 8, cls: "", bp: "xl" },
   { id: "bg-d", size: 30, top: "40%", right: "1.5%", speed: -60, spin: 20, tilt: 40, float: 10, cls: "opacity-70", bp: "xl" },
   { id: "bg-e", size: 28, top: "92%", left: "-10px", speed: -90, spin: 24, tilt: 12, float: 12, cls: "opacity-60", bp: "movil" },
+  { id: "bg-f", size: 26, top: "44%", right: "-12px", speed: -150, spin: 18, tilt: -20, float: 10, cls: "opacity-50", bp: "movil" },
 ];
 
 function Floating({ b, progress }: { b: B; progress: MotionValue<number> }) {
