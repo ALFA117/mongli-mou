@@ -13,12 +13,12 @@ export async function generateMetadata() {
     en: {
       title: "MXN ↔ USDC ramps",
       description:
-        "Pesos to USDC or XLM on Stellar via SPEI, and back to your bank: a real quote with a time limit, fees in plain sight and tracking for every order. Testnet beta: SPEI is simulated and the deposit settles for real on the Stellar testnet, with test assets that have no value.",
+        "Pesos to USDC or XLM on Stellar via SPEI, and back to your bank: a real quote with a time limit, fees in plain sight and tracking for every order. Testnet beta: SPEI and the withdrawal are simulated; the deposit settles for real on the Stellar testnet, with test assets that have no value.",
     },
     es: {
       title: "Rampas MXN ↔ USDC",
       description:
-        "Pesos a USDC o XLM sobre Stellar con SPEI, y de regreso a tu banco: cotización real con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet: el SPEI es simulado y el depósito se liquida de verdad en la testnet de Stellar, con activos de prueba sin valor.",
+        "Pesos a USDC o XLM sobre Stellar con SPEI, y de regreso a tu banco: cotización real con tiempo límite, comisiones a la vista y seguimiento de cada orden. Beta en testnet: el SPEI y el retiro son simulados; el depósito se liquida de verdad en la testnet de Stellar, con activos de prueba sin valor.",
     },
   });
 }
@@ -34,7 +34,7 @@ const TEXTOS = {
       { id: "api-rampas", label: "API" },
     ],
     eyebrow: "Ramps · testnet beta",
-    titulo: "Pesos ↔ USDC in minutes, via SPEI and with no surprises.",
+    titulo: "Pesos ↔ USDC in minutes, via SPEI (simulated today) and with no surprises.",
     lead: "A real quote with a time limit, fees in plain sight and tracking at every step.",
     betaFuerte: "Testnet beta.",
     beta: "SPEI is simulated and so is the withdrawal; the deposit settles for real on the Stellar testnet with test assets that have no value. Etherfuse as the SPEI counterparty is planned, with no signed agreement yet.",
@@ -54,7 +54,7 @@ const TEXTOS = {
       { id: "api-rampas", label: "API" },
     ],
     eyebrow: "Rampas · beta en testnet",
-    titulo: "Pesos ↔ USDC en minutos, con SPEI y sin sorpresas.",
+    titulo: "Pesos ↔ USDC en minutos, con SPEI (hoy simulado) y sin sorpresas.",
     lead: "Cotización real con tiempo límite, comisiones a la vista y seguimiento en cada paso.",
     betaFuerte: "Beta en testnet.",
     beta: "El SPEI es simulado y el retiro también; el depósito se liquida de verdad en la testnet de Stellar con activos de prueba sin valor. Etherfuse como contraparte del SPEI está planeado, todavía sin acuerdo firmado.",

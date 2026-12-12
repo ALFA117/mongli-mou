@@ -153,7 +153,7 @@ sequenceDiagram
   M-->>A: Standard Webhooks event ramp.order.completed
 ```
 
-The order state machine is already enforced by the database (`status_transitions` table): `quote_created → awaiting_deposit → deposit_received → converting → sending → completed`, with `expired`, `failed` and `refund_pending → refunded` branches. Illegal jumps fail with `illegal_transition`.
+The order state machine is defined in the SQL schema (`status_transitions` table; tested on PGlite, not deployed yet): `quote_created → awaiting_deposit → deposit_received → converting → sending → completed`, with `expired`, `failed` and `refund_pending → refunded` branches. Illegal jumps fail with `illegal_transition`.
 
 The off-ramp (`/rampas#retirar`, USDC/XLM → MXN) mirrors it, but stays fully simulated after the quote: the quote and the payout CLABE validation are real; the crypto receipt, SPEI payout and tracking are simulated.
 

@@ -43,7 +43,7 @@ const STEPS: Record<Lang, Paso[]> = {
     {
       icon: Coins,
       t: "3. Alguien paga la comisión de red",
-      d: "En esta demo, una cuenta G de prueba creada en tu navegador con Friendbot. En producción, un relayer que paga las comisiones por tu usuario: no necesita XLM.",
+      d: "En esta demo, una cuenta G de prueba creada en tu navegador con Friendbot. En producción (planeado), un relayer pagará las comisiones por tu usuario, así que no necesitará XLM.",
     },
     {
       icon: ShieldAlert,
@@ -67,7 +67,7 @@ const STEPS: Record<Lang, Paso[]> = {
     {
       icon: Coins,
       t: "3. Someone else pays the network fee",
-      d: "In this demo, a test G account created in your browser with Friendbot. In production, a relayer that pays the fees for your users: they don't need XLM.",
+      d: "In this demo, a test G account created in your browser with Friendbot. In production (planned), a relayer will pay the fees for your users, so they won't need XLM.",
     },
     {
       icon: ShieldAlert,

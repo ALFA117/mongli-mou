@@ -109,15 +109,15 @@ function Card({
 const RAMP_STEPS: Record<Lang, { t: string; d: string; at: string }[]> = {
   en: [
     { t: "Quote", d: "500.00 MXN · valid for 2 min", at: "0 s" },
-    { t: "SPEI received", d: "ref. 7731 · reconciled", at: "~40 s" },
-    { t: "Conversion", d: "MXN → USDC", at: "+3 s" },
-    { t: "USDC in the wallet", d: "1 Stellar ledger", at: "+5 s" },
+    { t: "Simulated SPEI", d: "ref. 7731 · test deposit", at: "~40 s" },
+    { t: "Conversion (simulated)", d: "no provider yet", at: "+3 s" },
+    { t: "Test USDC in the wallet", d: "1 ledger · testnet", at: "+5 s" },
   ],
   es: [
     { t: "Cotización", d: "500.00 MXN · válida 2 min", at: "0 s" },
-    { t: "SPEI recibido", d: "ref. 7731 · conciliado", at: "~40 s" },
-    { t: "Conversión", d: "MXN → USDC", at: "+3 s" },
-    { t: "USDC en la wallet", d: "1 ledger de Stellar", at: "+5 s" },
+    { t: "SPEI simulado", d: "ref. 7731 · depósito de prueba", at: "~40 s" },
+    { t: "Conversión (simulada)", d: "sin proveedor aún", at: "+3 s" },
+    { t: "USDC de prueba en la wallet", d: "1 ledger · testnet", at: "+5 s" },
   ],
 };
 

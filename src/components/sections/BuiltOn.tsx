@@ -2,7 +2,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import type { Lang } from "@/lib/i18n";
 
 /* Barra estática "Construido sobre": tecnologías y estándares abiertos (texto, sin logos de terceros). */
-const ITEMS = ["Stellar", "Soroban", "SEP-10 · 12 · 24 · 38", "Passkeys (WebAuthn)", "SPEI", "CoDi", "USDC"];
+const ITEMS = ["Stellar (testnet)", "Soroban", "Passkeys (WebAuthn)", "USDC", "SEP-1 · stellar.toml", "Standard Webhooks", "OpenAPI 3.1"];
 const TITULO: Record<Lang, string> = { en: "Built on", es: "Construido sobre" };
 
 export function BuiltOn({ lang }: { lang: Lang }) {

@@ -19,14 +19,14 @@ const GUARANTEES_EN = [
     icon: KeyRound,
     t: "Mandatory idempotency",
     d: "If your server retries, the operation is processed only once. Already working in test payments on testnet.",
-    mas: "Every operation that moves money requires an Idempotency-Key. On testnet (POST /payments and /claims) it works without a database: the key travels as a marker inside the transaction itself. With real money, the database will store the response.",
+    mas: "Testnet payments and claimable balances (POST /payments and /claims) require an Idempotency-Key and work without a database: the key travels as a marker inside the transaction itself. The test ramp doesn't take one: a per-order marker account prevents paying twice. With real money, the database will store the response.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
     icon: Scale,
     t: "Double-entry ledger",
-    d: "A trigger rejects any entry that doesn't sum to zero. It's already in the schema and has tests.",
-    mas: "Amounts are stored as integers (cents and stroops).",
+    d: "In the schema (tested in CI, not deployed yet), a trigger rejects any entry that doesn't sum to zero. The API doesn't write to a ledger yet.",
+    mas: "In the schema (not deployed yet), amounts will be stored as integers (cents and stroops). Today no amounts are stored in any database.",
     code: "CHECK (sum(debit) = sum(credit))",
   },
   {
@@ -43,14 +43,14 @@ const GUARANTEES_ES = [
     icon: KeyRound,
     t: "Idempotencia obligatoria",
     d: "Si tu servidor reintenta, la operación se procesa una sola vez. Ya funciona en los pagos de prueba en testnet.",
-    mas: "Cada operación que mueve dinero exige Idempotency-Key. En testnet (POST /payments y /claims) funciona sin base de datos: la llave viaja como marca en la propia transacción. Con dinero real, la base guardará la respuesta.",
+    mas: "Los pagos y saldos reclamables de testnet (POST /payments y /claims) exigen Idempotency-Key y funcionan sin base de datos: la llave viaja como marca en la propia transacción. La rampa de prueba no la pide: evita pagar dos veces con una cuenta marcador por orden. Con dinero real, la base guardará la respuesta.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
     icon: Scale,
     t: "Ledger de doble partida",
-    d: "Un trigger rechaza cualquier asiento que no sume cero. Ya está en el esquema y tiene pruebas.",
-    mas: "Los montos se guardan en enteros (centavos y stroops).",
+    d: "En el esquema (probado en CI, aún sin desplegar), un trigger rechaza cualquier asiento que no sume cero. Hoy la API no escribe en ningún ledger.",
+    mas: "En el esquema (aún sin desplegar), los montos se guardarán en enteros (centavos y stroops). Hoy no guardamos montos en ninguna base de datos.",
     code: "CHECK (sum(debit) = sum(credit))",
   },
   {
@@ -67,15 +67,15 @@ const GUARANTEES: Record<Lang, typeof GUARANTEES_ES> = { en: GUARANTEES_EN, es: 
 const G_TEXTOS = {
   en: {
     eyebrow: "Guarantees",
-    title: "The money always adds up.",
-    lead: "The rules live in the database, not just in the code: if something doesn't add up, it can't even be written.",
+    title: "Designed so the money always adds up.",
+    lead: "The rules will live in the database, not just in the code: the schema exists and is tested, but isn't deployed yet.",
     como: "How it works",
     seguridad: "How we look after the money and the data",
   },
   es: {
     eyebrow: "Garantías",
-    title: "El dinero siempre cuadra.",
-    lead: "Las reglas viven en la base de datos, no solo en el código: si algo no cuadra, ni siquiera se puede escribir.",
+    title: "Diseñado para que el dinero siempre cuadre.",
+    lead: "Las reglas vivirán en la base de datos, no solo en el código: el esquema ya existe y tiene pruebas, pero aún no está desplegado.",
     como: "Cómo funciona",
     seguridad: "Cómo cuidamos el dinero y los datos",
   },
@@ -179,13 +179,13 @@ const LOCALE: Record<Lang, string> = { en: "en-US", es: "es-MX" };
 
 const FACTS_EN = [
   { v: "≈5 s", l: "per ledger", d: "A payment is final in a single ledger.", src: "https://developers.stellar.org/docs/learn/fundamentals/stellar-consensus-protocol" },
-  { v: "0.00001", l: "XLM base fee", d: "100 stroops per operation; with sponsored fees your user pays zero.", src: "https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering" },
+  { v: "0.00001", l: "XLM base fee", d: "100 stroops per operation; the network allows sponsoring it (planned for Mongli).", src: "https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering" },
   { v: "secp256r1", l: "native passkeys", d: "The phone's fingerprint signs directly since Protocol 21.", src: "https://developers.stellar.org/docs/build/apps/smart-wallets" },
 ];
 
 const FACTS_ES = [
   { v: "≈5 s", l: "por ledger", d: "Un pago es final en un solo ledger.", src: "https://developers.stellar.org/docs/learn/fundamentals/stellar-consensus-protocol" },
-  { v: "0.00001", l: "XLM de comisión base", d: "100 stroops por operación; con gas patrocinado tu usuario paga cero.", src: "https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering" },
+  { v: "0.00001", l: "XLM de comisión base", d: "100 stroops por operación; la red permite patrocinarla (en Mongli está planeado).", src: "https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering" },
   { v: "secp256r1", l: "passkeys nativas", d: "La huella del teléfono firma directo desde el Protocolo 21.", src: "https://developers.stellar.org/docs/build/apps/smart-wallets" },
 ];
 

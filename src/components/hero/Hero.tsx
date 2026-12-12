@@ -24,7 +24,7 @@ const COTIZA = {
     cotizando: "Getting a quote",
     fuente: "public source",
     informativa: "for reference only",
-    pie: "SPEI → USDC on Stellar · settles in ≈ 5 s",
+    pie: "Simulated SPEI → test USDC/XLM · settles in ≈ 5 s",
   },
   es: {
     titulo: "Rampa · cotización",
@@ -35,7 +35,7 @@ const COTIZA = {
     cotizando: "Cotizando",
     fuente: "fuente pública",
     informativa: "informativa",
-    pie: "SPEI → USDC en Stellar · liquidación ≈ 5 s",
+    pie: "SPEI simulado → USDC/XLM de prueba · liquida en ≈ 5 s",
   },
 } satisfies Record<Lang, Record<string, string>>;
 
@@ -122,7 +122,7 @@ const TEXTOS = {
     linea1: "Peso infrastructure",
     linea2: "for ",
     acento: "your app",
-    lead: "Verify your users, open them a passkey wallet and connect their pesos with USDC on Stellar. On testnet today: what works can be tried, and what is simulated says so.",
+    lead: "Verify your users and connect their pesos with USDC on Stellar. Passkey wallets can already be tried in a browser demo. On testnet today: what works can be tried, and what is simulated says so.",
     api: "Try the API",
     rampas: "See the ramps",
     recorrido: "Take the tour",
@@ -133,7 +133,7 @@ const TEXTOS = {
     linea1: "La infraestructura",
     linea2: "de pesos para ",
     acento: "tu app",
-    lead: "Verifica a tus usuarios, ábreles una wallet con passkey y conecta sus pesos con USDC sobre Stellar. Hoy en testnet: lo que funciona se prueba y lo simulado se dice.",
+    lead: "Verifica a tus usuarios y conecta sus pesos con USDC sobre Stellar. Las wallets con passkey ya se prueban en una demo en el navegador. Hoy en testnet: lo que funciona se prueba y lo simulado se dice.",
     api: "Probar la API",
     rampas: "Ver las rampas",
     recorrido: "Ver el recorrido",

@@ -14,12 +14,12 @@ export async function generateMetadata() {
     es: {
       title: "Seguridad y regulación",
       description:
-        "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, validaciones en la base de datos, idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
+        "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, reglas de base de datos (esquema probado, aún sin desplegar), idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
     },
     en: {
       title: "Security and regulation",
       description:
-        "How Mongli.mou protects money and data: passkeys on the device, database validations, idempotency, signed test webhooks, rate limits and what's still missing before mainnet.",
+        "How Mongli.mou protects money and data: passkeys on the device, database rules (tested schema, not deployed yet), idempotency, signed test webhooks, rate limits and what's still missing before mainnet.",
     },
   });
 }
@@ -61,26 +61,26 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
   {
     icon: Database,
     es: {
-      t: "Reglas en la base de datos",
-      corto: "CLABE, RFC, CURP, montos y estados se validan en Postgres, además del código.",
-      d: "Las transiciones de estado y los montos se validan con CHECK y triggers en Postgres.",
+      t: "Reglas en el esquema (sin desplegar)",
+      corto: "El esquema de Postgres (probado en CI, aún sin desplegar) valida la CLABE, los montos y los estados.",
+      d: "En el esquema, estados y montos se validan con CHECK y triggers; hoy la API no escribe en él.",
     },
     en: {
-      t: "Rules in the database",
-      corto: "CLABE, RFC, CURP, amounts and states are validated in Postgres, not only in code.",
-      d: "State transitions and amounts are validated with CHECK constraints and triggers in Postgres.",
+      t: "Rules in the schema (not deployed)",
+      corto: "Our Postgres schema (tested in CI, not deployed yet) validates the CLABE, amounts and states.",
+      d: "In the schema, states and amounts are checked with CHECK constraints and triggers; the API doesn't write to it yet.",
     },
   },
   {
     icon: KeyRound,
     es: {
-      t: "Idempotencia en el esquema",
-      corto: "Cada operación que mueve dinero exige Idempotency-Key. Hoy aplica en pagos y saldos reclamables de prueba en testnet.",
+      t: "Idempotencia en pagos de testnet",
+      corto: "Los pagos y saldos reclamables de prueba en testnet exigen Idempotency-Key. La rampa de prueba no la pide: usa una cuenta marcador por orden para no pagar dos veces. La regla general llega con la base de datos.",
       d: "La llave se convierte en una marca dentro de la transacción y un reintento devuelve el mismo pago; una cuenta marcador en la misma transacción hace que la red rechace un segundo envío con esa llave. Con dinero real, la base guardará la respuesta; el esquema ya lo tiene.",
     },
     en: {
-      t: "Idempotency in the schema",
-      corto: "Every operation that moves money requires an Idempotency-Key. Today it applies to test payments and claimable balances on testnet.",
+      t: "Idempotency on testnet payments",
+      corto: "Test payments and claimable balances on testnet require an Idempotency-Key. The test ramp doesn't take one: it uses a per-order marker account so it never pays twice. The general rule comes with the database.",
       d: "The key becomes a marker inside the transaction, so a retry returns the same payment; a marker account in the same transaction makes the network reject a second submission with that key. With real money, the database will store the response; the schema already supports it.",
     },
   },

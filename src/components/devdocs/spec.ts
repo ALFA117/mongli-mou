@@ -1704,7 +1704,7 @@ export const ENDPOINTS: Endpoint[] = [
       expiresAt: "2026-12-04T18:52:45Z",
     },
     notes: [
-      "Estados (los mismos que valida la base de datos): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; también expired, failed, refund_pending y refunded.",
+      "Estados (los mismos que valida el esquema SQL, aún sin desplegar): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; también expired, failed, refund_pending y refunded.",
       "Hoy ya responde una versión de prueba sin base de datos: POST /ramp/orders (SPEI simulado, liquidación real en testnet). Esta versión con clientes, wallets e Idempotency-Key llega con la base de datos.",
     ],
   },
@@ -2216,7 +2216,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       wallet: "Wallet that receives or sends (wal_…).",
     },
     notes: [
-      "States (the same ones the database validates): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; also expired, failed, refund_pending and refunded.",
+      "States (the same ones the SQL schema validates; not deployed yet): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; also expired, failed, refund_pending and refunded.",
       "A test version without a database already responds today: POST /ramp/orders (simulated SPEI, real settlement on testnet). This version with customers, wallets and Idempotency-Key arrives with the database.",
     ],
   },

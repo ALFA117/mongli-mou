@@ -19,13 +19,13 @@ const TEXTOS = {
     description:
       "Peso infrastructure for apps on Stellar: verification API, passkey wallets and MXN ↔ USDC/XLM ramps. Testnet beta, with what is simulated clearly marked.",
     og: "Mongli.mou — Get your own Mongli",
-    keywords: ["Stellar", "Soroban", "payments", "API", "MXN ramp", "USDC", "XLM", "passkeys", "SEP-24", "SCF", "Mexico"],
+    keywords: ["Stellar", "Soroban", "payments", "API", "MXN ramp", "USDC", "XLM", "passkeys", "SEP-1", "stellar.toml", "SCF", "Mexico"],
   },
   es: {
     title: "Mongli.mou — Infraestructura de dinero sobre Stellar",
     description: SITE.description,
     og: "Mongli.mou — Ten tu propio Mongli",
-    keywords: ["Stellar", "Soroban", "pagos", "API", "rampa MXN", "USDC", "XLM", "passkeys", "SEP-24", "SCF", "México"],
+    keywords: ["Stellar", "Soroban", "pagos", "API", "rampa MXN", "USDC", "XLM", "passkeys", "SEP-1", "stellar.toml", "SCF", "México"],
   },
 } as const;
 

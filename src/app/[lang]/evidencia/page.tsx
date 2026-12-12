@@ -93,7 +93,7 @@ const TEXTO = {
     lead: "Cada orden de prueba (con SPEI simulado), cada pago y cada saldo reclamable termina en una transacción de testnet leída en vivo de Horizon.",
     heroMore: "Más detalle",
     heroDetail:
-      "Cada orden de prueba de la rampa (con su depósito SPEI simulado ya confirmado), cada pago y cada saldo reclamable de la API termina en una transacción verificable desde nuestra cuenta de testnet, leída en vivo de Horizon, no de nuestra base de datos.",
+      "Cada orden de prueba de la rampa (con su depósito SPEI simulado ya confirmado), cada pago y cada saldo reclamable de la API termina en una transacción verificable desde nuestra cuenta de testnet, leída en vivo de Horizon (no tenemos base de datos propia).",
     indice: { realSim: "Real/simulado", vivo: "En vivo", verifica: "Verifícalo", mas: "Más" },
     realSimTitle: "Qué es real y qué es simulado",
     realSimNote: "Solo testnet · depósito SPEI simulado · sin valor real",
@@ -180,7 +180,7 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     lead: "Every test order (with a simulated SPEI deposit), every payment and every claimable balance ends in a testnet transaction read live from Horizon.",
     heroMore: "More detail",
     heroDetail:
-      "Every test ramp order (once its simulated SPEI deposit is confirmed), every API payment and every claimable balance ends in a verifiable transaction from our testnet account, read live from Horizon, not from our database.",
+      "Every test ramp order (once its simulated SPEI deposit is confirmed), every API payment and every claimable balance ends in a verifiable transaction from our testnet account, read live from Horizon (we don't run a database of our own).",
     indice: { realSim: "Real/simulated", vivo: "Live", verifica: "Verify it", mas: "More" },
     realSimTitle: "What is real and what is simulated",
     realSimNote: "Testnet only · SPEI deposit simulated · no real value",

@@ -14,10 +14,10 @@ import { useLang } from "@/components/i18n/Idioma";
 const BOXES = [
   { id: "app", x: 20, y: 150, w: 150, h: 64, title: { es: "Tu app", en: "Your app" }, sub: { es: "web · móvil · bot", en: "web · mobile · bot" } },
   { id: "api", x: 250, y: 150, w: 170, h: 64, title: { es: "API Mongli", en: "Mongli API" }, sub: { es: "llaves · idempotencia", en: "keys · idempotency" } },
-  { id: "db", x: 250, y: 290, w: 170, h: 64, title: { es: "Ledger + reglas", en: "Ledger + rules" }, sub: { es: "Postgres · CHECK · RLS", en: "Postgres · CHECK · RLS" } },
-  { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: { es: "Stellar", en: "Stellar" }, sub: { es: "Soroban · SEPs · DEX", en: "Soroban · SEPs · DEX" } },
-  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: { es: "Anclas", en: "Anchors" }, sub: { es: "Etherfuse · SEP-24", en: "Etherfuse · SEP-24" } },
-  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: { es: "Bancos MX", en: "Mexican banks" }, sub: { es: "SPEI · CoDi", en: "SPEI · CoDi" } },
+  { id: "db", x: 250, y: 290, w: 170, h: 64, title: { es: "Ledger + reglas", en: "Ledger + rules" }, sub: { es: "esquema sin desplegar", en: "schema · not deployed" } },
+  { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: { es: "Stellar", en: "Stellar" }, sub: { es: "testnet · Soroban", en: "testnet · Soroban" } },
+  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: { es: "Anclas", en: "Anchors" }, sub: { es: "Etherfuse · planeado", en: "Etherfuse · planned" } },
+  { id: "bank", x: 500, y: 240, w: 180, h: 64, title: { es: "Bancos MX", en: "Mexican banks" }, sub: { es: "SPEI simulado", en: "simulated SPEI" } },
   { id: "hooks", x: 20, y: 290, w: 150, h: 64, title: { es: "Webhooks", en: "Webhooks" }, sub: { es: "firmados · reintentos", en: "signed · retries" } },
 ];
 
@@ -25,29 +25,29 @@ const TEXTO = {
   es: {
     eyebrow: "Arquitectura",
     title: "Rieles que no se ven, reglas que no se brincan.",
-    lead: "Cada llamada pasa por la API, deja huella en un ledger de doble partida y solo entonces toca Stellar o el banco.",
+    lead: "Cada llamada pasa por la API; los pagos de prueba salen solo en la testnet de Stellar. El ledger de doble partida y el banco vienen después.",
     flujo: "Flujo de una llamada",
     svgTitle: "Diagrama de arquitectura de Mongli.mou",
     svgDesc:
-      "Tu app llama a la API de Mongli. La API escribe en el ledger con reglas en base de datos, emite webhooks y se conecta con Stellar, con anchors como Etherfuse y con bancos mexicanos por SPEI y CoDi.",
+      "Tu app llama a la API de Mongli. La API emite webhooks firmados y paga en la testnet de Stellar. Planeado: el ledger con reglas en base de datos, anchors como Etherfuse y bancos mexicanos por SPEI y CoDi.",
     reglas: [
-      { t: "Montos en enteros.", d: " Centavos y stroops, nunca flotantes. Una restricción CHECK impide saldos negativos." },
-      { t: "Estados que no se saltan.", d: " Un trigger solo deja pasar transiciones válidas: creada → pagada → acreditada." },
-      { t: "Una llave, una vez.", d: " Índice único por Idempotency-Key: un reintento nunca cobra doble." },
+      { t: "Montos en enteros.", d: " En el esquema (aún sin desplegar): centavos y stroops, nunca flotantes, y el ledger rechaza saldos negativos." },
+      { t: "Estados que no se saltan.", d: " En el esquema (sin desplegar), un trigger solo deja pasar transiciones válidas: quote_created → awaiting_deposit → deposit_received." },
+      { t: "Una llave, una vez.", d: " En los pagos y saldos reclamables de testnet, la Idempotency-Key se convierte en una marca dentro de la transacción y la red rechaza un segundo envío: un reintento nunca paga doble." },
     ],
   },
   en: {
     eyebrow: "Architecture",
     title: "Rails you don't see, rules nobody skips.",
-    lead: "Every call goes through the API, leaves a trace in a double-entry ledger, and only then touches Stellar or the bank.",
+    lead: "Every call goes through the API; test payments go out only on Stellar testnet. The double-entry ledger and the bank come later.",
     flujo: "How a call flows",
     svgTitle: "Mongli.mou architecture diagram",
     svgDesc:
-      "Your app calls the Mongli API. The API writes to the ledger with database rules, emits webhooks and connects to Stellar, to anchors such as Etherfuse and to Mexican banks through SPEI and CoDi.",
+      "Your app calls the Mongli API. The API emits signed webhooks and pays on Stellar testnet. Planned: the ledger with database rules, anchors such as Etherfuse and Mexican banks through SPEI and CoDi.",
     reglas: [
-      { t: "Amounts as integers.", d: " Cents and stroops, never floats. A CHECK constraint prevents negative balances." },
-      { t: "States can't be skipped.", d: " A trigger only lets valid transitions through: created → paid → credited." },
-      { t: "One key, one time.", d: " A unique index on Idempotency-Key: a retry never charges twice." },
+      { t: "Amounts as integers.", d: " In the schema (not deployed yet): cents and stroops, never floats, and the ledger rejects negative balances." },
+      { t: "States can't be skipped.", d: " In the schema (not deployed), a trigger only lets valid transitions through: quote_created → awaiting_deposit → deposit_received." },
+      { t: "One key, one time.", d: " In testnet payments and claimable balances, the Idempotency-Key becomes a marker inside the transaction and the network rejects a second submission: a retry never pays twice." },
     ],
   },
 };

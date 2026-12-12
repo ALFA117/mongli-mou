@@ -8,11 +8,11 @@ export async function generateMetadata() {
   return metaPagina("/precios", {
     es: {
       title: "Precios",
-      description: "Precios públicos en pesos para la API de Mongli.mou: sandbox gratis, rampas al 0.50 % más el costo del proveedor y planes sin saldo mínimo.",
+      description: "Propuesta de precios públicos en pesos para la API de Mongli.mou: sandbox gratis y, al salir de la beta, rampas al 0.50 % más el costo del proveedor. Nada se cobra en la beta en testnet.",
     },
     en: {
       title: "Pricing",
-      description: "Public pricing in Mexican pesos for the Mongli.mou API: free sandbox, ramps at 0.50 % plus the provider's cost, and plans with no minimum balance.",
+      description: "Proposed public pricing in Mexican pesos for the Mongli.mou API: free sandbox and, after the beta, ramps at 0.50 % plus the provider's cost. Nothing is charged during the testnet beta.",
     },
   });
 }
@@ -21,12 +21,12 @@ const TEXTO = {
   es: {
     eyebrow: "Precios",
     title: "Sabes cuánto cuesta antes de escribir una línea.",
-    lead: "Precios públicos en pesos. Cada recibo de rampa desglosa la red, el tipo de cambio, el proveedor y nuestra parte.",
+    lead: "Propuesta de precios públicos en pesos; nada se cobra en la beta. Hoy la cotización desglosa nuestra comisión y una comisión de cambio estimada; el proveedor de la rampa aún no está conectado.",
   },
   en: {
     eyebrow: "Pricing",
     title: "Know what it costs before you write a line of code.",
-    lead: "Public pricing in Mexican pesos. Every ramp receipt itemizes the network, the exchange rate, the provider and our share.",
+    lead: "Proposed public pricing in Mexican pesos; nothing is charged during the beta. Today the quote itemizes our fee and an estimated exchange fee; the ramp provider isn't connected yet.",
   },
 };
 

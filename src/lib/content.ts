@@ -63,8 +63,8 @@ export const COMPARISON: Row[] = [
   },
   {
     feature: {
-      es: "Verificación como API (correo, teléfono, CLABE, RFC, CURP)",
-      en: "Verification as an API (email, phone, CLABE, RFC, CURP)",
+      es: "Verificación como API (correo, CLABE, RFC, CURP)",
+      en: "Verification as an API (email, CLABE, RFC, CURP)",
     },
     mongli: {
       v: "si",
@@ -94,10 +94,10 @@ export const COMPARISON: Row[] = [
   {
     feature: { es: "Ledger de doble partida y validaciones en BD", en: "Double-entry ledger and database validations" },
     mongli: {
-      v: "parcial",
+      v: "no",
       note: {
-        es: "Esquema Postgres con CHECK, triggers y RLS por app, con pruebas; aún no está en producción ni conectado a la API",
-        en: "Postgres schema with CHECK, triggers and per-app RLS, with tests; not in production or connected to the API yet",
+        es: "Planeado: el esquema Postgres (CHECK, triggers y RLS por app) existe y se prueba en CI, pero no está desplegado ni conectado a la API. Hoy no hay ledger",
+        en: "Planned: the Postgres schema (CHECK, triggers and per-app RLS) exists and is tested in CI, but it isn't deployed or connected to the API. There is no ledger today",
       },
     },
     accesly: { v: "no", note: { es: "DynamoDB sin esquema relacional", en: "DynamoDB with no relational schema" } },
@@ -161,14 +161,13 @@ export const ROADMAP: FaseRuta[] = [
       when: "dic 2026 – feb 2027",
       items: [
         "Wallets de testnet desde el navegador (hecho)",
-        "Esquema Postgres con validaciones probadas (hecho)",
+        "Esquema Postgres con validaciones probadas en CI (hecho; sin desplegar)",
         "Wallets con passkey en testnet (hecho; falta un relayer propio que patrocine las comisiones)",
         "Llaves de prueba y webhooks firmados (hecho, modo prueba)",
-        "Retiro USDC/XLM → pesos con cotización real (hecho; SPEI simulado)",
+        "Retiro USDC/XLM → pesos: cotización real (hecho); el resto del retiro es simulado en el navegador",
         "Depósito con liquidación real en testnet: SPEI simulado, pago de prueba en Stellar con memo y hash públicos en /evidencia (hecho)",
         "API de pagos y saldos reclamables en testnet con Idempotency-Key, sin base de datos (hecho, modo prueba)",
-        "Interest Form del SCF + capítulo Stellar México",
-        "Rampa de entrada MXN→USDC con el sandbox de Etherfuse",
+        "Solicitud de Instawards enviada con el capítulo Stellar México (hecho, 7 dic 2026)",
       ],
     },
     en: {
@@ -177,14 +176,13 @@ export const ROADMAP: FaseRuta[] = [
       when: "Dec 2026 – Feb 2027",
       items: [
         "Testnet wallets from the browser (done)",
-        "Postgres schema with tested validations (done)",
+        "Postgres schema with validations tested in CI (done; not deployed)",
         "Passkey wallets on testnet (done; still missing our own relayer to sponsor fees)",
         "Test keys and signed webhooks (done, test mode)",
-        "USDC/XLM → pesos withdrawal with real quotes (done; simulated SPEI)",
+        "USDC/XLM → pesos withdrawal: real quotes (done); the rest of the withdrawal is simulated in the browser",
         "Deposit with real testnet settlement: simulated SPEI, test payment on Stellar with public memo and hash on /evidencia (done)",
         "Testnet payments and claimable balances API with Idempotency-Key, no database (done, test mode)",
-        "SCF Interest Form + Stellar Mexico chapter",
-        "MXN→USDC on-ramp with the Etherfuse sandbox",
+        "Instawards application sent with the Stellar Mexico chapter (done, Dec 7, 2026)",
       ],
     },
   },
@@ -344,10 +342,10 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       q: "¿Qué pasa si algo falla a media rampa?",
       a: "Así lo diseñamos; el flujo completo llega con la rampa real.",
       puntos: [
-        "La operación queda en un estado claro del ledger.",
-        "Se reembolsa con el proveedor del riel.",
-        "Tu servidor recibe un webhook con la causa.",
-        "Ya están validadas las transiciones en el esquema de la base de datos.",
+        "La operación quedará en un estado claro del ledger (planeado).",
+        "Se reembolsará con el proveedor del riel (planeado: la beta no tiene reembolsos ni proveedor).",
+        "Tu servidor recibirá un webhook con la causa.",
+        "Las transiciones ya se validan en el esquema SQL (probado en CI, aún sin desplegar).",
         "La firma de webhooks ya se puede probar en /consola.",
       ],
     },
@@ -366,7 +364,7 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       q: "¿Qué es «Stellar reinbet»?",
       a: "Así nos llegó por dictado.",
       puntos: [
-        "Lo más probable es Rabet, la wallet de Stellar, que soportamos con Stellar Wallets Kit.",
+        "Lo más probable es Rabet, la wallet de Stellar; planeamos soportarla con Stellar Wallets Kit.",
         "La otra opción es Stellar Wave, el programa que paga por resolver issues de repos abiertos; también lo usaremos.",
       ],
     },
@@ -396,7 +394,7 @@ export const FAQ: Record<Lang, Pregunta[]> = {
     },
     {
       q: "How do pesos come in?",
-      a: "Through SPEI or CoDi; today SPEI is simulated.",
+      a: "They will come in through SPEI or CoDi; today SPEI is simulated.",
       puntos: [
         "CoDi collection will build on what we already tested in KioPay.",
         "For SPEI and settlement we plan to use Etherfuse, the reference MXN ramp on Stellar. There is no signed agreement yet.",
@@ -409,10 +407,10 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       q: "What happens if something fails mid-ramp?",
       a: "Here's the design; the full flow ships with the real ramp.",
       puntos: [
-        "The operation lands in a clear ledger state.",
-        "It's refunded through the rail provider.",
-        "Your server gets a webhook with the cause.",
-        "The state transitions are already validated in the database schema.",
+        "The operation will land in a clear ledger state (planned).",
+        "It will be refunded through the rail provider (planned: the beta has no refunds and no provider).",
+        "Your server will get a webhook with the cause.",
+        "The state transitions are already validated in the SQL schema (tested in CI, not deployed yet).",
         "You can already test webhook signing at /consola.",
       ],
     },
@@ -431,7 +429,7 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       q: "What is “Stellar reinbet”?",
       a: "That's how it reached us, through voice dictation.",
       puntos: [
-        "Most likely it's Rabet, the Stellar wallet, which we support through Stellar Wallets Kit.",
+        "Most likely it's Rabet, the Stellar wallet, which we plan to support through Stellar Wallets Kit.",
         "The other option is Stellar Wave, the program that pays contributors to solve issues in open repos; we'll use it too.",
       ],
     },

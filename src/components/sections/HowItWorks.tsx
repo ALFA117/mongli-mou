@@ -16,9 +16,9 @@ const TEXTOS = {
   en: {
     steps: [
       { n: "01", t: "Verify", d: "Email, CLABE, RFC and CURP before a single peso moves." },
-      { n: "02", t: "Create the wallet", d: "A Stellar account signed with the phone's passkey." },
-      { n: "03", t: "Receive pesos", d: "Your user pays by SPEI or CoDi; we reconcile the reference." },
-      { n: "04", t: "Settle in USDC", d: "The balance lands in one ledger (≈5 s) and your server gets a webhook." },
+      { n: "02", t: "Create the wallet", d: "A Stellar smart account signed with the phone's passkey. Today it's a browser demo on testnet; there's no wallet API yet." },
+      { n: "03", t: "Receive pesos", d: "Today SPEI is simulated; real SPEI and CoDi, with reconciliation, are planned." },
+      { n: "04", t: "Settle in USDC", d: "Test USDC or XLM lands on testnet in one ledger (≈5 s) and your server gets a webhook." },
     ],
     eyebrow: "How it works",
     title: "From pesos to USDC in four steps.",
@@ -38,9 +38,9 @@ const TEXTOS = {
   es: {
     steps: [
       { n: "01", t: "Verifica", d: "Correo, CLABE, RFC y CURP antes de mover un peso." },
-      { n: "02", t: "Crea la wallet", d: "Una cuenta en Stellar que se firma con la passkey del teléfono." },
-      { n: "03", t: "Recibe pesos", d: "Tu usuario paga por SPEI o CoDi; conciliamos la referencia." },
-      { n: "04", t: "Liquida en USDC", d: "El saldo llega en un ledger (≈5 s) y tu servidor recibe un webhook." },
+      { n: "02", t: "Crea la wallet", d: "Una cuenta inteligente en Stellar que se firma con la passkey del teléfono. Hoy es una demo en el navegador, en testnet; aún no hay API de wallets." },
+      { n: "03", t: "Recibe pesos", d: "Hoy el SPEI es simulado; SPEI real y CoDi, con conciliación, están planeados." },
+      { n: "04", t: "Liquida en USDC", d: "USDC o XLM de prueba llega en un ledger de testnet (≈5 s) y tu servidor recibe un webhook." },
     ],
     eyebrow: "Cómo funciona",
     title: "De pesos a USDC en cuatro pasos.",

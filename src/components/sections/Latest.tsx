@@ -169,14 +169,14 @@ const ATAJOS: { href: string; eyebrow: Texto; t: Texto; d: Record<Lang, React.Re
     d: {
       en: (
         <>
-          Free sandbox. Ramps at <span className="tabular font-mono text-ink">0.50 %</span> plus the provider&apos;s cost, itemized on every
-          receipt.
+          Free sandbox. Proposed: ramps at <span className="tabular font-mono text-ink">0.50 %</span> plus the provider&apos;s cost; nothing is charged
+          in the beta.
         </>
       ),
       es: (
         <>
-          Sandbox gratis. Rampas al <span className="tabular font-mono text-ink">0.50 %</span> más el costo del proveedor, desglosado en cada
-          recibo.
+          Sandbox gratis. Propuesta: rampas al <span className="tabular font-mono text-ink">0.50 %</span> más el costo del proveedor; nada se cobra
+          en la beta.
         </>
       ),
     },
@@ -186,8 +186,8 @@ const ATAJOS: { href: string; eyebrow: Texto; t: Texto; d: Record<Lang, React.Re
     eyebrow: { en: "Comparison", es: "Comparativa" },
     t: { en: "And compared with what already exists?", es: "¿Y frente a lo que ya existe?" },
     d: {
-      en: "What other Stellar tools cover today and the gap we fill, with sources.",
-      es: "Qué cubren hoy otras herramientas de Stellar y el hueco que llenamos, con fuentes.",
+      en: "What other Stellar tools cover today and the gap we aim to fill (what works now and what's planned), with sources.",
+      es: "Qué cubren hoy otras herramientas de Stellar y el hueco que queremos llenar (lo que ya funciona y lo planeado), con fuentes.",
     },
   },
 ];

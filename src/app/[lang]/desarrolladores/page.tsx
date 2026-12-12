@@ -8,7 +8,7 @@ const TEXTOS = {
   es: {
     title: "Documentación de la API para desarrolladores",
     description:
-      "Documentación de la API de Mongli.mou: verificación de correo, CLABE, RFC, CURP y direcciones Stellar, cotización de depósito y retiro en pesos, estado de la red, llaves de prueba y webhooks firmados, en vivo. Más la referencia beta de pagos, rampas, dispersiones y ledger.",
+      "Documentación de la API de Mongli.mou: verificación de correo, CLABE, RFC, CURP y direcciones Stellar, cotización de depósito y retiro en pesos, estado de la red, llaves de prueba y webhooks firmados, en vivo. Más pagos y rampas de prueba en testnet, y el diseño planeado de dispersiones y ledger.",
     ogTitle: "API de Mongli.mou · Documentación",
     keywords: [
       "API",
@@ -29,7 +29,7 @@ const TEXTOS = {
   en: {
     title: "API documentation for developers",
     description:
-      "Mongli.mou API docs: live email, CLABE, RFC, CURP and Stellar address verification, peso deposit and withdrawal quotes, network status, test keys and signed webhooks. Plus the beta reference for payments, ramps, payouts and the ledger.",
+      "Mongli.mou API docs: live email, CLABE, RFC, CURP and Stellar address verification, peso deposit and withdrawal quotes, network status, test keys and signed webhooks. Plus testnet payments and test ramps, and the planned design for payouts and the ledger.",
     ogTitle: "Mongli.mou API · Documentation",
     keywords: [
       "API",

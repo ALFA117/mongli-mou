@@ -161,8 +161,8 @@ export const SCENES: Scene[] = [
       },
       {
         pos: "der",
-        en: { kicker: "The idea", titulo: "Mongli takes a shortcut.", texto: "One API to verify, open wallets and convert pesos on Stellar, with public prices in pesos." },
-        es: { kicker: "La idea", titulo: "Mongli corta camino.", texto: "Una API para verificar, abrir wallets y convertir pesos sobre Stellar, con precios públicos en pesos." },
+        en: { kicker: "The idea", titulo: "Mongli takes a shortcut.", texto: "One API to verify users, quote pesos and make test payments on Stellar, plus passkey wallets in the browser and proposed pricing in pesos. A testnet beta today." },
+        es: { kicker: "La idea", titulo: "Mongli corta camino.", texto: "Una API para verificar usuarios, cotizar pesos y hacer pagos de prueba sobre Stellar, más wallets con passkey en el navegador y una propuesta de precios en pesos. Hoy, beta en testnet." },
       },
     ],
   },
@@ -205,8 +205,8 @@ export const SCENES: Scene[] = [
       },
       {
         pos: "der",
-        en: { kicker: "Beta · Testnet", titulo: "There and back.", texto: "Deposit by SPEI and withdraw to your CLABE. Today the SPEI is simulated, but the deposit really settles on Stellar testnet, with a public hash on /evidencia. Connecting the Etherfuse sandbox is the next step." },
-        es: { kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI es simulado, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. Conectar el sandbox de Etherfuse es el siguiente paso." },
+        en: { kicker: "Beta · Testnet", titulo: "There and back.", texto: "Deposit by SPEI and withdraw to your CLABE. Today the SPEI and the withdrawal are simulated, but the deposit really settles on Stellar testnet, with a public hash on /evidencia. Connecting the Etherfuse sandbox is the next step." },
+        es: { kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI y el retiro son simulados, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. Conectar el sandbox de Etherfuse es el siguiente paso." },
       },
     ],
   },
@@ -274,8 +274,8 @@ export const SCENES: Scene[] = [
     tarjetas: [
       {
         pos: "der",
-        en: { kicker: "06 · Guarantees", titulo: "Every peso has to add up.", texto: "A double-entry ledger, idempotency and state transitions validated in the database. Wiring it up in production comes later." },
-        es: { kicker: "06 · Garantías", titulo: "Cada peso tiene que cuadrar.", texto: "Ledger de doble partida, idempotencia y transiciones de estado validadas en la base. Conectarla en producción viene después." },
+        en: { kicker: "06 · Guarantees", titulo: "Every peso has to add up.", texto: "A double-entry ledger and state transitions in a Postgres schema tested in CI. Deploying it comes later." },
+        es: { kicker: "06 · Garantías", titulo: "Cada peso tiene que cuadrar.", texto: "Ledger de doble partida y transiciones de estado en un esquema de Postgres probado en CI. Desplegarlo viene después." },
       },
     ],
   },

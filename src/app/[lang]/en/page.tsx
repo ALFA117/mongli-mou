@@ -161,7 +161,7 @@ const SIMULATED: { t: string; d: string }[] = [
   },
   {
     t: "Withdrawals.",
-    d: "Withdrawals (USDC/XLM → MXN), end to end: the deposit address, the crypto receipt, the SPEI payout, the tracking key and the order timeline. Every step of the withdrawal says on screen that it is simulated.",
+    d: "Withdrawals (USDC/XLM → MXN), end to end: the deposit address, the crypto receipt, the SPEI payout, the tracking key and the order timeline. The withdrawal screen shows a simulation notice, and the address, tracking key and receipt are marked “Simulated”.",
   },
   {
     t: "Ramp provider.",
@@ -285,7 +285,7 @@ export default async function ReviewersPage() {
               Peso infrastructure for apps, built on <span className="serif-accent text-banana-fg">Stellar</span>.
             </>
           }
-          lead="Mongli.mou is one API for Mexican fintech builders: verify users, open passkey wallets, send testnet payments and claimable balances, and move between MXN and USDC or XLM over SPEI (simulated in this beta; settlement is real on testnet)."
+          lead="Mongli.mou is one API for Mexican fintech builders: validate user data (CLABE, RFC, CURP, email), send testnet payments and claimable balances, and quote MXN ⇄ USDC or XLM. SPEI deposits are simulated and settle for real on testnet; withdrawals are fully simulated; passkey wallets run as a browser demo, not through the API yet."
         >
           {/* 30-second summary: where the evidence is. Bodies are restated in the sections below. */}
           <nav aria-label="Start here">

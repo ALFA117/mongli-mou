@@ -130,7 +130,7 @@ Security reports do not go to Telegram: see [SECURITY.md](SECURITY.md).
 
 ## Resumen en español
 
-**La infraestructura de pesos para tu app, sobre Stellar.** Una API para verificar usuarios (CLABE, RFC, CURP, correo y direcciones de Stellar), abrir wallets con passkey y conectar pesos con USDC o XLM por SPEI. **Beta en testnet: no se mueve dinero real.**
+**La infraestructura de pesos para tu app, sobre Stellar.** Una API para verificar usuarios (CLABE, RFC, CURP, correo y direcciones de Stellar), abrir wallets con passkey y conectar pesos con USDC o XLM por SPEI (simulado en esta beta). **Beta en testnet: no se mueve dinero real.**
 
 - **Funciona de verdad:** la API de verificación, la cotización de depósito y de retiro (tipo de cambio público y DEX de Stellar, solo lectura), el estado de la red, la wallet de testnet en el navegador, las wallets con passkey en testnet, las llaves de prueba `sk_test`/`pk_test` con webhooks firmados, la liquidación del depósito de prueba (al simular el SPEI, el servidor manda un pago real en la testnet de Stellar, USDC o XLM de prueba, memo `mongli:<orden>`), y los pagos y saldos reclamables de la API en testnet, todo listado en [/evidencia](https://mongli-mou.vercel.app/evidencia). SDK de TypeScript en `packages/mongli-js` (sin publicar en npm).
 - **Está simulado y marcado así:** la CLABE de pago, la referencia y el SPEI del depósito; el retiro completo (dirección, recepción de la cripto, SPEI y clave de rastreo), porque falta el sandbox de Etherfuse; y el evento de prueba de la consola (`simulated: true`). El ledger de doble partida existe solo en el esquema SQL.

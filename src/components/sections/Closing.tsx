@@ -208,8 +208,8 @@ export function Footer() {
             <Logo />
             <p className="mt-4 text-sm text-muted">
               {en
-                ? "Money infrastructure on Stellar: verification, wallets, payments and peso ramps in one API."
-                : "Infraestructura de dinero sobre Stellar: verificación, wallets, pagos y rampas de pesos en una sola API."}
+                ? "Money infrastructure on Stellar: verification, payments and a test peso ramp in one API, plus passkey wallets in the browser. Testnet beta."
+                : "Infraestructura de dinero sobre Stellar: verificación, pagos y una rampa de prueba de pesos en una sola API, más wallets con passkey en el navegador. Beta en testnet."}
             </p>
             <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 font-mono text-xs text-subtle">
               <span className="size-1.5 rounded-full bg-leaf" aria-hidden /> {en ? "Made in Mexico" : "Hecho en México"}
