@@ -1,6 +1,6 @@
 # Checklist del equipo: Instaward aprobado (BAF × Stellar, cohorte de diciembre 2026)
 
-> Actualizado el 17 de diciembre de 2026.
+> Actualizado el 18 de diciembre de 2026.
 > **Aprobado el 14 de diciembre de 2026: USD 5,000 pagados en XLM.** El alcance aprobado está en [APPROVED-SCOPE.md](APPROVED-SCOPE.md). Los demás documentos de esta carpeta (SOW, BUDGET y APPLICATION) son borradores que no se enviaron; si dicen otra cosa, manda APPROVED-SCOPE.md.
 
 ## 0. Dónde estamos
@@ -11,8 +11,11 @@
 - [ ] Transacción de prueba de la SDF a la wallet del equipo. Avisan por correo.
 - [ ] Confirmar la transacción de prueba (contestando el correo) y mandar captura al grupo de Telegram del seguimiento.
 - [ ] Pago completo, en una sola transferencia. Según el formulario, dentro de los 14 días después de validar los formularios fiscales.
-- [ ] Reunión de avance a los ~15 días del sprint.
-- [ ] Reunión final al terminar el sprint.
+- [ ] Checkpoint 1 con BAF: **dos semanas después de recibir los fondos**.
+- [ ] Checkpoint 2 con BAF: **cuatro semanas después de recibir los fondos**.
+- [ ] Formulario de cierre con la evidencia del trabajo (llega al terminar las cuatro semanas). Stellar hace la revisión final con eso y con lo registrado en los checkpoints.
+
+> **Vacaciones de BAF y Stellar: del 23 de diciembre al 4 de enero.** Lo que se pregunte en esos días se contesta al regreso. Desde el 4 de enero los revisores escriben para ver el KYC, confirmar si llegaron los fondos y agendar el checkpoint 1. Si el KYC termina o los fondos llegan durante las vacaciones, hay que avisar en el grupo de Telegram. Todos los integrantes del equipo deben estar en el grupo.
 
 ## 1. Mientras llega el pago
 
@@ -20,7 +23,7 @@
 |---|---|---|---|
 | P1 | Revisar el correo de quien recibe el pago, incluida la carpeta de spam. | Ahí llega el aviso de la transacción de prueba. | [ ] |
 | P2 | No mover ni vaciar la wallet. La frase de recuperación la guarda solo quien recibe el pago, en papel y en dos lugares. | La SDF no repone fondos perdidos. | [ ] |
-| P3 | Preguntar en el grupo desde cuándo cuentan los 15 días de la primera reunión y los 30 del sprint. | El trabajo que se reporta tiene que caer dentro del sprint. | [ ] |
+| P3 | ~~Preguntar desde cuándo cuentan los plazos.~~ Respondido el 18 de diciembre: los checkpoints cuentan desde que se reciben los fondos (2 y 4 semanas). | El trabajo que se reporta tiene que caer dentro del sprint. | [x] |
 | P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. Desde diciembre el KYB del sandbox lo aprueba una persona de Etherfuse, así que puede tardar días. | [ ] |
 | P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete publicar el SDK en npm. | [ ] |
 | P6 | Aprobar o cambiar las 10 decisiones propuestas en `docs/sprint/D1-decisiones.md` (ruta, organización, estados, activo CETES, trustline, webhooks, evidencia). | Hay que tenerlo antes de escribir el cliente de Etherfuse. | [ ] |
@@ -46,14 +49,14 @@
 
 **Fuera de alcance:** mainnet y dinero real, SPEI real, retiros, base de datos y ledger de producción, contratos propios de Soroban, y KYC o licencias propios.
 
-## 3. Plan de 30 días (con la reunión de los 15 días en mente)
+## 3. Plan de cuatro semanas desde que llegan los fondos (con los dos checkpoints en mente)
 
 | Días | Trabajo | Para la reunión |
 |---|---|---|
 | 1–7 | Llave del sandbox, cliente de Etherfuse v2, crear órdenes y consultar su estado. | — |
-| 8–14 | Flujo completo con hashes entregados por Etherfuse, publicados en `/evidencia`. | **A los 15 días: primeras órdenes del sandbox con hash en `/evidencia`.** |
+| 8–14 | Flujo completo con hashes entregados por Etherfuse, publicados en `/evidencia`. | **Checkpoint 1 (semana 2): primeras órdenes del sandbox con hash en `/evidencia`.** |
 | 15–21 | Módulo de passkey y patrocinador en el SDK, con pruebas y ejemplos. Publicación en npm. | — |
-| 22–30 | Conciliación y reporte, 10 o más órdenes por el flujo completo, video y cierre. | **Al final: los tres entregables con su evidencia.** |
+| 22–28 | Conciliación y reporte, 10 o más órdenes por el flujo completo, video y cierre. | **Checkpoint 2 (semana 4) y formulario de cierre: los tres entregables con su evidencia.** |
 
 ## 4. Cuenta del sandbox de Etherfuse
 

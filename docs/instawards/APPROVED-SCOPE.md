@@ -35,7 +35,14 @@ Mainnet or real-money operations, real SPEI transfers, withdrawals (USDC/XLM to 
 ## Follow-up and payment (as explained by the BAF team on Telegram)
 
 - After the KYC and tax forms are cleared, SDF sends a **test transaction** to the team wallet; the team confirms it, posts a screenshot in the follow-up group, and then the **full award is paid in one transfer**.
-- Progress reviews: **a meeting about 15 days into the sprint and another at the end**, with the BAF team and the Mexico chapter.
+- The sprint clock starts when the funds arrive. Two follow-up checkpoints with BAF (Fernanda Tello and Gerardo Vela), which also record the work for Stellar:
+  - **Checkpoint 1: two weeks after the funds are received.**
+  - **Checkpoint 2: four weeks after the funds are received.**
+- **After the four weeks, a closing form** collects the evidence of the work. Stellar does the final review with that evidence and the checkpoint records.
+- **BAF and Stellar are on holiday from December 23, 2026 to January 4, 2027.** From January 4 the reviewers ask about KYC, confirm whether the funds arrived and schedule checkpoint 1. If KYC finishes or the funds arrive during the break, say so in the Telegram group.
+- Every team member should be in the Telegram group.
+
+(Updated December 18, 2026, from the BAF message in the group.)
 
 ## After the sprint
 
