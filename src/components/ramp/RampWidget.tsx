@@ -229,7 +229,12 @@ function useQuote<Q extends { amountOut: number; expiresAt: string }>(query: str
   return { quote, prevOut, state, err, errCode, left, reload: load };
 }
 
-function CopyRow({ label, value, display, hint }: { label: string; value: string; display?: string; hint?: string }) {
+/*
+ * Fila con un dato para pagar y su botón de copiar. Con `demo`, el dato es de demostración (la CLABE, la
+ * referencia o la dirección de una orden simulada): se muestra con la etiqueta «Simulado» y SIN botón de copiar,
+ * para no invitar a pegarlo en la app del banco o de la wallet.
+ */
+function CopyRow({ label, value, display, hint, demo = false }: { label: string; value: string; display?: string; hint?: string; demo?: boolean }) {
   const toast = useToast();
   const en = useLang() === "en";
   const [ok, setOk] = useState(false);
@@ -240,22 +245,28 @@ function CopyRow({ label, value, display, hint }: { label: string; value: string
         <p className="tabular truncate font-mono text-[15px] text-ink">{display ?? value}</p>
         {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
       </div>
-      <button
-        type="button"
-        aria-label={en ? `Copy ${label}` : `Copiar ${label}`}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value);
-            setOk(true);
-            setTimeout(() => setOk(false), 1400);
-          } catch {
-            toast(en ? { tone: "error", title: "Couldn't copy", body: "Select it by hand." } : { tone: "error", title: "No se pudo copiar", body: "Selecciónalo a mano." });
-          }
-        }}
-        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg border border-line text-muted transition-colors hover:border-line-strong hover:text-ink"
-      >
-        {ok ? <Check className="size-4 text-leaf-fg" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      </button>
+      {demo ? (
+        <span className="shrink-0 rounded-full border border-banana/50 bg-banana-soft px-2.5 py-1 text-xs font-medium text-banana-fg">
+          {en ? "Simulated" : "Simulado"}
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-label={en ? `Copy ${label}` : `Copiar ${label}`}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              setOk(true);
+              setTimeout(() => setOk(false), 1400);
+            } catch {
+              toast(en ? { tone: "error", title: "Couldn't copy", body: "Select it by hand." } : { tone: "error", title: "No se pudo copiar", body: "Selecciónalo a mano." });
+            }
+          }}
+          className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg border border-line text-muted transition-colors hover:border-line-strong hover:text-ink"
+        >
+          {ok ? <Check className="size-4 text-leaf-fg" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+        </button>
+      )}
     </div>
   );
 }
@@ -456,7 +467,7 @@ const TXT_OFF = {
     quedan: (t: string) => `${t} left`,
     generando: "Generating the transfer instructions",
     direccion: "Deposit address · testnet (simulated)",
-    direccionAyuda: "Stellar testnet network · Mongli (demo)",
+    direccionAyuda: "Demo address on Stellar testnet. Don't send anything to it.",
     memo: "Memo (text) · required",
     memoAyuda: "Without the memo we can't tell the transfer is yours.",
     montoExacto: "Exact amount",
@@ -566,7 +577,7 @@ const TXT_OFF = {
     quedan: (t: string) => `quedan ${t}`,
     generando: "Generando las instrucciones de envío",
     direccion: "Dirección de depósito · testnet (simulada)",
-    direccionAyuda: "Red Stellar testnet · Mongli (demo)",
+    direccionAyuda: "Dirección de demostración en Stellar testnet. No le envíes nada.",
     memo: "Memo (texto) · obligatorio",
     memoAyuda: "Sin memo no sabemos que el envío es tuyo.",
     montoExacto: "Monto exacto",
@@ -1114,13 +1125,15 @@ function OfframpFlow({ active }: { active: boolean }) {
                       value={DEMO_DEPOSIT}
                       display={`${DEMO_DEPOSIT.slice(0, 6)}…${DEMO_DEPOSIT.slice(-6)}`}
                       hint={tx.direccionAyuda}
+                      demo
                     />
-                    <CopyRow label={tx.memo} value={order.memo} hint={tx.memoAyuda} />
+                    <CopyRow label={tx.memo} value={order.memo} hint={tx.memoAyuda} demo />
                     <CopyRow
                       label={tx.montoExacto}
                       value={String(oq.amountIn)}
                       display={`${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`}
                       hint={oq.assetIn === "USDC" ? tx.montoUsdc : tx.montoXlm}
+                      demo
                     />
                     <div className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
@@ -1341,9 +1354,9 @@ const TXT_ON = {
     paga: (m: string) => `Pay exactly ${m} via SPEI`,
     quedan: (t: string) => `${t} left`,
     clabe: "CLABE · simulated",
-    clabeAyuda: "STP · beneficiary: Mongli (demo)",
+    clabeAyuda: "Demo CLABE: bank 999 doesn't exist and the check digit is wrong on purpose, so no bank accepts it. Don't transfer.",
     referencia: "Numeric reference · simulated",
-    referenciaAyuda: "Enter it in your bank's “Referencia numérica” (numeric reference) field.",
+    referenciaAyuda: "Demo reference. In production it would go in your bank's “Referencia numérica” (numeric reference) field.",
     montoExacto: "Exact amount",
     montoAyuda: "SPEI is simulated in this beta. In production, if a different amount arrives, we'll send it back.",
     cotizado: "Quoted",
@@ -1429,9 +1442,9 @@ const TXT_ON = {
     paga: (m: string) => `Paga ${m} exactos por SPEI`,
     quedan: (t: string) => `quedan ${t}`,
     clabe: "CLABE · simulada",
-    clabeAyuda: "STP · beneficiario: Mongli (demo)",
+    clabeAyuda: "CLABE de demostración: el banco 999 no existe y el dígito verificador está mal a propósito, así que ningún banco la acepta. No transfieras.",
     referencia: "Referencia numérica · simulada",
-    referenciaAyuda: "Escríbela en el campo «Referencia numérica» de tu banco.",
+    referenciaAyuda: "Referencia de demostración. En producción iría en el campo «Referencia numérica» de tu banco.",
     montoExacto: "Monto exacto",
     montoAyuda: "En esta beta el SPEI es simulado. En producción, si llega otra cantidad, te la regresaremos.",
     cotizado: "Cotizado",
@@ -2211,13 +2224,15 @@ export function RampWidget() {
                       value={order.clabe}
                       display={`${order.clabe.slice(0, 3)} ${order.clabe.slice(3, 6)} ${order.clabe.slice(6, 17)} ${order.clabe.slice(17)}`}
                       hint={tx.clabeAyuda}
+                      demo
                     />
-                    <CopyRow label={tx.referencia} value={order.ref} hint={tx.referenciaAyuda} />
+                    <CopyRow label={tx.referencia} value={order.ref} hint={tx.referenciaAyuda} demo />
                     <CopyRow
                       label={tx.montoExacto}
                       value={order.amountMxn.toFixed(2)}
                       display={mxn(order.amountMxn)}
                       hint={tx.montoAyuda}
+                      demo
                     />
                   </div>
                   <p className="mt-3 text-xs text-muted">
