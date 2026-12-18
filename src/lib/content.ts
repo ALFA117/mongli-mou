@@ -130,7 +130,7 @@ export const COMPARISON: Row[] = [
 ];
 
 /* Hoja de ruta. `id` es el ancla de cada fase (#fase-0 … #fase-5), igual en los dos idiomas.
-   Fase 2 sigue a docs/instawards/SOW.md y BUDGET.md: sprint del 4-ene al 2-feb-2027 con los entregables D1, D2 y D3.
+   Fase 2 sigue a docs/instawards/APPROVED-SCOPE.md (lo aprobado el 14-dic-2026): sprint de 30 días con D1, D2 y D3.
    Que la solicitud esté en revisión no significa que esté aprobada: no decirlo hasta que la SDF responda. */
 type Fase = { phase: string; title: string; when: string; items: string[] };
 export type FaseRuta = { id: string; status: "done" | "now" | "next" | "later" } & Record<Lang, Fase>;
@@ -188,27 +188,27 @@ export const ROADMAP: FaseRuta[] = [
   },
   {
     id: "fase-2",
-    status: "later",
+    status: "next",
     es: {
       phase: "Fase 2",
       title: "Instawards",
-      when: "4 ene – 2 feb 2027",
+      when: "30 días desde el pago (dic 2026 – ene 2027)",
       items: [
-        "Sprint de 30 días financiado por Instawards si aprueban la solicitud (enviada el 7 dic 2026, en revisión; US$3,600–5,000 según el plan)",
-        "D1 · Rampa MXN con el sandbox de Etherfuse v2 a través de la API de Mongli.mou",
-        "D2 · Módulo de passkey con patrocinio de comisiones en @mongli/sdk",
-        "D3 · Persistencia, conciliación, disponibilidad (uptime) y piloto",
+        "Instaward aprobado el 14 dic 2026: US$5,000 en XLM para un sprint de 30 días",
+        "D1 · Rampa MXN con el sandbox de Etherfuse v2 a través de la API de Mongli.mou (10 o más órdenes con hash)",
+        "D2 · Módulo de passkey con patrocinio de comisiones en @mongli/sdk, publicado en npm",
+        "D3 · Conciliación de cada orden del sprint contra su hash en la cadena, con reporte público",
       ],
     },
     en: {
       phase: "Phase 2",
       title: "Instawards",
-      when: "Jan 4 – Feb 2, 2027",
+      when: "30 days from the award payment (Dec 2026 – Jan 2027)",
       items: [
-        "30-day sprint funded by Instawards if the application is approved (sent Dec 7, 2026, under review; US$3,600–5,000 depending on the plan)",
-        "D1 · Etherfuse v2 sandbox on-ramp through the Mongli.mou API",
-        "D2 · Passkey + fee-sponsor module for @mongli/sdk",
-        "D3 · Persistence, reconciliation, uptime and pilot",
+        "Instaward approved on Dec 14, 2026: US$5,000 in XLM for a 30-day sprint",
+        "D1 · Etherfuse v2 sandbox on-ramp through the Mongli.mou API (10+ orders with hashes)",
+        "D2 · Passkey + fee-sponsor module for @mongli/sdk, published on npm",
+        "D3 · Reconciliation of every sprint order against its on-chain hash, with a public report",
       ],
     },
   },

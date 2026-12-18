@@ -1,6 +1,6 @@
 # Instawards LATAM (BAF × Stellar): application answers for Mongli.mou
 
-> **Template used to prepare the application submitted on 2026-12-07; the submitted SOW with team details is not in this repo.**
+> **Draft, not submitted.** The SOW that was submitted and approved (December 14, 2026, USD 5,000) is summarized in [APPROVED-SCOPE.md](APPROVED-SCOPE.md); where they differ, APPROVED-SCOPE.md wins.
 >
 > Prepared December 5, 2026 for the BAF form at https://www.thebafnetwork.com/stellar/instawards/baf
 > Deadline: **Monday, December 7, 2026, 11:59 p.m. Mexico City time**. Every answer must be in **English**: BAF returns anything in Spanish or Portuguese and cannot send it to SDF.

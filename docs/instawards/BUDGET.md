@@ -1,5 +1,7 @@
 # Budget: Mongli.mou Instaward #1 (estimate)
 
+> **Draft, not submitted.** The SOW that was submitted and approved (December 14, 2026, USD 5,000) is summarized in [APPROVED-SCOPE.md](APPROVED-SCOPE.md); where they differ, APPROVED-SCOPE.md wins.
+
 > December 5, 2026. **All hours and rates are estimates** prepared for the BAF × Stellar Instawards LATAM application. They are not a quote and will be confirmed with the Chapter Lead and SDF.
 > Requested amount: **USD 5,000**, paid in XLM at the CF Benchmarks XLM/USD rate on the payment day (official rules). XLM volatility is not budgeted.
 

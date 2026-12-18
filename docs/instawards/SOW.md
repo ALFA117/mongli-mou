@@ -1,6 +1,6 @@
 # Instawards Statement of Work (SOW)
 
-> **Template used to prepare the application submitted on 2026-12-07; the submitted SOW with team details is not in this repo.**
+> **Draft, not submitted.** The SOW that was submitted and approved (December 14, 2026, USD 5,000) is summarized in [APPROVED-SCOPE.md](APPROVED-SCOPE.md); where they differ, APPROVED-SCOPE.md wins.
 
 **30-Day Scoped Engagement · Mongli.mou**
 

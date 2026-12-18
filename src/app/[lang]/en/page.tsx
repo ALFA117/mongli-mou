@@ -556,7 +556,7 @@ export default async function ReviewersPage() {
               )}
             </article>
             <article className="rounded-2xl border border-line bg-surface/85 p-5">
-              <p className="text-eyebrow text-subtle">Planned, not built yet</p>
+              <p className="text-eyebrow text-subtle">Approved Instaward · not built yet</p>
               <h2 className="text-h3 mt-2 text-ink">The next 30-day sprint, in one line</h2>
               <p className="mt-2 text-sm text-muted">
                 Etherfuse sandbox on-ramp, an SDK passkey and fee-sponsor module, and on-chain reconciliation of every sprint order.
@@ -565,8 +565,8 @@ export default async function ReviewersPage() {
                 Connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through this API completes with a
                 provider-delivered testnet transaction hash on <span className="font-mono">/evidencia</span>; extend{" "}
                 <span className="font-mono">@mongli/sdk</span> with a browser passkey and fee-sponsor module; and reconcile every
-                sprint order against its on-chain delivery hash. The scope, milestones and budget are in the application&apos;s
-                statement of work.
+                sprint order against its on-chain delivery hash. Approved on December 14, 2026; the scope, milestones and budget are in
+                docs/instawards/APPROVED-SCOPE.md in the repo.
               </Detalle>
             </article>
           </div>
