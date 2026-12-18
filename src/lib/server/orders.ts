@@ -268,7 +268,7 @@ const isNum = (v: unknown, min = 0) => typeof v === "number" && Number.isFinite(
  */
 export function verifyOrderToken(raw: unknown, secret: string, now = Date.now()): OrderInfo | OrderFailure {
   if (typeof raw !== "string" || raw.trim() === "") {
-    return { ok: false, status: 401, code: "missing_order_token", message: "Falta el token de la orden (campo «token» o ?token=…)." };
+    return { ok: false, status: 401, code: "missing_order_token", message: "Falta el token de la orden: mándalo en el encabezado X-Order-Token (o como «token» en el cuerpo o ?token=…)." };
   }
   const m = TOKEN_RE.exec(raw.trim());
   if (!m) return invalidToken();

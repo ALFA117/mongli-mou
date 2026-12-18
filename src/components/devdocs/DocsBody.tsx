@@ -740,7 +740,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       string of yours, up to 255 characters, scoped to your app). If the network drops and you retry with the same key,
                       you get the same movement (<code>200</code> + <code>Idempotent-Replayed: true</code>) and{" "}
                       <strong>nothing is paid twice</strong>; the same key with a different body returns{" "}
-                      <code>422 idempotency_mismatch</code>. It works without a database, so the key is valid as long as the testnet
+                      <code>422 idempotency_mismatch</code>; if the first one is still running, <code>409 idempotency_in_progress</code>{" "}
+                      (retry with the same key). It works without a database, so the key is valid as long as the testnet
                       exists (how, in <a href="#pagos-testnet-guia">testnet payments</a>). The test ramp does not take one: simulating the
                       deposit is idempotent per order. Storing the response in a database is planned for production.
                     </p>
@@ -759,7 +760,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       <code>POST /payments</code> y <code>POST /claims</code> exigen el encabezado <code>Idempotency-Key</code> (cualquier
                       texto tuyo, hasta 255 caracteres, por app). Si la red se corta y reintentas con la misma llave, recibes el mismo
                       movimiento (<code>200</code> + <code>Idempotent-Replayed: true</code>) y <strong>nada se paga dos veces</strong>; la
-                      misma llave con otro cuerpo da <code>422 idempotency_mismatch</code>. Funciona sin base de datos, así que la llave vale
+                      misma llave con otro cuerpo da <code>422 idempotency_mismatch</code>, y si la primera sigue en curso,{" "}
+                      <code>409 idempotency_in_progress</code> (reintenta con la misma llave). Funciona sin base de datos, así que la llave vale
                       mientras exista la testnet (cómo, en <a href="#pagos-testnet-guia">pagos de testnet</a>). La rampa de prueba no la
                       pide: simular el depósito es idempotente por orden. Guardar la respuesta en una base de datos está planeado para
                       producción.
@@ -1266,8 +1268,9 @@ export function DocsBody({ lang }: { lang: Lang }) {
                   <p>
                     <code>2xx</code> means it worked, <code>4xx</code> means something in the request needs fixing and <code>5xx</code>{" "}
                     is a failure on our side or in an external service. Every error carries a stable <code>code</code> in{" "}
-                    <code>snake_case</code> and a <code>message</code> in Spanish: decide with the <code>code</code>, not the text (the
-                    text may improve).
+                    <code>snake_case</code> and a human <code>message</code>, in Spanish by default and in English if you send{" "}
+                    <code>Accept-Language: en</code> (the response says which in <code>Content-Language</code>). Decide with the{" "}
+                    <code>code</code>, not the text (the text may improve).
                   </p>
                   <p>
                     A verification that does not pass (for example, a CLABE with a wrong check digit) <strong>is not an error</strong>:
@@ -1279,7 +1282,9 @@ export function DocsBody({ lang }: { lang: Lang }) {
                   <p>
                     <code>2xx</code> salió bien, <code>4xx</code> hay algo que corregir en la petición y <code>5xx</code> es falla
                     nuestra o de un servicio externo. Todo error trae un <code>code</code> estable en <code>snake_case</code> y un{" "}
-                    <code>message</code> en español: decide con el <code>code</code>, no con el texto (el texto puede mejorar).
+                    <code>message</code> para personas, en español por omisión y en inglés si mandas <code>Accept-Language: en</code> (la
+                    respuesta lo dice en <code>Content-Language</code>). Decide con el <code>code</code>, no con el texto (el texto puede
+                    mejorar).
                   </p>
                   <p>
                     Una verificación que no pasa (por ejemplo, una CLABE con dígito incorrecto) <strong>no es un error</strong>: responde{" "}

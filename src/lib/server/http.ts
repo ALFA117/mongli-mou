@@ -11,6 +11,7 @@
  */
 
 import { isIP } from "node:net";
+import { mensajePara, quiereIngles } from "./mensajes-en";
 import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
@@ -37,6 +38,7 @@ export class ApiError extends Error {
 export function errorResponse(status: number, code: string, message: string, headers?: HeadersInit): Response {
   return Response.json({ error: { code, message } }, { status, headers });
 }
+const errorResponseBase = errorResponse;
 
 /* ------------------------------------------------------------------ */
 /* Límite de tasa (ventana fija de 60 s por IP, en memoria del proceso) */
@@ -231,6 +233,10 @@ export function handle(
 ): (request: Request) => Promise<Response> {
   return async (request: Request) => withCors(await run(request), options.cors);
   async function run(request: Request): Promise<Response> {
+    /* Errores en el idioma pedido: Accept-Language: en… da el mensaje en inglés; el code no cambia. */
+    const ingles = quiereIngles(request);
+    const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) =>
+      errorResponseBase(status, code, mensajePara(request, code, message), { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" });
     const keyed = optionalApiKey(request);
     const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
     // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.
@@ -419,10 +425,14 @@ export function upstreamMessage(err: unknown): string {
 /** Respuesta 405 con el formato de error para métodos no soportados. */
 /** 405 en JSON con Allow. En los endpoints públicos con CORS (cors: true) también lleva los encabezados CORS,
     para que un navegador en otro sitio lea el JSON y no un error de red opaco. */
-export function methodNotAllowed(allowed: string, opts: { cors?: boolean } = {}): () => Response {
-  return () =>
-    errorResponse(405, "method_not_allowed", `Método no permitido. Usa ${allowed}.`, {
+export function methodNotAllowed(allowed: string, opts: { cors?: boolean } = {}): (request?: Request) => Response {
+  return (request?: Request) => {
+    const en = request ? quiereIngles(request) : false;
+    return errorResponse(405, "method_not_allowed", en ? `Method not allowed. Use ${allowed}.` : `Método no permitido. Usa ${allowed}.`, {
       Allow: allowed,
+      "Content-Language": en ? "en" : "es",
+      Vary: "Accept-Language",
       ...(opts.cors ? PUBLIC_CORS_HEADERS : {}),
     });
+  };
 }
