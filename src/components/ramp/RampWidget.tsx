@@ -408,7 +408,7 @@ const TXT_OFF = {
     clabeSinBanco: (p: string) => `The first 3 digits (${p}) don't match any SPEI bank.`,
     clabeDigito: (b: string) => `The check digit doesn't match for ${b}. Make sure you copied the whole CLABE.`,
     clabeRed: "We couldn't validate the CLABE. Check your connection and try again.",
-    descEsperando: (m: string) => `Simulated: don't send funds. Press “Simulate crypto received” before the deadline.`,
+    descEsperando: `Simulated: don't send funds. Press “Simulate crypto received” before the deadline.`,
     descRecibida: "Simulated: we mark the crypto as received when you press “Simulate crypto received”. We don't check Stellar and nothing moves.",
     descConvXlm: "Simulated: XLM → USDC through the DEX and USDC → MXN at the quoted price.",
     descConvUsdc: "Simulated: USDC → MXN at the quoted price.",
@@ -518,7 +518,7 @@ const TXT_OFF = {
     clabeSinBanco: (p: string) => `Los primeros 3 dígitos (${p}) no corresponden a ningún banco de SPEI.`,
     clabeDigito: (b: string) => `El dígito verificador no cuadra para ${b}. Revisa que la hayas copiado completa.`,
     clabeRed: "No pudimos validar la CLABE. Revisa tu conexión e intenta de nuevo.",
-    descEsperando: (m: string) => `Simulado: no envíes fondos. Toca «Simular cripto recibida» antes de que venza el plazo.`,
+    descEsperando: `Simulado: no envíes fondos. Toca «Simular cripto recibida» antes de que venza el plazo.`,
     descRecibida: "Simulado: marcamos la cripto como recibida al tocar «Simular cripto recibida». No revisamos Stellar ni se mueve nada.",
     descConvXlm: "Simulado: XLM → USDC por el DEX y USDC → MXN al precio de la cotización.",
     descConvUsdc: "Simulado: USDC → MXN al precio de la cotización.",
@@ -777,7 +777,7 @@ function OfframpFlow({ active }: { active: boolean }) {
     if (!oq) return "";
     switch (id) {
       case "awaiting_deposit":
-        return tx.descEsperando(`${fmtIn(oq.amountIn, oq.assetIn)} ${oq.assetIn}`);
+        return tx.descEsperando;
       case "deposit_received":
         return tx.descRecibida;
       case "converting":

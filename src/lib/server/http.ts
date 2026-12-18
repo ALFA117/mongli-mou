@@ -11,7 +11,7 @@
  */
 
 import { isIP } from "node:net";
-import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
+import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
@@ -121,6 +121,29 @@ export function takeRateLimit(
 /** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
  *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
  *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
+
+/**
+ * Límite de creación de llaves: 5 por hora por IP (además del general de 60/min). Lanza 429 con los encabezados
+ * de ESTE límite: si llevara los del límite por minuto, el 429 diría «te quedan 30 de 60» y un cliente que los
+ * lea reintentaría en vano.
+ */
+export function takeKeyCreationSlot(request: Request): void {
+  const rl = takeRateLimit(`keys:${clientIp(request)}`, KEYS_PER_HOUR_PER_IP, 60 * 60 * 1000);
+  if (rl.allowed) return;
+  const retry = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+  throw new ApiError(
+    429,
+    "key_creation_limited",
+    `Ya creaste ${KEYS_PER_HOUR_PER_IP} llaves en la última hora desde esta conexión. Intenta de nuevo en ${Math.ceil(retry / 60)} min.`,
+    {
+      "Retry-After": String(retry),
+      "X-RateLimit-Limit": String(KEYS_PER_HOUR_PER_IP),
+      "X-RateLimit-Remaining": "0",
+      "X-RateLimit-Reset": String(Math.ceil(rl.resetAt / 1000)),
+    },
+  );
+}
+
 export function releaseRateLimit(key: string, resetAt: number, now = Date.now()): void {
   const bucket = buckets.get(key);
   if (bucket && bucket.resetAt === resetAt && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;

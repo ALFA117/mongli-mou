@@ -496,6 +496,40 @@ describe("P8 · CORS solo en endpoints públicos", () => {
   });
 });
 
+describe("Límite de creación de llaves", () => {
+  it("el 429 lleva los encabezados del límite de llaves (5/h), no los del límite por minuto", async () => {
+    const { takeKeyCreationSlot, ApiError } = await import("../src/lib/server/http");
+    const { KEYS_PER_HOUR_PER_IP } = await import("../src/lib/server/apikeys");
+    const req = () => new Request("http://localhost/api/v1/keys", { method: "POST", headers: { "x-real-ip": "192.0.2.77" } });
+    for (let i = 0; i < KEYS_PER_HOUR_PER_IP; i++) takeKeyCreationSlot(req());
+    let err: unknown;
+    try {
+      takeKeyCreationSlot(req());
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err instanceof ApiError);
+    assert.equal(err.status, 429);
+    assert.equal(err.code, "key_creation_limited");
+    const h = err.headers ?? {};
+    assert.equal(h["X-RateLimit-Limit"], String(KEYS_PER_HOUR_PER_IP));
+    assert.equal(h["X-RateLimit-Remaining"], "0");
+    const retry = Number(h["Retry-After"]);
+    assert.ok(retry > 0 && retry <= 3600);
+    assert.ok(Number(h["X-RateLimit-Reset"]) * 1000 > Date.now());
+  });
+
+  it("en la respuesta, los encabezados del error pisan a los del límite general", async () => {
+    const { handle, ApiError } = await import("../src/lib/server/http");
+    const res = await handle(async () => {
+      throw new ApiError(429, "key_creation_limited", "x", { "X-RateLimit-Limit": "5", "X-RateLimit-Remaining": "0" });
+    })(new Request("http://localhost/api/v1/keys", { method: "POST", headers: { "x-real-ip": "192.0.2.78" } }));
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get("x-ratelimit-limit"), "5");
+    assert.equal(res.headers.get("x-ratelimit-remaining"), "0");
+  });
+});
+
 describe("P9 · /api/v1 desconocido: JSON 404 o 501", () => {
   const call = async (method: string, path: string) => {
     const mod = await import("../src/app/api/v1/[[...slug]]/route");

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
-import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, takeRateLimit } from "@/lib/server/http";
-import { createKeyPair, getServerSecret, KEY_TTL_DAYS, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, TEST_LIMITS } from "@/lib/server/apikeys";
+import { ApiError, handle, isCrossSiteBrowserRequest, methodNotAllowed, takeKeyCreationSlot } from "@/lib/server/http";
+import { createKeyPair, getServerSecret, KEY_TTL_DAYS, NOT_CONFIGURED, TEST_LIMITS } from "@/lib/server/apikeys";
 
 /**
  * POST /api/v1/keys — crea un par de llaves de PRUEBA (sk_test_ / pk_test_) para una app nueva.
@@ -21,16 +21,7 @@ export const POST = handle(async (request) => {
     );
   }
 
-  const rl = takeRateLimit(`keys:${clientIp(request)}`, KEYS_PER_HOUR_PER_IP, 60 * 60 * 1000);
-  if (!rl.allowed) {
-    const retry = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
-    throw new ApiError(
-      429,
-      "key_creation_limited",
-      `Ya creaste ${KEYS_PER_HOUR_PER_IP} llaves en la última hora desde esta conexión. Intenta de nuevo en ${Math.ceil(retry / 60)} min.`,
-      { "Retry-After": String(retry) },
-    );
-  }
+  takeKeyCreationSlot(request);
 
   const pair = createKeyPair(server.value);
   return {
