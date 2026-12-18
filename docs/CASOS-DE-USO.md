@@ -55,6 +55,7 @@ Además, a mano:
 | 17-dic | Rampa: la CLABE de demostración decía «STP · beneficiario: Mongli» y la CLABE, la referencia, el monto y la dirección de retiro traían botón de copiar. Ahora dice que el banco 999 no existe y que no se transfiera, y esas filas llevan la etiqueta «Simulado» en vez del botón | 8, 16 |
 | 17-dic | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub prometía «payouts and passkey wallets» (responden 501), la tarjeta de rampas decía que los pesos «entran y salen» y el README decía «open passkey wallets». Ahora dicen qué funciona hoy y qué está planeado | 17, 18 |
 | 17-dic | /rampas: las llamadas de diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecían reales y la etiqueta «diseño · beta» no se veía en el celular. Ahora cada pestaña dice si es diseño o si funciona hoy, en todos los tamaños, y cada bloque de diseño empieza con un comentario que manda a `POST /api/v1/ramp/orders` | 9, 13 |
+| 17-dic | /evidencia: las horas salen en hora de la Ciudad de México sin decirlo; ahora lo dice (UTC−6). La frase «cada orden de prueba termina en una transacción» ahora aclara que es la orden cuyo depósito simulado se confirmó | 18 |
 
 ## Pendientes priorizados
 
@@ -71,6 +72,6 @@ Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario 
 | 7 | La CLABE de demostración dice «STP», trae botones de copiar y no cuadra con el banco 999 que genera el servidor | Usuario en celular | Chico | ✅ 17-dic |
 | 8 | En /rampas, los endpoints que son solo diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecen reales; la etiqueta «diseño · beta» no se ve en el celular | Desarrollador | Chico | ✅ 17-dic |
 | 9 | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub (payouts, wallets) y la tarjeta «Pesos por SPEI entran… y salen» | Revisor, visitante | Chico | ✅ 17-dic |
-| 10 | /evidencia: horas sin zona horaria, respaldo del 8-dic desactualizado y «every test order ends in a transaction» | Revisor | Chico | Pendiente |
+| 10 | /evidencia: horas sin zona horaria, respaldo del 8-dic desactualizado y «every test order ends in a transaction» | Revisor | Chico | ✅ 17-dic (sin regenerar el respaldo del 8-dic, que queda como respaldo con fecha) |
 
 Otros, sin prioridad todavía: `/es/desarrolladores` pesa 1.1 MB de HTML (115 KB comprimido) y la tabla de errores se manda dos veces. Además, en un taller del capítulo con una sola red Wi-Fi, el límite de 5 llaves por hora por IP va a bloquear a la gente, y el inicio rápido no lo avisa.

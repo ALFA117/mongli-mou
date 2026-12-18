@@ -67,6 +67,7 @@ const TEXTO = {
     payingAccount: "Cuenta que paga (testnet)",
     latest: "Últimos movimientos",
     readFrom: "Leído de Horizon:",
+    zona: "· horas de la Ciudad de México (UTC−6)",
     emptyTitle: "Todavía no hay movimientos",
     emptyA: "Haz una orden de prueba en",
     emptyB: "y aparecerá aquí.",
@@ -90,10 +91,10 @@ const TEXTO = {
     type: { ramp: "Rampa", payment: "Pago", claim: "Reclamable" } as Record<EvidenceItem["type"], string>,
     eyebrow: "Evidencia on-chain",
     title: "Movimientos reales en la testnet de Stellar",
-    lead: "Cada orden de prueba (con SPEI simulado), cada pago y cada saldo reclamable termina en una transacción de testnet leída en vivo de Horizon.",
+    lead: "Cada orden de prueba cuyo depósito SPEI simulado se confirmó, cada pago y cada saldo reclamable terminan en una transacción de testnet leída en vivo de Horizon.",
     heroMore: "Más detalle",
     heroDetail:
-      "Cada orden de prueba de la rampa (con su depósito SPEI simulado ya confirmado), cada pago y cada saldo reclamable de la API termina en una transacción verificable desde nuestra cuenta de testnet, leída en vivo de Horizon (no tenemos base de datos propia).",
+      "Cada orden de prueba de la rampa (con su depósito SPEI simulado ya confirmado), cada pago y cada saldo reclamable de la API terminan en una transacción verificable desde nuestra cuenta de testnet, leída en vivo de Horizon (no tenemos base de datos propia).",
     indice: { realSim: "Real/simulado", vivo: "En vivo", verifica: "Verifícalo", mas: "Más" },
     realSimTitle: "Qué es real y qué es simulado",
     realSimNote: "Solo testnet · depósito SPEI simulado · sin valor real",
@@ -154,6 +155,7 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     payingAccount: "Paying account (testnet)",
     latest: "Latest transactions",
     readFrom: "Read from Horizon:",
+    zona: "· times in Mexico City (UTC−6)",
     emptyTitle: "No transactions yet",
     emptyA: "Create a test order on",
     emptyB: "and it will show up here.",
@@ -177,7 +179,7 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     type: { ramp: "Ramp", payment: "Payment", claim: "Claim" },
     eyebrow: "On-chain evidence",
     title: "Real transactions on Stellar testnet",
-    lead: "Every test order (with a simulated SPEI deposit), every payment and every claimable balance ends in a testnet transaction read live from Horizon.",
+    lead: "Every test order whose simulated SPEI deposit was confirmed, every payment and every claimable balance ends in a testnet transaction read live from Horizon.",
     heroMore: "More detail",
     heroDetail:
       "Every test ramp order (once its simulated SPEI deposit is confirmed), every API payment and every claimable balance ends in a verifiable transaction from our testnet account, read live from Horizon (we don't run a database of our own).",
@@ -328,7 +330,7 @@ async function LiveEvidence({ lang }: { lang: Lang }) {
         <h3 className="text-lg font-semibold text-ink">{x.latest}</h3>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs text-subtle">
-            {x.readFrom} <time dateTime={e.fetchedAt}>{fmtDate(lang, e.fetchedAt)}</time>
+            {x.readFrom} <time dateTime={e.fetchedAt}>{fmtDate(lang, e.fetchedAt)}</time> {x.zona}
           </p>
           <RefreshButton />
         </div>
