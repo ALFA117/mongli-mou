@@ -81,7 +81,8 @@ const TX = {
     apiDetalle1: "It's a different one: POST /api/v1/ramp/orders, documented at",
     apiDetalle2: ". It takes amountMxn as a number and no Idempotency-Key: a per-order marker account prevents paying twice. The Stripe style of the calls below (required Idempotency-Key, decimal-string amounts, prefixed IDs) belongs to the v1 design, not public yet.",
     llamada: "Call",
-    diseno: "design · beta",
+    diseno: "v1 design · not live yet. Today use POST /api/v1/ramp/orders",
+    real: "Works today",
     cobTitulo: "What works today, no frills.",
     cobNota:
       "“Simulated (real quote)” means: the price comes from live public data and the CLABE is really validated, but no money moves.",
@@ -121,7 +122,8 @@ const TX = {
     apiDetalle1: "Es otra: POST /api/v1/ramp/orders, documentada en",
     apiDetalle2: ". Recibe amountMxn como número y no pide Idempotency-Key: evita pagar dos veces con una cuenta marcador por orden. El estilo Stripe de las llamadas de abajo (Idempotency-Key obligatorio, montos como texto decimal, prefijos en cada ID) es del diseño v1, aún no público.",
     llamada: "Llamada",
-    diseno: "diseño · beta",
+    diseno: "Diseño v1 · aún no existe. Hoy usa POST /api/v1/ramp/orders",
+    real: "Funciona hoy",
     cobTitulo: "Lo que funciona hoy, sin adornos.",
     cobNota:
       "«Simulado (cotización real)» significa: el precio sale de datos públicos en vivo y la CLABE se valida de verdad, pero no se mueve dinero.",
@@ -257,6 +259,12 @@ export function RampFees() {
 
 /* ─────────── Para desarrolladores ─────────── */
 
+/* Las llamadas de diseño empiezan con un comentario que lo dice: alguien que copie el bloque no debe creer que
+   /v1/ramp_quotes u /v1/onramps existen (no existen; la rampa de prueba es POST /api/v1/ramp/orders). */
+const avisoDiseno: Record<Lang, string> = {
+  en: "# v1 design, not live yet. The test ramp today is POST /api/v1/ramp/orders\n",
+  es: "# Diseño v1, aún no existe. La rampa de prueba hoy es POST /api/v1/ramp/orders\n",
+};
 const COTIZAR = `POST /v1/ramp_quotes
 Idempotency-Key: 6d1c…
 {
@@ -287,24 +295,26 @@ GET /api/v1/quote?from=USDC&to=MXN&amount=25
 # ${c2}
 GET /api/v1/quote?from=XLM&to=MXN&amount=500`;
 
-/* [pestaña, código] por idioma: mismas llamadas, solo cambian las etiquetas y los comentarios. */
-const CALLS: Record<Lang, [string, string][]> = {
+/* [pestaña, código, ¿funciona hoy?] por idioma: mismas llamadas, solo cambian las etiquetas y los comentarios. */
+const CALLS: Record<Lang, [string, string, boolean][]> = {
   en: [
-    ["1 · Quote", COTIZAR],
-    ["2 · Create order", CREAR],
-    ["3 · Webhook", webhook("https://your-app.mx/webhooks")],
+    ["1 · Quote", avisoDiseno.en + COTIZAR, false],
+    ["2 · Create order", avisoDiseno.en + CREAR, false],
+    ["3 · Webhook", avisoDiseno.en + webhook("https://your-app.mx/webhooks"), false],
     [
       "Withdrawal · quote (live today)",
       retiro("Works today, no key needed: public exchange rate + Stellar DEX.", "XLM goes through the DEX first (strict-send XLM → USDC):"),
+      true,
     ],
   ],
   es: [
-    ["1 · Cotizar", COTIZAR],
-    ["2 · Crear orden", CREAR],
-    ["3 · Webhook", webhook("https://tu-app.mx/webhooks")],
+    ["1 · Cotizar", avisoDiseno.es + COTIZAR, false],
+    ["2 · Crear orden", avisoDiseno.es + CREAR, false],
+    ["3 · Webhook", avisoDiseno.es + webhook("https://tu-app.mx/webhooks"), false],
     [
       "Retiro · cotizar (real hoy)",
       retiro("Funciona hoy, sin llave: tipo de cambio público + DEX de Stellar.", "XLM pasa primero por el DEX (strict-send XLM → USDC):"),
+      true,
     ],
   ],
 };
@@ -365,8 +375,14 @@ function RampDev() {
               </button>
             ))}
           </div>
-          <span className="ml-auto hidden shrink-0 self-center px-3 font-mono text-xs text-[#8f8a78] sm:block">{x.diseno}</span>
         </div>
+        {/* Estado de la pestaña activa, visible en todos los tamaños (antes solo en sm+ y el mismo para las cuatro). */}
+        <p
+          aria-live="polite"
+          className={`border-b border-white/10 px-4 py-2 font-mono text-xs sm:px-5 ${calls[tab][2] ? "text-[#9be3a8]" : "text-[#ffd23f]"}`}
+        >
+          {calls[tab][2] ? x.real : x.diseno}
+        </p>
         <pre
           id={`${base}-panel`}
           role="tabpanel"
