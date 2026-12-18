@@ -126,6 +126,8 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 
 ## Por confirmar antes de escribir el cliente
 
+> **17-dic-2026:** el punto 2 ya está resuelto (la transacción llega en `claimInstructions.preparedTransaction`, por `orderUpdated` o `GET`), y los webhooks v2 ahora traen `eventId`. Ver [D1-decisiones.md](D1-decisiones.md).
+
 1. Equivalentes v1 de `kyb/simulate`, `fiat_received` y `claim` (no aparecen en la guía de migración; no hacen falta si vamos directo a v2).
 2. Cómo se obtiene la transacción preparada del reclamo después del 202 de `POST .../claim` (¿llega en la orden o en `orderUpdated`?).
 3. Si el Regional Starter Pack ya publicó una versión v2 de su cliente de Etherfuse (si existe, portarla en lugar de traducir la de v1).

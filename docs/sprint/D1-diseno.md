@@ -2,6 +2,7 @@
 
 > Nota de preparación del sprint (**no cobrable**: diseño y preguntas, sin código). 7-dic-2026.
 > Entregable 1 de la solicitud de Instawards: «conectar la API de rampa existente a un proveedor real: el sandbox de Etherfuse API v2 en la testnet de Stellar».
+> **Actualización 17-dic-2026:** lo que cambió en la documentación de Etherfuse, las respuestas a §4 y las decisiones propuestas están en [D1-decisiones.md](D1-decisiones.md).
 > Basado en el código actual (`src/lib/server/orders.ts`, `quote.ts`, `settlement.ts`, `src/app/api/v1/ramp/**`, `packages/mongli-js/src/{types,client}.ts`, `supabase/migrations/0001_mongli_core.sql`, `src/components/devdocs/spec.ts`) y en [etherfuse-v1-v2.md](etherfuse-v1-v2.md) e [investigacion/05-etherfuse-rampas-mxn.md](../investigacion/05-etherfuse-rampas-mxn.md).
 
 ## 1. Del par fijo USDC/XLM al activo del sandbox, sin fijar código ni emisor

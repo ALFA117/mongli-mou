@@ -21,9 +21,9 @@
 | P1 | Revisar el correo de quien recibe el pago, incluida la carpeta de spam. | Ahí llega el aviso de la transacción de prueba. | [ ] |
 | P2 | No mover ni vaciar la wallet. La frase de recuperación la guarda solo quien recibe el pago, en papel y en dos lugares. | La SDF no repone fondos perdidos. | [ ] |
 | P3 | Preguntar en el grupo desde cuándo cuentan los 15 días de la primera reunión y los 30 del sprint. | El trabajo que se reporta tiene que caer dentro del sprint. | [ ] |
-| P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. | [ ] |
+| P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. Desde diciembre el KYB del sandbox lo aprueba una persona de Etherfuse, así que puede tardar días. | [ ] |
 | P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete publicar el SDK en npm. | [ ] |
-| P6 | Decidir lo que `docs/sprint/D1-diseno.md` deja abierto: la ruta (`/ramp/orders` o `/ramps/orders`), los estados `claimable` y `canceled`, y cómo se nombran los activos. | Hay que tenerlo antes de escribir el cliente de Etherfuse. | [ ] |
+| P6 | Aprobar o cambiar las 10 decisiones propuestas en `docs/sprint/D1-decisiones.md` (ruta, organización, estados, activo CETES, trustline, webhooks, evidencia). | Hay que tenerlo antes de escribir el cliente de Etherfuse. | [ ] |
 | P7 | **Ajustes de GitHub:** proteger `main`, encender Dependabot y el reporte privado de vulnerabilidades. | Son minutos y quien revise el repo lo ve. | [ ] |
 | P8 | Ver con un contador si quien recibe el pago tiene que declararlo en México. | La SDF dice que cada quien responde por sus impuestos donde vive. No frena el pago. | [ ] |
 
@@ -58,9 +58,9 @@
 ## 4. Cuenta del sandbox de Etherfuse
 
 1. Registrarse en https://sandbox.etherfuse.com/sign-up con el correo del equipo.
-2. Crear la organización de negocio y aprobar el KYB simulado.
+2. Crear la organización de negocio y pulsar **«Approve my business»**. Eso manda una solicitud que aprueba el equipo de Etherfuse; sin ella no hay llave ni cotizaciones.
 3. Crear la llave de API (`api_sand_…`) y guardarla **solo** en `.env.local` y en Vercel. **Nunca** en el repo ni en un chat.
-4. Revisar `supported_assets` en Stellar y anotar qué activo entrega (CETES o USDC).
+4. Con la llave, pedir `GET /me` y `GET /supported_assets?chain=stellar` y anotar en `docs/sprint/D1-decisiones.md` el ID de la organización y el identificador de CETES. En Stellar el sandbox entrega CETES; USDC solo con un swap después.
 5. Usar la API **v2**: la v1 se apaga el 17 de enero de 2027 (ver `docs/sprint/etherfuse-v1-v2.md`).
 
 ## 5. Después del sprint
