@@ -1342,7 +1342,12 @@ const TXT_ON = {
     walletAyuda: "Testnet. Paste a G… account and we check it against the network: the real test payment lands there.",
     revisando: "Checking on testnet",
     noTienes: "Don't have one?",
-    crearWallet: "Create a testnet wallet in one click",
+    crearWallet: "Create a testnet account here",
+    creandoCuenta: "Creating and funding with Friendbot…",
+    cuentaLista: "Testnet account created and funded with test XLM by Friendbot. It has no USDC trustline, so this order settles in test XLM.",
+    cuentaSecreta: "Its secret key exists only in this browser and is never sent to us. Save it if you want to use the account later (testnet only, no value):",
+    secretaLabel: "Secret key (testnet)",
+    cuentaError: "Friendbot didn't answer. Try again in a minute or paste a G… account of yours.",
     regresar: "Back to amount",
     creando: "Creating order…",
     crearOrden: "Create test order",
@@ -1430,7 +1435,12 @@ const TXT_ON = {
     walletAyuda: "Testnet. Pega una cuenta G… y la revisamos contra la red: ahí llega el pago real de prueba.",
     revisando: "Revisando en testnet",
     noTienes: "¿No tienes una?",
-    crearWallet: "Crea una wallet de testnet en un clic",
+    crearWallet: "Crea una cuenta de testnet aquí",
+    creandoCuenta: "Creando y fondeando con Friendbot…",
+    cuentaLista: "Cuenta de testnet creada y fondeada con XLM de prueba por Friendbot. No tiene trustline a USDC, así que esta orden se liquida en XLM de prueba.",
+    cuentaSecreta: "Su llave secreta solo existe en este navegador y nunca nos llega. Guárdala si quieres usar la cuenta después (solo testnet, sin valor):",
+    secretaLabel: "Llave secreta (testnet)",
+    cuentaError: "Friendbot no respondió. Intenta en un minuto o pega una cuenta G… tuya.",
     regresar: "Regresar al monto",
     creando: "Creando orden…",
     crearOrden: "Crear orden de prueba",
@@ -1617,6 +1627,9 @@ export function RampWidget() {
 
   const [addr, setAddr] = useState("");
   const [addrState, setAddrState] = useState<"idle" | "checking" | "ok" | "bad">("idle");
+  /* Cuenta de testnet creada aquí mismo (antes el enlace mandaba a /estado y se perdía la orden). La llave secreta
+     vive solo en este estado del navegador: no se manda a nuestro servidor, solo la pública va a Friendbot. */
+  const [nueva, setNueva] = useState<{ fase: "idle" | "creando" | "lista" | "error"; publica?: string; secreta?: string }>({ fase: "idle" });
   /** Cada revisión lleva su número: una respuesta vieja no pisa la de la dirección actual. */
   const addrReq = useRef(0);
   const [addrMsg, setAddrMsg] = useState("");
@@ -1659,6 +1672,21 @@ export function RampWidget() {
     const perXlm = perUsdc / (quote.dex?.xlmPerUsdc ?? 1);
     return inverted ? `1 MXN = ${(1 / perXlm).toFixed(4)} XLM` : `1 XLM = ${n(perXlm, 4)} MXN`;
   }, [quote, asset, inverted, lang]);
+
+  const crearCuenta = async () => {
+    setNueva({ fase: "creando" });
+    try {
+      const { Keypair } = await import("@stellar/stellar-sdk");
+      const kp = Keypair.random();
+      const r = await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`, { signal: AbortSignal.timeout(30_000) });
+      if (!r.ok) throw new Error(`friendbot ${r.status}`);
+      setAddr(kp.publicKey());
+      setNueva({ fase: "lista", publica: kp.publicKey(), secreta: kp.secret() });
+      void checkAddr(kp.publicKey());
+    } catch {
+      setNueva({ fase: "error" });
+    }
+  };
 
   const checkAddr = async (value: string = addr) => {
     const a = value.trim().toUpperCase();
@@ -2162,13 +2190,29 @@ export function RampWidget() {
                       </span>
                     )}
                   </div>
-                  <p className="mt-2 text-xs text-subtle">
-                    {tx.noTienes}{" "}
-                    <Link href={aRuta("/estado#testnet")} className="text-banana-fg underline-offset-4 hover:underline">
-                      {tx.crearWallet}
-                    </Link>
-                    .
-                  </p>
+                  {nueva.fase === "lista" && nueva.secreta && nueva.publica === addr.trim() ? (
+                    <div className="mt-2 rounded-xl border border-line bg-surface-2 p-3 text-xs text-muted" aria-live="polite">
+                      <p>{tx.cuentaLista}</p>
+                      <p className="mt-2">{tx.cuentaSecreta}</p>
+                      <CopyRow label={tx.secretaLabel} value={nueva.secreta} />
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-subtle" aria-live="polite">
+                      {tx.noTienes}{" "}
+                      {nueva.fase === "creando" ? (
+                        <BananaDots label={tx.creandoCuenta} />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void crearCuenta()}
+                          className="inline-flex min-h-10 cursor-pointer items-center font-semibold text-banana-fg underline-offset-4 hover:underline"
+                        >
+                          {tx.crearWallet}
+                        </button>
+                      )}
+                      {nueva.fase === "error" && <span className="mt-1 block text-danger">{tx.cuentaError}</span>}
+                    </p>
+                  )}
                   <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
                     <button
                       type="button"
