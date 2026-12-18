@@ -30,11 +30,11 @@ export const QUICKSTART: QuickStep[] = [
   {
     id: "qs-keys",
     title: "Create test API keys",
-    body: "Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: it is only needed for payments and claims (step 6).",
-    code: `curl -s -X POST ${API_BASE}/api/v1/keys
-# → {"secretKey":"sk_test_…","publishableKey":"pk_test_…", …}
+    body: "Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: it is only needed for payments and claims (step 6). Every block below copies and runs as-is in bash or zsh (it uses python3 to read the JSON); the limit is 5 keys per hour per IP.",
+    code: `KEYS=$(curl -s -X POST ${API_BASE}/api/v1/keys)
+echo "$KEYS"   # {"secretKey":"sk_test_…","publishableKey":"pk_test_…", …}
 
-export MONGLI_SK="sk_test_…"   # paste your secretKey`,
+export MONGLI_SK=$(echo "$KEYS" | python3 -c 'import json,sys; print(json.load(sys.stdin)["secretKey"])')`,
   },
   {
     id: "qs-account",
@@ -44,9 +44,12 @@ export MONGLI_SK="sk_test_…"   # paste your secretKey`,
 stellar keys generate reviewer --network testnet --fund
 export DEST="$(stellar keys address reviewer)"
 
-# Option B: keypair from Stellar Lab (Testnet), then Friendbot
-export DEST="G…"   # your testnet public key
-curl -s "https://friendbot.stellar.org?addr=$DEST" > /dev/null && echo funded`,
+# Option B (no CLI): create a keypair in Stellar Lab (Testnet), then
+# uncomment these two lines and paste your public key:
+# export DEST="G…"
+# curl -s "https://friendbot.stellar.org?addr=$DEST" > /dev/null && echo funded
+
+echo "DEST=$DEST"   # must print your G… address before you continue`,
     link: { href: STELLAR_LAB_CREATE, label: "Stellar Lab: create a testnet account" },
   },
   {
@@ -72,12 +75,13 @@ stellar tx new change-trust --source-account reviewer --network testnet \\
     id: "qs-ramp",
     title: "Create a ramp order, simulate the SPEI, read the order",
     body: `The SPEI deposit is SIMULATED (the CLABE and reference are demo data; no pesos move). After simulate-deposit the server sends a REAL Stellar testnet payment to your account with memo mongli:<order id>, capped at ${SETTLEMENT_CAPS.USDC} test USDC or ${SETTLEMENT_CAPS.XLM} test XLM per order. Repeating simulate-deposit never pays twice.`,
-    code: `curl -s -X POST ${API_BASE}/api/v1/ramp/orders \\
+    code: `ORDER=$(curl -s -X POST ${API_BASE}/api/v1/ramp/orders \\
   -H "Content-Type: application/json" \\
-  -d "{\\"amountMxn\\":200,\\"asset\\":\\"USDC\\",\\"destination\\":\\"$DEST\\"}"
-# → copy "id" (onr_test_…) and "token" (ord_…)
+  -d "{\\"amountMxn\\":200,\\"asset\\":\\"USDC\\",\\"destination\\":\\"$DEST\\"}")
+echo "$ORDER"   # "id":"onr_test_…", "token":"ord_…", demo CLABE and reference
 
-export ORDER_ID="onr_test_…" ORDER_TOKEN="ord_…"
+export ORDER_ID=$(echo "$ORDER" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+export ORDER_TOKEN=$(echo "$ORDER" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 
 curl -s -X POST "${API_BASE}/api/v1/ramp/orders/$ORDER_ID/simulate-deposit" \\
   -H "X-Order-Token: $ORDER_TOKEN"
@@ -89,17 +93,17 @@ curl -s "${API_BASE}/api/v1/ramp/orders/$ORDER_ID" -H "X-Order-Token: $ORDER_TOK
   {
     id: "qs-payments",
     title: "Send a payment and a claimable balance",
-    body: `Real test XLM on Stellar testnet from our public account. Both need your sk_test and an Idempotency-Key: retrying with the same key returns the same transaction instead of paying twice. Caps: ${PAYMENT_CAPS.XLM} XLM / ${PAYMENT_CAPS.USDC} USDC per movement. Open the claim's claimPage (/reclamar/clm_…) to see its live status.`,
+    body: `Real test XLM on Stellar testnet from our public account. Both need your sk_test and an Idempotency-Key (any string you choose, scoped to your app): retrying with the same key returns the same transaction instead of paying twice. Caps: ${PAYMENT_CAPS.XLM} XLM / ${PAYMENT_CAPS.USDC} USDC per movement. Open the claim's claimPage (/reclamar/clm_…) to see its live status.`,
     code: `curl -s -X POST ${API_BASE}/api/v1/payments \\
   -H "Authorization: Bearer $MONGLI_SK" \\
-  -H "Idempotency-Key: $(uuidgen)" \\
+  -H "Idempotency-Key: review-pay-1" \\
   -H "Content-Type: application/json" \\
   -d "{\\"destination\\":\\"$DEST\\",\\"asset\\":\\"XLM\\",\\"amount\\":\\"${PAY_AMOUNT}\\"}"
-# → "id":"pay_…", "hash", "explorerUrl"
+# → "id":"pay_…", "hash", "explorerUrl". Run it again: same id, nothing is paid twice.
 
 curl -s -X POST ${API_BASE}/api/v1/claims \\
   -H "Authorization: Bearer $MONGLI_SK" \\
-  -H "Idempotency-Key: $(uuidgen)" \\
+  -H "Idempotency-Key: review-claim-1" \\
   -H "Content-Type: application/json" \\
   -d "{\\"destination\\":\\"$DEST\\",\\"asset\\":\\"XLM\\",\\"amount\\":\\"${CLAIM_AMOUNT}\\",\\"expiresInDays\\":7}"
 # → "id":"clm_…", "claimPage":"/reclamar/clm_…"`,

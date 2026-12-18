@@ -50,7 +50,23 @@ Además, a mano:
 | Fecha | Mejora | Caso |
 |---|---|---|
 | 17-dic | El 429 de `POST /keys` mandaba los encabezados del límite general («te quedan 30 de 60»), así que un cliente que los leyera reintentaba en vano. Ahora dice el límite real: 5 por hora, 0 restantes y cuándo se libera | 1 |
+| 17-dic | El inicio rápido de `/en` se rompía con «Copy code»: dejaba `MONGLI_SK="sk_test_…"`, `DEST="G…"` y `ORDER_ID="onr_test_…"` literales, y usaba `uuidgen`. Ahora cada bloque guarda los valores solo (con `python3`), la opción B queda comentada y las llaves de idempotencia son fijas (`review-pay-1`). Probado tal cual en bash y zsh; `tests/quickstart.test.ts` impide que regresen los marcadores | 17, 18 |
 
 ## Pendientes priorizados
 
-Se llenan con la auditoría de producto (revisor, desarrollador y usuario en celular). Se atacan de una en una, con prueba, commit y deploy.
+Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario en celular). Se atacan de una en una, con prueba, commit y deploy.
+
+| # | Pendiente | A quién afecta | Tamaño | Estado |
+|---|---|---|---|---|
+| 1 | El inicio rápido de /en se rompía al copiarlo entero | Revisor de la SDF | Chico | ✅ 17-dic |
+| 2 | Los mensajes de la API salen solo en español; con `Accept-Language: en` deberían salir en inglés (el `code` no cambia). El widget traduce con expresiones regulares sobre el texto del servidor. `missing_order_token` no menciona `X-Order-Token` | Revisor, desarrollador externo | Mediano | Pendiente |
+| 3 | El README y la hoja de ruta siguen con textos de antes de la aprobación: el README promete «Postgres ledger» (fuera de alcance), el subtítulo de la hoja de ruta habla de producción, la Fase 1 termina después de la 2 y «Novedades» no tiene la aprobación | Revisor | Chico | Pendiente |
+| 4 | La idempotencia se explica de tres formas (memo, cuenta marcador y «Beta, 24 h»), y ninguna página explica la operación extra de `create_account` de 1 XLM | Revisor técnico, desarrollador | Chico | Pendiente |
+| 5 | No hay inicio rápido en español: `/es/desarrolladores` manda a la versión en inglés y las variables cambian de nombre | Desarrollador mexicano | Mediano | Pendiente |
+| 6 | En el celular, «Crea una wallet de testnet» saca al usuario de la rampa y se pierde lo que llevaba | Usuario en celular | Mediano | Pendiente |
+| 7 | La CLABE de demostración dice «STP», trae botones de copiar y no cuadra con el banco 999 que genera el servidor | Usuario en celular | Chico | Pendiente |
+| 8 | En /rampas, los endpoints que son solo diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecen reales; la etiqueta «diseño · beta» no se ve en el celular | Desarrollador | Chico | Pendiente |
+| 9 | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub (payouts, wallets) y la tarjeta «Pesos por SPEI entran… y salen» | Revisor, visitante | Chico | Pendiente |
+| 10 | /evidencia: horas sin zona horaria, respaldo del 8-dic desactualizado y «every test order ends in a transaction» | Revisor | Chico | Pendiente |
+
+Otros, sin prioridad todavía: `/es/desarrolladores` pesa 1.1 MB de HTML (115 KB comprimido) y la tabla de errores se manda dos veces. Además, en un taller del capítulo con una sola red Wi-Fi, el límite de 5 llaves por hora por IP va a bloquear a la gente, y el inicio rápido no lo avisa.
