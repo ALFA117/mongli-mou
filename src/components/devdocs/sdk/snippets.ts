@@ -30,20 +30,20 @@ export const SDK_INSTALL_I18N: Record<Lang, string> = REPO_URL
 git clone ${REPO_URL} mongli-mou && cd mongli-mou
 ${BUILD.es}
 
-# ¿Sin el repositorio? La API REST funciona con curl: /en#quickstart`,
+# ¿Sin el repositorio? La API REST funciona con curl: /es/desarrolladores/inicio-rapido`,
       en: `# The package is not on npm yet: build it from the repository
 git clone ${REPO_URL} mongli-mou && cd mongli-mou
 ${BUILD.en}
 
-# No repository at hand? The REST API works with curl: /en#quickstart`,
+# No repository at hand? The REST API works with curl: /desarrolladores/inicio-rapido`,
     }
   : {
       es: `# El paquete todavía no está en npm y el repositorio público todavía no tiene enlace.
-# Mientras tanto, la API REST funciona con curl: /en#quickstart
+# Mientras tanto, la API REST funciona con curl: /es/desarrolladores/inicio-rapido
 # Con una copia del código de Mongli.mou, desde su carpeta:
 ${BUILD.es}`,
       en: `# The package is not on npm yet and the public repository has no link yet.
-# Meanwhile, the REST API works with curl: /en#quickstart
+# Meanwhile, the REST API works with curl: /desarrolladores/inicio-rapido
 # With a copy of the Mongli.mou source, from its folder:
 ${BUILD.en}`,
     };

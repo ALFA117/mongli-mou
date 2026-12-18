@@ -57,6 +57,7 @@ Además, a mano:
 | 17-dic | /rampas: las llamadas de diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecían reales y la etiqueta «diseño · beta» no se veía en el celular. Ahora cada pestaña dice si es diseño o si funciona hoy, en todos los tamaños, y cada bloque de diseño empieza con un comentario que manda a `POST /api/v1/ramp/orders` | 9, 13 |
 | 17-dic | /evidencia: las horas salen en hora de la Ciudad de México sin decirlo; ahora lo dice (UTC−6). La frase «cada orden de prueba termina en una transacción» ahora aclara que es la orden cuyo depósito simulado se confirmó | 18 |
 | 17-dic | Idempotencia: la sección general de /desarrolladores decía «la llave se guardará 24 h» y prometía `409 idempotency_in_progress` (no existe), contra «no hay ventana de 24 h» en pagos. Ahora dice lo que hace hoy y enlaza a pagos; además se explica la operación `create_account` de 1 XLM que se ve en el explorador (es el marcador, no una comisión) | 2, 7 |
+| 17-dic | Inicio rápido en español: nueva página `/es/desarrolladores/inicio-rapido` (y `/desarrolladores/inicio-rapido` en inglés) con los mismos seis pasos y los mismos comandos y variables; /desarrolladores, el SDK y /evidencia ya no mandan a la versión en inglés. Una prueba compara los comandos de los dos idiomas | 1, 3 |
 
 ## Pendientes priorizados
 
@@ -68,7 +69,7 @@ Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario 
 | 2 | Los mensajes de la API salen solo en español; con `Accept-Language: en` deberían salir en inglés (el `code` no cambia). El widget traduce con expresiones regulares sobre el texto del servidor. `missing_order_token` no menciona `X-Order-Token` | Revisor, desarrollador externo | Mediano | Pendiente |
 | 3 | El README y la hoja de ruta siguen con textos de antes de la aprobación: el README promete «Postgres ledger» (fuera de alcance), el subtítulo de la hoja de ruta habla de producción, la Fase 1 termina después de la 2 y «Novedades» no tiene la aprobación | Revisor | Chico | ✅ 17-dic |
 | 4 | La idempotencia se explica de tres formas (memo, cuenta marcador y «Beta, 24 h»), y ninguna página explica la operación extra de `create_account` de 1 XLM | Revisor técnico, desarrollador | Chico | ✅ 17-dic |
-| 5 | No hay inicio rápido en español: `/es/desarrolladores` manda a la versión en inglés y las variables cambian de nombre | Desarrollador mexicano | Mediano | Pendiente |
+| 5 | No hay inicio rápido en español: `/es/desarrolladores` manda a la versión en inglés y las variables cambian de nombre | Desarrollador mexicano | Mediano | ✅ 17-dic |
 | 6 | En el celular, «Crea una wallet de testnet» saca al usuario de la rampa y se pierde lo que llevaba | Usuario en celular | Mediano | Pendiente |
 | 7 | La CLABE de demostración dice «STP», trae botones de copiar y no cuadra con el banco 999 que genera el servidor | Usuario en celular | Chico | ✅ 17-dic |
 | 8 | En /rampas, los endpoints que son solo diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecen reales; la etiqueta «diseño · beta» no se ve en el celular | Desarrollador | Chico | ✅ 17-dic |

@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Boxes, FileJson, FlaskConical, FolderGit2, Network, Package, Receipt, Activity, Users } from "lucide-react";
+import { ArrowUpRight, Boxes, FileJson, FlaskConical, FolderGit2, Network, Package, Receipt, Activity, Users } from "lucide-react";
 import { PageShell, PageHero } from "@/components/layout/PageShell";
 import { Section, SectionHead } from "@/components/sections/Section";
 import { Badge } from "@/components/ui/primitives";
-import { CodeBlock } from "@/components/devdocs/CodeBlock";
 import { PAYMENT_CAPS } from "@/lib/server/payments";
 import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
 import { REPO_URL, TEST_COUNTS, ogImage } from "@/lib/site";
 import { MonoEscritorio } from "@/components/en/MonoEscritorio";
 import { EnEstaPagina } from "@/components/compacto/EnEstaPagina";
 import { Detalle } from "@/components/compacto/Detalle";
-import { Pestanas } from "@/components/compacto/Pestanas";
-import { QUICKSTART } from "./quickstart";
+import { QuickstartPasos } from "@/components/devdocs/QuickstartPasos";
 import { idioma, meta404 } from "@/lib/idioma-servidor";
 
 const META: Metadata = {
@@ -215,15 +213,6 @@ type Member = { name: string; role: string; href?: string };
 const TEAM: Member[] = [];
 
 /* Short tab labels for the six quickstart steps (the full title stays inside each panel). */
-const STEP_LABEL: Record<string, string> = {
-  "qs-keys": "Keys",
-  "qs-account": "Account",
-  "qs-trustline": "Trustline",
-  "qs-quote": "Quote",
-  "qs-ramp": "Ramp order",
-  "qs-payments": "Payments",
-};
-
 const ON_THIS_PAGE = [
   { id: "exists-vs-simulated", label: "Summary" },
   { id: "quickstart", label: "Quickstart" },
@@ -374,52 +363,7 @@ export default async function ReviewersPage() {
               </>
             }
           />
-          <Pestanas
-            etiqueta="Quickstart steps"
-            tabs={QUICKSTART.map((s, i) => {
-              const next = QUICKSTART[i + 1];
-              return {
-                id: `step-${i + 1}`,
-                label: `${i + 1} · ${STEP_LABEL[s.id] ?? s.title}`,
-                contenido: (
-                  <article
-                    id={s.id}
-                    className="grid scroll-mt-52 gap-4 rounded-2xl border border-line bg-surface/85 p-5 sm:p-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-8"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-eyebrow flex items-center gap-2 text-banana-fg">
-                        Step {i + 1} of {QUICKSTART.length}
-                        {s.optional && <Badge tone="neutral">Optional</Badge>}
-                      </p>
-                      <h3 className="text-h3 mt-2 text-ink">{s.title}</h3>
-                      <p className="mt-2 break-words text-[15px] text-muted">{s.body}</p>
-                      <div className="mt-2 flex flex-wrap gap-x-5">
-                        {s.link &&
-                          (s.link.href.startsWith("http") ? (
-                            <a href={s.link.href} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                              {s.link.label}
-                              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                              <span className="sr-only">(opens in a new tab)</span>
-                            </a>
-                          ) : (
-                            <Link href={s.link.href} className={linkCls}>
-                              {s.link.label}
-                              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                            </Link>
-                          ))}
-                        {next && (
-                          <a href={`#${next.id}`} className={linkCls}>
-                            Next: step {i + 2} <ArrowRight className="size-3.5 shrink-0" aria-hidden />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                    <CodeBlock code={s.code} lang="bash" title={`Step ${i + 1} · Terminal`} uiLang="en" />
-                  </article>
-                ),
-              };
-            })}
-          />
+          <QuickstartPasos lang="en" />
           {REPO_URL && (
             <p className="mt-4 max-w-3xl text-sm text-subtle">
               Tried it? Leave two minutes of{" "}

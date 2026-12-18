@@ -10,6 +10,7 @@ import { ruta, type Lang } from "@/lib/i18n";
 const NOMBRES: Record<string, Record<Lang, string>> = {
   desarrolladores: { en: "Developers", es: "Desarrolladores" },
   sdk: { en: "SDK", es: "SDK" },
+  "inicio-rapido": { en: "Quickstart", es: "Inicio rápido" },
   rampas: { en: "Ramps", es: "Rampas" },
   wallets: { en: "Wallets", es: "Wallets" },
   consola: { en: "Console", es: "Consola" },

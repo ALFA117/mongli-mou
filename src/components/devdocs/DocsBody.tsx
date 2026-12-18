@@ -540,14 +540,12 @@ export function DocsBody({ lang }: { lang: Lang }) {
               >
                 <FileJson className="size-4" aria-hidden /> OpenAPI 3.1
               </a>
-              {/* /en es la página para revisores, solo en inglés: el enlace es el mismo en los dos idiomas. */}
               <Link
-                href="/en#quickstart"
-                hrefLang="en"
+                href={r("/desarrolladores/inicio-rapido")}
                 prefetch={false}
                 className="inline-flex min-h-11 items-center gap-2 rounded-full border border-banana/50 bg-banana-soft/40 px-4 text-[15px] font-semibold text-ink transition-colors hover:border-banana"
               >
-                <Send className="size-4 text-banana-fg" aria-hidden /> Quickstart
+                <Send className="size-4 text-banana-fg" aria-hidden /> {en ? "Quickstart" : "Inicio rápido"}
               </Link>
               <a
                 href="#status"

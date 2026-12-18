@@ -219,7 +219,7 @@ export default async function SdkPage() {
                       </p>
                       <p>
                         No repository at hand? Everything the SDK does is the REST API: the{" "}
-                        <Link href="/en#quickstart" hrefLang="en" prefetch={false} className={LINK}>
+                        <Link href="/desarrolladores/inicio-rapido" prefetch={false} className={LINK}>
                           curl quickstart
                         </Link>{" "}
                         walks through keys, the ramp, payments and claimable balances without installing anything.
@@ -237,10 +237,10 @@ export default async function SdkPage() {
                       </p>
                       <p>
                         ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el{" "}
-                        <Link href="/en#quickstart" hrefLang="en" prefetch={false} className={LINK}>
-                          quickstart con curl
+                        <Link href="/es/desarrolladores/inicio-rapido" prefetch={false} className={LINK}>
+                          inicio rápido con curl
                         </Link>{" "}
-                        (en inglés) recorre llaves, rampa, pagos y saldos reclamables sin instalar nada.
+                        recorre llaves, rampa, pagos y saldos reclamables sin instalar nada.
                       </p>
                       <p>
                         No tiene dependencias: usa <code>fetch</code> y WebCrypto nativos, así que funciona en Node 20 o más reciente,

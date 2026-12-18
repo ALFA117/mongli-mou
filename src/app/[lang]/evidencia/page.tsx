@@ -128,7 +128,7 @@ curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders/onr_test_…/simul
 curl https://mongli-mou.vercel.app/api/v1/evidence
 curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     quickA: "Pagos y saldos reclamables, paso a paso:",
-    quickLink: "quickstart con curl (en inglés)",
+    quickLink: "inicio rápido con curl",
     githubTitle: "Copia permanente en GitHub",
     githubLead:
       "La testnet se reinicia y borra la historia, así que guardamos los hashes y su respaldo en el repositorio público.",
@@ -600,8 +600,7 @@ export default async function EvidenciaPage() {
                     <CodeBlock code={x.curl} lang="bash" title="curl" />
                     <p className="mt-3 text-sm text-muted">
                       {x.quickA}{" "}
-                      {/* /en es la página para revisores: solo existe en inglés. */}
-                      <Link href="/en#quickstart" hrefLang="en" prefetch={false} className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                      <Link href={ruta(lang, "/desarrolladores/inicio-rapido")} prefetch={false} className="font-semibold text-banana-fg underline-offset-4 hover:underline">
                         {x.quickLink}
                       </Link>
                       .
