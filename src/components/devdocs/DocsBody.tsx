@@ -737,12 +737,14 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     </p>
                     <p>They cannot be revoked because there is no database to record them in.</p>
                     <p>
-                      <strong>Idempotency</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>: beta{" "}
-                      <code>POST</code>s that create a resource or move money will require the <code>Idempotency-Key</code> header (a
-                      UUID of yours). If the network drops and you retry with the same key, you get the same response and{" "}
-                      <strong>you are never charged twice</strong>. The key will be kept for 24 h; reusing it with a different body will
-                      return <code>422 idempotency_mismatch</code>, and if the first one is still running,{" "}
-                      <code>409 idempotency_in_progress</code>.
+                      <strong>Idempotency</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>:{" "}
+                      <code>POST /payments</code> and <code>POST /claims</code> require the <code>Idempotency-Key</code> header (any
+                      string of yours, up to 255 characters, scoped to your app). If the network drops and you retry with the same key,
+                      you get the same movement (<code>200</code> + <code>Idempotent-Replayed: true</code>) and{" "}
+                      <strong>nothing is paid twice</strong>; the same key with a different body returns{" "}
+                      <code>422 idempotency_mismatch</code>. It works without a database, so the key is valid as long as the testnet
+                      exists (how, in <a href="#pagos-testnet-guia">testnet payments</a>). The test ramp does not take one: simulating the
+                      deposit is idempotent per order. Storing the response in a database is planned for production.
                     </p>
                   </>
                 ) : (
@@ -755,11 +757,14 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     </p>
                     <p>No se pueden revocar porque no hay base de datos donde anotarlas.</p>
                     <p>
-                      <strong>Idempotencia</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>: los{" "}
-                      <code>POST</code> beta que creen un recurso o muevan dinero exigirán el encabezado <code>Idempotency-Key</code> (un
-                      UUID tuyo). Si la red se corta y reintentas con la misma llave, recibes la misma respuesta y{" "}
-                      <strong>nunca se cobra dos veces</strong>. La llave se guardará 24 h; reusarla con otro cuerpo dará{" "}
-                      <code>422 idempotency_mismatch</code> y si la primera sigue en curso, <code>409 idempotency_in_progress</code>.
+                      <strong>Idempotencia</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>:{" "}
+                      <code>POST /payments</code> y <code>POST /claims</code> exigen el encabezado <code>Idempotency-Key</code> (cualquier
+                      texto tuyo, hasta 255 caracteres, por app). Si la red se corta y reintentas con la misma llave, recibes el mismo
+                      movimiento (<code>200</code> + <code>Idempotent-Replayed: true</code>) y <strong>nada se paga dos veces</strong>; la
+                      misma llave con otro cuerpo da <code>422 idempotency_mismatch</code>. Funciona sin base de datos, así que la llave vale
+                      mientras exista la testnet (cómo, en <a href="#pagos-testnet-guia">pagos de testnet</a>). La rampa de prueba no la
+                      pide: simular el depósito es idempotente por orden. Guardar la respuesta en una base de datos está planeado para
+                      producción.
                     </p>
                   </>
                 )}
@@ -1169,7 +1174,9 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       account: if it already exists, we answer <code>200</code> with <code>Idempotent-Replayed: true</code>; if the body
                       is different, <code>422 idempotency_mismatch</code>. There is no 24 h window: the key is valid as long as the
                       testnet exists, and if two requests with the same key race, the network rejects the second one. That is why we
-                      do not accept a custom <code>memo</code> yet.
+                      do not accept a custom <code>memo</code> yet, and why in a block explorer each movement shows a second operation,{" "}
+                      <code>create_account</code> with 1 test XLM to an address you don&apos;t know: that is the marker, paid by us, not a
+                      fee charged to you. Test ramp settlements carry the same kind of marker, one per order.
                     </p>
                     <p>
                       <code>C…</code> contracts and <code>M…</code> accounts arrive in the next phase (<code>400 unsupported_destination</code>).
@@ -1194,7 +1201,10 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar buscamos esa cuenta: si ya existe, respondemos{" "}
                       <code>200</code> con <code>Idempotent-Replayed: true</code>; si el cuerpo es otro, <code>422 idempotency_mismatch</code>.
                       No hay ventana de 24 h: la llave vale mientras exista la testnet, y si dos envíos con la misma llave compiten, la red
-                      rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio.
+                      rechaza el segundo. Por eso todavía no aceptamos un <code>memo</code> propio, y por eso en un explorador cada movimiento
+                      muestra una segunda operación, <code>create_account</code> de 1 XLM de prueba a una dirección que no conoces: es el
+                      marcador, lo pagamos nosotros y no es una comisión para ti. Las liquidaciones de la rampa de prueba llevan el mismo tipo
+                      de marcador, uno por orden.
                     </p>
                     <p>
                       Contratos <code>C…</code> y cuentas <code>M…</code> llegan en la siguiente fase (<code>400 unsupported_destination</code>).
