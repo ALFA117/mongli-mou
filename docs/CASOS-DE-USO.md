@@ -51,6 +51,7 @@ Además, a mano:
 |---|---|---|
 | 17-dic | El 429 de `POST /keys` mandaba los encabezados del límite general («te quedan 30 de 60»), así que un cliente que los leyera reintentaba en vano. Ahora dice el límite real: 5 por hora, 0 restantes y cuándo se libera | 1 |
 | 17-dic | El inicio rápido de `/en` se rompía con «Copy code»: dejaba `MONGLI_SK="sk_test_…"`, `DEST="G…"` y `ORDER_ID="onr_test_…"` literales, y usaba `uuidgen`. Ahora cada bloque guarda los valores solo (con `python3`), la opción B queda comentada y las llaves de idempotencia son fijas (`review-pay-1`). Probado tal cual en bash y zsh; `tests/quickstart.test.ts` impide que regresen los marcadores | 17, 18 |
+| 17-dic | README, hoja de ruta y «Novedades» al día con la aprobación: el README ya no promete un ledger de Postgres en el sprint (está fuera de alcance), la hoja de ruta ya no dice «producción con el award», la Fase 1 ya no termina después de la 2 y hay una novedad del 14-dic | 17, 18 |
 
 ## Pendientes priorizados
 
@@ -60,7 +61,7 @@ Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario 
 |---|---|---|---|---|
 | 1 | El inicio rápido de /en se rompía al copiarlo entero | Revisor de la SDF | Chico | ✅ 17-dic |
 | 2 | Los mensajes de la API salen solo en español; con `Accept-Language: en` deberían salir en inglés (el `code` no cambia). El widget traduce con expresiones regulares sobre el texto del servidor. `missing_order_token` no menciona `X-Order-Token` | Revisor, desarrollador externo | Mediano | Pendiente |
-| 3 | El README y la hoja de ruta siguen con textos de antes de la aprobación: el README promete «Postgres ledger» (fuera de alcance), el subtítulo de la hoja de ruta habla de producción, la Fase 1 termina después de la 2 y «Novedades» no tiene la aprobación | Revisor | Chico | Pendiente |
+| 3 | El README y la hoja de ruta siguen con textos de antes de la aprobación: el README promete «Postgres ledger» (fuera de alcance), el subtítulo de la hoja de ruta habla de producción, la Fase 1 termina después de la 2 y «Novedades» no tiene la aprobación | Revisor | Chico | ✅ 17-dic |
 | 4 | La idempotencia se explica de tres formas (memo, cuenta marcador y «Beta, 24 h»), y ninguna página explica la operación extra de `create_account` de 1 XLM | Revisor técnico, desarrollador | Chico | Pendiente |
 | 5 | No hay inicio rápido en español: `/es/desarrolladores` manda a la versión en inglés y las variables cambian de nombre | Desarrollador mexicano | Mediano | Pendiente |
 | 6 | En el celular, «Crea una wallet de testnet» saca al usuario de la rampa y se pierde lo que llevaba | Usuario en celular | Mediano | Pendiente |

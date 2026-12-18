@@ -23,14 +23,14 @@ const TEXTO = {
   es: {
     eyebrow: "Hoja de ruta",
     title: "De testnet a mainnet, con entregables que se pueden verificar.",
-    lead: "Primero beta en testnet, luego Instawards del Stellar Community Fund y, con el award, producción con límites bajos al inicio.",
+    lead: "Primero beta en testnet; luego el Instaward aprobado, un sprint de 30 días también en testnet; después el Build Award del SCF. Mainnet llega al final, con límites bajos al inicio.",
     alt: "Mongli montado en un cohete con forma de banana",
     novedades: "Novedades",
   },
   en: {
     eyebrow: "Roadmap",
     title: "From testnet to mainnet, with deliverables you can verify.",
-    lead: "First a testnet beta, then Stellar Community Fund Instawards and, with the award, production with low limits at launch.",
+    lead: "First a testnet beta; then the approved Instaward, a 30-day sprint also on testnet; then the SCF Build Award. Mainnet comes last, with low limits at launch.",
     alt: "Mongli riding a banana-shaped rocket",
     novedades: "Updates",
   },

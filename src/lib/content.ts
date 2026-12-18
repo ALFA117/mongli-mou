@@ -158,7 +158,7 @@ export const ROADMAP: FaseRuta[] = [
     es: {
       phase: "Fase 1",
       title: "Beta en testnet",
-      when: "dic 2026 – feb 2027",
+      when: "5 dic 2026 – inicio del sprint",
       items: [
         "Wallets de testnet desde el navegador (hecho)",
         "Esquema Postgres con validaciones probadas en CI (hecho; sin desplegar)",
@@ -168,12 +168,13 @@ export const ROADMAP: FaseRuta[] = [
         "Depósito con liquidación real en testnet: SPEI simulado, pago de prueba en Stellar con memo y hash públicos en /evidencia (hecho)",
         "API de pagos y saldos reclamables en testnet con Idempotency-Key, sin base de datos (hecho, modo prueba)",
         "Solicitud de Instawards enviada con el capítulo Stellar México (hecho, 7 dic 2026)",
+        "Instaward aprobado; KYC y formularios fiscales enviados (hecho, 14–17 dic 2026)",
       ],
     },
     en: {
       phase: "Phase 1",
       title: "Testnet beta",
-      when: "Dec 2026 – Feb 2027",
+      when: "Dec 5, 2026 – sprint start",
       items: [
         "Testnet wallets from the browser (done)",
         "Postgres schema with validations tested in CI (done; not deployed)",
@@ -183,6 +184,7 @@ export const ROADMAP: FaseRuta[] = [
         "Deposit with real testnet settlement: simulated SPEI, test payment on Stellar with public memo and hash on /evidencia (done)",
         "Testnet payments and claimable balances API with Idempotency-Key, no database (done, test mode)",
         "Instawards application sent with the Stellar Mexico chapter (done, Dec 7, 2026)",
+        "Instaward approved; KYC and tax forms submitted (done, Dec 14–17, 2026)",
       ],
     },
   },

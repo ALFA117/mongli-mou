@@ -32,7 +32,7 @@ The site is bilingual and both versions show the same sections, cards and button
 
 ## What works today vs. what is simulated
 
-Checked against `https://mongli-mou.vercel.app` on 2026-12-07 (`bash docs/instawards/build/verify_live.sh`: all checks pass).
+Checked against `https://mongli-mou.vercel.app` on 2026-12-17: `bash docs/instawards/build/verify_live.sh` (28/28) and `node scripts/casos-de-uso.mjs`, which runs the 20 use cases in [docs/CASOS-DE-USO.md](docs/CASOS-DE-USO.md) (20/20).
 
 | Area | Status | Try it | What is real |
 |:--|:--|:--|:--|
@@ -109,10 +109,14 @@ pnpm build                                               # production build
 
 ## Roadmap (short)
 
-Planned work, not built yet. Already-built pieces (the test ramp, payments, claims, `/reclamar`, the SDK client, `stellar.toml`, OpenAPI) are not part of any request.
+Planned work, not built yet. The pieces already built (the test ramp, payments, claims, `/reclamar`, the SDK client, `stellar.toml`, OpenAPI) were built before the award and are not part of its deliverables.
 
-1. **Instaward (30 days):** connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through the API completes with a provider-delivered testnet transaction hash on `/evidencia`, and surface Etherfuse claimable-balance deliveries through the existing `/reclamar` flow; extend `@mongli/sdk` with a browser passkey + fee-sponsor module; persist orders in the Postgres ledger and reconcile every sprint order against its on-chain delivery hash. Scope, milestones and budget: [docs/instawards/](docs/instawards/).
-2. **Next:** tiered KYC, daily three-way reconciliation, STRIDE threat model and monitoring plan, Stellar Wallets Kit.
+1. **Instaward, approved on Dec 14, 2026 (USD 5,000 in XLM, 30-day sprint on testnet):**
+   - **D1:** connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through `POST /api/v1/ramp/orders` completes with a provider-delivered testnet transaction hash; at least 10 sandbox orders on `/evidencia`.
+   - **D2:** extend `@mongli/sdk` with a browser passkey module and a fee-sponsor module, and publish it on npm; at least 3 passkey-signed testnet transactions with sponsored fees.
+   - **D3:** a reconciliation job that matches every sprint order against its on-chain delivery hash, with a public report.
+   - Out of scope: mainnet, real SPEI, withdrawals and a production database or ledger. Approved scope: [docs/instawards/APPROVED-SCOPE.md](docs/instawards/APPROVED-SCOPE.md).
+2. **Next (SCF Build Award):** a production database and double-entry ledger, tiered KYC, daily three-way reconciliation, STRIDE threat model and monitoring plan, Stellar Wallets Kit.
 3. **Later (Integration Track):** Anchor Platform (SEP-1/10/12/24/38), sponsored fees for passkey wallets, then mainnet.
 
 Earlier, longer drafts (Spanish): [docs/SCF/03-entregables-y-tramos.md](docs/SCF/03-entregables-y-tramos.md).

@@ -16,6 +16,17 @@ export type Entrada = { id: string; date: Texto; tag: Texto; t: Texto; d: Texto;
 
 export const CHANGELOG: Entrada[] = [
   {
+    id: "instaward-aprobado",
+    date: { en: "Dec 14, 2026", es: "14 dic 2026" },
+    tag: { en: "Funding", es: "Financiamiento" },
+    t: { en: "Instaward approved", es: "Instaward aprobado" },
+    d: {
+      en: "The Stellar Development Foundation approved a USD 5,000 Instaward, paid in XLM, for a 30-day sprint on testnet: Etherfuse sandbox on-ramp, an SDK passkey and fee-sponsor module, and on-chain reconciliation.",
+      es: "La Stellar Development Foundation aprobó un Instaward de USD 5,000, pagado en XLM, para un sprint de 30 días en testnet: rampa con el sandbox de Etherfuse, módulo de passkey y patrocinio en el SDK, y conciliación en la cadena.",
+    },
+    href: "/hoja-de-ruta",
+  },
+  {
     id: "ingles-por-omision",
     date: { en: "Dec 8, 2026", es: "8 dic 2026" },
     tag: { en: "Site", es: "Sitio" },
