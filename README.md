@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ALFA117/mongli-mou/actions/workflows/ci.yml/badge.svg)](https://github.com/ALFA117/mongli-mou/actions/workflows/ci.yml)
 
-**Peso (MXN) infrastructure for apps, built on Stellar.** One API to verify users (CLABE, RFC, CURP, email and Stellar addresses), open passkey wallets, and move between Mexican pesos and USDC or XLM over SPEI (simulated in this testnet beta; settlement on Stellar testnet is real), with public prices in pesos. The name comes from *mono* (monkey): the brand is a monkey with a banana.
+**Peso (MXN) infrastructure for apps, built on Stellar.** One API to verify users (CLABE, RFC, CURP, email and Stellar addresses), move between Mexican pesos and USDC or XLM over SPEI (simulated in this testnet beta; settlement on Stellar testnet is real) and send testnet payments and claimable balances, with public prices in pesos. Passkey wallets run today as a browser demo on testnet; the wallet API (`POST /wallets`) is planned. The name comes from *mono* (monkey): the brand is a monkey with a banana.
 
 > [!IMPORTANT]
 > **Testnet beta. No real money moves.** The API reads Stellar mainnet only for prices; every transaction happens on testnet. The peso side (SPEI) is simulated; the Stellar payment that settles a test deposit is real, on testnet, with test assets that have no value. Anything simulated is labelled on screen and listed below.

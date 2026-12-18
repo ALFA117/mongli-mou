@@ -53,6 +53,7 @@ Además, a mano:
 | 17-dic | El inicio rápido de `/en` se rompía con «Copy code»: dejaba `MONGLI_SK="sk_test_…"`, `DEST="G…"` y `ORDER_ID="onr_test_…"` literales, y usaba `uuidgen`. Ahora cada bloque guarda los valores solo (con `python3`), la opción B queda comentada y las llaves de idempotencia son fijas (`review-pay-1`). Probado tal cual en bash y zsh; `tests/quickstart.test.ts` impide que regresen los marcadores | 17, 18 |
 | 17-dic | README, hoja de ruta y «Novedades» al día con la aprobación: el README ya no promete un ledger de Postgres en el sprint (está fuera de alcance), la hoja de ruta ya no dice «producción con el award», la Fase 1 ya no termina después de la 2 y hay una novedad del 14-dic | 17, 18 |
 | 17-dic | Rampa: la CLABE de demostración decía «STP · beneficiario: Mongli» y la CLABE, la referencia, el monto y la dirección de retiro traían botón de copiar. Ahora dice que el banco 999 no existe y que no se transfiera, y esas filas llevan la etiqueta «Simulado» en vez del botón | 8, 16 |
+| 17-dic | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub prometía «payouts and passkey wallets» (responden 501), la tarjeta de rampas decía que los pesos «entran y salen» y el README decía «open passkey wallets». Ahora dicen qué funciona hoy y qué está planeado | 17, 18 |
 
 ## Pendientes priorizados
 
@@ -68,7 +69,7 @@ Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario 
 | 6 | En el celular, «Crea una wallet de testnet» saca al usuario de la rampa y se pierde lo que llevaba | Usuario en celular | Mediano | Pendiente |
 | 7 | La CLABE de demostración dice «STP», trae botones de copiar y no cuadra con el banco 999 que genera el servidor | Usuario en celular | Chico | ✅ 17-dic |
 | 8 | En /rampas, los endpoints que son solo diseño (`/v1/ramp_quotes`, `/v1/onramps`) parecen reales; la etiqueta «diseño · beta» no se ve en el celular | Desarrollador | Chico | Pendiente |
-| 9 | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub (payouts, wallets) y la tarjeta «Pesos por SPEI entran… y salen» | Revisor, visitante | Chico | Pendiente |
+| 9 | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub (payouts, wallets) y la tarjeta «Pesos por SPEI entran… y salen» | Revisor, visitante | Chico | ✅ 17-dic |
 | 10 | /evidencia: horas sin zona horaria, respaldo del 8-dic desactualizado y «every test order ends in a transaction» | Revisor | Chico | Pendiente |
 
 Otros, sin prioridad todavía: `/es/desarrolladores` pesa 1.1 MB de HTML (115 KB comprimido) y la tabla de errores se manda dos veces. Además, en un taller del capítulo con una sola red Wi-Fi, el límite de 5 llaves por hora por IP va a bloquear a la gente, y el inicio rápido no lo avisa.

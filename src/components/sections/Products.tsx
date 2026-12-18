@@ -247,8 +247,8 @@ const TEXTOS = {
     lead: "Use them together or on their own. Each card says what works today.",
     rampa: {
       name: "MXN ↔ USDC ramps",
-      line: "Pesos sent by SPEI come in as USDC or XLM and go back out to your CLABE. Real quotes and deposits that actually settle on Stellar testnet; SPEI and withdrawals are still simulated.",
-      more: "Every deposit leaves a public hash on /evidencia. SPEI and withdrawals will stay simulated until the provider's sandbox arrives.",
+      line: "Built so pesos sent by SPEI come in as USDC or XLM and go back out to your CLABE. Today: real quotes and test deposits that settle on Stellar testnet; the SPEI and withdrawals are simulated.",
+      more: "Every test deposit leaves a public hash on /evidencia. Connecting the Etherfuse sandbox is planned for the Instaward sprint; withdrawals stay simulated after that.",
       cta: "Try the ramp",
     },
     verif: { name: "Verification", line: "CLABE, RFC, CURP, email and Stellar addresses, validated against the official rules.", cta: "Try the API" },
@@ -272,8 +272,8 @@ const TEXTOS = {
     lead: "Se usan juntos o por separado. Cada tarjeta dice qué funciona hoy.",
     rampa: {
       name: "Rampas MXN ↔ USDC",
-      line: "Pesos por SPEI entran como USDC o XLM y salen de vuelta a tu CLABE. Cotización real y depósito liquidado de verdad en la testnet de Stellar; el SPEI y el retiro siguen simulados.",
-      more: "Cada depósito deja un hash público en /evidencia. El SPEI y el retiro seguirán simulados mientras llega el sandbox del proveedor.",
+      line: "Diseñada para que los pesos por SPEI entren como USDC o XLM y regresen a tu CLABE. Hoy: cotización real y depósitos de prueba que se liquidan de verdad en la testnet de Stellar; el SPEI y el retiro son simulados.",
+      more: "Cada depósito de prueba deja un hash público en /evidencia. Conectar el sandbox de Etherfuse está planeado para el sprint del Instaward; el retiro seguirá simulado después de eso.",
       cta: "Probar la rampa",
     },
     verif: { name: "Verificación", line: "CLABE, RFC, CURP, correo y direcciones de Stellar, validados con reglas oficiales.", cta: "Probar la API" },
