@@ -1,6 +1,6 @@
 # Checklist del equipo: Instaward aprobado (BAF × Stellar, cohorte de diciembre 2026)
 
-> Actualizado el 18 de diciembre de 2026.
+> Actualizado el 19 de diciembre de 2026.
 > **Aprobado el 14 de diciembre de 2026: USD 5,000 pagados en XLM.** El alcance aprobado está en [APPROVED-SCOPE.md](APPROVED-SCOPE.md). Los demás documentos de esta carpeta (SOW, BUDGET y APPLICATION) son borradores que no se enviaron; si dicen otra cosa, manda APPROVED-SCOPE.md.
 
 ## 0. Dónde estamos
@@ -24,7 +24,7 @@
 | P1 | Revisar el correo de quien recibe el pago, incluida la carpeta de spam. | Ahí llega el aviso de la transacción de prueba. | [ ] |
 | P2 | No mover ni vaciar la wallet. La frase de recuperación la guarda solo quien recibe el pago, en papel y en dos lugares. | La SDF no repone fondos perdidos. | [ ] |
 | P3 | ~~Preguntar desde cuándo cuentan los plazos.~~ Respondido el 18 de diciembre: los checkpoints cuentan desde que se reciben los fondos (2 y 4 semanas). | El trabajo que se reporta tiene que caer dentro del sprint. | [x] |
-| P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. Desde diciembre el KYB del sandbox lo aprueba una persona de Etherfuse, así que puede tardar días. | [ ] |
+| P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. Desde diciembre el KYB del sandbox lo aprueba una persona de Etherfuse, así que puede tardar días. **18 de diciembre: cuenta creada y KYB solicitado; falta que Etherfuse lo apruebe y crear la llave.** | [~] |
 | P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete publicar el SDK en npm. | [ ] |
 | P6 | Aprobar o cambiar las 10 decisiones propuestas en `docs/sprint/D1-decisiones.md` (ruta, organización, estados, activo CETES, trustline, webhooks, evidencia). | Hay que tenerlo antes de escribir el cliente de Etherfuse. | [ ] |
 | P7 | **Ajustes de GitHub:** proteger `main`, encender Dependabot y el reporte privado de vulnerabilidades. | Son minutos y quien revise el repo lo ve. | [ ] |
