@@ -1,8 +1,8 @@
 {
   "name": "@mongli/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
-  "description": "SDK oficial de TypeScript para la API de Mongli.mou (testnet de Stellar): verificación, cotizaciones, rampa MXN, pagos, saldos reclamables y webhooks firmados.",
+  "description": "SDK oficial de TypeScript para la API de Mongli.mou (testnet de Stellar): verificación, cotizaciones, rampa MXN, pagos, saldos reclamables, webhooks firmados y wallets con passkey con comisiones patrocinadas.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -13,6 +13,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./passkey": {
+      "types": "./dist/passkey.d.ts",
+      "import": "./dist/passkey.js",
+      "default": "./dist/passkey.js"
     },
     "./package.json": "./package.json"
   },
@@ -40,10 +45,26 @@
     "spei",
     "webhooks",
     "standard-webhooks",
-    "sdk"
+    "sdk",
+    "passkey",
+    "webauthn",
+    "smart-account",
+    "fee-sponsor"
   ],
   "homepage": "https://mongli-mou.vercel.app/desarrolladores/sdk",
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "smart-account-kit": "0.11.0"
+  },
+  "peerDependenciesMeta": {
+    "@stellar/stellar-sdk": {
+      "optional": true
+    },
+    "smart-account-kit": {
+      "optional": true
+    }
   }
 }

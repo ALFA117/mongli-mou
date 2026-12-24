@@ -5,7 +5,7 @@ import { REPO_URL } from "@/lib/site";
 import type { Lang } from "@/lib/i18n";
 
 export const SDK_PACKAGE = "@mongli/sdk";
-export const SDK_VERSION = "0.1.0";
+export const SDK_VERSION = "0.2.0";
 
 /* Cada ejemplo existe en los dos idiomas (comentarios y nombres de variables): SDK_X[lang]. */
 const BUILD: Record<Lang, string> = {

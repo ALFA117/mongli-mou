@@ -5822,6 +5822,429 @@
         }
       }
     },
+    "/sponsor": {
+      "get": {
+        "operationId": "sponsorInfo",
+        "summary": "Fee sponsor: policy",
+        "description": "Tells you which testnet account pays the fees, what it sponsors (deploying a passkey wallet and transfer of testnet XLM or USDC) and its limits. No key needed.",
+        "tags": [
+          "Testnet payments"
+        ],
+        "x-status": "live",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "network": "testnet",
+                  "available": true,
+                  "sponsor": "GBJHALRYRUNMDMY6CVEDJMQLR4QLPDNVY3EHARQYROCNVYOROT6BFMZD",
+                  "protocol": "POST { func, auth } (base64 XDR), compatible with smart-account-kit relayerUrl",
+                  "sponsors": [
+                    {
+                      "kind": "deploy",
+                      "description": "Deploy a passkey smart account with an accepted WASM hash.",
+                      "accountWasmHashes": [
+                        "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"
+                      ]
+                    },
+                    {
+                      "kind": "transfer",
+                      "description": "Call transfer on an allowlisted token contract.",
+                      "tokens": [
+                        {
+                          "symbol": "XLM",
+                          "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+                        },
+                        {
+                          "symbol": "USDC",
+                          "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+                        }
+                      ]
+                    }
+                  ],
+                  "limits": {
+                    "maxFeeXlm": 5,
+                    "perWalletPerDay": 20,
+                    "perIpPerHour": 30,
+                    "globalPerDay": 1000
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed; use GET (method_not_allowed). Includes the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Per-minute request limit (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-cache-ttl": "5 min"
+      },
+      "post": {
+        "operationId": "sponsorSubmit",
+        "summary": "Sponsor a transaction",
+        "description": "Takes an already signed { func, auth } (base64 XDR), builds the transaction and pays the fee with the sponsor account. It is the same protocol as the OpenZeppelin relayer, so smart-account-kit uses it as relayerUrl. The passkey is still the only thing that can move funds out of the wallet.",
+        "tags": [
+          "Testnet payments"
+        ],
+        "x-status": "live",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "func",
+                  "auth"
+                ],
+                "properties": {
+                  "func": {
+                    "type": "string",
+                    "description": "Host function in base64 XDR: createContractV2 (deploy the wallet) or invokeContract (transfer of testnet XLM or USDC)."
+                  },
+                  "auth": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "1 to 8 already signed authorization entries, in base64 XDR. None of them may belong to the sponsor account."
+                  }
+                }
+              },
+              "example": {
+                "func": "AAAAAAAAAAHXkotywnA8z/r4/PxHsY+D6RFJhqpa8GlKG7/Y1Gw…",
+                "auth": [
+                  "AAAAAQAAAAAAAAAA…"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "success": true,
+                  "network": "testnet",
+                  "hash": "b79e723329b3d01b000edda68dad582f5dfab15861cef58d0fa9025815e68bae",
+                  "status": "confirmed",
+                  "ledger": 6423722,
+                  "kind": "transfer",
+                  "wallet": "CA4FA6XVX7RUX5TW7J5CBXDNPHFL3GRD64JMYGEIRSAZYWANTCOBRXWO",
+                  "token": "XLM",
+                  "feeStroops": "123617",
+                  "sponsor": "GBJHALRYRUNMDMY6CVEDJMQLR4QLPDNVY3EHARQYROCNVYOROT6BFMZD"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_sponsor_request, invalid_xdr.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_sponsor_request": {
+                    "summary": "invalid_sponsor_request",
+                    "value": {
+                      "error": {
+                        "code": "invalid_sponsor_request",
+                        "message": "Falta `func`: la función de host en XDR base64."
+                      }
+                    }
+                  },
+                  "invalid_xdr": {
+                    "summary": "invalid_xdr",
+                    "value": {
+                      "error": {
+                        "code": "invalid_xdr",
+                        "message": "`func` o `auth` no son XDR válido de Soroban."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "sponsor_refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "sponsor_refused": {
+                    "summary": "sponsor_refused",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_refused",
+                        "message": "Ese contrato no está en la lista: solo se patrocina transfer de XLM o USDC de testnet."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed; use POST (method_not_allowed). Includes the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "simulation_failed, fee_too_high, sponsored_tx_failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "simulation_failed": {
+                    "summary": "simulation_failed",
+                    "value": {
+                      "error": {
+                        "code": "simulation_failed",
+                        "message": "La simulación falló: HostError: Error(Auth, InvalidAction)"
+                      }
+                    }
+                  },
+                  "fee_too_high": {
+                    "summary": "fee_too_high",
+                    "value": {
+                      "error": {
+                        "code": "fee_too_high",
+                        "message": "La comisión (60000000 stroops) pasa el tope de 50000000 stroops por transacción."
+                      }
+                    }
+                  },
+                  "sponsored_tx_failed": {
+                    "summary": "sponsored_tx_failed",
+                    "value": {
+                      "error": {
+                        "code": "sponsored_tx_failed",
+                        "message": "La transacción b79e…8bae se incluyó en un ledger pero falló."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "sponsor_wallet_limit, sponsor_ip_limit, sponsor_daily_limit. Retry-After (sponsor_wallet_limit, sponsor_ip_limit, sponsor_daily_limit: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (sponsor_wallet_limit, sponsor_ip_limit, sponsor_daily_limit: time until the window resets)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "sponsor_wallet_limit": {
+                    "summary": "sponsor_wallet_limit · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_wallet_limit",
+                        "message": "Esta wallet ya usó sus 20 transacciones patrocinadas de hoy."
+                      }
+                    }
+                  },
+                  "sponsor_ip_limit": {
+                    "summary": "sponsor_ip_limit · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_ip_limit",
+                        "message": "Demasiadas transacciones patrocinadas desde esta conexión en la última hora."
+                      }
+                    }
+                  },
+                  "sponsor_daily_limit": {
+                    "summary": "sponsor_daily_limit · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_daily_limit",
+                        "message": "El patrocinador llegó a su tope diario de la beta. Intenta mañana."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "sponsored_tx_rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "sponsored_tx_rejected": {
+                    "summary": "sponsored_tx_rejected",
+                    "value": {
+                      "error": {
+                        "code": "sponsored_tx_rejected",
+                        "message": "La red rechazó la transacción (txBadSeq)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "sponsor_unavailable, rpc_busy. Retry-After (rpc_busy: 5 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (rpc_busy: 5 s)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "sponsor_unavailable": {
+                    "summary": "sponsor_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_unavailable",
+                        "message": "Friendbot no pudo fondear la cuenta patrocinadora. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "rpc_busy": {
+                    "summary": "rpc_busy · Retry-After: 5",
+                    "value": {
+                      "error": {
+                        "code": "rpc_busy",
+                        "message": "El RPC de Soroban está ocupado. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/customers": {
       "post": {
         "operationId": "customersCreate",

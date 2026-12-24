@@ -1633,6 +1633,88 @@ export const ENDPOINTS: Endpoint[] = [
     errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.claim_not_found, E.rate_limited, E.claim_lookup_incomplete, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
     notes: ["El ejemplo es real: la cuenta destino reclamó el saldo con su propia llave segundos después de crearlo."],
   },
+  {
+    id: "sponsor-info",
+    method: "GET",
+    path: "/sponsor",
+    title: "Patrocinador de comisiones: política",
+    summary:
+      "Dice qué cuenta de testnet paga las comisiones, qué patrocina (desplegar una wallet con passkey y transfer de XLM o USDC de testnet) y sus límites. No necesita llave.",
+    status: "live",
+    group: "pagos-testnet",
+    params: [],
+    cache: "5 min",
+    responseStatus: 200,
+    response: {
+      network: "testnet",
+      available: true,
+      sponsor: "GBJHALRYRUNMDMY6CVEDJMQLR4QLPDNVY3EHARQYROCNVYOROT6BFMZD",
+      protocol: "POST { func, auth } (base64 XDR), compatible with smart-account-kit relayerUrl",
+      sponsors: [
+        { kind: "deploy", description: "Deploy a passkey smart account with an accepted WASM hash.", accountWasmHashes: ["c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"] },
+        {
+          kind: "transfer",
+          description: "Call transfer on an allowlisted token contract.",
+          tokens: [
+            { symbol: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC" },
+            { symbol: "USDC", contract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA" },
+          ],
+        },
+      ],
+      limits: { maxFeeXlm: 5, perWalletPerDay: 20, perIpPerHour: 30, globalPerDay: 1000 },
+    },
+    tryFields: [],
+    notes: ["La cuenta del ejemplo es la de un servidor local de desarrollo; la de producción se lee en la respuesta real."],
+  },
+  {
+    id: "sponsor-submit",
+    method: "POST",
+    path: "/sponsor",
+    title: "Patrocinar una transacción",
+    summary:
+      "Recibe { func, auth } ya firmados (XDR base64), arma la transacción y paga la comisión con la cuenta patrocinadora. Es el mismo protocolo que el relayer de OpenZeppelin, así que smart-account-kit lo usa con relayerUrl. La passkey sigue siendo la única que mueve fondos de la wallet.",
+    status: "live",
+    group: "pagos-testnet",
+    params: [
+      { name: "func", in: "body", type: "string", required: true, description: "Función de host en XDR base64: createContractV2 (desplegar la wallet) o invokeContract (transfer de XLM o USDC de testnet)." },
+      { name: "auth", in: "body", type: "string[]", required: true, description: "De 1 a 8 autorizaciones ya firmadas, en XDR base64. Ninguna puede ser de la cuenta patrocinadora." },
+    ],
+    body: { func: "AAAAAAAAAAHXkotywnA8z/r4/PxHsY+D6RFJhqpa8GlKG7/Y1Gw…", auth: ["AAAAAQAAAAAAAAAA…"] },
+    responseStatus: 200,
+    response: {
+      success: true,
+      network: "testnet",
+      hash: "b79e723329b3d01b000edda68dad582f5dfab15861cef58d0fa9025815e68bae",
+      status: "confirmed",
+      ledger: 6423722,
+      kind: "transfer",
+      wallet: "CA4FA6XVX7RUX5TW7J5CBXDNPHFL3GRD64JMYGEIRSAZYWANTCOBRXWO",
+      token: "XLM",
+      feeStroops: "123617",
+      sponsor: "GBJHALRYRUNMDMY6CVEDJMQLR4QLPDNVY3EHARQYROCNVYOROT6BFMZD",
+    },
+    tryFields: [],
+    errors: [
+      { http: 400, code: "invalid_sponsor_request", message: "Falta `func`: la función de host en XDR base64." },
+      { http: 400, code: "invalid_xdr", message: "`func` o `auth` no son XDR válido de Soroban." },
+      { http: 403, code: "sponsor_refused", message: "Ese contrato no está en la lista: solo se patrocina transfer de XLM o USDC de testnet." },
+      { http: 422, code: "simulation_failed", message: "La simulación falló: HostError: Error(Auth, InvalidAction)" },
+      { http: 422, code: "fee_too_high", message: "La comisión (60000000 stroops) pasa el tope de 50000000 stroops por transacción." },
+      { http: 422, code: "sponsored_tx_failed", message: "La transacción b79e…8bae se incluyó en un ledger pero falló." },
+      { http: 429, code: "sponsor_wallet_limit", message: "Esta wallet ya usó sus 20 transacciones patrocinadas de hoy.", retryAfter: "variable" },
+      { http: 429, code: "sponsor_ip_limit", message: "Demasiadas transacciones patrocinadas desde esta conexión en la última hora.", retryAfter: "variable" },
+      { http: 429, code: "sponsor_daily_limit", message: "El patrocinador llegó a su tope diario de la beta. Intenta mañana.", retryAfter: "variable" },
+      { http: 502, code: "sponsored_tx_rejected", message: "La red rechazó la transacción (txBadSeq)." },
+      { http: 503, code: "sponsor_unavailable", message: "Friendbot no pudo fondear la cuenta patrocinadora. Intenta de nuevo en un minuto." },
+      { http: 503, code: "rpc_busy", message: "El RPC de Soroban está ocupado. Intenta de nuevo en unos segundos.", retryAfter: 5 },
+    ],
+    notes: [
+      "El ejemplo es real: una transferencia de 1 XLM en testnet cuya comisión pagó la cuenta patrocinadora (fee_account en Horizon).",
+      "Los errores traen además success: false y message en la raíz, que es lo que muestra smart-account-kit.",
+      "\"pending\" significa que ya se envió pero aún no se confirma: el kit sigue sondeando el hash en el RPC.",
+      "Con el SDK: import { createMongliPasskeyKit } from \"@mongli/sdk/passkey\" ya lo configura como relayer.",
+    ],
+  },
 
   /* ───────────── Beta: planeados en el plan maestro ───────────── */
   {
@@ -1833,6 +1915,10 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 400, code: "destination_not_found", when: "POST /payments a una cuenta que no existe en testnet con menos de 1 XLM (o en USDC). Mándale 1 XLM o más para crearla, o usa /claims.", live: true },
   { http: 400, code: "invalid_webhook_url · invalid_url · url_* · dns_failed · dns_timeout", when: "«webhookUrl» no es texto https de hasta 320 caracteres, o no pasa la revisión anti-SSRF (mismas reglas que POST /webhooks/test). Se revisa antes de mover dinero.", live: true },
   { http: 400, code: "no_trustline · trustline_full", when: "Un pago en USDC a una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
+  { http: 400, code: "invalid_sponsor_request · invalid_xdr", when: "POST /sponsor sin { func, auth } en XDR base64 de Soroban.", live: true },
+  { http: 403, code: "sponsor_refused", when: "POST /sponsor: la política no cubre la llamada (solo desplegar una wallet con passkey o transfer de XLM/USDC de testnet) o una autorización es de la cuenta patrocinadora.", live: true },
+  { http: 422, code: "simulation_failed · fee_too_high · sponsored_tx_failed", when: "POST /sponsor: la simulación falló (no se envía ni se cobra), la comisión pasa el tope o la transacción falló en el ledger.", live: true },
+  { http: 429, code: "sponsor_wallet_limit · sponsor_ip_limit · sponsor_daily_limit", when: "POST /sponsor: límite por wallet al día, por conexión a la hora o tope diario global. Trae Retry-After.", live: true },
   { http: 404, code: "payment_not_found · claim_not_found", when: "El id no tiene la forma pay_/clm_ + 64 hex, la transacción no salió de nuestra cuenta o es de otra app.", live: true },
   { http: 409, code: "idempotency_in_progress", when: "Otra petición con la misma Idempotency-Key sigue en curso en el servidor. Trae Retry-After: 2; reintenta con la misma llave.", live: true },
   { http: 409, code: "no_liquidity", when: "El DEX de testnet no alcanza para comprar ese USDC de prueba con hasta 25 XLM.", live: true },
@@ -2186,6 +2272,28 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     },
     notes: ["The example is real: the destination account claimed the balance with its own key seconds after it was created."],
   },
+  "sponsor-info": {
+    title: "Fee sponsor: policy",
+    summary:
+      "Tells you which testnet account pays the fees, what it sponsors (deploying a passkey wallet and transfer of testnet XLM or USDC) and its limits. No key needed.",
+    params: {},
+    notes: ["The account in the example belongs to a local development server; read the production one from the real response."],
+  },
+  "sponsor-submit": {
+    title: "Sponsor a transaction",
+    summary:
+      "Takes an already signed { func, auth } (base64 XDR), builds the transaction and pays the fee with the sponsor account. It is the same protocol as the OpenZeppelin relayer, so smart-account-kit uses it as relayerUrl. The passkey is still the only thing that can move funds out of the wallet.",
+    params: {
+      func: "Host function in base64 XDR: createContractV2 (deploy the wallet) or invokeContract (transfer of testnet XLM or USDC).",
+      auth: "1 to 8 already signed authorization entries, in base64 XDR. None of them may belong to the sponsor account.",
+    },
+    notes: [
+      "The example is real: a 1 XLM transfer on testnet whose fee was paid by the sponsor account (fee_account on Horizon).",
+      "Errors also carry success: false and message at the top level, which is what smart-account-kit shows.",
+      "\"pending\" means it was sent but is not confirmed yet: the kit keeps polling the hash on the RPC.",
+      "With the SDK: import { createMongliPasskeyKit } from \"@mongli/sdk/passkey\" already sets it as the relayer.",
+    ],
+  },
 
   /* ───────────── Beta: money movement ───────────── */
   "customers-create": {
@@ -2359,6 +2467,16 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "400 no_trustline · trustline_full": {
     when: "A USDC payment to an account without a trustline to Circle's test USDC, or with no room left in it. POST /claims doesn't need it to create the balance.",
+  },
+  "400 invalid_sponsor_request · invalid_xdr": { when: "POST /sponsor without { func, auth } as base64 Soroban XDR." },
+  "403 sponsor_refused": {
+    when: "POST /sponsor: the policy doesn't cover the call (only deploying a passkey wallet or transfer of testnet XLM/USDC) or an authorization entry belongs to the sponsor account.",
+  },
+  "422 simulation_failed · fee_too_high · sponsored_tx_failed": {
+    when: "POST /sponsor: the simulation failed (nothing is sent or charged), the fee is above the cap, or the transaction failed in the ledger.",
+  },
+  "429 sponsor_wallet_limit · sponsor_ip_limit · sponsor_daily_limit": {
+    when: "POST /sponsor: per-wallet daily limit, per-connection hourly limit or global daily cap. Comes with Retry-After.",
   },
   "404 payment_not_found · claim_not_found": {
     when: "The id doesn't have the shape pay_/clm_ + 64 hex, the transaction didn't come from our account, or it belongs to another app.",

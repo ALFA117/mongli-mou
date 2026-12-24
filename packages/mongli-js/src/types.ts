@@ -447,3 +447,45 @@ export type Claim = MovementBase & {
   /** Página pública para reclamarlo (relativa al sitio). */
   claimPage: string;
 };
+
+/* ------------------------------------------------------------------ */
+/* Patrocinador de comisiones (/sponsor)                               */
+/* ------------------------------------------------------------------ */
+
+/** `{ func, auth }` en XDR base64: lo mismo que smart-account-kit le manda a un relayer. */
+export type SponsorSubmitParams = {
+  /** Función de host (invokeContract o createContractV2), XDR base64. */
+  func: string;
+  /** Autorizaciones ya firmadas (1 a 8), XDR base64. */
+  auth: string[];
+};
+
+export type SponsoredTransaction = {
+  success: true;
+  network: "testnet";
+  hash: string;
+  /** "pending": ya se envió pero aún no se confirma; sondea el hash en el RPC. */
+  status: "confirmed" | "pending";
+  ledger?: number;
+  kind: "deploy" | "transfer";
+  /** Wallet a la que se le cuenta el límite diario. */
+  wallet: string;
+  /** "XLM" o "USDC" en una transferencia. */
+  token?: string;
+  /** Comisión que pagó la cuenta patrocinadora, en stroops (texto). */
+  feeStroops: string;
+  /** Cuenta G que pagó la comisión. */
+  sponsor: string;
+};
+
+export type SponsorInfo = {
+  network: "testnet";
+  available: boolean;
+  sponsor: string | null;
+  protocol: string;
+  sponsors: Array<
+    | { kind: "deploy"; description: string; accountWasmHashes: string[] }
+    | { kind: "transfer"; description: string; tokens: Array<{ symbol: string; contract: string }> }
+  >;
+  limits: { maxFeeXlm: number; perWalletPerDay: number; perIpPerHour: number; globalPerDay: number };
+};

@@ -8,6 +8,20 @@
  */
 
 export const MENSAJES_EN: Record<string, string> = {
+  // Patrocinador de comisiones (/sponsor)
+  invalid_sponsor_request: "Send { func, auth }: the host function and 1 to 8 signed authorization entries, as base64 XDR.",
+  invalid_xdr: "`func` or `auth` is not valid Soroban XDR.",
+  sponsor_refused: "The sponsor only pays for deploying a passkey wallet or calling transfer on testnet XLM or USDC.",
+  sponsor_wallet_limit: "This wallet already used its sponsored transactions for today. See Retry-After.",
+  sponsor_ip_limit: "Too many sponsored transactions from this connection in the last hour. See Retry-After.",
+  sponsor_daily_limit: "The sponsor reached its daily beta cap. Try again tomorrow.",
+  sponsor_unavailable: "The sponsor account is not available right now. Try again in a minute.",
+  simulation_failed: "The transaction simulation failed, so nothing was sent or charged.",
+  fee_too_high: "The network fee is above the sponsor's per-transaction cap.",
+  sponsored_tx_rejected: "The network rejected the sponsored transaction.",
+  sponsored_tx_failed: "The sponsored transaction was included in a ledger but failed.",
+  rpc_busy: "The Soroban RPC is busy. Try again in a few seconds.",
+
   // Cuerpo y petición
   invalid_json: "The request body is not valid JSON.",
   invalid_body: "The body must be a JSON object.",

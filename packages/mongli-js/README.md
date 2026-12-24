@@ -22,17 +22,17 @@ rampa, paga en la testnet de Stellar y verifica webhooks firmados.
 ### 1. Instala el SDK desde el repositorio (3 min)
 
 El paquete todavía no está en npm. Compílalo y empaquétalo desde el repositorio público de Mongli.mou
-(`[REPO URL]`: el equipo pone aquí la URL cuando el repositorio sea público):
+([github.com/ALFA117/mongli-mou](https://github.com/ALFA117/mongli-mou)):
 
 ```bash
-git clone [REPO URL] mongli-mou && cd mongli-mou
+git clone https://github.com/ALFA117/mongli-mou mongli-mou && cd mongli-mou
 pnpm install
 pnpm exec tsc -p packages/mongli-js/tsconfig.json   # genera packages/mongli-js/dist
-cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.1.0.tgz
+cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.2.0.tgz
 
 # En tu proyecto
-pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-0.1.0.tgz
-# o con npm: npm install /ruta/a/…/mongli-sdk-0.1.0.tgz
+pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-0.2.0.tgz
+# o con npm: npm install /ruta/a/…/mongli-sdk-0.2.0.tgz
 ```
 
 ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el quickstart con curl de
@@ -209,6 +209,53 @@ await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
 - En USDC, el destino necesita trustline al USDC de prueba de Circle (`409 no_trustline` si no la tiene).
 - Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. En la rampa, `ramp.orders.create({ …, webhookUrl })` manda tu `sk_test` y al liquidar llega `ramp.order.completed`, con la misma forma que el ejemplo de `webhooks.test()` (`simulated: false`, `simulatedDeposit: true` y el hash real).
 - Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
+
+### Wallets con passkey y comisiones patrocinadas (`@mongli/sdk/passkey`)
+
+Wallets de cuenta inteligente en la testnet de Stellar que se controlan con una passkey (Face ID, huella o
+la llave del sistema), sin frase de recuperación. La comisión de red la paga el patrocinador de Mongli.mou
+(`/api/v1/sponsor`), así que la persona no necesita XLM para empezar. Corre en el navegador.
+
+Necesita dos dependencias opcionales, solo si usas este módulo:
+
+```bash
+pnpm add smart-account-kit@0.11.0 @stellar/stellar-sdk@^17.5.0
+```
+
+```ts
+import {
+  createMongliPasskeyKit,
+  createPasskeyWallet,
+  connectPasskeyWallet,
+  fundTestnetWallet,
+  payXlm,
+} from "@mongli/sdk/passkey";
+
+const kit = createMongliPasskeyKit({ appName: "Mi app (testnet)" });
+
+// Primera vez: crea la passkey y despliega la wallet (comisión patrocinada).
+const wallet = await createPasskeyWallet(kit, "ana@example.com");
+console.log(wallet.contractId); // C…
+
+await fundTestnetWallet(kit); // XLM de prueba con Friendbot, solo testnet
+
+// La passkey firma; el patrocinador pone la comisión.
+const { hash } = await payXlm(kit, "GDESTINO…", "2.5");
+
+// Otro día u otro dispositivo con la misma passkey sincronizada:
+await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passkey y busca la wallet
+```
+
+- `kit` es un `SmartAccountKit` normal: todo lo demás del kit (firmantes, políticas, `kit.transfer`) sigue disponible.
+- **Qué patrocina y qué no:** solo desplegar la wallet (con el WASM de cuenta aceptado) y `transfer` de XLM o USDC
+  de testnet. Nunca firma nada a nombre de la cuenta patrocinadora. Comisión máxima de 5 XLM de prueba por
+  transacción, 20 transacciones patrocinadas por wallet al día y 30 por conexión a la hora.
+  `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política y la cuenta que paga.
+- **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
+  servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin; `sponsorUrl: null` quita el patrocinio
+  y la wallet paga sus propias comisiones.
+- Desde tu servidor también puedes mandar `{ func, auth }` ya firmados con `mongli.sponsor.submit({ func, auth })`.
+- La passkey vive en el dispositivo de la persona; el kit solo guarda datos públicos (id de la credencial y dirección C).
 
 ### Opciones
 

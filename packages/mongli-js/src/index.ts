@@ -19,6 +19,7 @@ export {
   WebhooksResource,
   PaymentsResource,
   ClaimsResource,
+  SponsorResource,
 } from "./client.js";
 export type { MongliOptions, RequestOptions } from "./client.js";
 export { MongliError, WebhookVerificationError, parseErrorBody } from "./errors.js";
