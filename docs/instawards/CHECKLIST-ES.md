@@ -1,62 +1,79 @@
 # Checklist del equipo: Instaward aprobado (BAF × Stellar, cohorte de diciembre 2026)
 
-> Actualizado el 19 de diciembre de 2026.
-> **Aprobado el 14 de diciembre de 2026: USD 5,000 pagados en XLM.** El alcance aprobado está en [APPROVED-SCOPE.md](APPROVED-SCOPE.md). Los demás documentos de esta carpeta (SOW, BUDGET y APPLICATION) son borradores que no se enviaron; si dicen otra cosa, manda APPROVED-SCOPE.md.
+> Actualizado el 24 de diciembre de 2026.
+> **Aprobado el 14 de diciembre de 2026: USD 5,000 pagados en XLM.** El 24 de diciembre BAF compartió en el grupo el SOW aprobado: es **`SOW-oficial`**, la versión de **20 órdenes** (el resumen está en [APPROVED-SCOPE.md](APPROVED-SCOPE.md)). Los otros SOW, BUDGET y APPLICATION de esta carpeta son borradores que no se enviaron.
+> **Sprint: del 4 de enero al 2 de febrero de 2027.** La página del equipo con todas las tareas: https://mongli-equipo.vercel.app (los datos están en [`equipo/tareas.json`](../../equipo/tareas.json)).
 
 ## 0. Dónde estamos
 
 - [x] Solicitud enviada (7 de diciembre de 2026).
 - [x] Aprobación por correo de la SDF (14 de diciembre de 2026).
 - [x] KYC en Persona de cada integrante y formulario de Airtable con el W-8BEN y la wallet (enviados el 17 de diciembre).
-- [ ] Transacción de prueba de la SDF a la wallet del equipo. Avisan por correo.
+- [x] BAF confirmó cuál es el SOW aprobado (24 de diciembre): el de 20 órdenes.
+- [ ] Transacción de prueba de la SDF a la wallet del equipo. Avisan por correo. **El pago quedó programado para enero** (Fer, 24 de diciembre).
 - [ ] Confirmar la transacción de prueba (contestando el correo) y mandar captura al grupo de Telegram del seguimiento.
-- [ ] Pago completo, en una sola transferencia. Según el formulario, dentro de los 14 días después de validar los formularios fiscales.
+- [ ] Pago completo, en una sola transferencia.
 - [ ] Checkpoint 1 con BAF: **dos semanas después de recibir los fondos**.
 - [ ] Checkpoint 2 con BAF: **cuatro semanas después de recibir los fondos**.
-- [ ] Formulario de cierre con la evidencia del trabajo (llega al terminar las cuatro semanas). Stellar hace la revisión final con eso y con lo registrado en los checkpoints.
+- [ ] Formulario de cierre con la evidencia del trabajo (llega al terminar las cuatro semanas).
 
-> **Vacaciones de BAF y Stellar: del 23 de diciembre al 4 de enero.** Lo que se pregunte en esos días se contesta al regreso. Desde el 4 de enero los revisores escriben para ver el KYC, confirmar si llegaron los fondos y agendar el checkpoint 1. Si el KYC termina o los fondos llegan durante las vacaciones, hay que avisar en el grupo de Telegram. Todos los integrantes del equipo deben estar en el grupo.
+> **Vacaciones de BAF y Stellar: del 23 de diciembre al 4 de enero.** Fer pidió seguir avanzando con el SOW y juntar evidencia: «al ser aceptados el pago está seguro».
 
-## 1. Mientras llega el pago
+## 1. Antes del 4 de enero
 
 | # | Acción | Por qué | Hecho |
 |---|---|---|---|
 | P1 | Revisar el correo de quien recibe el pago, incluida la carpeta de spam. | Ahí llega el aviso de la transacción de prueba. | [ ] |
 | P2 | No mover ni vaciar la wallet. La frase de recuperación la guarda solo quien recibe el pago, en papel y en dos lugares. | La SDF no repone fondos perdidos. | [ ] |
-| P3 | ~~Preguntar desde cuándo cuentan los plazos.~~ Respondido el 18 de diciembre: los checkpoints cuentan desde que se reciben los fondos (2 y 4 semanas). | El trabajo que se reporta tiene que caer dentro del sprint. | [x] |
-| P4 | **Abrir la cuenta del sandbox de Etherfuse** (sección 4) y sacar la llave de API. | Sin ella no arranca el Entregable 1, que es el que más pesa. Desde diciembre el KYB del sandbox lo aprueba una persona de Etherfuse, así que puede tardar días. **18 de diciembre: cuenta creada y KYB solicitado; falta que Etherfuse lo apruebe y crear la llave.** | [~] |
-| P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete publicar el SDK en npm. | [ ] |
-| P6 | Aprobar o cambiar las 10 decisiones propuestas en `docs/sprint/D1-decisiones.md` (ruta, organización, estados, activo CETES, trustline, webhooks, evidencia). | Hay que tenerlo antes de escribir el cliente de Etherfuse. | [ ] |
-| P7 | **Ajustes de GitHub:** proteger `main`, encender Dependabot y el reporte privado de vulnerabilidades. | Son minutos y quien revise el repo lo ve. | [ ] |
-| P8 | Ver con un contador si quien recibe el pago tiene que declararlo en México. | La SDF dice que cada quien responde por sus impuestos donde vive. No frena el pago. | [ ] |
+| P3 | Saber desde cuándo cuentan los plazos. Respondido: los checkpoints cuentan desde que se reciben los fondos. | El trabajo que se reporta tiene que caer dentro del sprint. | [x] |
+| P4 | **Cuenta del sandbox de Etherfuse** (sección 4): KYB aprobado y llave de API. | Sin ella no arranca el Entregable 1. **18 de diciembre: cuenta creada y KYB solicitado.** | [~] |
+| P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete un release con etiqueta; publicarlo en npm es lo natural. | [ ] |
+| P6 | Revisar las decisiones de `docs/sprint/D1-decisiones.md` con el SOW de 20: **ahora sí hay base de datos** (decisión 3) e `Idempotency-Key` obligatorio en nuestra API. | Se escribieron pensando en la versión sin base de datos. | [ ] |
+| P7 | Ajustes de GitHub: `main` protegida (hecho el 24 de diciembre) y Diego con acceso (hecho). Falta encender las alertas de seguridad de Dependabot, el escaneo de secretos y el reporte privado de vulnerabilidades. | Quien revise el repo lo ve. | [~] |
+| P8 | Ver con un contador si quien recibe el pago tiene que declararlo en México. | Cada quien responde por sus impuestos donde vive. No frena el pago. | [ ] |
+| P9 | Conseguir **5 pilotos** y **2 desarrolladores externos** desde ya (nombres solo con su permiso). | Son metas del SOW y dependen de otras personas. | [ ] |
+| P10 | Encender las **sondas de uptime de 5 minutos** el primer día del sprint. | Se piden **14 días** de historial en `/estado`; si se encienden tarde no alcanzan. | [ ] |
 
 ## 2. El sprint: lo que prometimos
 
-**Entregable 1 · Etherfuse API v2 sandbox (USD 2,500)**
-- [ ] Una orden creada con `POST /api/v1/ramp/orders` la procesa el sandbox de Etherfuse y termina con un hash de testnet **entregado por el proveedor**, en lugar de nuestra cuenta.
-- [ ] **10 o más órdenes del sandbox** en `/evidencia`, cada una con su hash verificable en stellar.expert y separadas de las liquidaciones propias que hicimos antes del sprint.
-- [ ] Video de una orden de principio a fin.
-- [ ] Commits y PRs públicos en el repo.
+**Entregable 1 · Rampa con el sandbox de Etherfuse v2 (USD 2,200)**
+- [ ] Cliente de Etherfuse v2 (organización, persona de prueba de KYC, cuentas de pago CLABE y wallet, cotizaciones).
+- [ ] Órdenes guardadas con `Idempotency-Key` obligatorio y máquina de estados; repetir la llave devuelve la misma orden.
+- [ ] Webhooks de Etherfuse verificados (HMAC-SHA256), sin duplicados y confirmados; una firma inválida devuelve 401.
+- [ ] Eventos `ramp.order.*` hacia el cliente, con reintentos guardados.
+- [ ] Entregas como claimable balance visibles en `/reclamar`.
+- [ ] Widget con la etiqueta «Etherfuse sandbox · testnet», quickstart y video de demo de 2 minutos.
+- [ ] **20 o más órdenes completadas** en el sandbox (100–500 MXN), cada una con su hash en stellar.expert y listadas en `/evidencia`.
+- [ ] **2 o más desarrolladores externos** completan una orden siguiendo el quickstart.
 
-**Entregable 2 · Passkey y patrocinador de comisiones en `@mongli/sdk` (USD 1,500)**
-- [ ] Módulo de passkey para el navegador y módulo de patrocinio de comisiones para wallets de passkey.
-- [ ] **SDK publicado en npm**, con etiqueta en el repo y README con ejemplos que funcionen.
-- [ ] **3 o más transacciones firmadas con passkey y con comisión patrocinada**, visibles en el explorador.
+**Entregable 2 · Passkey y patrocinador de comisiones en `@mongli/sdk` (USD 1,400)**
+- [x] Módulo de passkey para el navegador (`@mongli/sdk/passkey`), construido antes del sprint (PR #10).
+- [x] Patrocinador de comisiones de testnet con límite por wallet, lista de llamadas permitidas y comisión máxima, en producción (PR #10).
+- [x] Pruebas de la política del patrocinador en la CI.
+- [ ] Reconectar la wallet desde un segundo dispositivo sincronizado (probado de verdad).
+- [ ] App de ejemplo en Next.js que corra desde el README en menos de 15 minutos.
+- [ ] Release con etiqueta (y publicación en npm).
+- [ ] **30 o más wallets** creadas con el patrocinador, **5 o más de pilotos fuera del equipo** (contadas aparte), y **30 o más transacciones patrocinadas**, con el conteo en `/evidencia`.
 
-**Entregable 3 · Conciliación y reporte (USD 1,000)**
-- [ ] Script de conciliación con pruebas, que empata cada orden del sprint con su hash en la cadena y marca las que no cuadran.
-- [ ] Reporte en el repo con el **100 % de las órdenes conciliadas** (o las excepciones y por qué).
+**Entregable 3 · Persistencia, conciliación, uptime y piloto (USD 1,400)**
+- [ ] El esquema de Postgres que ya existe, en Supabase, con un rol de mínimo privilegio.
+- [ ] Pruebas de base de datos en la CI contra Postgres real, con una prueba de carrera.
+- [ ] Asientos contables por orden con verificación de suma cero por activo.
+- [ ] Conciliación de cada orden del sprint contra su entrega en Horizon, con el SQL publicado: **100 % conciliadas, 0 sin pareja**.
+- [ ] Llaves de API de prueba persistentes y revocables.
+- [ ] Sondas de uptime cada 5 minutos con **14 o más días** de historial en `/estado`.
+- [ ] **5 sesiones de piloto** documentadas (resumen anónimo en el repo).
 
-**Fuera de alcance:** mainnet y dinero real, SPEI real, retiros, base de datos y ledger de producción, contratos propios de Soroban, y KYC o licencias propios.
+**Fuera de alcance:** mainnet y dinero real, custodia de fondos, licencias, KYC/KYB de producción, retiros con Etherfuse, Anchor Platform (SEP-24/38), contratos propios de Soroban y auditorías, CoDi, apps móviles nativas, marketing e incentivos pagados.
 
-## 3. Plan de cuatro semanas desde que llegan los fondos (con los dos checkpoints en mente)
+## 3. Plan de cuatro semanas (4 de enero al 2 de febrero de 2027)
 
-| Días | Trabajo | Para la reunión |
+| Semana | Trabajo | Resultado esperado |
 |---|---|---|
-| 1–7 | Llave del sandbox, cliente de Etherfuse v2, crear órdenes y consultar su estado. | — |
-| 8–14 | Flujo completo con hashes entregados por Etherfuse, publicados en `/evidencia`. | **Checkpoint 1 (semana 2): primeras órdenes del sandbox con hash en `/evidencia`.** |
-| 15–21 | Módulo de passkey y patrocinador en el SDK, con pruebas y ejemplos. Publicación en npm. | — |
-| 22–28 | Conciliación y reporte, 10 o más órdenes por el flujo completo, video y cierre. | **Checkpoint 2 (semana 4) y formulario de cierre: los tres entregables con su evidencia.** |
+| 1 · 4–10 ene | Llave del sandbox y cliente de Etherfuse v2; Supabase con el esquema y el rol; pruebas de base de datos en la CI; llaves de API persistentes; sondas de uptime. | Primera cotización del sandbox por nuestra API; CI en verde contra Postgres real. |
+| 2 · 11–17 ene | Órdenes sobre Etherfuse (guardadas, `Idempotency-Key`, máquina de estados); webhooks entrantes; asientos con suma cero; conciliación ledger ↔ Horizon. | Primera orden completada con hash en stellar.expert y conciliada. **Checkpoint 1 si los fondos llegan al inicio.** |
+| 3 · 18–24 ene | Eventos `ramp.order.*` con reintentos; entregas en `/reclamar`; widget; módulo de passkey y patrocinador (ya adelantados). | Primeras wallets patrocinadas del sprint. |
+| 4 · 25 ene – 2 feb | Quickstart y ejemplo de webhook; sesiones con 2 desarrolladores externos; app de ejemplo, docs y release del SDK; `/evidencia` completa; 5 pilotos; video; reporte de cierre. | Todas las metas medidas y publicadas. **Checkpoint 2 y formulario de cierre.** |
 
 ## 4. Cuenta del sandbox de Etherfuse
 

@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Salida compilada del SDK (packages/mongli-js): se genera con tsc y no se versiona.
     "packages/*/dist/**",
+    // Tablero estático del equipo (equipo/): JS de navegador sin compilar, se publica aparte.
+    "equipo/**",
   ]),
 ]);
 

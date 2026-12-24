@@ -109,15 +109,15 @@ pnpm build                                               # production build
 
 ## Roadmap (short)
 
-Planned work, not built yet. The pieces already built (the test ramp, payments, claims, `/reclamar`, the SDK client, `stellar.toml`, OpenAPI) were built before the award and are not part of its deliverables.
+Planned work, mostly not built yet. The pieces already built (the test ramp, payments, claims, `/reclamar`, the SDK client, `stellar.toml`, OpenAPI) were built before the award and are not billed.
 
-1. **Instaward, approved on Dec 14, 2026 (USD 5,000 in XLM, 30-day sprint on testnet):**
-   - **D1:** connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through `POST /api/v1/ramp/orders` completes with a provider-delivered testnet transaction hash; at least 10 sandbox orders on `/evidencia`.
-   - **D2:** extend `@mongli/sdk` with a browser passkey module and a fee-sponsor module, and publish it on npm; at least 3 passkey-signed testnet transactions with sponsored fees.
-   - **D3:** a reconciliation job that matches every sprint order against its on-chain delivery hash, with a public report.
-   - Out of scope: mainnet, real SPEI, withdrawals and a production database or ledger. Approved scope: [docs/instawards/APPROVED-SCOPE.md](docs/instawards/APPROVED-SCOPE.md).
-2. **Next (SCF Build Award):** a production database and double-entry ledger, tiered KYC, daily three-way reconciliation, STRIDE threat model and monitoring plan, Stellar Wallets Kit.
-3. **Later (Integration Track):** Anchor Platform (SEP-1/10/12/24/38), sponsored fees for passkey wallets, then mainnet.
+1. **Instaward, approved on Dec 14, 2026 (USD 5,000 in XLM, 30-day sprint on testnet, Jan 4 – Feb 2, 2027):**
+   - **D1:** replace the simulated deposit in `POST /api/v1/ramp/orders` with Etherfuse API v2 sandbox orders (persisted, mandatory `Idempotency-Key`, verified webhooks, outbound events); at least 20 completed sandbox orders on `/evidencia` and 2 external developers completing one from the quickstart.
+   - **D2:** passkey and fee-sponsor module for `@mongli/sdk`, example Next.js app and a tagged release; at least 30 sponsored passkey wallets (5 by pilot users) and 30 sponsored transactions. The module and the testnet sponsor were built early, on Dec 24, 2026 ([evidence](docs/sprint/D2-evidencia.md)); the targets count from the sprint start.
+   - **D3:** the existing Postgres schema on Supabase, ledger postings with a zero-sum check, reconciliation of every sprint order against Horizon, persistent API keys, uptime history on `/estado` and 5 pilot sessions.
+   - Out of scope: mainnet and real money, real SPEI, withdrawals through Etherfuse, production KYC. Approved scope: [docs/instawards/APPROVED-SCOPE.md](docs/instawards/APPROVED-SCOPE.md).
+2. **Next (SCF Build Award):** tiered KYC, daily three-way reconciliation, STRIDE threat model and monitoring plan, Stellar Wallets Kit.
+3. **Later (Integration Track):** Anchor Platform (SEP-1/10/12/24/38), then mainnet.
 
 Earlier, longer drafts (Spanish): [docs/SCF/03-entregables-y-tramos.md](docs/SCF/03-entregables-y-tramos.md).
 
