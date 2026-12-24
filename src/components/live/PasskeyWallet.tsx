@@ -4,8 +4,9 @@
    - La passkey (secp256r1) la crea tu dispositivo con WebAuthn; su llave privada se queda en él o en tu
      gestor de passkeys (que puede sincronizarla cifrada entre tus dispositivos). Nunca llega a la app.
    - La wallet es una smart account de OpenZeppelin (contrato C…) desplegada con stellar/smart-account-kit.
-   - Las comisiones las paga una cuenta G de testnet creada aquí y fondeada con Friendbot; su llave
-     solo vive en memoria. No hay llaves de proveedor ni servidor nuestro de por medio.
+   - Las comisiones (desplegar y pagar) las paga el patrocinador de Mongli.mou (/api/v1/sponsor), que solo pone
+     la comisión: no puede mover la wallet. Si no responde, las paga una cuenta G de testnet creada aquí.
+   - El XLM de prueba sale de una cuenta G creada aquí y fondeada con Friendbot; su llave solo vive en memoria.
    - En localStorage solo quedan datos públicos (id de credencial, dirección C, llave pública, hashes).
    - El SDK se carga con import() dinámico dentro de los handlers para no tocar el SSR/prerender. */
 
@@ -25,6 +26,7 @@ import type { SmartAccountKit } from "@/lib/passkey/kit";
 import type { TestnetFeePayer } from "@/lib/passkey/fee-payer";
 
 const EXPERT = PASSKEY_TESTNET.explorerUrl;
+const SPONSOR_PATH = "/api/v1/sponsor";
 
 type Phase =
   | "checking" // detectando soporte de WebAuthn
@@ -48,15 +50,15 @@ type Tx = { hash: string; kind: "deploy" | "fund" | "payment"; amount?: string; 
 /* Textos de la interfaz en los dos idiomas. Los montos y llaves nunca van junto a la mascota. */
 const ES = {
   createSteps: [
-    "Crear la cuenta de comisiones con Friendbot",
+    "Pedir XLM de prueba a Friendbot",
     "Crear tu passkey (huella, rostro o PIN)",
     "Desplegar tu smart account en testnet",
     `Fondearla con ${FUND_AMOUNT_XLM} XLM de prueba`,
     "Leer el saldo en Soroban",
   ],
   connectSteps: ["Elegir tu passkey", "Verificar la wallet en testnet", "Leer el saldo"],
-  fundSteps: ["Preparar la cuenta de comisiones", `Transferir ${FUND_AMOUNT_XLM} XLM de prueba a tu wallet`, "Leer el saldo"],
-  sendSteps: ["Preparar la cuenta de comisiones", "Firmar con tu passkey y enviar a testnet", "Leer el saldo nuevo"],
+  fundSteps: ["Pedir XLM de prueba a Friendbot", `Transferir ${FUND_AMOUNT_XLM} XLM de prueba a tu wallet`, "Leer el saldo"],
+  sendSteps: ["Preparar el pago", "Firmar con tu passkey y enviar a testnet", "Leer el saldo nuevo"],
   restoreSteps: ["Leer tu wallet guardada en este navegador", "Verificar la wallet en testnet", "Leer el saldo"],
   defaultUser: "prueba-mongli",
   noSecure: "Las passkeys solo funcionan en páginas seguras (HTTPS o localhost).",
@@ -91,7 +93,7 @@ const ES = {
   sendTitle: "Enviar XLM de prueba firmando con tu passkey",
   toLabel: "Dirección destino (G… o C…)",
   toPlaceholder: "G… o C…",
-  useFeePayer: "Usar la cuenta de comisiones como destino",
+  useFeePayer: "Usar como destino la cuenta que paga las comisiones",
   amountLabel: "Monto (XLM)",
   signing: "Firmando y enviando…",
   signSend: "Firmar con passkey y enviar",
@@ -120,11 +122,13 @@ const ES = {
   viewAccount: (corta: string) => `Ver la smart account ${corta} en stellar.expert (se abre en otra pestaña)`,
   copyAddress: "Copiar dirección de la wallet",
   balanceLabel: "Saldo en testnet",
-  feeTitle: "Cuenta de comisiones",
+  feeTitle: "Quién paga las comisiones",
   feeBody:
     "Cuenta G temporal de testnet, creada en este navegador con Friendbot. Paga la comisión de red; no puede mover tu wallet. Su llave vive en memoria y se pierde al recargar.",
-  viewFee: "Ver la cuenta de comisiones en stellar.expert (se abre en otra pestaña)",
-  feeLater: "Se crea al fondear o enviar",
+  feeBodySponsor:
+    "El patrocinador de Mongli.mou: una cuenta G de testnet en nuestro servidor que pone la comisión de desplegar tu wallet y de tus pagos. No puede mover tu wallet. El XLM de prueba sale de Friendbot.",
+  viewFee: "Ver en stellar.expert la cuenta que paga las comisiones (se abre en otra pestaña)",
+  feeLater: "Se conoce al crear la wallet",
   stepState: { done: "listo", active: "en curso", error: "falló", pending: "pendiente" } as Record<StepState, string>,
   newTab: "(se abre en otra pestaña)",
   copyFail: "No se pudo copiar",
@@ -133,15 +137,15 @@ const ES = {
 
 const EN: typeof ES = {
   createSteps: [
-    "Create the fee account with Friendbot",
+    "Get test XLM from Friendbot",
     "Create your passkey (fingerprint, face or PIN)",
     "Deploy your smart account on testnet",
     `Fund it with ${FUND_AMOUNT_XLM} test XLM`,
     "Read the balance on Soroban",
   ],
   connectSteps: ["Pick your passkey", "Verify the wallet on testnet", "Read the balance"],
-  fundSteps: ["Prepare the fee account", `Transfer ${FUND_AMOUNT_XLM} test XLM to your wallet`, "Read the balance"],
-  sendSteps: ["Prepare the fee account", "Sign with your passkey and submit to testnet", "Read the new balance"],
+  fundSteps: ["Get test XLM from Friendbot", `Transfer ${FUND_AMOUNT_XLM} test XLM to your wallet`, "Read the balance"],
+  sendSteps: ["Prepare the payment", "Sign with your passkey and submit to testnet", "Read the new balance"],
   restoreSteps: ["Read the wallet saved in this browser", "Verify the wallet on testnet", "Read the balance"],
   defaultUser: "mongli-test",
   noSecure: "Passkeys only work on secure pages (HTTPS or localhost).",
@@ -176,7 +180,7 @@ const EN: typeof ES = {
   sendTitle: "Send test XLM signed with your passkey",
   toLabel: "Destination address (G… or C…)",
   toPlaceholder: "G… or C…",
-  useFeePayer: "Use the fee account as the destination",
+  useFeePayer: "Use the account that pays the fees as the destination",
   amountLabel: "Amount (XLM)",
   signing: "Signing and sending…",
   signSend: "Sign with passkey and send",
@@ -205,11 +209,13 @@ const EN: typeof ES = {
   viewAccount: (corta: string) => `View smart account ${corta} on stellar.expert (opens in a new tab)`,
   copyAddress: "Copy wallet address",
   balanceLabel: "Testnet balance",
-  feeTitle: "Fee account",
+  feeTitle: "Who pays the fees",
   feeBody:
     "Temporary testnet G account, created in this browser with Friendbot. It pays the network fee; it can't move your wallet. Its key lives in memory and is lost on reload.",
-  viewFee: "View the fee account on stellar.expert (opens in a new tab)",
-  feeLater: "Created when you fund or send",
+  feeBodySponsor:
+    "The Mongli.mou sponsor: a testnet G account on our server that pays the fee for deploying your wallet and for your payments. It can't move your wallet. The test XLM comes from Friendbot.",
+  viewFee: "View the account that pays the fees on stellar.expert (opens in a new tab)",
+  feeLater: "Known once the wallet is created",
   stepState: { done: "done", active: "in progress", error: "failed", pending: "pending" },
   newTab: "(opens in a new tab)",
   copyFail: "Couldn't copy",
@@ -239,6 +245,8 @@ export function PasskeyWallet() {
   const toast = useToast();
   const kitRef = useRef<SmartAccountKit | null>(null);
   const payerRef = useRef<TestnetFeePayer | null>(null);
+  // Cuenta G del patrocinador del servidor; null = no respondió y pagan comisiones desde el navegador.
+  const sponsorRef = useRef<string | null>(null);
   const running = useRef(false);
   const primaryRef = useRef<HTMLButtonElement>(null);
   // Progreso de la creación: permite reintentar desde el paso que falló sin crear otra passkey.
@@ -254,6 +262,7 @@ export function PasskeyWallet() {
   const [wallet, setWallet] = useState<{ contractId: string; credentialId: string } | null>(null);
   const [balance, setBalance] = useState<string | null>(null);
   const [feePayer, setFeePayer] = useState<string | null>(null);
+  const [sponsored, setSponsored] = useState(false);
   const [steps, setSteps] = useState<StepState[]>([]);
   const [stepLabels, setStepLabels] = useState<readonly string[]>(x.createSteps);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -272,8 +281,21 @@ export function PasskeyWallet() {
   const getSdk = useCallback(async () => {
     const sdk = await loadSdk();
     if (!payerRef.current) payerRef.current = new sdk.TestnetFeePayer();
-    if (!kitRef.current) kitRef.current = sdk.createPasskeyKit({ payer: payerRef.current });
+    if (!kitRef.current) {
+      sponsorRef.current = await fetch(SPONSOR_PATH, { signal: AbortSignal.timeout(8000) })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((d: { available?: boolean; sponsor?: string } | null) => (d?.available && d.sponsor ? d.sponsor : null))
+        .catch(() => null);
+      kitRef.current = sdk.createPasskeyKit({ payer: payerRef.current, sponsorUrl: sponsorRef.current ? SPONSOR_PATH : undefined });
+    }
     return { sdk, kit: kitRef.current, payer: payerRef.current };
+  }, []);
+
+  /** Deja lista la cuenta que fondea (Friendbot) y muestra quién paga las comisiones. */
+  const preparePayer = useCallback(async (payer: TestnetFeePayer) => {
+    const pub = await payer.ensureFunded();
+    setFeePayer(sponsorRef.current ?? pub);
+    setSponsored(Boolean(sponsorRef.current));
   }, []);
 
   const refreshBalance = useCallback(
@@ -393,9 +415,9 @@ export function PasskeyWallet() {
       const { kit, payer } = await getSdk();
       const p = progress.current;
 
-      // 1. Cuenta de comisiones (antes de la passkey: si Friendbot falla, no dejamos una passkey huérfana).
+      // 1. XLM de prueba (antes de la passkey: si Friendbot falla, no dejamos una passkey huérfana).
       mark((i = 0), "active");
-      setFeePayer(await payer.ensureFunded());
+      await preparePayer(payer);
       mark(i, "done");
 
       // 2 y 3. Passkey + despliegue. El kit avisa cuando la passkey ya existe y pasa a desplegar.
@@ -437,7 +459,7 @@ export function PasskeyWallet() {
       const contractId = p.contractId!;
       setWallet({ contractId, credentialId: p.credentialId! });
 
-      // 4. Fondeo desde la cuenta de comisiones (Friendbot no fondea contratos C).
+      // 4. Fondeo desde la cuenta de Friendbot del navegador (Friendbot no fondea contratos C).
       mark((i = 3), "active");
       if (!p.funded) {
         const r = await payer.fundContract(contractId);
@@ -459,7 +481,7 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [fail, getSdk, refreshBalance, toast, userName, x]);
+  }, [fail, getSdk, preparePayer, refreshBalance, toast, userName, x]);
 
   const connect = useCallback(async () => {
     if (running.current) return;
@@ -500,7 +522,7 @@ export function PasskeyWallet() {
     try {
       const { payer } = await getSdk();
       mark((i = 0), "active");
-      setFeePayer(await payer.ensureFunded());
+      await preparePayer(payer);
       mark((i = 1), "active");
       const r = await payer.fundContract(wallet.contractId);
       if (!r.success || !r.hash) throw new Error(r.error ?? "Funding failed");
@@ -515,7 +537,7 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [fail, getSdk, refreshBalance, wallet, x]);
+  }, [fail, getSdk, preparePayer, refreshBalance, wallet, x]);
 
   const send = useCallback(async () => {
     if (running.current || !wallet) return;
@@ -549,9 +571,11 @@ export function PasskeyWallet() {
         throw new Error("Invalid destination checksum");
       }
       mark((i = 0), "active");
-      setFeePayer(await payer.ensureFunded());
+      // Con patrocinador no hace falta la cuenta del navegador para pagar: él pone la comisión.
+      if (sponsorRef.current) setFeePayer(sponsorRef.current);
+      else await preparePayer(payer);
       mark((i = 1), "active");
-      // El kit simula, te pide la passkey para firmar la autorización, re-simula y la cuenta de comisiones la envía.
+      // El kit simula, te pide la passkey para firmar la autorización, re-simula y el patrocinador (o la cuenta del navegador) la envía.
       const r = await kit.transfer(PASSKEY_TESTNET.nativeTokenContract, to, Number(amt));
       if (!r.success) throw r.error;
       setLastTx({ hash: r.hash, kind: "payment", amount: amt, to });
@@ -573,7 +597,7 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [amount, balance, destination, fail, fmt, getSdk, refreshBalance, toast, wallet, x]);
+  }, [amount, balance, destination, fail, fmt, getSdk, preparePayer, refreshBalance, toast, wallet, x]);
 
   const refresh = useCallback(async () => {
     if (!wallet || running.current) return;
@@ -682,6 +706,7 @@ export function PasskeyWallet() {
             contractId={wallet.contractId}
             balance={balance}
             feePayer={feePayer}
+            sponsored={sponsored}
             loadingBalance={phase === "funding" || phase === "sending"}
           />
         ) : (
@@ -989,11 +1014,13 @@ function WalletPanel({
   contractId,
   balance,
   feePayer,
+  sponsored,
   loadingBalance,
 }: {
   contractId: string;
   balance: string | null;
   feePayer: string | null;
+  sponsored: boolean;
   loadingBalance: boolean;
 }) {
   const lang = useLang();
@@ -1045,7 +1072,7 @@ function WalletPanel({
       </div>
       <div className="min-w-0 rounded-xl border border-line p-4 text-sm">
         <p className="font-semibold text-ink">{x.feeTitle}</p>
-        <p className="mt-1 text-xs text-muted">{x.feeBody}</p>
+        <p className="mt-1 text-xs text-muted">{sponsored ? x.feeBodySponsor : x.feeBody}</p>
         <div className="mt-1 flex min-h-11 min-w-0 items-center gap-1">
           {feePayer ? (
             <a

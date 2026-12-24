@@ -43,7 +43,7 @@ const STEPS: Record<Lang, Paso[]> = {
     {
       icon: Coins,
       t: "3. Alguien paga la comisión de red",
-      d: "En esta demo, una cuenta G de prueba creada en tu navegador con Friendbot. En producción (planeado), un relayer pagará las comisiones por tu usuario, así que no necesitará XLM.",
+      d: "El patrocinador de Mongli.mou: una cuenta G de testnet en nuestro servidor (/api/v1/sponsor) que paga la comisión de desplegar la wallet y de cada pago, así que tu usuario no necesita XLM. Solo pone la comisión: no puede mover la wallet.",
     },
     {
       icon: ShieldAlert,
@@ -67,7 +67,7 @@ const STEPS: Record<Lang, Paso[]> = {
     {
       icon: Coins,
       t: "3. Someone else pays the network fee",
-      d: "In this demo, a test G account created in your browser with Friendbot. In production (planned), a relayer will pay the fees for your users, so they won't need XLM.",
+      d: "The Mongli.mou sponsor: a testnet G account on our server (/api/v1/sponsor) that pays the fee for deploying the wallet and for each payment, so your users don't need XLM. It only adds the fee: it can't move the wallet.",
     },
     {
       icon: ShieldAlert,
@@ -86,8 +86,8 @@ const kit = new SmartAccountKit({
   accountWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
   // Verificador WebAuthn (secp256r1) ya desplegado en testnet
   webauthnVerifierAddress: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
-  // En producción: tu relayer patrocina las comisiones
-  relayerUrl: "https://tu-relayer.example.com",
+  // El patrocinador de Mongli.mou paga las comisiones (o usa tu propio relayer)
+  relayerUrl: "https://mongli-mou.vercel.app/api/v1/sponsor",
 });
 
 // Pide la passkey y despliega la wallet (dirección C…)
@@ -143,7 +143,7 @@ const TEXTO = {
     mas: "Más",
     codigo: "El código",
     codigoLead:
-      "Así se ve con smart-account-kit. En la demo cambiamos el relayer por la cuenta de comisiones de prueba; el resto es igual.",
+      "Así se ve con smart-account-kit. Con @mongli/sdk/passkey es más corto: ya trae la testnet y el patrocinador de Mongli.mou como relayer.",
     snippet: SNIPPET_ES,
   },
   en: {
@@ -165,7 +165,7 @@ const TEXTO = {
     mas: "More",
     codigo: "The code",
     codigoLead:
-      "This is what it looks like with smart-account-kit. In the demo we swap the relayer for the test fee account; everything else is the same.",
+      "This is what it looks like with smart-account-kit. With @mongli/sdk/passkey it's shorter: it already sets up testnet and the Mongli.mou sponsor as the relayer.",
     snippet: SNIPPET_EN,
   },
 };

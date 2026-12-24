@@ -41,6 +41,8 @@ class InBrowserRelayer extends RelayerClient {
 
 export type PasskeyKitOptions = {
   payer: TestnetFeePayer;
+  /** Patrocinador de Mongli.mou (`/api/v1/sponsor`): si se pasa, él paga las comisiones y `payer` solo fondea. */
+  sponsorUrl?: string;
   /** Por defecto: localStorage con datos públicos. En pruebas de node: MemoryStorage. */
   storage?: StorageAdapter;
   /** Solo para pruebas automatizadas fuera del navegador. */
@@ -49,7 +51,7 @@ export type PasskeyKitOptions = {
   allowedOrigins?: string[];
 };
 
-export function createPasskeyKit({ payer, storage, webAuthn, rpId, allowedOrigins }: PasskeyKitOptions): SmartAccountKit {
+export function createPasskeyKit({ payer, sponsorUrl, storage, webAuthn, rpId, allowedOrigins }: PasskeyKitOptions): SmartAccountKit {
   const kit = new SmartAccountKit({
     rpcUrl: PASSKEY_TESTNET.rpcUrl,
     networkPassphrase: PASSKEY_TESTNET.networkPassphrase,
@@ -61,7 +63,10 @@ export function createPasskeyKit({ payer, storage, webAuthn, rpId, allowedOrigin
     ...(webAuthn ? { webAuthn } : {}),
     ...(rpId ? { rpId } : {}),
     ...(allowedOrigins ? { allowedOrigins } : {}),
+    ...(sponsorUrl ? { relayerUrl: sponsorUrl } : {}),
   });
+  // Con el patrocinador del servidor el kit usa su RelayerClient normal; sin él, el relayer del navegador.
+  if (sponsorUrl) return kit;
   // El kit no expone una opción para un relayer propio, solo `relayerUrl`. Su campo `relayer`
   // es público en tiempo de ejecución y el kit lo lee en cada envío, así que lo fijamos aquí.
   // Versión fijada a 0.11.0 en package.json: si se actualiza el kit, revisar que siga así.
