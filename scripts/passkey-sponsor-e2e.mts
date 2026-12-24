@@ -23,7 +23,7 @@ import {
   createPasskeyWallet,
   fundTestnetWallet,
   payXlm,
-} from "../packages/mongli-js/src/passkey.ts";
+} from "../packages/mongli-js/src/passkey.js";
 
 const RP_ID = "localhost";
 const ORIGIN = "http://localhost:3017";
@@ -91,7 +91,10 @@ async function main() {
     const r = await fetch(`https://horizon-testnet.stellar.org/transactions/${h}`).then((x) => x.json()).catch(() => null);
     return r?.fee_account ? `${r.fee_account.slice(0, 6)}…${r.fee_account.slice(-4)}` : "?";
   };
-  const sponsor = await fetch(`${baseUrl}/sponsor`).then((r) => r.json());
+  const sponsor = await fetch(`${baseUrl}/sponsor`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  if (!sponsor?.available) throw new Error(`No hay patrocinador disponible en ${baseUrl}/sponsor (¿servidor sin la ruta o sin MONGLI_KEY_SECRET?).`);
   console.log(`Patrocinador: ${baseUrl}/sponsor · cuenta ${sponsor.sponsor}`);
 
   const authn = softwareAuthenticator();
