@@ -4,6 +4,8 @@
 > Complementa a [D1-diseno.md](D1-diseno.md) (7-dic) y [etherfuse-v1-v2.md](etherfuse-v1-v2.md). Alcance aprobado: [APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md).
 > Fuentes leídas el 17-dic-2026: `docs.etherfuse.com` (test-environment, guides/countries/mexico, guides/chains/stellar, guides/testing-onramps, idempotency, webhooks, guides/verifying-webhooks, migration-guide) y la especificación `https://api.etherfuse.com/openapi-v2.json` (versión 2.0.0, 57 operaciones). La del sandbox es idéntica.
 > Las decisiones están **propuestas**: Edgar y Diego las aprueban o las cambian antes del día 1 del sprint.
+>
+> **Aviso del 24-dic-2026:** el SOW aprobado resultó ser la versión de 20 órdenes ([APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md)), no la de 10. Cambian al menos tres decisiones: la **3** (ahora las órdenes **sí** se guardan en Supabase), la **8** (los webhooks entrantes verificados son **obligatorios**, no «si hay tiempo») y la **9** (la meta es **20** órdenes, no 10). Además nuestra API exige `Idempotency-Key` aunque Etherfuse use el `quoteId`.
 
 ## 1. Lo que cambió desde el 7 de diciembre
 
