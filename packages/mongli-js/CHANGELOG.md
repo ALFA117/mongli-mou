@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 [SemVer](https://semver.org/lang/es/). Mientras la versión sea 0.x, un cambio menor puede romper
 compatibilidad; lo anotamos siempre aquí.
 
+## [0.2.0] - sin publicar
+
+### Agregado
+
+- `@mongli/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit@0.11.0`, con el patrocinador de
+  Mongli.mou como relayer. Incluye `createMongliPasskeyKit`, `createPasskeyWallet`, `connectPasskeyWallet` (reconexión
+  desde otro dispositivo con el indexador), `fundTestnetWallet`, `payXlm`, `payToken` y `MONGLI_PASSKEY_TESTNET`.
+  `smart-account-kit` y `@stellar/stellar-sdk` son dependencias opcionales: la raíz del SDK sigue sin dependencias.
+- `mongli.sponsor.info()` y `mongli.sponsor.submit({ func, auth })` para `GET` y `POST /api/v1/sponsor`. El envío no se
+  reintenta solo.
+
 ## [0.1.0] - 2026-12-05
 
 Primera versión. Sin publicar en npm: se instala desde el repositorio.

@@ -192,9 +192,15 @@ type HandlerOptions = {
   cacheSeconds?: number;
   /**
    * CORS abierto (Access-Control-Allow-Origin: *, sin credenciales). Solo para endpoints públicos que no mueven
-   * dinero ni necesitan llave: /verify/* y /quote. NUNCA en rutas que usan sk_test.
+   * dinero ni necesitan llave: /verify/* y /quote. NUNCA en rutas que usan sk_test. Excepción acotada: /sponsor, que
+   * solo paga comisiones de testnet con su propia cuenta (nunca mueve fondos de nadie) y tiene límites propios.
    */
   cors?: boolean;
+  /**
+   * Errores con la forma que lee un cliente de relayer (smart-account-kit): además de `error: { code, message }`
+   * llevan `success: false` y `message` en la raíz, para que el kit muestre el motivo y no solo el estado HTTP.
+   */
+  relayer?: boolean;
 };
 
 /** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies ni Authorization). */
@@ -207,14 +213,14 @@ export const PUBLIC_CORS_HEADERS: Record<string, string> = {
  * Respuesta a OPTIONS (preflight) de un endpoint público. Solo deja pasar Content-Type: Authorization no está
  * permitido desde otro sitio, así que ninguna llave viaja por CORS.
  */
-export function corsPreflight(methods: string): () => Response {
+export function corsPreflight(methods: string, extraHeaders: string[] = []): () => Response {
   return () =>
     new Response(null, {
       status: 204,
       headers: {
         ...PUBLIC_CORS_HEADERS,
         "Access-Control-Allow-Methods": `${methods}, OPTIONS`,
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": ["Content-Type", ...extraHeaders].join(", "),
         "Access-Control-Max-Age": "86400",
         "Cache-Control": "public, max-age=86400",
       },
@@ -235,8 +241,13 @@ export function handle(
   async function run(request: Request): Promise<Response> {
     /* Errores en el idioma pedido: Accept-Language: en… da el mensaje en inglés; el code no cambia. */
     const ingles = quiereIngles(request);
-    const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) =>
-      errorResponseBase(status, code, mensajePara(request, code, message), { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" });
+    const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) => {
+      const texto = mensajePara(request, code, message);
+      const h = { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" };
+      return options.relayer
+        ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
+        : errorResponseBase(status, code, texto, h);
+    };
     const keyed = optionalApiKey(request);
     const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
     // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.

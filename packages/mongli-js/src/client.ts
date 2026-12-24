@@ -15,6 +15,9 @@
 
 import { MongliError, parseErrorBody, WebhookVerificationError, type RateLimitInfo } from "./errors.js";
 import type {
+  SponsorInfo,
+  SponsorSubmitParams,
+  SponsoredTransaction,
   Asset,
   Claim,
   ClabeVerification,
@@ -47,7 +50,7 @@ import type {
 } from "./types.js";
 import { verifyWebhook, type VerifyWebhookOptions, type WebhookHeaders, type WebhookPayload } from "./webhooks.js";
 
-export const SDK_VERSION = "0.1.0";
+export const SDK_VERSION = "0.2.0";
 export const DEFAULT_BASE_URL = "https://mongli-mou.vercel.app/api/v1";
 export const DEFAULT_TIMEOUT_MS = 60_000;
 /**
@@ -257,6 +260,7 @@ export class Mongli {
   readonly webhooks: WebhooksResource;
   readonly payments: PaymentsResource;
   readonly claims: ClaimsResource;
+  readonly sponsor: SponsorResource;
 
   readonly #apiKey: string | undefined;
   readonly #keyKind: "secret" | "publishable" | undefined;
@@ -292,6 +296,7 @@ export class Mongli {
     this.webhooks = new WebhooksResource(request, options.webhookSecret);
     this.payments = new PaymentsResource(request);
     this.claims = new ClaimsResource(request);
+    this.sponsor = new SponsorResource(request);
   }
 
   /** "secret" (sk_test), "publishable" (pk_test) o null si el cliente no tiene llave. */
@@ -633,6 +638,28 @@ export class KeysResource {
   /** Crea un par sk_test_ / pk_test_ (5 por hora por IP). No necesita llave. */
   async create(options?: RequestOptions): Promise<KeyPair> {
     return this.request({ method: "POST", path: "/keys", auth: "none" }, options);
+  }
+}
+
+/**
+ * Patrocinador de comisiones de testnet: paga la comisión de desplegar una wallet con passkey o de un
+ * `transfer` de XLM/USDC de testnet. No necesita llave. Con smart-account-kit normalmente no lo llamas
+ * directo: usa `@mongli/sdk/passkey`, que lo configura como `relayerUrl`.
+ */
+export class SponsorResource {
+  constructor(private readonly request: Requester) {}
+
+  /** Cuenta patrocinadora, qué patrocina y sus límites. */
+  async info(options?: RequestOptions): Promise<SponsorInfo> {
+    return this.request({ method: "GET", path: "/sponsor", auth: "none" }, options);
+  }
+
+  /** Envía `{ func, auth }` ya firmados; la comisión la paga Mongli.mou. No se reintenta solo. */
+  async submit(params: SponsorSubmitParams, options?: RequestOptions): Promise<SponsoredTransaction> {
+    if (typeof params?.func !== "string" || !Array.isArray(params.auth)) {
+      throw clientError("invalid_sponsor_request", "Pasa { func, auth }: la función de host y las autorizaciones firmadas, en XDR base64.");
+    }
+    return this.request({ method: "POST", path: "/sponsor", auth: "none", body: { func: params.func, auth: params.auth } }, options);
   }
 }
 

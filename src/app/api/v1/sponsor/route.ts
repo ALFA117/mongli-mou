@@ -1,0 +1,50 @@
+import { ApiError, clientIp, corsPreflight, handle, methodNotAllowed, readJsonObject, takeRateLimit } from "@/lib/server/http";
+import { defaultSponsorDeps, describePolicy, defaultSponsorPolicy, parseSponsorBody, sponsorKeypair, sponsorSubmit } from "@/lib/server/sponsor";
+
+/**
+ * /api/v1/sponsor — patrocinador de comisiones en la testnet de Stellar (sin llave).
+ *
+ * POST { func, auth }: el mismo protocolo que el relayer de OpenZeppelin, así que smart-account-kit lo usa con
+ *   `relayerUrl: "https://mongli-mou.vercel.app/api/v1/sponsor"`. Solo patrocina desplegar una wallet con passkey
+ *   (WASM de cuenta aceptado) y `transfer` de XLM o USDC de testnet; nada firmado por la cuenta patrocinadora.
+ *   200 { success: true, hash, status: "confirmed" | "pending", ledger?, kind, wallet, token?, feeStroops, sponsor }.
+ * GET: la dirección de la cuenta patrocinadora, qué patrocina y sus límites.
+ */
+export const POST = handle(
+  async (request) => {
+    const ip = takeRateLimit(`sponsor:ip:${clientIp(request)}`, defaultSponsorPolicy().perIpPerHour, 3_600_000);
+    if (!ip.allowed) {
+      throw new ApiError(429, "sponsor_ip_limit", "Demasiadas transacciones patrocinadas desde esta conexión en la última hora.", {
+        "Retry-After": String(Math.max(1, Math.ceil((ip.resetAt - Date.now()) / 1000))),
+      });
+    }
+    const keypair = sponsorKeypair();
+    if (!keypair) throw new ApiError(503, "sponsor_unavailable", "El patrocinador no está configurado en este servidor.");
+    const req = parseSponsorBody(await readJsonObject(request));
+    const tx = await sponsorSubmit(defaultSponsorDeps(keypair), req);
+    return { success: true, network: "testnet", ...tx };
+  },
+  { cors: true, relayer: true },
+);
+
+export const GET = handle(
+  async () => {
+    const keypair = sponsorKeypair();
+    return {
+      network: "testnet",
+      available: Boolean(keypair),
+      sponsor: keypair?.publicKey() ?? null,
+      protocol: "POST { func, auth } (base64 XDR), compatible with smart-account-kit relayerUrl",
+      ...describePolicy(defaultSponsorPolicy()),
+    };
+  },
+  { cors: true, cacheSeconds: 300 },
+);
+
+// El kit manda X-Client-Name y X-Client-Version: el preflight los deja pasar.
+export const OPTIONS = corsPreflight("GET, POST", ["X-Client-Name", "X-Client-Version"]);
+
+const notAllowed = methodNotAllowed("GET, POST", { cors: true });
+export const PUT = notAllowed;
+export const PATCH = notAllowed;
+export const DELETE = notAllowed;
