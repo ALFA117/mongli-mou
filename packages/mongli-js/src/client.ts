@@ -7,10 +7,11 @@
  * - fetch nativo, sin dependencias.
  * - Montos siempre como texto decimal ("25.00").
  * - Idempotency-Key automática (crypto.randomUUID) en los POST que mueven dinero; puedes pasar la tuya.
- * - Reintentos con espera exponencial solo en 429 y 5xx, y solo si la petición es segura de repetir:
- *   un GET, o un POST que mueve dinero con Idempotency-Key (el servidor solo la respeta en esos).
+ * - Reintentos con espera exponencial ante 429, 5xx, red caída o tiempo agotado (este último una sola vez), y solo si
+ *   la petición es segura de repetir: un GET, o un POST que mueve dinero con Idempotency-Key (el servidor solo la
+ *   respeta en esos). Ahí también se reintenta 409 idempotency_in_progress, respetando Retry-After.
  * - Tiempo máximo por intento con AbortSignal (130 s en los que mueven dinero, 60 s en los demás).
- * - La sk_test nunca debe ir al navegador ni a un Web Worker: ahí solo acepta pk_test.
+ * - La sk_test nunca debe ir al navegador, a un Web Worker ni a una app (React Native, Expo, Electron): ahí solo acepta pk_test.
  */
 
 import { MongliError, parseErrorBody, WebhookVerificationError, type RateLimitInfo } from "./errors.js";
@@ -61,6 +62,8 @@ export const DEFAULT_MOVEMENT_TIMEOUT_MS = 130_000;
 /** Lo más que acepta setTimeout (2^31 − 1 ms, ~24.8 días); más se dispara al instante. */
 export const MAX_TIMEOUT_MS = 2_147_483_647;
 export const DEFAULT_MAX_RETRIES = 2;
+/** Un tiempo agotado se reintenta como mucho una vez: cada intento puede durar hasta `timeoutMs`. */
+const MAX_TIMEOUT_RETRIES = 1;
 
 export type MongliOptions = {
   /**
@@ -72,7 +75,7 @@ export type MongliOptions = {
   baseUrl?: string;
   /** Tiempo máximo de cada intento, en ms (por omisión 60 000, y 130 000 en los métodos que mueven dinero). */
   timeoutMs?: number;
-  /** Reintentos ante 429 o 5xx (por omisión 2; 0 los apaga). */
+  /** Reintentos ante 429, 5xx, red caída o tiempo agotado, solo donde repetir es seguro (por omisión 2; 0 los apaga). */
   maxRetries?: number;
   /** Base de la espera exponencial entre reintentos, en ms (por omisión 500). */
   retryBaseDelayMs?: number;
@@ -117,11 +120,24 @@ type RequestSpec = {
 
 const clientError = (code: string, message: string, cause?: unknown) => new MongliError({ status: 0, code, message, cause });
 
-/** Navegador: una página (window + document) o un Web Worker / Service Worker (mismo origen que la página). */
+/**
+ * Código que corre en el dispositivo de otra persona, donde una sk_test se puede copiar: una página (window +
+ * document), un Web Worker / Service Worker, una app de React Native o Expo, o la ventana (renderer) de Electron.
+ */
 function isBrowser(): boolean {
-  const g = globalThis as { window?: { document?: unknown }; WorkerGlobalScope?: unknown; importScripts?: unknown; self?: unknown };
+  const g = globalThis as {
+    window?: { document?: unknown };
+    WorkerGlobalScope?: unknown;
+    importScripts?: unknown;
+    navigator?: { product?: unknown };
+    process?: { type?: unknown; versions?: { electron?: unknown } };
+  };
   if (typeof g.window !== "undefined" && typeof g.window?.document !== "undefined") return true;
   if (typeof g.WorkerGlobalScope === "function" && typeof g.importScripts === "function") return true;
+  // React Native y Expo: hay window pero no document; el runtime se identifica con navigator.product.
+  if (g.navigator?.product === "ReactNative") return true;
+  // Electron: la ventana (y su preload) es cliente aunque tenga Node; el proceso principal sí cuenta como servidor.
+  if (typeof g.process?.versions?.electron === "string" && g.process.type === "renderer") return true;
   return false;
 }
 
@@ -276,7 +292,7 @@ export class Mongli {
       if (this.#keyKind === "secret" && isBrowser()) {
         throw clientError(
           "secret_key_in_browser",
-          "No uses tu sk_test_ en el navegador: cualquiera que abra la página podría copiarla. Llama a Mongli.mou desde tu servidor y, en el navegador, usa solo la pk_test_.",
+          "No uses tu sk_test_ en el navegador ni dentro de una app (React Native, Expo, Electron): cualquiera que abra la página o descompile la app podría copiarla. Llama a Mongli.mou desde tu servidor y, en el cliente, usa solo la pk_test_.",
         );
       }
       this.#apiKey = key;
@@ -401,8 +417,22 @@ export class Mongli {
     const fetchImpl = this.#fetch ?? (globalThis.fetch as typeof fetch | undefined);
     if (typeof fetchImpl !== "function") throw clientError("fetch_unavailable", "No hay fetch global: usa Node 20 o más reciente, o pasa `fetch` en las opciones.");
 
+    let timeouts = 0;
     for (let attempt = 1; ; attempt++) {
-      const { response, text } = await this.#send(fetchImpl, url.toString(), { method: spec.method, headers, body }, timeoutMs, options.signal, idempotencyKey, attempt);
+      let sent: { response: Response; text: string };
+      try {
+        sent = await this.#send(fetchImpl, url.toString(), { method: spec.method, headers, body }, timeoutMs, options.signal, idempotencyKey, attempt);
+      } catch (err) {
+        // Sin respuesta (red caída o tiempo agotado) no sabemos si el servidor alcanzó a mover el dinero. Con la MISMA
+        // Idempotency-Key repetir es seguro: el servidor devuelve el movimiento original o 409 idempotency_in_progress.
+        const code = err instanceof MongliError ? err.code : "";
+        const transient = code === "network_error" || (code === "timeout" && timeouts < MAX_TIMEOUT_RETRIES);
+        if (!transient || !canRetry || attempt > maxRetries) throw err;
+        if (code === "timeout") timeouts++;
+        await this.#wait(attempt, null, options.signal, idempotencyKey);
+        continue;
+      }
+      const { response, text } = sent;
 
       let data: unknown = null;
       if (text) {
@@ -442,18 +472,24 @@ export class Mongli {
         body: data,
       });
 
-      const retryable = response.status === 429 || response.status >= 500;
+      // 409 idempotency_in_progress: el primer intento con esta llave sigue en curso (por ejemplo, tras un timeout).
+      const retryable = response.status === 429 || response.status >= 500 || (response.status === 409 && error.code === "idempotency_in_progress");
       if (!retryable || !canRetry || attempt > maxRetries) throw error;
-      const backoff = Math.min(this.#maxRetryDelayMs, this.#retryBaseDelayMs * 2 ** (attempt - 1));
-      const jittered = backoff * (0.5 + Math.random() * 0.5);
-      const wait = retryAfter !== null ? Math.max(retryAfter * 1000, jittered) : jittered;
       // Si el servidor pide esperar minutos u horas (límites por hora), no tiene caso esperar aquí.
       if (retryAfter !== null && retryAfter * 1000 > this.#maxRetryDelayMs) throw error;
-      try {
-        await sleep(wait, options.signal);
-      } catch (cause) {
-        throw new MongliError({ status: 0, code: "aborted", message: "Cancelaste la petición.", idempotencyKey, attempts: attempt, cause });
-      }
+      await this.#wait(attempt, retryAfter, options.signal, idempotencyKey);
+    }
+  }
+
+  /** Espera exponencial con variación aleatoria; si el servidor mandó Retry-After, espera al menos eso. */
+  async #wait(attempt: number, retryAfter: number | null, signal: AbortSignal | undefined, idempotencyKey: string | undefined): Promise<void> {
+    const backoff = Math.min(this.#maxRetryDelayMs, this.#retryBaseDelayMs * 2 ** (attempt - 1));
+    const jittered = backoff * (0.5 + Math.random() * 0.5);
+    const wait = retryAfter !== null ? Math.max(retryAfter * 1000, jittered) : jittered;
+    try {
+      await sleep(wait, signal);
+    } catch (cause) {
+      throw new MongliError({ status: 0, code: "aborted", message: "Cancelaste la petición.", idempotencyKey, attempts: attempt, cause });
     }
   }
 
