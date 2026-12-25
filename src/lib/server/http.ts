@@ -18,12 +18,17 @@ export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
 /** Tamaño máximo del cuerpo JSON de las rutas de verificación (bytes). */
 export const MAX_BODY_BYTES = 8 * 1024;
-/** Tope de cubetas en memoria. Al pasarlo se desalojan las vencidas o vacías y luego las cortas (60 s) más viejas. */
+/** Tope de cubetas en memoria. Al pasarlo se desalojan las vencidas o vacías y luego, poco a poco, las cortas (60 s) más
+ *  viejas. Si no alcanza (el mapa está lleno de cubetas largas o de cortas recién creadas), se acepta el exceso. */
 export const MAX_BUCKETS = 20_000;
 /** Tope duro de memoria: solo por encima de este se desalojan cubetas largas por cliente. Los topes globales, nunca. */
 export const MAX_BUCKETS_DURO = 2 * MAX_BUCKETS;
 /** Ventana máxima de una cubeta «corta» (ip:*, app:*, webhooks:*): son las primeras que se desalojan. */
 const VENTANA_CORTA_MS = 60_000;
+/** Por debajo del tope duro, una purga saca a lo más estas cortas: nunca todas de golpe. */
+export const MAX_DESALOJO_POR_PURGA = 1_000;
+/** Por debajo del tope duro, una cubeta corta más joven que esto no se desaloja (su límite por minuto sigue vivo). */
+export const EDAD_MINIMA_DESALOJO_MS = 10_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -53,8 +58,11 @@ const RETRY_AFTER_503: Record<string, string> = {
   rpc_busy: "5",
   treasury_low: "300",
 };
-/** Los 503 que no se arreglan esperando (falta configurar el servidor) no llevan Retry-After. */
-const SIN_RETRY_AFTER = new Set(["not_configured"]);
+/**
+ * Los 503 que no se arreglan esperando no llevan Retry-After: falta configurar el servidor (not_configured) o la
+ * llave configurada es de una cuenta que existe en mainnet (mainnet_account_rejected: hay que cambiarla).
+ */
+const SIN_RETRY_AFTER = new Set(["not_configured", "mainnet_account_rejected"]);
 
 /** Encabezados de un error con el Retry-After por omisión si es un 503 sin uno. */
 export function withDefaultRetryAfter(status: number, code: string, headers?: HeadersInit): Headers {
@@ -86,30 +94,60 @@ function isGlobalBucket(key: string): boolean {
   return GLOBAL_BUCKETS.has(key);
 }
 
+/* Solo para pruebas: cuántas veces se recorrió el mapa completo (purgas y barridos). */
+let scans = 0;
+
+const esCorta = (k: string, b: Bucket) => b.windowMs <= VENTANA_CORTA_MS && !isGlobalBucket(k);
+
 /**
  * Hace espacio sin borrar los límites que importan (antes era buckets.clear(): llenar el mapa con IPs distintas
  * reiniciaba el tope diario del patrocinador y los de llaves y pagos).
  * 1) vencidas y vacías (count 0: ya devueltas con releaseRateLimit; no guardan ningún límite);
- * 2) cortas (60 s) más viejas, hasta bajar al 90 %;
- * 3) solo por encima de MAX_BUCKETS_DURO (memoria), largas por cliente más viejas. Las globales nunca.
+ * 2) cortas (60 s) más viejas, hacia el 90 %, pero a lo más MAX_DESALOJO_POR_PURGA y solo las que tienen al menos
+ *    EDAD_MINIMA_DESALOJO_MS. Si con eso no se llega a la meta (muchas largas vivas, o una ráfaga de cortas nuevas),
+ *    se acepta el exceso: vaciar todas las cortas reiniciaría el límite por minuto de todos los clientes;
+ * 3) solo por encima de MAX_BUCKETS_DURO (memoria): primero cortas (de cualquier edad) y luego largas por cliente,
+ *    las más viejas. Las globales nunca.
  */
 function purgeBuckets(now: number): void {
+  scans += 1;
   for (const [k, b] of buckets) if (b.resetAt <= now || (b.count <= 0 && !isGlobalBucket(k))) buckets.delete(k);
   const target = Math.floor(MAX_BUCKETS * 0.9);
   if (buckets.size > target) {
+    scans += 1;
+    let quota = Math.min(buckets.size - target, MAX_DESALOJO_POR_PURGA);
+    const nacidaAntesDe = now - EDAD_MINIMA_DESALOJO_MS;
     for (const [k, b] of buckets) {
-      if (buckets.size <= target) break;
-      if (b.windowMs <= VENTANA_CORTA_MS && !isGlobalBucket(k)) buckets.delete(k);
+      if (quota <= 0) break;
+      // El mapa va en orden de creación: desde aquí todas son jóvenes, cortas o largas.
+      if (b.resetAt - b.windowMs > nacidaAntesDe) break;
+      if (esCorta(k, b)) {
+        buckets.delete(k);
+        quota -= 1;
+      }
     }
   }
   if (buckets.size >= MAX_BUCKETS_DURO) {
     const hardTarget = Math.floor(MAX_BUCKETS_DURO * 0.9);
-    for (const [k] of buckets) {
+    scans += 1;
+    for (const [k, b] of buckets) {
       if (buckets.size <= hardTarget) break;
-      if (!isGlobalBucket(k)) buckets.delete(k);
+      if (esCorta(k, b)) buckets.delete(k);
+    }
+    if (buckets.size > hardTarget) {
+      scans += 1;
+      for (const [k] of buckets) {
+        if (buckets.size <= hardTarget) break;
+        if (!isGlobalBucket(k)) buckets.delete(k);
+      }
     }
   }
   nextPurgeAt = Math.max(MAX_BUCKETS, buckets.size + 1_000);
+}
+
+/** Solo para pruebas: cuántas veces se ha recorrido el mapa de cubetas desde el último reinicio. */
+export function rateLimitScanCount(): number {
+  return scans;
 }
 
 /** Solo para pruebas: cuántas cubetas hay en memoria. */
@@ -122,6 +160,7 @@ export function resetRateLimitsForTests(): void {
   buckets.clear();
   lastSweep = 0;
   nextPurgeAt = MAX_BUCKETS;
+  scans = 0;
 }
 
 /**
@@ -175,6 +214,7 @@ export function takeRateLimit(
   now = Date.now(),
 ): { allowed: boolean; remaining: number; resetAt: number } {
   if (now - lastSweep > windowMs) {
+    scans += 1;
     for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
     lastSweep = now;
     nextPurgeAt = Math.max(MAX_BUCKETS, Math.min(nextPurgeAt, buckets.size + 1_000));
@@ -194,10 +234,6 @@ export function takeRateLimit(
     resetAt: bucket.resetAt,
   };
 }
-
-/** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
- *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
- *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
 
 /**
  * Límite de creación de llaves: 5 por hora por IP (además del general de 60/min). Lanza 429 con los encabezados
@@ -221,6 +257,9 @@ export function takeKeyCreationSlot(request: Request): void {
   );
 }
 
+/** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
+ *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
+ *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
 export function releaseRateLimit(key: string, resetAt: number, now = Date.now()): void {
   const bucket = buckets.get(key);
   if (bucket && bucket.resetAt === resetAt && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;

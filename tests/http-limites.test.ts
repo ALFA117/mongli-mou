@@ -9,10 +9,13 @@ import {
   ApiError,
   errorResponse,
   handle,
+  EDAD_MINIMA_DESALOJO_MS,
   MAX_BUCKETS,
   MAX_BUCKETS_DURO,
+  MAX_DESALOJO_POR_PURGA,
   peekRateLimit,
   rateLimitBucketCount,
+  rateLimitScanCount,
   releaseRateLimit,
   resetRateLimitsForTests,
   takeRateLimit,
@@ -23,6 +26,9 @@ const HOUR = 60 * 60 * 1000;
 
 describe("Purga del mapa de límites (más de 20,000 cubetas)", () => {
   beforeEach(() => resetRateLimitsForTests());
+
+  /** ¿La cubeta sigue en memoria? Todas las de estas pruebas tienen count ≥ 1, así que con límite 1 no hay cupo. */
+  const sigue = (key: string, now: number) => !peekRateLimit(key, 1, now).allowed;
 
   it("el tope global del patrocinador sobrevive a 20,001 IPs distintas", () => {
     for (let i = 0; i < 1_000; i++) takeRateLimit("sponsor:global", 1_000, DAY);
@@ -35,20 +41,68 @@ describe("Purga del mapa de límites (más de 20,000 cubetas)", () => {
     assert.equal(takeRateLimit("sponsor:global", 1_000, DAY).allowed, false);
     assert.equal(takeRateLimit("keys:203.0.113.9", 5, HOUR).remaining, 3, "la cubeta de llaves no se perdió");
     assert.equal(takeRateLimit("movements:app:app_victima", 30, HOUR).remaining, 28);
-    assert.ok(rateLimitBucketCount() <= MAX_BUCKETS, `quedan ${rateLimitBucketCount()} cubetas`);
+    // Una ráfaga de cortas recién creadas no se desaloja: se acepta el exceso (acotado por el tope duro).
+    assert.ok(rateLimitBucketCount() <= MAX_BUCKETS_DURO, `quedan ${rateLimitBucketCount()} cubetas`);
   });
 
   it("primero salen las vencidas y las vacías; luego las cortas más viejas", () => {
     const t0 = Date.now();
+    const t1 = t0 + EDAD_MINIMA_DESALOJO_MS + 5_000;
     takeRateLimit("ip:192.0.2.1", 60, 60_000, t0 - 120_000); // ya vencida
     const w = takeRateLimit("sponsor:wallet:CVACIA", 20, DAY, t0);
     releaseRateLimit("sponsor:wallet:CVACIA", w.resetAt, t0); // devuelta: count 0
     takeRateLimit("ip:192.0.2.2", 60, 60_000, t0); // la corta más vieja viva
-    for (let i = 0; i < MAX_BUCKETS; i++) takeRateLimit(`ip:10.1.${(i >> 8) & 255}.${i & 255}x${i}`, 60, 60_000, t0);
-    assert.ok(rateLimitBucketCount() <= MAX_BUCKETS);
-    assert.equal(peekRateLimit("ip:192.0.2.2", 1, t0).allowed, true, "la corta más vieja salió");
-    // La más nueva sigue (count 1 de límite 1 → sin cupo).
-    assert.equal(peekRateLimit(`ip:10.1.${((MAX_BUCKETS - 1) >> 8) & 255}.${(MAX_BUCKETS - 1) & 255}x${MAX_BUCKETS - 1}`, 1, t0).allowed, false);
+    takeRateLimit("ip:192.0.2.3", 60, 60_000, t0); // otra vieja
+    const relleno = (i: number) => `ip:10.1.${(i >> 8) & 255}.${i & 255}x${i}`;
+    for (let i = 0; i < MAX_BUCKETS - 2; i++) takeRateLimit(relleno(i), 60, 60_000, t1);
+    // Al llegar a 20,000 cubetas se purgó: salieron la vacía y las dos cortas viejas; las del relleno son jóvenes
+    // (menos de EDAD_MINIMA_DESALOJO_MS) y se quedan aunque no se llegue al 90 %.
+    assert.equal(rateLimitBucketCount(), MAX_BUCKETS - 2, "solo queda el relleno");
+    assert.equal(sigue("ip:192.0.2.2", t1), false, "la corta más vieja salió");
+    assert.equal(sigue("ip:192.0.2.3", t1), false);
+    assert.equal(sigue(relleno(MAX_BUCKETS - 3), t1), true, "la más nueva sigue");
+    // La vacía salió: al tomarla otra vez es una cubeta nueva, con otro vencimiento.
+    const otra = takeRateLimit("sponsor:wallet:CVACIA", 20, DAY, t1);
+    assert.notEqual(otra.resetAt, w.resetAt);
+    assert.equal(otra.resetAt, t1 + DAY);
+  });
+
+  it("mapa lleno de cubetas largas: cada purga saca pocas cortas viejas y nunca las jóvenes", () => {
+    const t0 = Date.now();
+    const t1 = t0 + 30_000;
+    const LARGAS = 18_500;
+    const VIEJAS = 1_499;
+    for (let i = 0; i < LARGAS; i++) takeRateLimit(`keys:198.18.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR, t0);
+    const vieja = (i: number) => `ip:203.0.113.${i & 255}x${i}`;
+    for (let i = 0; i < VIEJAS; i++) takeRateLimit(vieja(i), 60, 60_000, t0);
+    // Un cliente activo: su cubeta por minuto tiene 5 s al llegar la avalancha de IPs nuevas.
+    takeRateLimit("ip:victima", 60, 60_000, t1 - 5_000);
+    assert.equal(rateLimitBucketCount(), MAX_BUCKETS);
+
+    const nueva = (i: number) => `ip:192.0.2.${i & 255}x${i}`;
+    takeRateLimit(nueva(0), 60, 60_000, t1); // dispara la purga
+    assert.equal(rateLimitBucketCount(), MAX_BUCKETS - MAX_DESALOJO_POR_PURGA + 1, "una purga saca a lo más 1,000");
+    assert.equal(sigue(vieja(0), t1), false, "salen las cortas más viejas");
+    assert.equal(sigue(vieja(MAX_DESALOJO_POR_PURGA - 1), t1), false);
+    assert.equal(sigue(vieja(MAX_DESALOJO_POR_PURGA), t1), true, "no todas de golpe");
+
+    for (let i = 1; i < 1_500; i++) takeRateLimit(nueva(i), 60, 60_000, t1);
+    // La segunda purga saca las viejas que quedaban y se detiene en las jóvenes: se acepta el exceso.
+    assert.equal(sigue(vieja(VIEJAS - 1), t1), false);
+    assert.equal(takeRateLimit("ip:victima", 60, 60_000, t1).remaining, 58, "el límite por minuto del cliente activo sigue");
+    assert.equal(sigue(nueva(0), t1), true, "las cortas jóvenes no se desalojan");
+    assert.equal(sigue("keys:198.18.0.0x0", t1), true, "las largas no se tocan");
+    assert.equal(rateLimitBucketCount(), LARGAS + 1 + 1_500);
+    assert.ok(rateLimitBucketCount() > MAX_BUCKETS && rateLimitBucketCount() < MAX_BUCKETS_DURO);
+  });
+
+  it("por encima del tope duro salen primero las cortas, aunque sean jóvenes, y después las largas", () => {
+    const t0 = Date.now();
+    for (let i = 0; i < 25_000; i++) takeRateLimit(`keys:198.18.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR, t0);
+    for (let i = 0; i < 16_000; i++) takeRateLimit(`ip:192.0.2.${i & 255}x${i}`, 60, 60_000, t0);
+    assert.ok(rateLimitBucketCount() <= MAX_BUCKETS_DURO, `quedan ${rateLimitBucketCount()} cubetas`);
+    assert.equal(sigue("keys:198.18.0.0x0", t0), true, "la larga más vieja sigue");
+    assert.equal(sigue("ip:192.0.2.0x0", t0), false, "la corta más vieja salió");
   });
 
   it("muchas cubetas largas por cliente: memoria acotada y el tope global nunca sale", () => {
@@ -61,11 +115,13 @@ describe("Purga del mapa de límites (más de 20,000 cubetas)", () => {
   });
 
   it("purgar no recorre el mapa en cada petición cuando está lleno de cubetas largas", () => {
-    for (let i = 0; i < MAX_BUCKETS + 500; i++) takeRateLimit(`keys:198.18.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR);
-    const started = performance.now();
-    for (let i = 0; i < 2_000; i++) takeRateLimit(`keys:198.19.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR);
-    assert.ok(performance.now() - started < 2_000, "2,000 tomas con el mapa lleno no deben tardar segundos");
-    assert.ok(rateLimitBucketCount() > MAX_BUCKETS, "las largas siguen ahí (no se vació el mapa)");
+    const t0 = Date.now();
+    for (let i = 0; i < MAX_BUCKETS + 500; i++) takeRateLimit(`keys:198.18.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR, t0);
+    const antes = rateLimitScanCount();
+    for (let i = 0; i < 2_000; i++) takeRateLimit(`keys:198.19.${(i >> 8) & 255}.${i & 255}x${i}`, 5, HOUR, t0);
+    // Dos purgas (a las 21,000 y 22,000 cubetas), de dos recorridos cada una; sin amortizar serían miles.
+    assert.ok(rateLimitScanCount() - antes <= 4, `recorrió el mapa ${rateLimitScanCount() - antes} veces en 2,000 tomas`);
+    assert.equal(rateLimitBucketCount(), MAX_BUCKETS + 2_500, "las largas siguen ahí (no se vació el mapa)");
   });
 });
 
@@ -99,8 +155,10 @@ describe("Retry-After en los 503 por servicio externo", () => {
     assert.equal(res.headers.get("retry-after"), "7");
   });
 
-  it("not_configured (no se arregla esperando) y los 4xx no llevan Retry-After", async () => {
+  it("not_configured y mainnet_account_rejected (no se arreglan esperando) y los 4xx no llevan Retry-After", async () => {
     assert.equal((await fail(new ApiError(503, "not_configured", "x"))).headers.get("retry-after"), null);
+    assert.equal((await fail(new ApiError(503, "mainnet_account_rejected", "x"))).headers.get("retry-after"), null);
+    assert.equal(errorResponse(503, "mainnet_account_rejected", "x").headers.get("retry-after"), null);
     assert.equal((await fail(new ApiError(400, "invalid_body", "x"))).headers.get("retry-after"), null);
   });
 

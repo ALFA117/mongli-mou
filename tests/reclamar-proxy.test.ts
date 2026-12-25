@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { Account, Asset, Claimant, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { idempotencyFor } from "../src/lib/server/idempotency";
+import { resetRateLimitsForTests } from "../src/lib/server/http";
 import { claimExists, claimMissing, MISSING_TTL_MS, RECLAMAR_POR_MINUTO, resetClaimCache } from "../src/lib/server/reclamar-proxy";
+import { leerSaldo, resetSaldoCache, SALDO_TTL_MS, type Saldo } from "../src/lib/server/reclamar-saldo";
 import type { SettlementDeps } from "../src/lib/server/settlement";
 
 const SECRET = "secreto-de-pruebas-unitarias-con-mas-de-32-caracteres";
@@ -126,7 +128,7 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     assert.equal(urls.length, RECLAMAR_POR_MINUTO);
     assert.equal(await claimMissing(`clm_${"9".repeat(64)}`, deps(), ip), "limitado");
     assert.equal(urls.length, RECLAMAR_POR_MINUTO, "pasado el límite no consulta Horizon");
-    // Lo que ya está en memoria no gasta cupo ni consulta.
+    // Lo que la memoria negativa manda al 404 (página estática) no gasta cupo ni consulta.
     assert.equal(await claimMissing(`clm_${"0".repeat(64)}`, deps(), ip), true);
     assert.equal(urls.length, RECLAMAR_POR_MINUTO);
     // Otra IP tiene su propio cupo.
@@ -151,5 +153,91 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     assert.equal(urls.length, 5_001, "la más nueva sigue en memoria");
     await claimMissing(ids[0], d);
     assert.equal(urls.length, 5_002, "la más vieja salió al pasar el tope");
+  });
+  it("la memoria negativa dura a lo más 8 s (uno recién creado no se queda mucho en 404)", () => {
+    assert.ok(MISSING_TTL_MS <= 8_000, `MISSING_TTL_MS = ${MISSING_TTL_MS}`);
+  });
+
+  it("el límite por IP usa el reloj de las dependencias (deps.now), no Date.now()", async () => {
+    resetRateLimitsForTests();
+    const { deps } = horizon(new Map());
+    const ip = "198.51.100.253";
+    const ahora = Date.now();
+    const en = (t: number) => ({ ...deps(), now: () => t });
+    for (let i = 0; i < RECLAMAR_POR_MINUTO; i++) await claimMissing(`clm_${i.toString(16).padStart(64, "b")}`, en(ahora), ip);
+    assert.equal(await claimMissing(`clm_${"7".repeat(64)}`, en(ahora), ip), "limitado");
+    // Un minuto después (según deps.now) la cubeta venció: vuelve a haber cupo.
+    assert.equal(await claimMissing(`clm_${"7".repeat(64)}`, en(ahora + 61_000), ip), true);
+  });
+
+  it("un saldo que ya se sabe que existe también gasta cupo: la página sí consulta Horizon", async () => {
+    resetRateLimitsForTests();
+    const { hash, record } = claimTx();
+    const { deps, urls } = horizon(new Map([[hash, record]]));
+    const ip = "198.51.100.254";
+    for (let i = 0; i < RECLAMAR_POR_MINUTO; i++) assert.equal(await claimMissing(`clm_${hash}`, deps(), ip), false, `visita ${i}`);
+    assert.equal(urls.length, 1, "el Proxy solo consultó la primera vez");
+    assert.equal(await claimMissing(`clm_${hash}`, deps(), ip), "limitado", "recargar sin fin un saldo real también se limita");
+    // Sin IP (uso interno) no hay límite.
+    assert.equal(await claimMissing(`clm_${hash}`, deps()), false);
+  });
+});
+
+describe("Memoria de la página /reclamar/{id} (reclamar-saldo.ts)", () => {
+  beforeEach(() => resetSaldoCache());
+  const ID = `clm_${"ab".repeat(32)}`;
+  const SALDO = { m: { kind: "claim" }, state: { status: "pending", claimedAt: null, claimHash: null }, hot: "GHOT" } as unknown as Saldo;
+
+  function fuente(resultado: () => Promise<Saldo>) {
+    let t = 1_000_000;
+    let lecturas = 0;
+    return {
+      deps: { now: () => t, leer: async () => (lecturas++, resultado()) },
+      avanza: (ms: number) => void (t += ms),
+      lecturas: () => lecturas,
+    };
+  }
+
+  it("visitas repetidas o simultáneas al mismo saldo leen Horizon una sola vez cada SALDO_TTL_MS", async () => {
+    const f = fuente(async () => SALDO);
+    const juntas = await Promise.all(Array.from({ length: 20 }, () => leerSaldo(ID, f.deps)));
+    assert.ok(juntas.every((s) => s === SALDO));
+    assert.equal(f.lecturas(), 1, "20 visitas simultáneas, una lectura");
+    f.avanza(SALDO_TTL_MS - 1);
+    await leerSaldo(ID, f.deps);
+    assert.equal(f.lecturas(), 1);
+    f.avanza(2);
+    await leerSaldo(ID, f.deps);
+    assert.equal(f.lecturas(), 2, "pasado el TTL se vuelve a leer (el estado puede cambiar a «Reclamado»)");
+    assert.ok(SALDO_TTL_MS <= 10_000, "el estado nuevo se ve en unos segundos");
+  });
+
+  it("los que no existen también se recuerdan; los errores no", async () => {
+    const nulo = fuente(async () => null);
+    assert.equal(await leerSaldo(ID, nulo.deps), null);
+    assert.equal(await leerSaldo(ID, nulo.deps), null);
+    assert.equal(nulo.lecturas(), 1);
+
+    resetSaldoCache();
+    let falla = true;
+    const f = fuente(async () => {
+      if (falla) throw new Error("Horizon caído");
+      return SALDO;
+    });
+    await assert.rejects(leerSaldo(ID, f.deps), /Horizon caído/);
+    falla = false;
+    assert.equal(await leerSaldo(ID, f.deps), SALDO, "tras un error, la siguiente visita vuelve a consultar");
+    assert.equal(f.lecturas(), 2);
+  });
+
+  it("tope de tamaño: al llenarse sale la más vieja", async () => {
+    const f = fuente(async () => SALDO);
+    const ids = Array.from({ length: 501 }, (_, i) => `clm_${i.toString(16).padStart(64, "0")}`);
+    for (const id of ids) await leerSaldo(id, f.deps);
+    assert.equal(f.lecturas(), 501);
+    await leerSaldo(ids[500], f.deps);
+    assert.equal(f.lecturas(), 501, "la más nueva sigue");
+    await leerSaldo(ids[0], f.deps);
+    assert.equal(f.lecturas(), 502, "la más vieja salió");
   });
 });

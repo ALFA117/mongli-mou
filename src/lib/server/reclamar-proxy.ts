@@ -14,8 +14,10 @@
  *   aviso de error, como antes. Nunca genera una cuenta ni llama a Friendbot (eso solo lo hace getHotAccount).
  *
  * Límites (el Proxy no pasa por handle()): los ids que no existen se recuerdan MISSING_TTL_MS, y cada IP puede
- * provocar a lo más RECLAMAR_POR_MINUTO consultas a Horizon por minuto; al pasarlo, src/proxy.ts responde 429 sin
- * consultar nada (dejar pasar no serviría: la página consultaría Horizon de todos modos).
+ * pedir a lo más RECLAMAR_POR_MINUTO saldos por minuto que lleguen a Horizon: los que el Proxy consulta y los que ya
+ * sabe que existen (esos van a la página, que lee Horizon para mostrar el estado; ver reclamar-saldo.ts). Al pasarlo,
+ * src/proxy.ts responde 429 sin consultar nada (dejar pasar no serviría: la página consultaría Horizon de todos modos).
+ * Lo que la memoria negativa manda al 404 no gasta cupo: esa página es estática.
  *
  * Solo para el servidor (el Proxy corre en Node.js). src/proxy.ts lo carga con import() dinámico solo para
  * /reclamar/clm_…, así el resto de las páginas no carga el SDK de Stellar. Los ids mal formados ya van a 404 sin
@@ -58,12 +60,13 @@ const CONFIRMED_MAX = 500;
 const confirmed = new Map<string, number>();
 
 /* Ids que Horizon dijo que no existen: poco tiempo (uno recién creado puede tardar unos segundos en aparecer en
-   Horizon), pero lo bastante para que repetir el mismo id no vuelva a consultar. Con tope de tamaño. */
-export const MISSING_TTL_MS = 15_000;
+   Horizon y quien recarga no debe ver el 404 mucho rato), pero lo bastante para que repetir el mismo id no vuelva a
+   consultar. Con tope de tamaño. */
+export const MISSING_TTL_MS = 8_000;
 const MISSING_MAX = 5_000;
 const missing = new Map<string, number>();
 
-/** Consultas a Horizon que una IP puede provocar por minuto desde el Proxy (lo que sale de la memoria no cuenta). */
+/** Saldos por minuto que una IP puede pedir y que llegan a Horizon (en el Proxy o en la página). */
 export const RECLAMAR_POR_MINUTO = 30;
 
 /** Guarda con vencimiento; si está lleno, sale el más viejo (el Map recorre en orden de inserción). */
@@ -89,16 +92,18 @@ export type ClaimCheck = boolean | "limitado";
 
 /**
  * true si el Proxy debe mandar este saldo a la página de 404: solo cuando Horizon confirma que no existe.
- * Con `ip`, aplica el límite por IP antes de consultar Horizon.
+ * Con `ip`, aplica el límite por IP antes de consultar Horizon, y también a un saldo que ya se sabe que existe: el
+ * Proxy no consulta, pero la página sí (si no, recargar un saldo real consultaría Horizon sin límite).
  */
 export async function claimMissing(id: string, deps: SettlementDeps = proxyDeps, ip?: string): Promise<ClaimCheck> {
   const key = id.toLowerCase();
   const now = deps.now();
-  if (fresh(confirmed, key, now)) return false;
+  const limitada = () => ip !== undefined && !takeRateLimit(`reclamar:${ip}`, RECLAMAR_POR_MINUTO, 60_000, now).allowed;
+  if (fresh(confirmed, key, now)) return limitada() ? "limitado" : false;
   if (fresh(missing, key, now)) return true;
   if (ip !== undefined) {
     if (!readSettlementConfig(deps.env).ok) return false; // sin configurar no se consulta nada: no gasta cupo
-    if (!takeRateLimit(`reclamar:${ip}`, RECLAMAR_POR_MINUTO, 60_000).allowed) return "limitado";
+    if (limitada()) return "limitado";
   }
   const exists = await claimExists(key, deps);
   if (exists === true) remember(confirmed, key, now + CONFIRMED_TTL_MS, CONFIRMED_MAX);
