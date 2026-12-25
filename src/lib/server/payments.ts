@@ -16,9 +16,10 @@
  *   compiten, la red rechaza el segundo (op_already_exists en el marcador): nunca se paga dos veces.
  * - El id sale del hash de la transacción (pay_<hash>, clm_<hash>): GET lo reconstruye consultando Horizon y
  *   verificando que la transacción salió de la cuenta caliente con una marca de la misma app.
- * - Orden barato → caro: replay (2 consultas) → límites sin gastar (sin red) → intentos por app e IP → tope de
- *   movimientos en curso → validación del destino en Horizon (fuera de la cola) → cola `serial` de settlement.ts
- *   (compartida con la rampa) solo para firmar y enviar, y ahí se gastan los límites.
+ * - Orden barato → caro: replay (caché por llave, o una consulta de estado de la IP y 2 GET) → límites sin gastar (sin
+ *   red) → intentos por app e IP → tope de movimientos en curso → validación del destino en Horizon (fuera de la
+ *   cola) → cola `serial` de settlement.ts (compartida con la rampa) solo para firmar y enviar, y ahí se gastan los
+ *   límites (se devuelven si el envío termina sin que nada pudiera entrar a la red).
  *
  * Solo para el servidor. Toda la red pasa por `deps.fetch` (las pruebas simulan Horizon).
  */
@@ -49,6 +50,7 @@ import {
   HISTORY_MAX_LAG_MS,
   loadAccount,
   noteSend,
+  recentlySent,
   refill,
   serial,
   submitTx,
@@ -86,7 +88,9 @@ export const MOVEMENTS_PER_HOUR_PER_IP = 40;
 export const MOVEMENTS_PER_HOUR_GLOBAL = 150;
 /**
  * Intentos por hora que llegan a la red sin ser replay (incluye los que terminan en 400 destination_not_found,
- * no_trustline, no_liquidity…). Es barato de revisar y acota las consultas a Horizon por app e IP.
+ * no_trustline, no_liquidity…). Es barato de revisar y acota las consultas a Horizon de la validación por app e IP.
+ * La búsqueda de replay (antes de estos límites) la acota la consulta de estado por IP (STATUS_LOOKUPS_PER_MINUTE en
+ * http.ts) y la caché por llave.
  */
 export const ATTEMPTS_PER_HOUR_PER_APP = 60;
 export const ATTEMPTS_PER_HOUR_PER_IP = 120;
@@ -593,6 +597,10 @@ export type MovementLimits = {
    * (un 429 o 503 global no gasta el cupo de la app ni de la IP). Lanza 429, o 503 si Horizon no deja contar.
    */
   global?: (deps: SettlementDeps, hot: HotAccount) => Promise<void>;
+  /** Una consulta de estado de la IP, justo antes de buscar un replay en Horizon (no con un acierto de la caché). */
+  lookup?: () => void;
+  /** Devuelve lo que gastó `take` cuando el envío terminó sin que nada pudiera entrar a la red. */
+  giveBack?: () => void;
 };
 
 export const NO_LIMITS: MovementLimits = { check: () => {}, attempt: () => {}, take: () => {} };
@@ -601,10 +609,36 @@ const inflight = new Map<string, Promise<MovementResult>>();
 /** Llaves cuyo último intento en este proceso respondió 503 payment_pending (no se avisó por webhook). */
 const unannounced = new Set<string>();
 
+/* Caché por Idempotency-Key de la búsqueda de replay: un movimiento hecho no cambia (se recuerda mucho); «no se ha
+   usado» cambia en cuanto alguien envía (se recuerda poco). Un «no» viejo es seguro: si la llave ya se usó, la red
+   rechaza el segundo envío (op_already_exists en el marcador) y se devuelve el original. */
+export const MOVEMENT_HIT_TTL_MS = 10 * 60_000;
+export const MOVEMENT_MISS_TTL_MS = 5_000;
+const MOVEMENT_LOOKUPS_MAX = 2_000;
+const movementLookups = new Map<string, { value: Movement | null; until: number }>();
+
+function rememberMovement(key: string, value: Movement | null, now: number): void {
+  movementLookups.delete(key);
+  if (movementLookups.size >= MOVEMENT_LOOKUPS_MAX) {
+    const oldest = movementLookups.keys().next().value;
+    if (oldest !== undefined) movementLookups.delete(oldest);
+  }
+  movementLookups.set(key, { value, until: now + (value ? MOVEMENT_HIT_TTL_MS : MOVEMENT_MISS_TTL_MS) });
+}
+
+function cachedMovement(key: string, now: number): { value: Movement | null } | null {
+  const hit = movementLookups.get(key);
+  if (!hit) return null;
+  if (hit.until > now) return hit;
+  movementLookups.delete(key);
+  return null;
+}
+
 /** Solo para pruebas. */
 export function resetPaymentState(): void {
   inflight.clear();
   unannounced.clear();
+  movementLookups.clear();
 }
 
 async function requireFreshHistory(deps: SettlementDeps, hot: HotAccount): Promise<void> {
@@ -635,28 +669,63 @@ function replay(found: Movement, input: MovementInput, key: string): MovementRes
   return { movement: found, replayed: true, announce: unannounced.delete(key) };
 }
 
+/** Choques de secuencia (o red ocupada) que se reintentan con la secuencia fresca antes de rendirse. */
+const SEQ_RETRIES = 2;
+/** Espera antes de reintentar cuando Horizon respondió 503 / TRY_AGAIN_LATER. */
+const BUSY_RETRY_MS = 2_000;
+
 /** Firma y envía (dentro de la cola `serial`). El plan ya se validó afuera. */
 async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPlan, limits: MovementLimits, deps: SettlementDeps): Promise<MovementResult> {
   const key = idem.memo.toString("hex");
   const hot = await getHotAccount(deps);
-  let plan = plan0;
   // Primero el tope global (Horizon, sin gastar nada); después los límites por app e IP se gastan aquí: solo cuando
   // de verdad vamos a firmar.
   await limits.global?.(deps, hot);
   limits.take();
+  // Hashes que envió esta petición y que pudieron entrar (respuesta ok, ambigua u ocupada sin descartar). Si termina
+  // en error sin ninguno, el cupo de app e IP se devuelve: no salió nada.
+  const mayHaveEntered = new Set<string>();
+  try {
+    const result = await submitLoop(input, idem, plan0, deps, hot, key, mayHaveEntered);
+    if (!result.replayed) rememberMovement(key, result.movement, deps.now());
+    else if (mayHaveEntered.size === 0) limits.giveBack?.(); // la llave ya la había usado otra petición
+    return result;
+  } catch (err) {
+    if (mayHaveEntered.size === 0) limits.giveBack?.();
+    // Algo que envió esta petición pudo entrar (p. ej. un 503 que sí entró y luego horizon_unavailable o
+    // horizon_lagging): el replay que lo encuentre debe mandar el webhook payment.completed.
+    else unannounced.add(key);
+    throw err;
+  }
+}
+
+async function submitLoop(
+  input: MovementInput,
+  idem: Idem,
+  plan0: MovementPlan,
+  deps: SettlementDeps,
+  hot: HotAccount,
+  key: string,
+  mayHaveEntered: Set<string>,
+): Promise<MovementResult> {
+  let plan = plan0;
   const needXlm =
     (plan.op === "path" ? Number(plan.sendMax) : plan.op === "claim" && plan.buy ? Number(plan.buy.sendMax) : Number(input.amount)) + Number(MARKER_XLM) + 5;
-  let retriedSeq = false;
+  let seqRetries = 0;
+  let feeRetried = false;
   let refilled = false;
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 4 + SEQ_RETRIES; attempt++) {
     // Saldo de la cuenta caliente: recarga con Friendbot si está baja; debajo del piso, 503 treasury_low sin enviar.
     const fresh = await ensureTreasury(deps, hot, needXlm);
 
     const sentAt = deps.now();
     const { tx, xdr, hash, maxTime } = buildMovementTx(hot, fresh.sequence, input, plan, idem, sentAt);
     const result = await submitTx(deps, hot.horizon, xdr);
-    if (result.kind !== "rejected") noteSend("movement", hash, sentAt);
+    if (result.kind !== "rejected") {
+      noteSend("movement", hash, sentAt);
+      mayHaveEntered.add(hash);
+    }
 
     if (result.kind === "ok") {
       unannounced.delete(key);
@@ -679,6 +748,7 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
           return { movement: await confirmedOrRead(tx, hash, data.ledger ?? null, hot, deps), replayed: false };
         }
         if (closed !== null && closed > maxTime * 1000 && (status === 404 || status === 200)) {
+          mayHaveEntered.delete(hash); // ya no puede entrar
           throw new ApiError(502, "payment_failed", "Horizon no confirmó el envío y la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se pagará dos veces.");
         }
         if (deps.now() > deadline) {
@@ -694,6 +764,19 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
       }
     }
 
+    if (result.kind === "busy") {
+      // 503 / TRY_AGAIN_LATER: casi seguro no entró. Esperamos y la armamos otra vez con la secuencia fresca; si de
+      // todos modos entró, el reintento choca con el marcador (op_already_exists) y devolvemos ese movimiento.
+      if (seqRetries >= SEQ_RETRIES) {
+        throw new ApiError(503, "horizon_unavailable", "Horizon de testnet está ocupado y no aceptó el envío. Reintenta con la misma Idempotency-Key en unos segundos: no se pagará dos veces.", {
+          "Retry-After": "10",
+        });
+      }
+      seqRetries++;
+      await deps.sleep(BUSY_RETRY_MS);
+      continue;
+    }
+
     // Rechazo definitivo: la transacción NO entró.
     const ops = result.ops;
     const markerCode = ops[tx.operations.length - 1];
@@ -701,13 +784,32 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
       // La cuenta marcador ya existe: otra petición con esta misma llave (otra instancia o un envío ambiguo anterior)
       // ya entró. Devolvemos ese movimiento; nunca enviamos otro.
       const other = await findMovementByMarker(idem, hot, deps);
+      // Si es una transacción que envió ESTA petición (un 503 que sí entró), es el primer envío, no un replay.
+      if (other && mayHaveEntered.has(other.hash)) {
+        assertSameMovement(other, input);
+        unannounced.delete(key);
+        return { movement: other, replayed: false };
+      }
       if (other) return replay(other, input, key);
       throw new ApiError(409, "idempotency_in_progress", "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave.", {
         "Retry-After": "2",
       });
     }
-    if (result.tx === "tx_bad_seq" && !retriedSeq) {
-      retriedSeq = true;
+    const feeBlocked = result.tx === "tx_insufficient_fee";
+    // tx_insufficient_fee solo es un choque de secuencia si hay una transacción propia que pueda seguir en la cola de
+    // core. Si no, es surge pricing: nada va a subir la secuencia y esperarla bloquearía la cola serial. Un solo
+    // reintento corto y, si sigue, 502 payment_failed (el cupo se devuelve: no salió nada).
+    const ownPending = mayHaveEntered.size > 0 || recentlySent(deps.now());
+    if (feeBlocked && !ownPending && !feeRetried) {
+      feeRetried = true;
+      await deps.sleep(BUSY_RETRY_MS);
+      continue;
+    }
+    if ((result.tx === "tx_bad_seq" || (feeBlocked && ownPending)) && seqRetries < SEQ_RETRIES) {
+      // Otra transacción de la cuenta caliente gastó esta secuencia (tx_bad_seq) o la tiene pendiente en la cola de
+      // core (tx_insufficient_fee: reemplazo sin comisión suficiente), p. ej. otra instancia. Esperamos a que Horizon
+      // la ingiera y volvemos a armarla con la secuencia fresca.
+      seqRetries++;
       await waitForSequence(deps, hot, BigInt(fresh.sequence) + BigInt(1));
       continue;
     }
@@ -753,10 +855,17 @@ async function runMovement(input: MovementInput, idem: Idem, limits: MovementLim
     throw new ApiError(400, "invalid_destination", "El destino no puede ser la cuenta de liquidación de Mongli.mou.");
   }
 
-  // 1) ¿Ya existe? Dos consultas (historia al día + marcador), fuera de la cola. Un replay nunca gasta límites.
-  await requireFreshHistory(deps, hot);
-  const existing = await findMovementByMarker(idem, hot, deps);
-  if (existing) return replay(existing, input, key);
+  // 1) ¿Ya existe? Primero la caché por llave (sin red). Si no, dos consultas (historia al día + marcador), fuera de la
+  //    cola, después de gastar una consulta de estado de la IP. Un replay nunca gasta los límites de envíos.
+  const hit = cachedMovement(key, deps.now());
+  if (hit?.value) return replay(hit.value, input, key);
+  if (!hit) {
+    limits.lookup?.();
+    await requireFreshHistory(deps, hot);
+    const existing = await findMovementByMarker(idem, hot, deps);
+    rememberMovement(key, existing, deps.now());
+    if (existing) return replay(existing, input, key);
+  }
 
   // 2) Límites sin red: los de envíos (sin gastarlos) y los intentos por app e IP (estos sí se cuentan).
   limits.check();

@@ -16,6 +16,8 @@ export type StellarNetwork = "testnet" | "mainnet";
 export type EmailVerification = {
   ok: boolean;
   email: string;
+  /** El mismo correo con el dominio en punycode (igual a `email` si ya era ASCII). null si la sintaxis no es válida. */
+  emailAscii: string | null;
   checks: { syntax: boolean; mx: boolean; disposable: boolean; role: boolean };
   mx: string[];
   suggestion?: string | null;
@@ -50,6 +52,7 @@ export type StellarVerification = {
   address: string;
   kind: "G" | "M" | "C" | null;
   valid: boolean;
+  /** null si no se pudo saber: la red no respondió, contrato C en mainnet o el servidor agotó sus consultas a mainnet. */
   exists: boolean | null;
   network: StellarNetwork;
 };
@@ -60,13 +63,26 @@ export type StellarVerification = {
 
 type QuoteSource = { source: string; at: string };
 
+/**
+ * Solo si se usó el último valor bueno guardado (hasta 10 min): las dos fuentes del tipo de cambio fallaron, o Horizon
+ * mainnet falló o el servidor llegó a su tope de consultas. `ageSeconds` es su antigüedad.
+ */
+export type StaleMark = { stale?: true; ageSeconds?: number };
+
+/** Tipo de cambio USD/MXN de la cotización. */
+export type QuoteFx = QuoteSource & StaleMark & { usdMxn: number };
+
 export type OnrampQuote = {
   ok: true;
   direction: "onramp";
   amountMxn: number;
   to: Asset;
-  fx: QuoteSource & { usdMxn: number };
-  dex: QuoteSource & { xlmPerUsdc: number };
+  fx: QuoteFx;
+  /**
+   * Con to=USDC, GET /quote no consulta Horizon mainnet: xlmPerUsdc es el último precio que conoce el servidor
+   * (informativo) o null.
+   */
+  dex: QuoteSource & StaleMark & { xlmPerUsdc: number | null };
   fees: { mongliBps: number; fxBps: number; totalMxn: number };
   amountOut: number;
   expiresAt: string;
@@ -80,8 +96,9 @@ export type OfframpQuote = {
   to: "MXN";
   amountIn: number;
   assetIn: Asset;
-  fx: QuoteSource & { usdMxn: number };
-  dex: QuoteSource & { xlmPerUsdc: number; usdcOut: number };
+  fx: QuoteFx;
+  /** Con USDC, xlmPerUsdc y usdcOut vienen en null (no hace falta el libro de órdenes). */
+  dex: QuoteSource & StaleMark & { xlmPerUsdc: number | null; usdcOut: number | null };
   grossMxn: number;
   fees: { mongliBps: number; fxBps: number; totalMxn: number };
   amountOutMxn: number;
@@ -243,8 +260,14 @@ export type RampOrder = {
   ok: true;
   mode: "test";
   id: string;
+  /** «expired» es definitivo: solo cuando pasó expiresAt y Horizon ya ingirió un ledger cerrado después. */
   status: RampOrderStatus;
   statusText: string;
+  /**
+   * true si simulateDeposit() todavía liquida la orden: solo en awaiting_deposit y antes de expiresAt. Pasado
+   * expiresAt, la orden sigue en awaiting_deposit con depositAccepted: false hasta que Horizon confirma que no hay pago.
+   */
+  depositAccepted: boolean;
   createdAt: string;
   expiresAt: string;
   amountMxn: number;
@@ -279,8 +302,9 @@ export type CreatedRampOrder = RampOrder & {
   /** ord_…: guárdalo; sin base de datos, es la única forma de consultar o liquidar la orden. */
   token: string;
   quote: {
-    fx: QuoteSource & { usdMxn: number };
-    dex: QuoteSource & { xlmPerUsdc: number };
+    fx: QuoteFx;
+    /** POST /ramp/orders sí consulta el DEX; con USDC, xlmPerUsdc es null solo si el DEX falló. */
+    dex: QuoteSource & StaleMark & { xlmPerUsdc: number | null };
     fees: { mongliBps: number; fxBps: number; totalMxn: number };
     amountOut: number;
     live: boolean;
@@ -478,14 +502,26 @@ export type SponsoredTransaction = {
   sponsor: string;
 };
 
+/** GET /api/v1/sponsor. Un servidor sin configurar responde 503 not_configured (MongliError), no available: false. */
 export type SponsorInfo = {
   network: "testnet";
   available: boolean;
   sponsor: string | null;
   protocol: string;
   sponsors: Array<
-    | { kind: "deploy"; description: string; accountWasmHashes: string[] }
+    /** verifiers: contratos verificadores WebAuthn aceptados para los firmantes de la wallet. */
+    | { kind: "deploy"; description: string; accountWasmHashes: string[]; verifiers: string[] }
     | { kind: "transfer"; description: string; tokens: Array<{ symbol: string; contract: string }> }
   >;
-  limits: { maxFeeXlm: number; perWalletPerDay: number; perIpPerHour: number; globalPerDay: number };
+  limits: {
+    /** Comisión máxima por transacción, en XLM de prueba (1). */
+    maxFeeXlm: number;
+    /** Topes de recursos de la simulación: instrucciones de CPU, bytes escritos y entradas del ledger. */
+    maxInstructions: number;
+    maxWriteBytes: number;
+    maxFootprintEntries: number;
+    perWalletPerDay: number;
+    perIpPerHour: number;
+    globalPerDay: number;
+  };
 };

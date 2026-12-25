@@ -137,7 +137,8 @@ describe("Autenticación de endpoints privados", () => {
     const anon = await route(new Request("http://x/api/v1/quote?amount=500", { headers: ip }));
     assert.equal(anon.status, 200);
     assert.equal(anon.headers.get("x-mongli-app"), null);
-    assert.equal(anon.headers.get("x-ratelimit-limit"), "60");
+    // Sin llave la respuesta la guarda la CDN: no lleva X-RateLimit-* (serían el cupo de otro cliente).
+    assert.equal(anon.headers.get("x-ratelimit-limit"), null);
     assert.match(anon.headers.get("cache-control") ?? "", /s-maxage=15/);
 
     // Fuera de verify/quote el encabezado se ignora (no cambia el comportamiento de otras rutas).

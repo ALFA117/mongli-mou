@@ -1,6 +1,6 @@
 /* Genera public/openapi.json a partir de spec.ts, en INGLÉS (el idioma por omisión del sitio): títulos, resúmenes y
    parámetros salen de endpoints("en") y groups("en"). Los ejemplos de respuesta y los mensajes de error quedan como
-   los devuelve la API (no se traduce).
+   los devuelve la API por omisión, en español (con Accept-Language: en la API manda los mensajes en inglés).
    Uso (desde la raíz): pnpm exec tsx src/components/devdocs/generate-openapi.ts */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,6 +34,13 @@ const NetworkSide = {
   ],
 };
 
+/** stale y ageSeconds del precio del DEX (solo si se usó el último precio conocido del tramo). */
+const DEX_STALE = {
+  const: true,
+  description: "Only when Horizon mainnet failed or this server reached its mainnet lookup cap and the tranche's last known price was used (up to 10 minutes old).",
+};
+const DEX_AGE = { type: "integer", minimum: 0, description: "Only with stale: age of the price used, in seconds." };
+
 const schemas: Record<string, object> = {
   Error: {
     type: "object",
@@ -44,17 +51,25 @@ const schemas: Record<string, object> = {
         required: ["code", "message"],
         properties: {
           code: { type: "string", pattern: "^[a-z0-9_]+$", examples: ["invalid_json", "missing_clabe", "rate_limited", "fx_unavailable"] },
-          message: { type: "string", description: "Human-readable message to show or log. The API returns it in Spanish (Mexico); use code for program logic." },
+          message: {
+            type: "string",
+            description:
+              "Human-readable message to show or log. Spanish (Mexico) by default; send Accept-Language: en to get it in English (Content-Language says which one you got). The examples here are in Spanish. Use code for program logic: it never changes.",
+          },
         },
       },
     },
   },
   VerifyEmailResponse: {
     type: "object",
-    required: ["ok", "email", "checks", "mx", "suggestion"],
+    required: ["ok", "email", "emailAscii", "checks", "mx", "suggestion"],
     properties: {
       ok: { type: "boolean" },
       email: { type: "string" },
+      emailAscii: {
+        type: ["string", "null"],
+        description: "The same address with the domain in punycode (equal to email if it was already ASCII). null if the syntax is invalid.",
+      },
       checks: {
         type: "object",
         required: ["syntax", "mx", "disposable", "role"],
@@ -121,7 +136,10 @@ const schemas: Record<string, object> = {
       address: { type: "string" },
       kind: { enum: ["G", "C", "M", null] },
       valid: { type: "boolean" },
-      exists: { type: ["boolean", "null"] },
+      exists: {
+        type: ["boolean", "null"],
+        description: "null when it couldn't be determined: the network didn't respond, a C contract on mainnet, or this server ran out of Horizon mainnet lookups.",
+      },
       network: { enum: ["testnet", "mainnet"] },
     },
   },
@@ -138,7 +156,13 @@ const schemas: Record<string, object> = {
   Fx: {
     type: "object",
     required: ["usdMxn", "source", "at"],
-    properties: { usdMxn: { type: "number" }, source: { type: "string" }, at: { type: "string", format: "date-time" } },
+    properties: {
+      usdMxn: { type: "number" },
+      source: { type: "string" },
+      at: { type: "string", format: "date-time" },
+      stale: { const: true, description: "Only when both sources failed (or a value older than 60 s is being refreshed) and the last good value was used, up to 10 minutes old." },
+      ageSeconds: { type: "integer", minimum: 0, description: "Only with stale: age of the value used, in seconds." },
+    },
   },
   Fees: {
     type: "object",
@@ -157,10 +181,14 @@ const schemas: Record<string, object> = {
       dex: {
         type: "object",
         required: ["xlmPerUsdc", "source", "at"],
+        description:
+          "With to=USDC, GET /quote doesn't query Horizon mainnet: xlmPerUsdc is the last price this server knows (informational) or null. POST /ramp/orders always queries the DEX (null with USDC only if it failed).",
         properties: {
           xlmPerUsdc: { type: ["number", "null"] },
           source: { const: "Horizon mainnet (SDEX)" },
           at: { type: "string", format: "date-time" },
+          stale: DEX_STALE,
+          ageSeconds: DEX_AGE,
         },
       },
       fees: ref("Fees"),
@@ -190,6 +218,8 @@ const schemas: Record<string, object> = {
           usdcOut: { type: ["number", "null"] },
           source: { const: "Horizon mainnet (SDEX)" },
           at: { type: "string", format: "date-time" },
+          stale: DEX_STALE,
+          ageSeconds: DEX_AGE,
         },
       },
       grossMxn: { type: "number", description: "Value in pesos before fees." },
@@ -316,13 +346,21 @@ const schemas: Record<string, object> = {
   RampOrderResponse: {
     type: "object",
     description: "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id} and POST …/simulate-deposit (each one adds its own fields).",
-    required: ["ok", "mode", "id", "status", "statusText", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
+    required: ["ok", "mode", "id", "status", "statusText", "depositAccepted", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
     properties: {
       ok: { const: true },
       mode: { const: "test" },
       id: ref("OrderId"),
-      status: { enum: ["awaiting_deposit", "sending", "completed", "expired"], description: "Same names as ramp_orders.status." },
+      status: {
+        enum: ["awaiting_deposit", "sending", "completed", "expired"],
+        description:
+          "Same names as ramp_orders.status. expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false.",
+      },
       statusText: { type: "string" },
+      depositAccepted: {
+        type: "boolean",
+        description: "Whether POST …/simulate-deposit still settles this order: true only in awaiting_deposit and before expiresAt.",
+      },
       createdAt: { type: "string", format: "date-time" },
       expiresAt: { type: "string", format: "date-time", description: "25 minutes after creation: until then the deposit can be simulated." },
       amountMxn: { type: "number" },
@@ -361,7 +399,10 @@ const schemas: Record<string, object> = {
       },
       settlement: { oneOf: [ref("RampSettlement"), ref("RampSettlementPlan")] },
       token: { type: "string", pattern: "^ord_", description: "Only in POST /ramp/orders. Save it: it's the only way to look up or settle the order." },
-      quote: { type: "object", description: "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used." },
+      quote: {
+        type: "object",
+        description: "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used. fx and dex may carry stale and ageSeconds, as in GET /quote.",
+      },
       links: {
         type: "object",
         description: "Only in POST /ramp/orders.",
@@ -379,6 +420,48 @@ const schemas: Record<string, object> = {
     },
   },
   OrderId: { type: "string", pattern: "^onr_test_[a-z2-9]{12}$", examples: ["onr_test_aqgdrf2b7zqf"] },
+  SponsorInfoResponse: {
+    type: "object",
+    description: "GET /sponsor: the testnet account that pays the fees, what it sponsors and its limits.",
+    required: ["network", "available", "sponsor", "protocol", "sponsors", "limits"],
+    properties: {
+      network: { const: "testnet" },
+      available: { const: true, description: "An unconfigured server returns 503 not_configured instead." },
+      sponsor: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      protocol: { type: "string" },
+      sponsors: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["kind", "description"],
+          properties: {
+            kind: { enum: ["deploy", "transfer"] },
+            description: { type: "string" },
+            accountWasmHashes: { type: "array", items: { type: "string", pattern: "^[0-9a-f]{64}$" }, description: "Only in deploy." },
+            verifiers: { type: "array", items: { type: "string", pattern: "^C[A-Z2-7]{55}$" }, description: "Only in deploy: accepted WebAuthn verifier contracts." },
+            tokens: {
+              type: "array",
+              description: "Only in transfer.",
+              items: { type: "object", required: ["symbol", "contract"], properties: { symbol: { type: "string" }, contract: { type: "string" } } },
+            },
+          },
+        },
+      },
+      limits: {
+        type: "object",
+        required: ["maxFeeXlm", "maxInstructions", "maxWriteBytes", "maxFootprintEntries", "perWalletPerDay", "perIpPerHour", "globalPerDay"],
+        properties: {
+          maxFeeXlm: { type: "number", description: "Maximum fee per transaction, in test XLM." },
+          maxInstructions: { type: "integer", description: "Maximum CPU instructions in the simulation." },
+          maxWriteBytes: { type: "integer", description: "Maximum bytes written by the simulation." },
+          maxFootprintEntries: { type: "integer", description: "Maximum ledger entries the simulation may touch." },
+          perWalletPerDay: { type: "integer" },
+          perIpPerHour: { type: "integer" },
+          globalPerDay: { type: "integer" },
+        },
+      },
+    },
+  },
   PaymentId: {
     type: "string",
     pattern: "^pay_[0-9a-f]{64}$",
@@ -579,6 +662,7 @@ const RESPONSE_SCHEMA: Record<string, string> = {
   "payments-get": "PaymentResponse",
   "claims-create": "ClaimResponse",
   "claims-get": "ClaimResponse",
+  "sponsor-info": "SponsorInfoResponse",
 };
 
 const TAGS: Record<string, string> = {
@@ -732,10 +816,13 @@ for (const ep of ENDPOINTS) {
     "X-RateLimit-Remaining": { schema: { type: "integer" }, description: "Requests you have left in the window." },
     "X-RateLimit-Reset": { schema: { type: "integer" }, description: "Unix epoch when the window resets." },
   };
+  // Una respuesta que guarda la CDN (cache: público) no lleva X-RateLimit-*: los repetiría a otros clientes. Con llave
+  // (/quote con Authorization) sí los lleva, pero ese caso no cambia el contrato público.
+  const okRateHeaders = ep.status === "live" && !ep.cache;
   const responses: Record<string, object> = {
     [String(ep.responseStatus)]: {
-      description: ep.responseStatus === 201 ? "Created" : "OK",
-      ...(ep.status === "live" ? { headers: rateHeaders } : {}),
+      description: ep.cache ? `OK. Public response cached by the CDN (${ep.cache}): no X-RateLimit-* headers.` : ep.responseStatus === 201 ? "Created" : "OK",
+      ...(okRateHeaders ? { headers: rateHeaders } : {}),
       content: { "application/json": { schema: okSchema, example: ep.response } },
     },
   };
@@ -804,7 +891,13 @@ for (const ep of ENDPOINTS) {
     };
   }
   responses["500"] = errorResp("Unexpected error (internal_error).");
-  if (ep.id === "quote") responses["503"] = errorResp("Exchange rate or Horizon didn't respond within 6 s (fx_unavailable, dex_unavailable).");
+  if (ep.id === "quote")
+    responses["503"] = {
+      ...errorResp(
+        "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). Also not_configured if you sent Authorization and the server has no keys configured (no Retry-After).",
+      ),
+      headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: "Seconds to wait (not on not_configured)." } },
+    };
   if (ep.group === "llaves-y-webhooks") responses["503"] = errorResp("The server doesn't have the key secret configured (not_configured).");
   op.responses = responses;
   if (ep.cache) op["x-cache-ttl"] = ep.cache;
@@ -819,7 +912,7 @@ const doc = {
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     summary: "Mexican peso money infrastructure on Stellar.",
     description:
-      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/* and /quote have open CORS without credentials. Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are returned in Spanish; use error.code in your code. Human-readable docs: /desarrolladores. " +
+      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-* and Retry-After are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* headers; errors and no-store responses do. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
       CONTACTO.linea.en +
       ".",
     contact: { name: "Mongli.mou team", url: "https://t.me/alfa_edg" },

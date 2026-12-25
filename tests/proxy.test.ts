@@ -56,11 +56,52 @@ describe("Proxy de idiomas", () => {
     const res = await roto(new NextRequest(new URL(`/reclamar/${id}`, "https://mongli-mou.vercel.app")));
     assert.equal(new URL(res.headers.get("x-middleware-rewrite")!).pathname, `/en/reclamar/${id}`);
   });
+  it("si la IP pasó su cupo de consultas, 429 con Retry-After sin reescribir", async () => {
+    const vistos: string[] = [];
+    const limitado = crearProxy(async (_id, request) => {
+      vistos.push(request.url);
+      return "limitado";
+    });
+    const id = "clm_" + "d".repeat(64);
+    for (const [path, texto] of [[`/reclamar/${id}`, /Too many/], [`/es/reclamar/${id}`, /Demasiadas/]] as const) {
+      const res = await limitado(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get("retry-after"), "60");
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.equal(res.headers.get("x-middleware-rewrite"), null);
+      assert.match(await res.text(), texto);
+    }
+    assert.equal(vistos.length, 2, "el verificador recibe la petición (para leer la IP)");
+  });
+  it("el Retry-After del 429 sale de cuándo vence la cubeta de la IP (resetAt), no un 60 fijo", async () => {
+    const pronto = crearProxy(async () => ({ limitado: true, retryAfterSeconds: 12 }));
+    const res = await pronto(new NextRequest(new URL(`/reclamar/clm_${"e".repeat(64)}`, "https://mongli-mou.vercel.app")));
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get("retry-after"), "12");
+  });
   it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
     consultados.length = 0;
-    for (const p of ["/", "/rampas", "/es/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/" + EXISTE, "/reclamar/no-encontrado"])
+    for (const p of ["/", "/rampas", "/es/rampas", "/en/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/abc", "/reclamar/no-encontrado", "/en/reclamar/no-encontrado"])
       await reescribe(p);
     assert.deepEqual(consultados, []);
+  });
+  it("/en/reclamar/clm_… (URL interna) no se salta el 404 ni el límite por IP", async () => {
+    consultados.length = 0;
+    const falso = "clm_" + "b".repeat(64);
+    assert.equal(await reescribe(`/en/reclamar/${falso}`), "/en/reclamar/no-encontrado");
+    assert.equal(await reescribe(`/en/reclamar/${EXISTE}`), null, "el saldo que existe se sirve tal cual");
+    assert.equal(await reescribe("/en/reclamar/abc"), "/en/reclamar/no-encontrado");
+    assert.deepEqual(consultados, [falso, EXISTE]);
+
+    let llamadas = 0;
+    const agotado = crearProxy(async () => (llamadas++, "limitado"));
+    for (const path of [`/reclamar/${falso}`, `/en/reclamar/${falso}`]) {
+      const res = await agotado(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
+      assert.equal(res.status, 429, path);
+      assert.equal(res.headers.get("x-middleware-next"), null, `${path}: no deja pasar a la página`);
+      assert.match(await res.text(), /Too many/);
+    }
+    assert.equal(llamadas, 2, "el verificador (con el límite por IP) se consulta también bajo /en/");
   });
   it("el matcher deja fuera la API, lo interno, los metadatos y los archivos", async () => {
     for (const p of ["/", "/rampas", "/es", "/es/rampas", "/en", "/reclamar/abc", "/estado"]) assert.ok(re.test(p), p);

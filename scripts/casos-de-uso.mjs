@@ -1,11 +1,22 @@
 // Prueba de humo: los 20 casos de uso de docs/CASOS-DE-USO.md contra el sitio (solo testnet).
-// Uso: node scripts/casos-de-uso.mjs            (producción)
-//      BASE=http://localhost:3000 node scripts/casos-de-uso.mjs
+// Uso: node scripts/casos-de-uso.mjs                                            (servidor local, http://localhost:3017)
+//      BASE=http://localhost:3000 node scripts/casos-de-uso.mjs                 (otro puerto local)
+//      MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/casos-de-uso.mjs   (producción: solo explícito)
 // Mueve fondos de PRUEBA: una orden de rampa (≈10 USDC/XLM de testnet), un pago de 1 XLM y un claim de 1 XLM.
 import { randomUUID } from "node:crypto";
 import { Keypair } from "@stellar/stellar-sdk";
+import { resolveBaseUrl } from "./base-url.mjs";
 
-const BASE = process.env.BASE || "https://mongli-mou.vercel.app";
+let target;
+try {
+  target = resolveBaseUrl(process.env, ["BASE"]);
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+const BASE = target.base;
+if (target.strippedApi) console.log("MONGLI_BASE_URL es la raíz del sitio: se quitó el /api/v1 final.");
+console.log(`Servidor: ${BASE}${target.local ? "" : " (REMOTO: mueve fondos de prueba de su tesorería)"}`);
 const out = [];
 const ok = (id, name, pass, detail) => { out.push({ id, name, pass, detail }); console.log(`${pass ? "OK " : "XX "} ${id} ${name} — ${detail}`); };
 const j = async (path, opts = {}) => {

@@ -41,10 +41,18 @@ es dónde vive la llave privada. Falta repetirlo con una passkey biométrica rea
 
 ## Cómo repetirlo
 
+Los scripts mueven XLM de prueba y gastan el cupo del patrocinador. `passkey-sponsor-e2e.mts` usa por omisión el
+servidor local (`http://localhost:3017`); para producción hay que pedirlo de forma explícita con `MONGLI_BASE_URL`:
+
 ```bash
-pnpm exec tsx scripts/passkey-sponsor-e2e.mts 3
+MONGLI_BASE_URL=https://mongli-mou.vercel.app pnpm exec tsx scripts/passkey-sponsor-e2e.mts 3
 SPONSOR_URL=https://mongli-mou.vercel.app/api/v1/sponsor pnpm exec tsx scripts/sponsor-smoke.ts 3
 ```
+
+Política actual del patrocinador (`GET /api/v1/sponsor`): comisión máxima de 1 XLM de prueba por transacción, topes de
+recursos en la simulación, 20 transacciones por wallet al día, 30 por conexión a la hora y 1000 en total al día. Las
+transacciones de arriba se hicieron el 24-dic con la política de ese día (tope de 5 XLM); la más cara cobró 0.0298 XLM
+(`fee_charged` en Horizon), muy debajo del tope de 1 XLM.
 
 ## Pendiente de D2
 

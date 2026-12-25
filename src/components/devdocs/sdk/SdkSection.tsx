@@ -28,7 +28,7 @@ const TEXTOS = {
     ),
     features: [
       { icon: ShieldCheck, title: "Montos en texto", body: "Nunca números: \"25.00\" no pierde centavos. La sk_test se bloquea en el navegador." },
-      { icon: RotateCcw, title: "Idempotencia y reintentos", body: "Idempotency-Key automática al mover dinero; reintenta 429 y 5xx solo si repetir es seguro." },
+      { icon: RotateCcw, title: "Idempotencia y reintentos", body: "Idempotency-Key automática al mover dinero; reintenta 429, 5xx, 409 idempotency_in_progress, una red caída y un tiempo agotado (una sola vez), solo si repetir es seguro." },
       { icon: Webhook, title: "Webhooks firmados", body: "verifyWebhook con WebCrypto: Node, Edge, Deno y Workers. Standard Webhooks v1." },
     ],
     guia: "Guía completa del SDK",
@@ -56,7 +56,7 @@ const TEXTOS = {
     ),
     features: [
       { icon: ShieldCheck, title: "Amounts as strings", body: "Never numbers: \"25.00\" never loses cents. The sk_test is blocked in the browser." },
-      { icon: RotateCcw, title: "Idempotency and retries", body: "Automatic Idempotency-Key when moving money; retries 429 and 5xx only when repeating is safe." },
+      { icon: RotateCcw, title: "Idempotency and retries", body: "Automatic Idempotency-Key when moving money; retries 429, 5xx, 409 idempotency_in_progress, a network failure and a timeout (once), only when repeating is safe." },
       { icon: Webhook, title: "Signed webhooks", body: "verifyWebhook with WebCrypto: Node, Edge, Deno and Workers. Standard Webhooks v1." },
     ],
     guia: "Full SDK guide",

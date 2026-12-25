@@ -275,7 +275,8 @@ export default async function SdkPage() {
                       and only identifies your app.
                     </p>
                     <p>
-                      If the SDK detects a browser and gets an <code>sk_</code>, it throws <code>secret_key_in_browser</code>.{" "}
+                      If the SDK detects a web page, a Web Worker, React Native or Expo, or an Electron window and gets an{" "}
+                      <code>sk_</code>, it throws <code>secret_key_in_browser</code>.{" "}
                       <code>*_live_</code> keys do not exist: the SDK rejects them.
                     </p>
                   </>
@@ -290,7 +291,8 @@ export default async function SdkPage() {
                       solo identifica tu app.
                     </p>
                     <p>
-                      Si el SDK detecta un navegador y recibe una <code>sk_</code>, lanza <code>secret_key_in_browser</code>. Las llaves{" "}
+                      Si el SDK detecta una página web, un Web Worker, React Native o Expo, o una ventana de Electron y recibe una{" "}
+                      <code>sk_</code>, lanza <code>secret_key_in_browser</code>. Las llaves{" "}
                       <code>*_live_</code> no existen: el SDK las rechaza.
                     </p>
                   </>
@@ -448,10 +450,13 @@ export default async function SdkPage() {
                   {en ? (
                     <>
                       <p>
-                        The SDK retries only on <code>429</code> and <code>5xx</code>, and only when repeating is safe: a GET, or a POST
-                        that moves money (<code>payments.create</code>, <code>claims.create</code>, <code>simulateDeposit</code>) with its{" "}
-                        <code>Idempotency-Key</code>. It honors <code>Retry-After</code>; if the server asks to wait more than 30 s, it
-                        does not wait and returns the error to you.
+                        The SDK retries only when repeating is safe: a GET, or a POST that moves money (<code>payments.create</code>,{" "}
+                        <code>claims.create</code>, <code>simulateDeposit</code>) with its <code>Idempotency-Key</code> (the same one on
+                        every attempt). It retries on <code>429</code>, <code>5xx</code>, <code>409 idempotency_in_progress</code>, a
+                        network failure and a timeout (the timeout only once), up to <code>maxRetries</code> times (2 by default), with
+                        exponential backoff. It honors <code>Retry-After</code>; if the server asks to wait more than 30 s, it does not
+                        wait and returns the error to you with <code>retryAfter</code>. When attempts run out, the error carries the{" "}
+                        <code>idempotencyKey</code> so you can repeat later safely.
                       </p>
                       <p>
                         Repeating a key with the <strong>same</strong> body returns the original movement with{" "}
@@ -459,16 +464,42 @@ export default async function SdkPage() {
                       </p>
                       <p>
                         Each attempt has a timeout (130 s on methods that move money, 60 s on the rest) and you can cancel with an{" "}
-                        <code>AbortSignal</code>.
+                        <code>AbortSignal</code>. <code>timeoutMs</code> is per attempt, not per call: a payment whose first attempt
+                        times out takes about 2 × <code>timeoutMs</code> plus the waits before failing (≈ 260 s by default), and in the
+                        worst case <code>(maxRetries + 1) × timeoutMs</code> plus the waits. If your code has its own deadline (for
+                        example a 60 s serverless function), pass it as a <code>signal</code> (it also cuts the waits) or set{" "}
+                        <code>maxRetries: 0</code>.
+                      </p>
+                      <p>
+                        In <code>@mongli/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
+                        <code>payXlm</code> and <code>payToken</code> throw <code>PasskeyWalletError</code> with a <code>code</code>:{" "}
+                        <code>failed</code> (it did not go out, or it landed and the network rejected it: you can retry),{" "}
+                        <code>cancelled</code> (the passkey prompt was cancelled or expired: nothing was sent),{" "}
+                        <code>unconfirmed</code> (sent, with a <code>hash</code>: look it up before retrying), <code>timeout</code>{" "}
+                        (unknown whether it went out: check the balance before retrying) or <code>invalid_amount</code>. If the
+                        Mongli.mou sponsor is unavailable, <code>createMongliPasskeyKit</code> accepts <code>sponsorUrl</code> (your own
+                        relayer) or <code>relayer</code> (an object with <code>send</code>); <code>kit.relayer</code> is read-only.
+                      </p>
+                      <p>
+                        With your own relayer, the SDK can only tell <code>failed</code> from <code>timeout</code> if the relayer
+                        returns the <code>hash</code> whenever it sent the transaction (even in an error); a <code>4xx</code> or{" "}
+                        <code>{"{ success: false }"}</code> without a hash means nothing was sent, and anything else without a hash
+                        counts as <code>timeout</code>. Two operations at once on the same kit (or direct kit calls in between) get a
+                        conservative code: wait for one to finish before starting the next. In <code>fundTestnetWallet</code> a failure
+                        without a hash is <code>timeout</code>, because the kit reports a Friendbot failure the same way as an RPC failure
+                        after sending: read the balance again before asking for more. Details in the SDK README.
                       </p>
                     </>
                   ) : (
                     <>
                       <p>
-                        El SDK reintenta solo ante <code>429</code> y <code>5xx</code>, y solo si repetir es seguro: un GET, o un POST
-                        que mueve dinero (<code>payments.create</code>, <code>claims.create</code>, <code>simulateDeposit</code>) con su{" "}
-                        <code>Idempotency-Key</code>. Respeta <code>Retry-After</code>; si el servidor pide esperar más de 30 s, no
-                        espera y te devuelve el error.
+                        El SDK reintenta solo si repetir es seguro: un GET, o un POST que mueve dinero (<code>payments.create</code>,{" "}
+                        <code>claims.create</code>, <code>simulateDeposit</code>) con su <code>Idempotency-Key</code> (la misma en
+                        todos los intentos). Reintenta ante <code>429</code>, <code>5xx</code>, <code>409 idempotency_in_progress</code>,
+                        una red caída y un tiempo agotado (este, una sola vez), hasta <code>maxRetries</code> veces (2 por omisión), con
+                        espera exponencial. Respeta <code>Retry-After</code>; si el servidor pide esperar más de 30 s, no espera y te
+                        devuelve el error con <code>retryAfter</code>. Si se agotan los intentos, el error trae la{" "}
+                        <code>idempotencyKey</code> para que repitas más tarde sin riesgo.
                       </p>
                       <p>
                         Repetir una llave con el <strong>mismo</strong> cuerpo devuelve el movimiento original con{" "}
@@ -476,7 +507,30 @@ export default async function SdkPage() {
                       </p>
                       <p>
                         Cada intento tiene un tiempo máximo (130 s en los métodos que mueven dinero, 60 s en los demás) y puedes
-                        cancelar con un <code>AbortSignal</code>.
+                        cancelar con un <code>AbortSignal</code>. <code>timeoutMs</code> es por intento, no por llamada: un pago cuyo
+                        primer intento se agota tarda unos 2 × <code>timeoutMs</code> más las esperas antes de fallar (≈ 260 s por
+                        omisión), y en el peor caso <code>(maxRetries + 1) × timeoutMs</code> más las esperas. Si tu código tiene un
+                        plazo propio (por ejemplo, una función serverless de 60 s), pásalo como <code>signal</code> (corta también las
+                        esperas) o usa <code>maxRetries: 0</code>.
+                      </p>
+                      <p>
+                        En <code>@mongli/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
+                        <code>payXlm</code> y <code>payToken</code> lanzan <code>PasskeyWalletError</code> con un <code>code</code>:{" "}
+                        <code>failed</code> (no salió, o entró y la red la rechazó: puedes reintentar), <code>cancelled</code> (se
+                        canceló o venció el aviso de la passkey: no se envió nada), <code>unconfirmed</code> (se envió, con{" "}
+                        <code>hash</code>: consúltalo antes de reintentar), <code>timeout</code> (no se sabe si salió: revisa el saldo
+                        antes de reintentar) o <code>invalid_amount</code>. Si el patrocinador de Mongli.mou no está disponible,{" "}
+                        <code>createMongliPasskeyKit</code> acepta <code>sponsorUrl</code> (tu relayer) o <code>relayer</code> (un
+                        objeto con <code>send</code>); <code>kit.relayer</code> es de solo lectura.
+                      </p>
+                      <p>
+                        Con un relayer propio, el SDK solo distingue <code>failed</code> de <code>timeout</code> si el relayer devuelve
+                        el <code>hash</code> siempre que envió la transacción (aunque sea en un error); un <code>4xx</code> o{" "}
+                        <code>{"{ success: false }"}</code> sin hash significa que no se envió nada, y lo demás sin hash cuenta como{" "}
+                        <code>timeout</code>. Dos operaciones a la vez sobre el mismo kit (o llamadas directas al kit en medio) reciben
+                        un código conservador: espera a que termine una antes de lanzar la siguiente. En <code>fundTestnetWallet</code>{" "}
+                        un fallo sin hash es <code>timeout</code>, porque el kit reporta igual un fallo de Friendbot que uno del RPC
+                        después de enviar: vuelve a leer el saldo antes de pedir más. Detalles en el README del SDK.
                       </p>
                     </>
                   )}

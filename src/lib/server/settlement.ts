@@ -233,6 +233,12 @@ async function friendbot(deps: SettlementDeps, address: string): Promise<boolean
 export type SubmitResult =
   | { kind: "ok"; hash: string; ledger: number }
   | { kind: "rejected"; tx: string | null; ops: string[] }
+  /**
+   * Horizon respondió 503 o core dijo TRY_AGAIN_LATER: la red está ocupada y la transacción casi seguro no entró. Se
+   * trata como un choque de secuencia (esperar y volver a armarla con la secuencia fresca); si de todos modos hubiera
+   * entrado, la cuenta marcador hace que el reintento no pague dos veces.
+   */
+  | { kind: "busy"; detail: string }
   | { kind: "unknown"; detail: string };
 
 export async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string): Promise<SubmitResult> {
@@ -258,6 +264,7 @@ export async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: st
   if (response.status === 400 && body.extras?.result_codes) {
     return { kind: "rejected", tx: body.extras.result_codes.transaction ?? null, ops: body.extras.result_codes.operations ?? [] };
   }
+  if (response.status === 503 || JSON.stringify(body).includes("TRY_AGAIN_LATER")) return { kind: "busy", detail: `HTTP ${response.status}` };
   return { kind: "unknown", detail: `HTTP ${response.status}` };
 }
 
@@ -527,6 +534,70 @@ export async function findSettlement(
   return findSettlementInHistory(order, hot, deps);
 }
 
+/* Caché por orden de las búsquedas de liquidación (para las consultas de estado: GET /ramp/orders/{id} y el «¿ya
+   está liquidada?» de simulate-deposit). Una liquidación no cambia: se recuerda mucho. «No está» cambia en cuanto
+   alguien liquida: se recuerda poco. Un «expired» definitivo tampoco cambia. settleOnce NO usa esta caché: antes de
+   pagar siempre busca en Horizon. */
+export const SETTLEMENT_HIT_TTL_MS = 10 * 60_000;
+export const SETTLEMENT_MISS_TTL_MS = 5_000;
+const LOOKUP_CACHE_MAX = 2_000;
+type LookupEntry = { value: Settlement | null; final: boolean; until: number };
+const settlementLookups = new Map<string, LookupEntry>();
+const lookupKey = (hot: Pick<HotAccount, "publicKey">, orderId: string) => `${hot.publicKey}:${orderId}`;
+
+function rememberLookup(key: string, value: Settlement | null, final: boolean, now: number): void {
+  // Una búsqueda que empezó antes de que esta instancia liquidara (o antes de que la orden venciera de forma
+  // definitiva) y terminó después no debe pisar lo que ya se sabe: un pago nunca vuelve a «no está», y un «expired»
+  // definitivo no vuelve a ser un «no está» provisional.
+  if (!value) {
+    const known = freshLookup(key, now);
+    if (known && (known.value || (known.final && !final))) return;
+  }
+  settlementLookups.delete(key);
+  if (settlementLookups.size >= LOOKUP_CACHE_MAX) {
+    const oldest = settlementLookups.keys().next().value;
+    if (oldest !== undefined) settlementLookups.delete(oldest);
+  }
+  settlementLookups.set(key, { value, final, until: now + (value || final ? SETTLEMENT_HIT_TTL_MS : SETTLEMENT_MISS_TTL_MS) });
+}
+
+function freshLookup(key: string, now: number): LookupEntry | null {
+  const hit = settlementLookups.get(key);
+  if (!hit) return null;
+  if (hit.until > now) return hit;
+  settlementLookups.delete(key);
+  return null;
+}
+
+export type LookupOptions = {
+  /** Se llama justo antes de consultar Horizon (no con un acierto de la caché): el límite por IP de consultas de estado. */
+  beforeNetwork?: () => void;
+  /** false = un «no está» guardado no sirve (hace falta una búsqueda nueva, p. ej. con la orden vencida). */
+  allowCachedMiss?: boolean;
+};
+
+/** findSettlement con la caché por orden (positiva larga, negativa corta). Los errores no se guardan. */
+export async function findSettlementCached(
+  order: Pick<OrderPayload, "id" | "iat" | "v">,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+  opts: LookupOptions = {},
+): Promise<Settlement | null> {
+  const key = lookupKey(hot, order.id);
+  const hit = freshLookup(key, deps.now());
+  if (hit?.value) return hit.value;
+  if (hit && !hit.final && opts.allowCachedMiss !== false) return null;
+  opts.beforeNetwork?.();
+  const found = await findSettlement(order, hot, deps);
+  rememberLookup(key, found, false, deps.now());
+  return found;
+}
+
+/** Anota una liquidación confirmada (la que acaba de salir o la que encontró settleOnce) en la caché de estado. */
+function noteSettlement(hot: HotAccount, s: Settlement, now: number): void {
+  rememberLookup(lookupKey(hot, s.orderId), s, false, now);
+}
+
 /**
  * Búsqueda anterior, solo para tokens v1: recorre las TRANSACCIONES de la cuenta caliente buscando el memo.
  * - Transacciones y no pagos: un atacante que manda spam de pagos mete hasta 100 operaciones por transacción.
@@ -591,6 +662,15 @@ export function noteSend(kind: SendKind, hash: string, at: number): void {
 }
 
 /** ¿La transacción es un envío nuestro, y de qué tipo? (cuenta de origen y marca en el memo). */
+/** ¿Esta instancia envió algo (rampa o pagos) en los últimos `withinMs`? Indicio de una transacción propia que puede
+ *  seguir en la cola de core. */
+export function recentlySent(now: number, withinMs = RECENT_SEND_MS): boolean {
+  for (const v of recentSends.values()) if (v.at >= now - withinMs) return true;
+  return false;
+}
+/** Ventana de recentlySent: una transacción pendiente en core no dura más que unos pocos ledgers. */
+export const RECENT_SEND_MS = 30_000;
+
 function sendKindOf(r: HorizonTx, hot: string): SendKind | null {
   if (r.source_account !== hot || r.successful === false) return null;
   if (r.memo_type === "text") return orderIdFromMemo(r.memo) ? "ramp" : null;
@@ -813,8 +893,75 @@ export async function planSettlement(
 export type SettleResult = { settlement: Settlement; reused: boolean; plan: SettlementPlan | null };
 
 const inflight = new Map<string, Promise<SettleResult>>();
-/** Órdenes cuyo último envío quedó sin confirmar: id → maxTime (s) de esa transacción. */
+/** Órdenes cuyo último envío quedó sin confirmar: id → maxTime (s) de esa transacción. Con tope (salen las más viejas). */
 const pending = new Map<string, number>();
+const PENDING_MAX = 1_000;
+
+function markPending(orderId: string, maxTime: number): void {
+  pending.delete(orderId);
+  pending.set(orderId, maxTime);
+  while (pending.size > PENDING_MAX) {
+    const oldest = pending.keys().next().value;
+    if (oldest === undefined) break;
+    pending.delete(oldest);
+  }
+}
+
+/** Olvida el envío ambiguo de una orden (simulate-deposit ya decidió que venció de forma definitiva y no hay pago). */
+export function clearPendingSend(orderId: string): void {
+  pending.delete(orderId);
+}
+
+/* Errores de settleOrder con los que este intento no envió nada que pudiera entrar a la red. Se marca el objeto del
+   error (dos clics que comparten el envío comparten el error). */
+const nothingSent = new WeakSet<object>();
+/* Errores de settleOrder con los que este intento SÍ envió algo que pudo entrar (ok, ambiguo u ocupado sin descartar). */
+const maybeSent = new WeakSet<object>();
+/* Rechazos de la red que no dependen del cliente (secuencia o comisión que siguieron chocando, envío ambiguo que ya no
+   puede entrar): el error es nuestro o de la red, no de la orden. */
+const transientRejection = new WeakSet<object>();
+
+/** ¿Este error de settleOrder salió sin que se enviara nada que pudiera entrar a la red? */
+export function sentNothing(err: unknown): boolean {
+  return typeof err === "object" && err !== null && nothingSent.has(err);
+}
+
+/** ¿Este error de settleOrder salió después de enviar algo que pudo entrar a la red? (el webhook no debe perderse). */
+export function mayHaveSent(err: unknown): boolean {
+  return typeof err === "object" && err !== null && maybeSent.has(err);
+}
+
+/**
+ * Fallas del servidor o pasajeras (no las causa el cliente): con ellas, si nada salió, el cupo por IP se devuelve.
+ * Las que causa el cliente (destination_not_found, invalid_destination, settlement_failed por un rechazo definitivo de
+ * la orden) NO están: se repiten tal cual en cada reintento, y cada intento cuesta varias GET a Horizon dentro de la
+ * cola serial que comparten liquidaciones y pagos.
+ */
+export const SERVER_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "treasury_low",
+  "hot_account_empty",
+  "horizon_lagging",
+  "horizon_unavailable",
+  "friendbot_unavailable",
+  "global_limit_unavailable",
+  "settlement_limited",
+  "settlement_pending",
+  "settlement_lookup_incomplete",
+  "order_expired",
+  "not_configured",
+]);
+
+/** ¿El cupo por IP de simulate-deposit se devuelve con este error? Solo si nada salió y la falla no es del cliente. */
+export function quotaRefundable(err: unknown): boolean {
+  if (!sentNothing(err)) return false;
+  if (!(err instanceof ApiError)) return true; // error inesperado nuestro
+  return SERVER_FAILURE_CODES.has(err.code) || transientRejection.has(err);
+}
+
+function transient(err: ApiError): ApiError {
+  transientRejection.add(err);
+  return err;
+}
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
@@ -831,10 +978,16 @@ export function isSettling(orderId: string): boolean {
   return inflight.has(orderId);
 }
 
+/** ¿Un envío de esta orden quedó ambiguo en ESTA instancia y todavía no se confirma (ni se descarta) en Horizon? */
+export function hasPendingSend(orderId: string): boolean {
+  return pending.has(orderId);
+}
+
 /** Solo para pruebas. */
 export function resetSettlementState(): void {
   inflight.clear();
   pending.clear();
+  settlementLookups.clear();
   recentSends.clear();
   lastCount = null;
   hotPromise = null;
@@ -842,7 +995,8 @@ export function resetSettlementState(): void {
 }
 
 function buildTx(hot: HotAccount, sequence: string, order: OrderPayload, plan: SettlementPlan, nowMs: number) {
-  const maxTime = Math.floor(nowMs / 1000) + TX_WINDOW_SEC;
+  // Nunca después del vencimiento de la orden: así ningún pago puede entrar a la red pasado `exp` y «expired» es final.
+  const maxTime = Math.min(Math.floor(nowMs / 1000) + TX_WINDOW_SEC, order.exp);
   const builder = new TransactionBuilder(new Account(hot.publicKey, sequence), {
     fee: BASE_FEE_STROOPS,
     networkPassphrase: TESTNET_PASSPHRASE,
@@ -909,8 +1063,37 @@ export async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq
   }
 }
 
+/** Choques de secuencia (o red ocupada) que se reintentan con la secuencia fresca antes de rendirse. */
+export const SEQ_RETRIES = 2;
+/** Espera antes de reintentar cuando Horizon respondió 503 / TRY_AGAIN_LATER. */
+export const BUSY_RETRY_MS = 2_000;
+
 async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHour: number): Promise<SettleResult> {
-  const hot = await getHotAccount(deps);
+  // Hashes que esta llamada envió y que pudieron entrar a la red (respuesta ok, ambigua u ocupada sin descartar).
+  const mayHaveEntered = new Set<string>();
+  try {
+    const hot = await getHotAccount(deps);
+    const result = await settleOnceInner(order, deps, globalPerHour, hot, mayHaveEntered);
+    // Si lo que encontramos es una transacción que envió ESTA llamada (p. ej. tras un 503 que sí entró), es el
+    // primer pago, no un reintento: así el webhook sale.
+    const ours = result.reused && mayHaveEntered.has(result.settlement.hash);
+    noteSettlement(hot, result.settlement, deps.now());
+    // La orden ya tiene su pago (el nuestro o el de otro envío): ningún envío ambiguo suyo queda pendiente.
+    pending.delete(order.id);
+    return ours ? { ...result, reused: false } : result;
+  } catch (err) {
+    if (typeof err === "object" && err !== null) (mayHaveEntered.size === 0 ? nothingSent : maybeSent).add(err);
+    throw err;
+  }
+}
+
+async function settleOnceInner(
+  order: OrderPayload,
+  deps: SettlementDeps,
+  globalPerHour: number,
+  hot: HotAccount,
+  mayHaveEntered: Set<string>,
+): Promise<SettleResult> {
   if (order.dest === hot.publicKey) {
     throw new ApiError(400, "invalid_destination", "El destino no puede ser la cuenta de liquidación de Mongli.mou.");
   }
@@ -940,13 +1123,14 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
   }
 
   let plan = await planSettlement(order, dest, hot, deps);
-  let retriedSeq = false;
+  let seqRetries = 0;
+  let feeRetried = false;
   let refilled = false;
 
   // 3) Tope global por hora, contado en Horizon (vale para todas las instancias). Falla cerrada: 503 sin enviar.
   await requireGlobalRoom("ramp", globalPerHour, deps, hot);
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 4 + SEQ_RETRIES; attempt++) {
     // 4) Saldo de la cuenta caliente: recarga si está baja; debajo del piso, 503 treasury_low sin enviar.
     const needXlm = (plan.asset === "USDC" ? Number(plan.sendMax) : Number(plan.amount)) + Number(SETTLEMENT_MARKER_XLM) + 5;
     const fresh = await ensureTreasury(deps, hot, needXlm);
@@ -958,9 +1142,14 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
     }
 
     const nowMs = deps.now();
+    // La cola `serial` o los pasos anteriores pudieron tardar: una orden vencida ya no se firma.
+    if (Math.floor(nowMs / 1000) >= order.exp) throw orderExpired();
     const { xdr, hash, maxTime } = buildTx(hot, fresh.sequence, order, plan, nowMs);
     const result = await submitTx(deps, hot.horizon, xdr);
-    if (result.kind !== "rejected") noteSend("ramp", hash, nowMs);
+    if (result.kind !== "rejected") {
+      noteSend("ramp", hash, nowMs);
+      mayHaveEntered.add(hash);
+    }
 
     if (result.kind === "ok") {
       return { settlement: settlementFromPlan(order, plan, result.hash, result.ledger, deps.now()), reused: false, plan };
@@ -970,7 +1159,7 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
       // 5) Respuesta ambigua: la transacción pudo entrar. Consultamos su hash hasta que Horizon haya ingerido un
       //    ledger cerrado después de maxTime (desde ahí ya no puede entrar). Primero leemos hasta dónde llega la
       //    historia y DESPUÉS el hash, para que «no está» sea definitivo.
-      pending.set(order.id, maxTime);
+      markPending(order.id, maxTime);
       const deadline = maxTime * 1000 + AMBIGUOUS_GRACE_MS;
       for (;;) {
         const closed = await historyClosedAt(deps, hot.horizon).catch(() => null);
@@ -984,9 +1173,12 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
         }
         if (closed !== null && closed > maxTime * 1000 && (status === 404 || status === 200)) {
           pending.delete(order.id);
+          mayHaveEntered.delete(hash); // ya no puede entrar
           const late = await findSettlement(order, hot, deps);
           if (late) return { settlement: late, reused: true, plan };
-          throw new ApiError(502, "settlement_failed", "Horizon no confirmó el envío y la transacción ya no puede entrar. Puedes reintentar: no se pagará dos veces.");
+          throw transient(
+            new ApiError(502, "settlement_failed", "Horizon no confirmó el envío y la transacción ya no puede entrar. Puedes reintentar: no se pagará dos veces."),
+          );
         }
         if (deps.now() > deadline) {
           throw new ApiError(
@@ -1000,7 +1192,27 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
       }
     }
 
+    if (result.kind === "busy") {
+      // 503 / TRY_AGAIN_LATER: casi seguro no entró, pero por si acaso queda como envío ambiguo de esta instancia
+      // (la expiración de la orden lo respeta) y volvemos a buscar el marcador antes de armar otra con la secuencia
+      // fresca. Si de todos modos entró, el reintento choca con el marcador (op_already_exists) y devolvemos ese pago.
+      markPending(order.id, maxTime);
+      if (seqRetries >= SEQ_RETRIES) {
+        throw new ApiError(503, "horizon_unavailable", "Horizon de testnet está ocupado y no aceptó el envío. Intenta en unos segundos: no se pagará dos veces.", {
+          "Retry-After": "10",
+        });
+      }
+      seqRetries++;
+      await deps.sleep(BUSY_RETRY_MS);
+      const other = await findSettlement(order, hot, deps);
+      if (other) return { settlement: other, reused: true, plan: null };
+      checkedSeq = null; // fuerza la búsqueda con la secuencia fresca en la siguiente vuelta
+      continue;
+    }
+
     // 6) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
+    // tx_too_late: el ledger cerró después de maxTime, que nunca pasa de `exp`; si ya venció, es la orden la que venció.
+    if (result.tx === "tx_too_late" && Math.floor(deps.now() / 1000) >= order.exp) throw orderExpired();
     const ops = result.ops;
     if (ops[1] === "op_already_exists") {
       // La cuenta marcador de esta orden ya existe: otra instancia (o un envío ambiguo anterior) ya la pagó.
@@ -1009,10 +1221,26 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
       if (other) return { settlement: other, reused: true, plan: null };
       throw lookupIncomplete("Esta orden ya tiene su pago en la red, pero Horizon de testnet todavía no lo muestra. Consulta el estado en un minuto: no se pagará dos veces.");
     }
-    if (result.tx === "tx_bad_seq" && !retriedSeq) {
-      // Otra transacción de la cuenta caliente gastó esta secuencia (otra instancia, quizá con ESTA orden).
+    const feeBlocked = result.tx === "tx_insufficient_fee";
+    // tx_insufficient_fee es un choque de secuencia solo si hay una transacción propia que pueda estar en la cola de
+    // core (reemplazo sin comisión suficiente). Si no, es surge pricing: ninguna transacción va a subir la secuencia y
+    // esperarla bloquearía la cola serial 20 s por intento. Entonces un solo reintento corto y, si sigue, se falla.
+    const ownPending = mayHaveEntered.size > 0 || recentlySent(deps.now());
+    if (feeBlocked && !ownPending) {
+      if (!feeRetried) {
+        feeRetried = true;
+        await deps.sleep(BUSY_RETRY_MS);
+        const other = await findSettlement(order, hot, deps);
+        if (other) return { settlement: other, reused: true, plan: null };
+        continue;
+      }
+      // Sigue: cae en el rechazo de abajo (502 settlement_failed, marcado como falla pasajera).
+    }
+    if ((result.tx === "tx_bad_seq" || (feeBlocked && ownPending)) && seqRetries < SEQ_RETRIES) {
+      // Otra transacción de la cuenta caliente gastó esta secuencia (tx_bad_seq) o la tiene pendiente en la cola de
+      // core (tx_insufficient_fee: reemplazo sin comisión suficiente): otra instancia, quizá con ESTA orden.
       // Esperamos a que Horizon la ingiera y volvemos a buscar el memo antes de construir otra.
-      retriedSeq = true;
+      seqRetries++;
       await waitForSequence(deps, hot, BigInt(fresh.sequence) + BigInt(1));
       const other = await findSettlement(order, hot, deps);
       if (other) return { settlement: other, reused: true, plan: null };
@@ -1030,13 +1258,19 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
     if (ops.includes("op_no_destination")) {
       throw new ApiError(409, "destination_not_found", "La cuenta destino no existe en testnet. Fondéala con Friendbot y crea otra orden.");
     }
-    throw new ApiError(
+    const rejected = new ApiError(
       502,
       "settlement_failed",
       `La red de testnet rechazó el envío (${[result.tx, ...ops].filter(Boolean).join(", ") || "sin código"}). Puedes reintentar.`,
     );
+    // Secuencia que siguió chocando: es contención nuestra, no un problema de la orden.
+    throw result.tx === "tx_bad_seq" || feeBlocked ? transient(rejected) : rejected;
   }
-  throw new ApiError(502, "settlement_failed", "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces.");
+  throw transient(new ApiError(502, "settlement_failed", "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces."));
+}
+
+export function orderExpired(): ApiError {
+  return new ApiError(410, "order_expired", "La orden venció (25 minutos) sin depósito simulado. Crea una nueva.");
 }
 
 /**
@@ -1063,11 +1297,67 @@ export function settleOrder(
 /** Mismos nombres que ramp_orders.status (supabase/migrations/0001_mongli_core.sql). */
 export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
 
-export function deriveOrderStatus(order: Pick<OrderPayload, "exp">, settlement: Settlement | null, settling: boolean, nowMs: number): OrderStatus {
+/**
+ * ¿«expired» ya es definitivo? Ninguna transacción de la orden puede entrar a un ledger que cierre después de `exp`
+ * (buildTx recorta maxTime), así que en cuanto Horizon ingirió un ledger cerrado DESPUÉS de `exp`, una búsqueda del
+ * marcador hecha a continuación es la última palabra. Es el mismo criterio con el que settleOnce da por definitivo un
+ * envío ambiguo. Un margen fijo no basta: falla justo cuando Horizon va atrasado, que es cuando hay envíos ambiguos.
+ */
+export function expiryIsFinal(order: Pick<OrderPayload, "exp">, historyClosedMs: number | null): boolean {
+  return historyClosedMs !== null && historyClosedMs > order.exp * 1000;
+}
+
+/**
+ * Estado de la orden. «expired» solo cuando ya pasó `exp` y Horizon ingirió más allá de `exp` (historyClosedMs, leído
+ * ANTES de buscar la liquidación); mientras tanto sigue en un estado no terminal (awaiting_deposit, con
+ * depositAccepted: false en la respuesta), así que «expired» ya no cambia después a «completed».
+ */
+export function deriveOrderStatus(
+  order: Pick<OrderPayload, "exp">,
+  settlement: Settlement | null,
+  settling: boolean,
+  nowMs: number,
+  historyClosedMs: number | null = null,
+): OrderStatus {
   if (settlement) return "completed";
   if (settling) return "sending";
-  if (Math.floor(nowMs / 1000) >= order.exp) return "expired";
+  if (nowMs >= order.exp * 1000 && expiryIsFinal(order, historyClosedMs)) return "expired";
   return "awaiting_deposit";
+}
+
+/** ¿Todavía se acepta el depósito simulado? Solo esperando el SPEI y antes de `exp` (simulate-deposit responde 410 después). */
+export function depositAccepted(order: Pick<OrderPayload, "exp">, status: OrderStatus, nowMs: number): boolean {
+  return status === "awaiting_deposit" && nowMs < order.exp * 1000;
+}
+
+/**
+ * Estado de una orden para GET /ramp/orders/{id}. Pasado `exp`, primero lee hasta dónde llegó la historia de Horizon y
+ * DESPUÉS busca el marcador, para que «no está» sea definitivo. Si Horizon no responde esa lectura, la orden se queda
+ * en un estado no terminal en vez de decir «expired».
+ */
+export async function readOrderState(
+  order: Pick<OrderPayload, "id" | "iat" | "v" | "exp">,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+  settling: boolean = isSettling(order.id),
+  opts: Pick<LookupOptions, "beforeNetwork"> = {},
+): Promise<{ status: OrderStatus; settlement: Settlement | null }> {
+  if (settling) return { status: "sending", settlement: null };
+  const nowMs = deps.now();
+  const pastExp = nowMs >= order.exp * 1000;
+  // Caché por orden: una liquidación y un «expired» definitivo no cambian. Un «no está» guardado solo sirve antes de
+  // `exp`: pasado `exp`, «expired» exige leer la historia y DESPUÉS buscar (un «no está» viejo no cuenta).
+  const key = lookupKey(hot, order.id);
+  const hit = freshLookup(key, nowMs);
+  if (hit?.value) return { status: "completed", settlement: hit.value };
+  if (hit?.final) return { status: "expired", settlement: null };
+  if (hit && !pastExp) return { status: deriveOrderStatus(order, null, false, nowMs, null), settlement: null };
+  opts.beforeNetwork?.();
+  const closed = pastExp ? await historyClosedAt(deps, hot.horizon).catch(() => null) : null;
+  const settlement = await findSettlement(order, hot, deps);
+  const status = deriveOrderStatus(order, settlement, false, nowMs, closed);
+  rememberLookup(key, settlement, status === "expired", deps.now());
+  return { status, settlement };
 }
 
 const FALLBACK_TEXT: Record<FallbackReason, string> = {

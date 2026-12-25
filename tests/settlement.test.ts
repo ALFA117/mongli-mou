@@ -7,6 +7,17 @@ import { Asset, Keypair, Networks, TransactionBuilder, type Transaction } from "
 import { clearCache } from "../src/lib/server/cache";
 import { classifyTx } from "../src/lib/server/evidence";
 import { ApiError } from "../src/lib/server/http";
+import { orderView } from "../src/app/api/v1/ramp/_shared";
+import {
+  hasRampUnannounced,
+  markRampUnannounced,
+  noteRampSettleError,
+  resetRampUnannounced,
+  runSimulateDeposit,
+  shouldAnnounceRamp,
+  takeRampUnannounced,
+  type SimulateDepositDeps,
+} from "../src/lib/server/ramp-unannounced";
 import {
   createOrder,
   encodeOrderToken,
@@ -19,8 +30,21 @@ import {
   type OrderPayload,
 } from "../src/lib/server/orders";
 import {
+  BUSY_RETRY_MS,
+  clearPendingSend,
   deriveOrderStatus,
   findSettlement,
+  findSettlementCached,
+  hasPendingSend,
+  mayHaveSent,
+  quotaRefundable,
+  SEQ_RETRIES,
+  sentNothing,
+  SETTLEMENT_HIT_TTL_MS,
+  SETTLEMENT_MISS_TTL_MS,
+  historyClosedAt,
+  isSettling,
+  readOrderState,
   getEvidence,
   getHotAccount,
   noteSend,
@@ -37,6 +61,7 @@ import {
   TESTNET_USDC_ISSUER,
   xlmPlan,
   type HotAccount,
+  type Settlement,
   type SettlementDeps,
 } from "../src/lib/server/settlement";
 
@@ -47,6 +72,7 @@ const MAINNET = "https://horizon.stellar.org";
 
 const HOT = Keypair.random();
 const DEST = Keypair.random().publicKey();
+const SERVER_CODES_FOR_TEST = new Set(["treasury_low", "hot_account_empty", "friendbot_unavailable"]);
 
 function newOrder(over: Partial<OrderPayload> = {}, now = T0) {
   const { payload, token } = createOrder(
@@ -69,8 +95,13 @@ class FakeHorizon {
   accounts = new Map<string, { sequence: string; balances: Rec[] }>();
   mainnetAccounts = new Set<string>();
   submits: Transaction[] = [];
-  /** Respuestas forzadas para POST /transactions (en orden); vacío = éxito. */
-  submitPlan: ("ok" | "timeout" | "504")[] = [];
+  /**
+   * Respuestas forzadas para POST /transactions (en orden); vacío = éxito. "503": Horizon ocupado (no entra salvo
+   * ambiguousLands503). { tx, ops, bump }: rechazo 400 con esos códigos; bump = otra instancia gastó la secuencia.
+   */
+  submitPlan: ("ok" | "timeout" | "504" | "503" | { tx: string; ops?: string[]; bump?: boolean })[] = [];
+  /** Si true, una transacción que recibió 503 sí entra (caso raro: Horizon respondió 503 pero core la aceptó). */
+  ambiguousLands503 = false;
   /** Si true, una transacción con respuesta ambigua sí entra al ledger. */
   ambiguousLands = true;
   landed = new Map<string, number>();
@@ -82,6 +113,8 @@ class FakeHorizon {
   noise: Rec[] = [];
   /** Peticiones a /accounts/{id}/transactions (para medir cuánto recorre cada búsqueda). */
   txListRequests = 0;
+  /** Atraso de la historia de Horizon: history_latest_ledger_closed_at = now − historyLagMs. */
+  historyLagMs = 0;
 
   /** n transacciones de spam ENTRANTE a la cuenta caliente (otra cuenta de origen, memo cualquiera). */
   addNoise(n: number, at = this.now) {
@@ -168,6 +201,17 @@ class FakeHorizon {
       this.submits.push(tx);
       const hash = Buffer.from(tx.hash()).toString("hex");
       const mode = this.submitPlan.shift() ?? "ok";
+      if (typeof mode === "object") {
+        if (mode.bump) {
+          const acc = this.accounts.get(tx.source);
+          if (acc) acc.sequence = String(Number(acc.sequence) + 1);
+        }
+        return this.json(400, { extras: { result_codes: { transaction: mode.tx, operations: mode.ops ?? [] } } });
+      }
+      if (mode === "503") {
+        if (this.ambiguousLands503) this.record(tx, hash);
+        return this.json(503, { title: "Service Unavailable", extras: { tx_status: "TRY_AGAIN_LATER" } });
+      }
       if (mode === "timeout") {
         if (this.ambiguousLands) this.record(tx, hash);
         throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
@@ -215,7 +259,7 @@ class FakeHorizon {
     m = /^\/transactions\/([0-9a-f]{64})\/operations\?/.exec(path);
     if (m) return this.json(200, { _embedded: { records: this.payments.filter((p) => p.transaction_hash === m![1]) } });
     if (path === "/") {
-      return this.json(200, { network_passphrase: Networks.TESTNET, history_latest_ledger_closed_at: new Date(this.now).toISOString() });
+      return this.json(200, { network_passphrase: Networks.TESTNET, history_latest_ledger_closed_at: new Date(this.now - this.historyLagMs).toISOString() });
     }
     m = /^\/accounts\/([A-Z0-9]{56})$/.exec(path);
     if (m) {
@@ -744,10 +788,797 @@ describe("Tope global por hora contado en Horizon (todas las instancias)", () =>
 describe("Estado derivado", () => {
   it("usa los nombres de ramp_orders.status", () => {
     const { order } = newOrder();
+    const expMs = order.exp * 1000;
     assert.equal(deriveOrderStatus(order, null, false, T0), "awaiting_deposit");
     assert.equal(deriveOrderStatus(order, null, true, T0), "sending");
-    assert.equal(deriveOrderStatus(order, null, false, T0 + ORDER_TTL_MS), "expired");
+    // «expired» solo cuando Horizon ingirió un ledger cerrado DESPUÉS de exp: un pago que entró justo antes puede aparecer.
+    assert.equal(deriveOrderStatus(order, null, false, expMs), "awaiting_deposit", "sin lectura de Horizon no es definitivo");
+    assert.equal(deriveOrderStatus(order, null, false, expMs + 600_000, expMs), "awaiting_deposit", "Horizon justo en exp");
+    assert.equal(deriveOrderStatus(order, null, false, expMs + 600_000, expMs - 300_000), "awaiting_deposit", "Horizon atrasado 15 min");
+    assert.equal(deriveOrderStatus(order, null, false, expMs + 1_000, expMs + 1), "expired");
+    assert.equal(deriveOrderStatus(order, null, false, expMs - 1, expMs + 1), "awaiting_deposit", "antes de exp nunca vence");
     const s = { orderId: order.id, memo: "", hash: "e".repeat(64), ledger: 1, createdAt: "", to: DEST, asset: "XLM" as const, amount: "1", sourceAmountXlm: null, explorerUrl: "" };
-    assert.equal(deriveOrderStatus(order, s, false, T0 + ORDER_TTL_MS), "completed");
+    assert.equal(deriveOrderStatus(order, s, false, expMs + 600_000, expMs + 600_000), "completed");
+  });
+
+  it("depositAccepted: true solo esperando el SPEI y antes de exp; el texto ya no dice «Esperando el SPEI»", () => {
+    const { order } = newOrder();
+    const expMs = order.exp * 1000;
+    const hot = hotOf();
+    const before = orderView(order, "awaiting_deposit", hot, null, null, {}, expMs - 1);
+    assert.equal(before.depositAccepted, true);
+    assert.match(before.statusText, /Esperando el SPEI/);
+    const after = orderView(order, "awaiting_deposit", hot, null, null, {}, expMs);
+    assert.equal(after.status, "awaiting_deposit");
+    assert.equal(after.depositAccepted, false);
+    assert.equal(after.expiresAt, new Date(expMs).toISOString());
+    assert.match(after.statusText, /ya no acepta el depósito/);
+    assert.equal(orderView(order, "sending", hot, null, null, {}, T0).depositAccepted, false);
+    assert.equal(orderView(order, "expired", hot, null, null, {}, expMs + 60_000).depositAccepted, false);
+  });
+});
+
+describe("concurrencia-5 · una orden vencida no pasa a «completed»", () => {
+  const isExpired = (e: unknown) => e instanceof ApiError && e.status === 410 && e.code === "order_expired";
+
+  it("la transacción nunca vale después de exp: maxTime se recorta al vencimiento", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 - 10_000; // faltan 10 s (la ventana normal es de 30 s)
+    await settleOrder(order, h.deps());
+    assert.equal(h.submits.length, 1);
+    assert.equal(Number(h.submits[0].timeBounds?.maxTime), order.exp);
+  });
+
+  it("con tiempo de sobra la ventana sigue siendo de 30 s", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    await settleOrder(order, h.deps());
+    assert.equal(Number(h.submits[0].timeBounds?.maxTime), Math.floor(T0 / 1000) + 30);
+  });
+
+  it("si vence mientras espera su turno, no firma nada y responde 410 order_expired", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000;
+    await assert.rejects(settleOrder(order, h.deps()), isExpired);
+    assert.equal(h.submits.length, 0);
+    h.now += 10_000; // Horizon ya ingirió ledgers cerrados después de exp
+    assert.equal((await readOrderState(order, hotOf(), h.deps(), false)).status, "expired");
+  });
+
+  it("una vencida que ya se había pagado sigue respondiendo su liquidación (completed)", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const first = await settleOrder(order, h.deps());
+    h.now = order.exp * 1000 + 60_000;
+    resetSettlementState();
+    const again = await settleOrder(order, h.deps());
+    assert.equal(again.reused, true);
+    assert.equal(again.settlement.hash, first.settlement.hash);
+  });
+
+  it("tx_too_late con la orden ya vencida: 410 order_expired, sin reintentar", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 - 2_000;
+    const base = h.deps();
+    let posts = 0;
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === `${TESTNET}/transactions` && init?.method === "POST") {
+          posts++;
+          h.now = order.exp * 1000 + 3_000; // el ledger cerró después del vencimiento
+          return new Response(JSON.stringify({ extras: { result_codes: { transaction: "tx_too_late" } } }), { status: 400 });
+        }
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    await assert.rejects(settleOrder(order, deps), isExpired);
+    assert.equal(posts, 1);
+  });
+});
+
+describe("concurrencia-5 · «expired» espera a que Horizon pase exp (no a un margen fijo)", () => {
+  /** Liquida antes de exp y esconde el pago, como si Horizon todavía no hubiera ingerido ese ledger. */
+  async function paidButNotIngested() {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const expMs = order.exp * 1000;
+    h.now = expMs - 5_000;
+    await settleOrder(order, h.deps()); // entró en un ledger cerrado antes de exp
+    const marker = settlementMarker(HOT.secret(), order.id);
+    const saved = { marker: h.markers.get(marker), account: h.accounts.get(marker), payments: [...h.payments] };
+    h.markers.delete(marker);
+    h.accounts.delete(marker);
+    h.payments = [];
+    resetSettlementState();
+    const catchUp = () => {
+      h.markers.set(marker, saved.marker as Rec);
+      h.accounts.set(marker, saved.account as { sequence: string; balances: Rec[] });
+      h.payments = saved.payments;
+      h.historyLagMs = 0;
+    };
+    return { h, order, expMs, catchUp };
+  }
+
+  it("con Horizon atrasado más de 45 s, GET no dice «expired» y después «completed»: sigue en awaiting_deposit", async () => {
+    const { h, order, expMs, catchUp } = await paidButNotIngested();
+    h.now = expMs + 60_000; // pasaron 60 s de exp (el margen fijo anterior era de 45 s)
+    h.historyLagMs = 70_000; // Horizon va en exp − 10 s
+    const lagging = await readOrderState(order, hotOf(), h.deps(), false);
+    assert.equal(lagging.status, "awaiting_deposit");
+    assert.equal(lagging.settlement, null);
+    h.now = expMs + 120_000;
+    catchUp();
+    const caught = await readOrderState(order, hotOf(), h.deps(), false);
+    assert.equal(caught.status, "completed");
+    assert.ok(caught.settlement?.hash);
+  });
+
+  it("si Horizon no informa su último ledger, tampoco responde «expired»", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 + 10 * 60_000;
+    const base = h.deps();
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) =>
+        String(input) === `${TESTNET}/` ? new Response("{}", { status: 503 }) : base.fetch(input, init)) as typeof fetch,
+    };
+    assert.equal((await readOrderState(order, hotOf(), deps, false)).status, "awaiting_deposit");
+    assert.equal((await readOrderState(order, hotOf(), h.deps(), false)).status, "expired");
+  });
+
+  it("lee hasta dónde llegó Horizon ANTES de buscar el marcador", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 + 60_000;
+    const base = h.deps();
+    const seen: string[] = [];
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const path = String(input).slice(TESTNET.length);
+        seen.push(path === "/" ? "history" : path.startsWith("/accounts/") ? "marker" : path);
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    assert.equal((await readOrderState(order, hotOf(), deps, false)).status, "expired");
+    assert.deepEqual(seen.slice(0, 2), ["history", "marker"]);
+  });
+
+  it("antes de exp no consulta la historia; enviando responde sending sin consultar nada", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    let roots = 0;
+    const base = h.deps();
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === `${TESTNET}/`) roots++;
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    assert.equal((await readOrderState(order, hotOf(), deps, false)).status, "awaiting_deposit");
+    assert.equal(roots, 0);
+    assert.deepEqual(await readOrderState(order, hotOf(), deps, true), { status: "sending", settlement: null });
+  });
+});
+
+describe("concurrencia-6 · ramp.order.completed no se pierde tras un envío ambiguo", () => {
+  beforeEach(() => resetRampUnannounced());
+  const pending = new ApiError(503, "settlement_pending", "Enviamos el pago pero Horizon todavía no lo confirma.");
+
+  it("503 settlement_pending y luego el reintento la encuentra (reused): el webhook sale una sola vez", () => {
+    noteRampSettleError("onr_test_a", pending, true);
+    assert.equal(shouldAnnounceRamp("onr_test_a", true), true, "primer reintento: anuncia");
+    assert.equal(shouldAnnounceRamp("onr_test_a", true), false, "los siguientes no reenvían");
+  });
+
+  it("sin envío ambiguo, una orden ya liquidada no reenvía; la primera liquidación siempre anuncia", () => {
+    assert.equal(shouldAnnounceRamp("onr_test_b", true), false);
+    assert.equal(shouldAnnounceRamp("onr_test_b", false), true);
+  });
+
+  it("la primera liquidación consume la marca (no se anuncia dos veces)", () => {
+    noteRampSettleError("onr_test_c", pending, true);
+    assert.equal(shouldAnnounceRamp("onr_test_c", false), true);
+    assert.equal(shouldAnnounceRamp("onr_test_c", true), false);
+  });
+
+  it("solo marca errores en los que el pago pudo salir, y solo si la orden tiene webhook", () => {
+    noteRampSettleError("onr_test_d", new ApiError(502, "settlement_failed", "no entró"), true);
+    noteRampSettleError("onr_test_e", new ApiError(429, "settlement_limited", "tope"), true);
+    noteRampSettleError("onr_test_f", pending, false);
+    noteRampSettleError("onr_test_g", new Error("otra cosa"), true);
+    for (const id of ["onr_test_d", "onr_test_e", "onr_test_f", "onr_test_g"]) assert.equal(shouldAnnounceRamp(id, true), false, id);
+  });
+
+  it("tope de memoria: descarta las más viejas", () => {
+    for (let i = 0; i <= 1_000; i++) markRampUnannounced(`onr_test_${i}`);
+    assert.equal(takeRampUnannounced("onr_test_0"), false);
+    assert.equal(takeRampUnannounced("onr_test_1000"), true);
+  });
+
+});
+
+describe("simulate-deposit · decisión de la ruta (runSimulateDeposit)", () => {
+  beforeEach(() => resetRampUnannounced());
+  const pendingErr = () => new ApiError(503, "settlement_pending", "Enviamos el pago pero Horizon todavía no lo confirma.", { "Retry-After": "30" });
+  const isCode = (code: string, status: number) => (e: unknown) => e instanceof ApiError && e.code === code && e.status === status;
+  const fakeSettlement = (orderId: string): Settlement => ({
+    orderId,
+    memo: orderMemo(orderId),
+    hash: "a".repeat(64),
+    ledger: 7,
+    createdAt: new Date(T0).toISOString(),
+    to: DEST,
+    asset: "XLM",
+    amount: "1.0000000",
+    sourceAmountXlm: null,
+    explorerUrl: "",
+  });
+
+  /** Dependencias simuladas que registran el orden de las llamadas y el cupo por IP. */
+  function stub(over: Partial<SimulateDepositDeps> = {}) {
+    const log: string[] = [];
+    const limit = { taken: 0, released: 0 };
+    const deps: SimulateDepositDeps = {
+      now: () => T0,
+      findSettlement: async () => {
+        log.push("find");
+        return null;
+      },
+      historyClosedAt: async () => {
+        log.push("history");
+        return T0;
+      },
+      isSettling: () => false,
+      hasPendingSend: () => false,
+      settleOrder: async (o) => ({ settlement: fakeSettlement(o.id), reused: false, plan: null }),
+      takeLimit: () => {
+        limit.taken++;
+        return () => {
+          limit.released++;
+        };
+      },
+      ...over,
+    };
+    return { deps, log, limit };
+  }
+
+  it("vencida sin envío ambiguo: 410 order_expired sin leer la historia ni gastar cupo", async () => {
+    const { order } = newOrder();
+    const { deps, log, limit } = stub();
+    await assert.rejects(runSimulateDeposit(order, true, deps), isCode("order_expired", 410));
+    assert.deepEqual(log, ["find"]);
+    assert.equal(limit.taken, 0);
+  });
+
+  it("vencida con la marca de webhook: 503 settlement_pending con Retry-After mientras Horizon no pase exp", async () => {
+    const { order } = newOrder({ webhookUrl: "https://hooks.example.com/r", app: "app_rampa" });
+    const expMs = order.exp * 1000;
+    markRampUnannounced(order.id);
+    let closed = expMs - 10_000;
+    const { deps, log } = stub({
+      historyClosedAt: async () => {
+        log.push("history");
+        return closed;
+      },
+    });
+    await assert.rejects(
+      runSimulateDeposit(order, true, deps),
+      (e: unknown) => isCode("settlement_pending", 503)(e) && (e as ApiError).headers?.["Retry-After"] === "30",
+    );
+    assert.deepEqual(log, ["history", "find"], "la historia se lee ANTES de buscar el pago");
+    assert.equal(hasRampUnannounced(order.id), true, "la marca sigue para el siguiente reintento");
+    // Horizon ya pasó exp y no hay pago: ahora sí es definitivo, y la marca se descarta.
+    closed = expMs + 1;
+    await assert.rejects(runSimulateDeposit(order, true, deps), isCode("order_expired", 410));
+    assert.equal(hasRampUnannounced(order.id), false);
+  });
+
+  it("vencida con un envío pendiente de settleOnce (sin webhook) también espera a Horizon; si Horizon no responde, 503", async () => {
+    const { order } = newOrder();
+    const { deps } = stub({ hasPendingSend: (id) => id === order.id, historyClosedAt: async () => Promise.reject(new Error("caído")) });
+    await assert.rejects(runSimulateDeposit(order, true, deps), isCode("settlement_pending", 503));
+  });
+
+  it("un clic que llega mientras el envío sigue en curso se une a él aunque la orden haya vencido", async () => {
+    const { order } = newOrder();
+    const { deps, limit } = stub({ isSettling: () => true });
+    const out = await runSimulateDeposit(order, true, deps);
+    assert.equal(out.reused, true);
+    assert.equal(out.speiAt, null);
+    assert.equal(limit.taken, 0);
+  });
+
+  it("si settleOrder responde 410 (venció en la cola o tx_too_late) devuelve el cupo por IP; si pudo salir, no", async () => {
+    const { order } = newOrder();
+    for (const [err, released] of [
+      [new ApiError(410, "order_expired", "venció"), 1],
+      [new ApiError(429, "settlement_limited", "tope global"), 1],
+      [new ApiError(503, "global_limit_unavailable", "no se pudo contar"), 1],
+      [pendingErr(), 0],
+      [new ApiError(502, "settlement_failed", "rechazada"), 0],
+    ] as const) {
+      const { deps, limit } = stub({ settleOrder: async () => Promise.reject(err) });
+      await assert.rejects(runSimulateDeposit(order, false, deps), isCode(err.code, err.status));
+      assert.equal(limit.taken, 1, err.code);
+      assert.equal(limit.released, released, err.code);
+    }
+  });
+
+  it("primera liquidación: anuncia, con speiAt; ya liquidada: no reenvía ni gasta cupo", async () => {
+    const { order } = newOrder();
+    const first = stub();
+    const out = await runSimulateDeposit(order, false, first.deps);
+    assert.equal(out.announce, true);
+    assert.equal(out.reused, false);
+    assert.equal(out.speiAt, new Date(T0).toISOString());
+    const again = stub({ findSettlement: async (o) => fakeSettlement(o.id) });
+    const reused = await runSimulateDeposit(order, false, again.deps);
+    assert.equal(reused.announce, false);
+    assert.equal(again.limit.taken, 0);
+  });
+
+  it("integración: envío ambiguo justo antes de exp con Horizon atrasado → tras exp 503 (no 410) → al ponerse al día, completed y webhook una vez", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder({ webhookUrl: "https://hooks.example.com/r", app: "app_rampa" });
+    const expMs = order.exp * 1000;
+    const marker = settlementMarker(HOT.secret(), order.id);
+    h.now = expMs - 20_000;
+    h.submitPlan = ["timeout"]; // la transacción sí entra (ambiguousLands), pero Horizon tarda en mostrarla
+    let lagging = false;
+    const base = h.deps();
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === `${TESTNET}/transactions` && init?.method === "POST") {
+          lagging = true;
+          h.historyLagMs = 10 * 60_000;
+        } else if (lagging && (/\/transactions\/[0-9a-f]{64}$/.test(url) || url === `${TESTNET}/accounts/${marker}`)) {
+          return new Response("{}", { status: 404 });
+        }
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    const routeDeps = (): SimulateDepositDeps => ({
+      now: () => h.now,
+      findSettlement: (o) => findSettlement(o, hotOf(), deps),
+      historyClosedAt: () => historyClosedAt(deps, TESTNET),
+      isSettling,
+      hasPendingSend,
+      settleOrder: (o) => settleOrder(o, deps),
+      takeLimit: () => () => {},
+    });
+    const expired = () => h.now >= expMs;
+
+    await assert.rejects(runSimulateDeposit(order, expired(), routeDeps()), isCode("settlement_pending", 503));
+    assert.ok(h.now > expMs, "la espera del envío ambiguo terminó después de exp");
+    assert.equal(hasPendingSend(order.id), true);
+    assert.equal(hasRampUnannounced(order.id), true);
+
+    // Reintento después de exp con Horizon todavía atrasado: antes era un 410 terminal y el webhook se perdía.
+    await assert.rejects(runSimulateDeposit(order, expired(), routeDeps()), isCode("settlement_pending", 503));
+    assert.equal((await readOrderState(order, hotOf(), deps, false)).status, "awaiting_deposit");
+
+    // Horizon se pone al día: aparece el pago (entró en un ledger cerrado antes de exp).
+    lagging = false;
+    h.historyLagMs = 0;
+    const found = await runSimulateDeposit(order, expired(), routeDeps());
+    assert.equal(found.reused, true);
+    assert.equal(found.announce, true, "el webhook marcado sale ahora");
+    assert.equal((await runSimulateDeposit(order, expired(), routeDeps())).announce, false, "y una sola vez");
+    assert.equal((await readOrderState(order, hotOf(), deps, false)).status, "completed");
+    assert.equal(h.submits.length, 1, "nunca se pagó dos veces");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ronda 3: concurrencia-3 y grifos-6                                  */
+/* ------------------------------------------------------------------ */
+
+describe("concurrencia-3 · tx_insufficient_fee y 503/TRY_AGAIN_LATER se reintentan con secuencia fresca", () => {
+  const paid = (h: FakeHorizon, order: OrderPayload) => h.payments.filter((p) => (p.transaction as Rec).memo === orderMemo(order.id)).length;
+
+  it("tx_insufficient_fee (otra instancia tiene la secuencia en la cola de core): espera, vuelve a buscar y paga una vez", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_insufficient_fee", bump: true }];
+    const { order } = newOrder();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false);
+    assert.equal(h.submits.length, 2);
+    assert.equal(BigInt(h.submits[1].sequence), BigInt(h.submits[0].sequence) + BigInt(1), "la segunda con la secuencia fresca");
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("tx_insufficient_fee porque OTRA instancia ya pagó esta orden: devuelve ese pago sin enviar otro", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.submitPlan = [{ tx: "tx_insufficient_fee", bump: true }];
+    const realFetch = h.fetch;
+    let injected = false;
+    h.fetch = async (input, init) => {
+      const res = await realFetch(input, init);
+      // Justo después del rechazo, la transacción de la otra instancia aparece en Horizon.
+      if (!injected && String(input).endsWith("/transactions") && init?.method === "POST" && res.status === 400) {
+        injected = true;
+        h.payments.push({
+          type: "payment",
+          created_at: new Date(h.now).toISOString(),
+          transaction_hash: "e".repeat(64),
+          transaction_successful: true,
+          from: HOT.publicKey(),
+          to: DEST,
+          amount: "50.0000000",
+          asset_type: "native",
+          transaction: { memo: orderMemo(order.id), memo_type: "text", ledger: 9, successful: true },
+        });
+        h.landMarker(settlementMarker(HOT.secret(), order.id), { hash: "e".repeat(64), source: HOT.publicKey(), memo: orderMemo(order.id) });
+      }
+      return res;
+    };
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, true);
+    assert.equal(r.settlement.hash, "e".repeat(64));
+    assert.equal(h.submits.length, 1, "no hubo segundo envío");
+  });
+
+  it("503 TRY_AGAIN_LATER: espera BUSY_RETRY_MS, vuelve a buscar el marcador y reintenta (no espera la ventana de 30 s)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    const { order } = newOrder();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false, "primer pago: el webhook sale");
+    assert.equal(h.submits.length, 2);
+    assert.ok(h.now - T0 < 30_000, `tardó ${h.now - T0} ms`);
+    assert.ok(h.now - T0 >= BUSY_RETRY_MS);
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("503 que sí entró: el reintento choca con el marcador y devuelve ESE pago como primero (reused: false)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    h.ambiguousLands503 = true;
+    const { order } = newOrder();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false, "lo envió esta llamada: no es un reintento");
+    assert.equal(r.settlement.hash, Buffer.from(h.submits[0].hash()).toString("hex"));
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("503 repetido: después de SEQ_RETRIES reintentos, 503 horizon_unavailable con Retry-After (sin devolver el cupo)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = Array.from({ length: SEQ_RETRIES + 1 }, () => "503" as const);
+    const { order } = newOrder();
+    await assert.rejects(settleOrder(order, h.deps()), (e: unknown) => {
+      assert.ok(e instanceof ApiError);
+      assert.equal(e.status, 503);
+      assert.equal(e.code, "horizon_unavailable");
+      assert.equal(e.headers?.["Retry-After"], "10");
+      assert.equal(sentNothing(e), false, "un 503 pudo entrar: el cupo no se devuelve");
+      return true;
+    });
+    assert.equal(h.submits.length, SEQ_RETRIES + 1);
+  });
+
+  it("tx_insufficient_fee sin transacción propia pendiente (surge pricing): un reintento corto y falla rápido; el cupo se devuelve", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_insufficient_fee" }, { tx: "tx_insufficient_fee" }, { tx: "tx_insufficient_fee" }];
+    const { order } = newOrder();
+    await assert.rejects(settleOrder(order, h.deps()), (e: unknown) => {
+      assert.ok(e instanceof ApiError);
+      assert.equal(e.code, "settlement_failed");
+      assert.equal(sentNothing(e), true);
+      assert.equal(mayHaveSent(e), false);
+      assert.equal(quotaRefundable(e), true, "la red congestionada no es culpa del cliente");
+      return true;
+    });
+    assert.equal(h.submits.length, 2, "un solo reintento");
+    assert.ok(h.now - T0 < 10_000, `no esperó la secuencia 2 × 20 s (tardó ${h.now - T0} ms)`);
+    assert.equal(paid(h, order), 0);
+    // Un error ajeno no está marcado.
+    assert.equal(sentNothing(new ApiError(502, "settlement_failed", "x")), false);
+    assert.equal(quotaRefundable(new ApiError(503, "treasury_low", "x")), false, "sin la marca de settleOrder no se devuelve");
+  });
+
+  it("tx_insufficient_fee con un envío propio reciente: sí espera la secuencia (posible reemplazo en la cola de core)", async () => {
+    const h = new FakeHorizon();
+    noteSend("ramp", "f".repeat(64), h.now - 5_000);
+    h.submitPlan = [{ tx: "tx_insufficient_fee" }];
+    const { order } = newOrder();
+    const sleeps: number[] = [];
+    const base = h.deps();
+    const deps: SettlementDeps = {
+      ...base,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        // La transacción propia entra después de dos vueltas de waitForSequence: la secuencia sube.
+        if (sleeps.length === 2) {
+          const acc = h.accounts.get(HOT.publicKey())!;
+          acc.sequence = String(Number(acc.sequence) + 1);
+        }
+        await base.sleep(ms);
+      },
+    };
+    const r = await settleOrder(order, deps);
+    assert.equal(r.reused, false);
+    assert.ok(!sleeps.includes(BUSY_RETRY_MS), "no tomó el reintento corto de surge pricing");
+    assert.equal(sleeps.length, 2, "esperó la secuencia (waitForSequence)");
+    assert.equal(h.submits.length, 2);
+    assert.equal(BigInt(h.submits[1].sequence), BigInt(h.submits[0].sequence) + BigInt(1), "esperó y usó la secuencia nueva");
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("runSimulateDeposit GASTA el cupo por IP con un rechazo definitivo de la orden (lo causa el cliente)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_failed", ops: ["op_malformed", "op_success"] }];
+    const { order } = newOrder();
+    let released = 0;
+    await assert.rejects(
+      runSimulateDeposit(order, false, {
+        now: () => h.now,
+        findSettlement: async () => null,
+        historyClosedAt: async () => h.now,
+        isSettling: () => false,
+        hasPendingSend: () => false,
+        settleOrder: (o) => settleOrder(o, h.deps()),
+        takeLimit: () => () => {
+          released++;
+        },
+      }),
+      (e: unknown) => e instanceof ApiError && e.code === "settlement_failed" && sentNothing(e) && !quotaRefundable(e),
+    );
+    assert.equal(released, 0);
+  });
+
+  it("destino fusionado (account_merge) y 20 reintentos: cada uno gasta el cupo por IP (no se devuelve)", async () => {
+    const h = new FakeHorizon();
+    const merged = Keypair.random().publicKey();
+    h.accounts.set(merged, { sequence: "1", balances: [{ asset_type: "native", balance: "100.0000000" }] });
+    const { order } = newOrder({ dest: merged });
+    h.accounts.delete(merged); // se fusionó después de crear la orden
+    const limit = { taken: 0, released: 0 };
+    const hot = await getHotAccount(h.deps());
+    for (let i = 0; i < 20; i++) {
+      await assert.rejects(
+        runSimulateDeposit(order, false, {
+          now: () => h.now,
+          findSettlement: (o, opts) => findSettlementCached(o, hot, h.deps(), opts),
+          historyClosedAt: () => historyClosedAt(h.deps(), hot.horizon),
+          isSettling,
+          hasPendingSend,
+          settleOrder: (o) => settleOrder(o, h.deps()),
+          takeLimit: () => {
+            limit.taken++;
+            return () => void limit.released++;
+          },
+          clearPendingSend,
+        }),
+        (e: unknown) => e instanceof ApiError && e.code === "destination_not_found",
+      );
+    }
+    assert.deepEqual(limit, { taken: 20, released: 0 }, "el cupo de 6 por hora corta los reintentos");
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("falla del servidor sin envío (tesorería baja): runSimulateDeposit devuelve el cupo", async () => {
+    const h = new FakeHorizon();
+    h.accounts.set(HOT.publicKey(), { sequence: "100", balances: [{ asset_type: "native", balance: "1.0000000" }] });
+    const realFetch = h.fetch;
+    h.fetch = async (input, init) => (String(input).startsWith("https://friendbot.stellar.org") ? new Response("{}", { status: 500 }) : realFetch(input, init));
+    const { order } = newOrder();
+    let released = 0;
+    await assert.rejects(
+      runSimulateDeposit(order, false, {
+        now: () => h.now,
+        findSettlement: async () => null,
+        historyClosedAt: async () => h.now,
+        isSettling: () => false,
+        hasPendingSend: () => false,
+        settleOrder: (o) => settleOrder(o, h.deps()),
+        takeLimit: () => () => void released++,
+      }),
+      (e: unknown) => e instanceof ApiError && SERVER_CODES_FOR_TEST.has(e.code) && quotaRefundable(e),
+    );
+    assert.equal(released, 1);
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("503 que sí entró y luego horizon_unavailable: el reintento encuentra el pago y el webhook sale (una vez)", async () => {
+    resetRampUnannounced();
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    h.ambiguousLands503 = true;
+    const { order } = newOrder({ webhookUrl: "https://example.com/hook", app: "app_prueba" } as Partial<OrderPayload>);
+    const hot = await getHotAccount(h.deps());
+    const realFetch = h.fetch;
+    let down = false;
+    h.fetch = async (input, init) => {
+      if (down && init?.method !== "POST" && String(input).includes("/accounts/") && !String(input).endsWith(HOT.publicKey())) {
+        return new Response("{}", { status: 503 }); // Horizon falla justo al buscar el marcador después del 503
+      }
+      const res = await realFetch(input, init);
+      if (String(input).endsWith("/transactions") && init?.method === "POST") down = true;
+      return res;
+    };
+    const limit = { taken: 0, released: 0 };
+    const deps: SimulateDepositDeps = {
+      now: () => h.now,
+      findSettlement: (o) => findSettlement(o, hot, h.deps()),
+      historyClosedAt: () => historyClosedAt(h.deps(), hot.horizon),
+      isSettling,
+      hasPendingSend,
+      settleOrder: (o) => settleOrder(o, h.deps()),
+      takeLimit: () => {
+        limit.taken++;
+        return () => void limit.released++;
+      },
+    };
+    await assert.rejects(runSimulateDeposit(order, false, deps), (e: unknown) => {
+      assert.ok(e instanceof ApiError);
+      assert.equal(e.code, "horizon_unavailable");
+      assert.equal(mayHaveSent(e), true);
+      return true;
+    });
+    assert.equal(paid(h, order), 1, "el primer 503 sí entró");
+    assert.deepEqual(limit, { taken: 1, released: 0 }, "pudo entrar: el cupo no se devuelve");
+    assert.equal(hasRampUnannounced(order.id), true);
+    down = false;
+    const again = await runSimulateDeposit(order, false, deps);
+    assert.equal(again.reused, true);
+    assert.equal(again.announce, true, "el webhook no se pierde");
+    const third = await runSimulateDeposit(order, false, deps);
+    assert.equal(third.announce, false, "solo una vez");
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("busy y luego éxito con otra transacción: el pendiente de la orden se borra", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    const { order } = newOrder();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false);
+    assert.equal(hasPendingSend(order.id), false, "una orden pagada no deja pendiente");
+  });
+});
+
+describe("grifos-6 · caché por orden de la búsqueda de la liquidación", () => {
+  it("findSettlementCached: «no está» dura SETTLEMENT_MISS_TTL_MS; el límite por IP solo se cobra al ir a Horizon", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const hot = await getHotAccount(h.deps());
+    let charged = 0;
+    const opts = { beforeNetwork: () => void charged++ };
+    assert.equal(await findSettlementCached(order, hot, h.deps(), opts), null);
+    const requests = h.txListRequests;
+    assert.equal(charged, 1);
+    for (let i = 0; i < 20; i++) assert.equal(await findSettlementCached(order, hot, h.deps(), opts), null);
+    assert.equal(h.txListRequests, requests, "los repetidos salen de la caché");
+    assert.equal(charged, 1);
+    // allowCachedMiss: false exige una búsqueda nueva (orden vencida).
+    await findSettlementCached(order, hot, h.deps(), { ...opts, allowCachedMiss: false });
+    assert.equal(charged, 2);
+    // Pasado el TTL negativo vuelve a buscar.
+    h.now += SETTLEMENT_MISS_TTL_MS + 1;
+    await findSettlementCached(order, hot, h.deps(), opts);
+    assert.equal(charged, 3);
+  });
+
+  it("un límite que lanza (429) corta antes de cualquier GET a Horizon", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const hot = await getHotAccount(h.deps());
+    const before = h.txListRequests;
+    const limited = () => {
+      throw new ApiError(429, "lookups_limited", "x");
+    };
+    await assert.rejects(findSettlementCached(order, hot, h.deps(), { beforeNetwork: limited }), (e: unknown) => e instanceof ApiError && e.code === "lookups_limited");
+    await assert.rejects(readOrderState(order, hot, h.deps(), false, { beforeNetwork: limited }), (e: unknown) => e instanceof ApiError && e.code === "lookups_limited");
+    assert.equal(h.txListRequests, before);
+  });
+
+  it("una liquidación confirmada queda en caché (positiva larga): el estado no vuelve a consultar Horizon", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const sent = await settleOrder(order, h.deps());
+    const hot = await getHotAccount(h.deps());
+    const before = h.txListRequests;
+    const noNetwork = () => assert.fail("no debía consultar Horizon");
+    const state = await readOrderState(order, hot, h.deps(), false, { beforeNetwork: noNetwork });
+    assert.equal(state.status, "completed");
+    assert.equal(state.settlement?.hash, sent.settlement.hash);
+    assert.equal((await findSettlementCached(order, hot, h.deps(), { beforeNetwork: noNetwork }))?.hash, sent.settlement.hash);
+    h.now += SETTLEMENT_HIT_TTL_MS - 1;
+    assert.equal((await readOrderState(order, hot, h.deps(), false, { beforeNetwork: noNetwork })).status, "completed");
+    assert.equal(h.txListRequests, before);
+  });
+
+  it("una búsqueda lenta que empezó antes de liquidar no pisa el pago recién anotado con «no está»", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const hot = await getHotAccount(h.deps());
+    const marker = settlementMarker(HOT.secret(), order.id);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: SettlementDeps = {
+      ...h.deps(),
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith(`/accounts/${marker}`)) {
+          await gate; // la consulta de estado salió antes del pago y su respuesta («no existe») llega después
+          return new Response("{}", { status: 404 });
+        }
+        return h.fetch(input, init);
+      }) as typeof fetch,
+    };
+    const lookup = findSettlementCached(order, hot, slow);
+    const sent = await settleOrder(order, h.deps());
+    release();
+    assert.equal(await lookup, null);
+    const noNetwork = () => assert.fail("no debía consultar Horizon");
+    assert.equal((await findSettlementCached(order, hot, h.deps(), { beforeNetwork: noNetwork }))?.hash, sent.settlement.hash);
+    assert.equal((await readOrderState(order, hot, h.deps(), false, { beforeNetwork: noNetwork })).status, "completed");
+  });
+
+  it("readOrderState: antes de exp, «awaiting_deposit» se reutiliza unos segundos; pasado exp, «expired» exige una búsqueda nueva", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const hot = await getHotAccount(h.deps());
+    let charged = 0;
+    const opts = { beforeNetwork: () => void charged++ };
+    assert.equal((await readOrderState(order, hot, h.deps(), false, opts)).status, "awaiting_deposit");
+    assert.equal((await readOrderState(order, hot, h.deps(), false, opts)).status, "awaiting_deposit");
+    assert.equal(charged, 1);
+    h.now = order.exp * 1000 + 1;
+    assert.equal((await readOrderState(order, hot, h.deps(), false, opts)).status, "expired");
+    assert.equal(charged, 2, "pasado exp no se confía en el «no está» guardado");
+    assert.equal((await readOrderState(order, hot, h.deps(), false, opts)).status, "expired");
+    assert.equal(charged, 2, "«expired» definitivo sí se guarda");
+  });
+});
+
+describe("observación · el pendiente de settleOnce se limpia al vencer de forma definitiva", () => {
+  it("timeout que no entró y la orden vence: simulate-deposit responde 410 y olvida el pendiente", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["timeout"];
+    h.ambiguousLands = false;
+    // Horizon se queda sin ingerir: el envío queda pendiente (settlement_pending).
+    const { order } = newOrder();
+    const realFetch = h.fetch;
+    let frozen = false;
+    h.fetch = async (input, init) => {
+      // Tras el timeout del envío, la historia de Horizon deja de avanzar (se queda en T0).
+      if (frozen && String(input) === `${TESTNET}/`) {
+        return Response.json({ network_passphrase: Networks.TESTNET, history_latest_ledger_closed_at: new Date(T0).toISOString() });
+      }
+      return realFetch(input, init).catch((e) => {
+        frozen = true;
+        throw e;
+      });
+    };
+    await assert.rejects(settleOrder(order, h.deps()), (e: unknown) => e instanceof ApiError && e.code === "settlement_pending");
+    assert.equal(hasPendingSend(order.id), true);
+    // Horizon vuelve, ya pasó exp y no hay pago.
+    frozen = false;
+    h.now = order.exp * 1000 + 60_000;
+    const hot = await getHotAccount(h.deps());
+    await assert.rejects(
+      runSimulateDeposit(order, true, {
+        now: () => h.now,
+        findSettlement: (o, opts) => findSettlementCached(o, hot, h.deps(), opts),
+        historyClosedAt: () => historyClosedAt(h.deps(), hot.horizon),
+        isSettling: () => false,
+        hasPendingSend,
+        settleOrder: (o) => settleOrder(o, h.deps()),
+        takeLimit: () => () => {},
+        clearPendingSend,
+      }),
+      (e: unknown) => e instanceof ApiError && e.code === "order_expired",
+    );
+    assert.equal(hasPendingSend(order.id), false, "el pendiente se olvidó");
   });
 });

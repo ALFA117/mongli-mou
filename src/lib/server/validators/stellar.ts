@@ -39,7 +39,48 @@ export type ExistenceDeps = {
   contract: (id: string, network: Network) => Promise<boolean | null>;
 };
 
-const defaultDeps: ExistenceDeps = { account: accountExists, contract: contractExists };
+/** Cuánto se recuerda que una cuenta o contrato existe (casi nunca deja de existir). */
+export const EXISTS_TTL_MS = 60_000;
+/** Cuánto se recuerda que NO existe: corto, porque alguien puede estar fondeándola en este momento. */
+export const MISSING_TTL_MS = 10_000;
+const EXISTENCE_CACHE_MAX = 5_000;
+
+/**
+ * Envuelve las consultas de existencia con una caché corta por red y dirección (positiva EXISTS_TTL_MS, negativa
+ * MISSING_TTL_MS) y comparte la consulta en curso. «No se pudo saber» (null) no se guarda. Así repetir /verify/stellar
+ * con la misma dirección no vuelve a consultar Horizon o el RPC en cada petición.
+ */
+export function cachedExistence(deps: ExistenceDeps, now: () => number = Date.now): ExistenceDeps {
+  const cache = new Map<string, { value: boolean; until: number }>();
+  const inflight = new Map<string, Promise<boolean | null>>();
+  const wrap =
+    (kind: "account" | "contract", load: ExistenceDeps["account"]) =>
+    (id: string, network: Network): Promise<boolean | null> => {
+      const key = `${kind}:${network}:${id}`;
+      const hit = cache.get(key);
+      if (hit && hit.until > now()) return Promise.resolve(hit.value);
+      if (hit) cache.delete(key);
+      const running = inflight.get(key);
+      if (running) return running;
+      const p = load(id, network)
+        .then((value) => {
+          if (value !== null) {
+            if (cache.size >= EXISTENCE_CACHE_MAX) {
+              const oldest = cache.keys().next().value;
+              if (oldest !== undefined) cache.delete(oldest);
+            }
+            cache.set(key, { value, until: now() + (value ? EXISTS_TTL_MS : MISSING_TTL_MS) });
+          }
+          return value;
+        })
+        .finally(() => inflight.delete(key));
+      inflight.set(key, p);
+      return p;
+    };
+  return { account: wrap("account", deps.account), contract: wrap("contract", deps.contract) };
+}
+
+const defaultDeps: ExistenceDeps = cachedExistence({ account: accountExists, contract: contractExists });
 
 /**
  * ok = dirección válida y, si se pudo consultar, existente en la red.

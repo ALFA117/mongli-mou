@@ -8,7 +8,7 @@
       "identifier": "Apache-2.0"
     },
     "summary": "Mexican peso money infrastructure on Stellar.",
-    "description": "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/* and /quote have open CORS without credentials. Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are returned in Spanish; use error.code in your code. Human-readable docs: /desarrolladores. Hi, we're Mongli.mou. Message us on Telegram: @alfa_edg and @Onii_Diego.",
+    "description": "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-* and Retry-After are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* headers; errors and no-store responses do. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. Hi, we're Mongli.mou. Message us on Telegram: @alfa_edg and @Onii_Diego.",
     "contact": {
       "name": "Mongli.mou team",
       "url": "https://t.me/alfa_edg"
@@ -124,6 +124,7 @@
                 "example": {
                   "ok": false,
                   "email": "ana@outlok.com",
+                  "emailAscii": "ana@outlok.com",
                   "checks": {
                     "syntax": true,
                     "mx": false,
@@ -933,27 +934,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (10 s): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1100,27 +1081,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (15 s): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1212,12 +1173,21 @@
             }
           },
           "503": {
-            "description": "Exchange rate or Horizon didn't respond within 6 s (fx_unavailable, dex_unavailable).",
+            "description": "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). Also not_configured if you sent Authorization and the server has no keys configured (no Retry-After).",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait (not on not_configured)."
               }
             }
           }
@@ -1237,27 +1207,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (20 s): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2075,6 +2025,7 @@
                   "id": "onr_test_aqgdrf2b7zqf",
                   "status": "awaiting_deposit",
                   "statusText": "Esperando el SPEI (simulado).",
+                  "depositAccepted": true,
                   "createdAt": "2026-12-05T16:49:26.000Z",
                   "expiresAt": "2026-12-05T17:14:26.000Z",
                   "amountMxn": 200,
@@ -2443,7 +2394,16 @@
             }
           },
           "503": {
-            "description": "not_configured, horizon_unavailable, fx_unavailable, dex_unavailable.",
+            "description": "not_configured, horizon_unavailable, fx_unavailable, dex_unavailable. Retry-After (horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s; dex_unavailable: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s; dex_unavailable: time until the window resets)."
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2469,7 +2429,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -2478,7 +2438,7 @@
                     }
                   },
                   "fx_unavailable": {
-                    "summary": "fx_unavailable",
+                    "summary": "fx_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "fx_unavailable",
@@ -2487,11 +2447,20 @@
                     }
                   },
                   "dex_unavailable": {
-                    "summary": "dex_unavailable",
+                    "summary": "dex_unavailable · Retry-After: 10",
                     "value": {
                       "error": {
                         "code": "dex_unavailable",
                         "message": "No pudimos consultar el precio XLM/USDC en Horizon: Sin respuesta en 6 s."
+                      }
+                    }
+                  },
+                  "dex_unavailable_2": {
+                    "summary": "dex_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "dex_unavailable",
+                        "message": "Llegamos al tope de consultas a Horizon mainnet de este servidor y no hay un precio XLM/USDC reciente. Intenta en 4 s."
                       }
                     }
                   }
@@ -2588,6 +2557,7 @@
                   "id": "onr_test_aqgdrf2b7zqf",
                   "status": "completed",
                   "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+                  "depositAccepted": false,
                   "createdAt": "2026-12-05T16:49:26.000Z",
                   "expiresAt": "2026-12-05T17:14:26.000Z",
                   "amountMxn": 200,
@@ -2823,14 +2793,14 @@
             }
           },
           "429": {
-            "description": "rate_limited, settlement_limited. Retry-After (rate_limited, settlement_limited: time until the window resets).",
+            "description": "rate_limited, settlement_limited, lookups_limited. Retry-After (rate_limited, settlement_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited, settlement_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, settlement_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -2854,6 +2824,15 @@
                       "error": {
                         "code": "settlement_limited",
                         "message": "Ya hiciste 6 liquidaciones de prueba en la última hora desde esta conexión. Intenta en 41 min."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -2893,14 +2872,14 @@
             }
           },
           "503": {
-            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
+            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s)."
+                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s)."
               }
             },
             "content": {
@@ -2915,6 +2894,15 @@
                       "error": {
                         "code": "settlement_pending",
                         "message": "Enviamos el pago pero Horizon de testnet todavía no lo confirma. Consulta el estado en un minuto: no se pagará dos veces."
+                      }
+                    }
+                  },
+                  "settlement_pending_2": {
+                    "summary": "settlement_pending · Retry-After: 30",
+                    "value": {
+                      "error": {
+                        "code": "settlement_pending",
+                        "message": "El envío anterior de esta orden todavía no se confirma en Horizon de testnet. Consulta el estado en un minuto: no se pagará dos veces."
                       }
                     }
                   },
@@ -2946,7 +2934,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -2954,8 +2942,17 @@
                       }
                     }
                   },
+                  "horizon_unavailable_2": {
+                    "summary": "horizon_unavailable · Retry-After: 10",
+                    "value": {
+                      "error": {
+                        "code": "horizon_unavailable",
+                        "message": "Horizon de testnet está ocupado y no aceptó el envío. Intenta en unos segundos: no se pagará dos veces."
+                      }
+                    }
+                  },
                   "hot_account_empty": {
-                    "summary": "hot_account_empty",
+                    "summary": "hot_account_empty · Retry-After: 60",
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
@@ -2978,6 +2975,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable · Retry-After: 60",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   }
@@ -3061,6 +3076,7 @@
                   "id": "onr_test_aqgdrf2b7zqf",
                   "status": "completed",
                   "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+                  "depositAccepted": false,
                   "createdAt": "2026-12-05T16:49:26.000Z",
                   "expiresAt": "2026-12-05T17:14:26.000Z",
                   "amountMxn": 200,
@@ -3189,14 +3205,14 @@
             }
           },
           "429": {
-            "description": "rate_limited. Retry-After (rate_limited: time until the window resets).",
+            "description": "rate_limited, lookups_limited. Retry-After (rate_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -3211,6 +3227,15 @@
                       "error": {
                         "code": "rate_limited",
                         "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -3229,14 +3254,14 @@
             }
           },
           "503": {
-            "description": "settlement_lookup_incomplete, horizon_unavailable, not_configured. Retry-After (settlement_lookup_incomplete: 60 s).",
+            "description": "settlement_lookup_incomplete, horizon_unavailable, not_configured. Retry-After (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (settlement_lookup_incomplete: 60 s)."
+                "description": "Seconds to wait before retrying (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s)."
               }
             },
             "content": {
@@ -3255,7 +3280,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -3291,27 +3316,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (15 s): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3412,7 +3417,16 @@
             }
           },
           "503": {
-            "description": "horizon_unavailable, not_configured.",
+            "description": "horizon_unavailable, not_configured. Retry-After (horizon_unavailable: 30 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (horizon_unavailable: 30 s)."
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -3420,7 +3434,7 @@
                 },
                 "examples": {
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -3469,27 +3483,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (15 s): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3596,7 +3590,16 @@
             }
           },
           "503": {
-            "description": "horizon_unavailable, not_configured.",
+            "description": "horizon_unavailable, not_configured. Retry-After (horizon_unavailable: 30 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (horizon_unavailable: 30 s)."
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -3604,7 +3607,7 @@
                 },
                 "examples": {
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -4173,7 +4176,7 @@
             }
           },
           "409": {
-            "description": "idempotency_in_progress, no_liquidity, destination_not_found. Retry-After (idempotency_in_progress: 2 s).",
+            "description": "idempotency_in_progress, no_liquidity, destination_not_found, no_trustline, trustline_full. Retry-After (idempotency_in_progress: 2 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -4213,6 +4216,24 @@
                       "error": {
                         "code": "destination_not_found",
                         "message": "La cuenta destino ya no existe en testnet (la testnet se reinicia cada cierto tiempo). Fondéala con Friendbot y vuelve a intentar."
+                      }
+                    }
+                  },
+                  "no_trustline": {
+                    "summary": "no_trustline",
+                    "value": {
+                      "error": {
+                        "code": "no_trustline",
+                        "message": "La red rechazó el USDC de prueba: la cuenta destino no tiene trustline autorizada al USDC de Circle."
+                      }
+                    }
+                  },
+                  "trustline_full": {
+                    "summary": "trustline_full",
+                    "value": {
+                      "error": {
+                        "code": "trustline_full",
+                        "message": "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite)."
                       }
                     }
                   }
@@ -4284,14 +4305,14 @@
             }
           },
           "429": {
-            "description": "rate_limited, payment_limited, attempts_limited. Retry-After (rate_limited, payment_limited, attempts_limited: time until the window resets).",
+            "description": "rate_limited, payment_limited, attempts_limited, lookups_limited. Retry-After (rate_limited, payment_limited, attempts_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited, payment_limited, attempts_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, payment_limited, attempts_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -4324,6 +4345,15 @@
                       "error": {
                         "code": "attempts_limited",
                         "message": "Ya hiciste 60 intentos de pago de prueba en la última hora con esta app (cuentan también los rechazados por destino o trustline). Intenta en 12 min."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -4363,14 +4393,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s)."
+                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s)."
               }
             },
             "content": {
@@ -4425,7 +4455,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -4433,8 +4463,17 @@
                       }
                     }
                   },
+                  "horizon_unavailable_2": {
+                    "summary": "horizon_unavailable · Retry-After: 10",
+                    "value": {
+                      "error": {
+                        "code": "horizon_unavailable",
+                        "message": "Horizon de testnet está ocupado y no aceptó el envío. Reintenta con la misma Idempotency-Key en unos segundos: no se pagará dos veces."
+                      }
+                    }
+                  },
                   "hot_account_empty": {
-                    "summary": "hot_account_empty",
+                    "summary": "hot_account_empty · Retry-After: 60",
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
@@ -4466,6 +4505,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable · Retry-After: 60",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   }
@@ -4643,14 +4700,14 @@
             }
           },
           "429": {
-            "description": "rate_limited. Retry-After (rate_limited: time until the window resets).",
+            "description": "rate_limited, lookups_limited. Retry-After (rate_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -4665,6 +4722,15 @@
                       "error": {
                         "code": "rate_limited",
                         "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -4683,7 +4749,16 @@
             }
           },
           "503": {
-            "description": "horizon_unavailable, not_configured.",
+            "description": "horizon_unavailable, not_configured. Retry-After (horizon_unavailable: 30 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (horizon_unavailable: 30 s)."
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -4691,7 +4766,7 @@
                 },
                 "examples": {
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -5348,14 +5423,14 @@
             }
           },
           "429": {
-            "description": "rate_limited, payment_limited, attempts_limited. Retry-After (rate_limited, payment_limited, attempts_limited: time until the window resets).",
+            "description": "rate_limited, payment_limited, attempts_limited, lookups_limited. Retry-After (rate_limited, payment_limited, attempts_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited, payment_limited, attempts_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, payment_limited, attempts_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -5388,6 +5463,15 @@
                       "error": {
                         "code": "attempts_limited",
                         "message": "Ya hiciste 60 intentos de pago de prueba en la última hora con esta app (cuentan también los rechazados por destino o trustline). Intenta en 12 min."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -5427,14 +5511,14 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s, claim_lookup_incomplete: 10 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s)."
+                "description": "Seconds to wait before retrying (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s, claim_lookup_incomplete: 10 s)."
               }
             },
             "content": {
@@ -5489,7 +5573,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -5497,8 +5581,17 @@
                       }
                     }
                   },
+                  "horizon_unavailable_2": {
+                    "summary": "horizon_unavailable · Retry-After: 10",
+                    "value": {
+                      "error": {
+                        "code": "horizon_unavailable",
+                        "message": "Horizon de testnet está ocupado y no aceptó el envío. Reintenta con la misma Idempotency-Key en unos segundos: no se pagará dos veces."
+                      }
+                    }
+                  },
                   "hot_account_empty": {
-                    "summary": "hot_account_empty",
+                    "summary": "hot_account_empty · Retry-After: 60",
                     "value": {
                       "error": {
                         "code": "hot_account_empty",
@@ -5530,6 +5623,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable · Retry-After: 60",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   },
@@ -5723,14 +5834,14 @@
             }
           },
           "429": {
-            "description": "rate_limited. Retry-After (rate_limited: time until the window resets).",
+            "description": "rate_limited, lookups_limited. Retry-After (rate_limited, lookups_limited: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, lookups_limited: time until the window resets)."
               }
             },
             "content": {
@@ -5745,6 +5856,15 @@
                       "error": {
                         "code": "rate_limited",
                         "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
                   }
@@ -5763,14 +5883,14 @@
             }
           },
           "503": {
-            "description": "claim_lookup_incomplete, horizon_unavailable, not_configured. Retry-After (claim_lookup_incomplete: 10 s).",
+            "description": "claim_lookup_incomplete, horizon_unavailable, not_configured. Retry-After (claim_lookup_incomplete: 10 s, horizon_unavailable: 30 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (claim_lookup_incomplete: 10 s)."
+                "description": "Seconds to wait before retrying (claim_lookup_incomplete: 10 s, horizon_unavailable: 30 s)."
               }
             },
             "content": {
@@ -5789,7 +5909,7 @@
                     }
                   },
                   "horizon_unavailable": {
-                    "summary": "horizon_unavailable",
+                    "summary": "horizon_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "horizon_unavailable",
@@ -5834,31 +5954,11 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "OK",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
-              },
-              "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Requests you have left in the window."
-              },
-              "X-RateLimit-Reset": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Unix epoch when the window resets."
-              }
-            },
+            "description": "OK. Public response cached by the CDN (5 min): no X-RateLimit-* headers.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/SponsorInfoResponse"
                 },
                 "example": {
                   "network": "testnet",
@@ -5868,14 +5968,17 @@
                   "sponsors": [
                     {
                       "kind": "deploy",
-                      "description": "Deploy a passkey smart account with an accepted WASM hash.",
+                      "description": "Deploy a passkey smart account with an accepted WASM hash, WebAuthn signers of an accepted verifier and no policies.",
                       "accountWasmHashes": [
                         "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"
+                      ],
+                      "verifiers": [
+                        "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F"
                       ]
                     },
                     {
                       "kind": "transfer",
-                      "description": "Call transfer on an allowlisted token contract.",
+                      "description": "Call transfer on an allowlisted token contract, from a G account or from a smart account with an accepted WASM hash. The simulation may only run the accepted wallet and verifier code (no policies or third-party verifiers).",
                       "tokens": [
                         {
                           "symbol": "XLM",
@@ -5889,7 +5992,10 @@
                     }
                   ],
                   "limits": {
-                    "maxFeeXlm": 5,
+                    "maxFeeXlm": 1,
+                    "maxInstructions": 25000000,
+                    "maxWriteBytes": 16384,
+                    "maxFootprintEntries": 40,
                     "perWalletPerDay": 20,
                     "perIpPerHour": 30,
                     "globalPerDay": 1000
@@ -5932,6 +6038,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "not_configured": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET)."
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -6070,6 +6197,33 @@
                         "message": "Ese contrato no está en la lista: solo se patrocina transfer de XLM o USDC de testnet."
                       }
                     }
+                  },
+                  "sponsor_refused_2": {
+                    "summary": "sponsor_refused",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_refused",
+                        "message": "No se patrocina desplegar una wallet con políticas: solo wallets con passkey, sin políticas."
+                      }
+                    }
+                  },
+                  "sponsor_refused_3": {
+                    "summary": "sponsor_refused",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_refused",
+                        "message": "No se patrocina: la simulación corre el código 3f1a9b0c2d4e…, que no es la wallet ni el verificador aceptados."
+                      }
+                    }
+                  },
+                  "sponsor_refused_4": {
+                    "summary": "sponsor_refused",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_refused",
+                        "message": "No se patrocina: la simulación usa 31000000 instrucciones (tope: 25000000)."
+                      }
+                    }
                   }
                 }
               }
@@ -6081,6 +6235,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wallet_not_found. Retry-After (wallet_not_found: 5 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (wallet_not_found: 5 s)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "wallet_not_found": {
+                    "summary": "wallet_not_found · Retry-After: 5",
+                    "value": {
+                      "error": {
+                        "code": "wallet_not_found",
+                        "message": "La wallet CA4FA6XVX7RUX5TW7J5CBXDNPHFL3GRD64JMYGEIRSAZYWANTCOBRXWO todavía no existe en la testnet (¿su despliegue sigue pendiente?). Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -6107,7 +6291,7 @@
                     "value": {
                       "error": {
                         "code": "fee_too_high",
-                        "message": "La comisión (60000000 stroops) pasa el tope de 50000000 stroops por transacción."
+                        "message": "La comisión (12000000 stroops) pasa el tope de 10000000 stroops por transacción."
                       }
                     }
                   },
@@ -6195,7 +6379,7 @@
                     "value": {
                       "error": {
                         "code": "sponsored_tx_rejected",
-                        "message": "La red rechazó la transacción (txBadSeq)."
+                        "message": "La red rechazó la transacción (txSorobanInvalid)."
                       }
                     }
                   }
@@ -6204,14 +6388,14 @@
             }
           },
           "503": {
-            "description": "sponsor_unavailable, rpc_busy. Retry-After (rpc_busy: 5 s).",
+            "description": "sponsor_unavailable, sponsor_low, rpc_busy, not_configured. Retry-After (sponsor_unavailable: 30 s, sponsor_low: 60 s, rpc_busy: 10 s, rpc_busy: 5 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rpc_busy: 5 s)."
+                "description": "Seconds to wait before retrying (sponsor_unavailable: 30 s, sponsor_low: 60 s, rpc_busy: 10 s, rpc_busy: 5 s)."
               }
             },
             "content": {
@@ -6221,7 +6405,7 @@
                 },
                 "examples": {
                   "sponsor_unavailable": {
-                    "summary": "sponsor_unavailable",
+                    "summary": "sponsor_unavailable · Retry-After: 30",
                     "value": {
                       "error": {
                         "code": "sponsor_unavailable",
@@ -6229,12 +6413,57 @@
                       }
                     }
                   },
+                  "sponsor_unavailable_2": {
+                    "summary": "sponsor_unavailable · Retry-After: 30",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_unavailable",
+                        "message": "No pudimos leer el ledger de la testnet. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "sponsor_low": {
+                    "summary": "sponsor_low · Retry-After: 60",
+                    "value": {
+                      "error": {
+                        "code": "sponsor_low",
+                        "message": "El patrocinador se quedó con poco saldo de prueba y lo está recargando. No enviamos nada; intenta en un minuto."
+                      }
+                    }
+                  },
                   "rpc_busy": {
+                    "summary": "rpc_busy · Retry-After: 10",
+                    "value": {
+                      "error": {
+                        "code": "rpc_busy",
+                        "message": "La simulación en el RPC de Soroban no respondió a tiempo. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "rpc_busy_2": {
                     "summary": "rpc_busy · Retry-After: 5",
                     "value": {
                       "error": {
                         "code": "rpc_busy",
-                        "message": "El RPC de Soroban está ocupado. Intenta de nuevo en unos segundos."
+                        "message": "El RPC de Soroban está ocupado. No enviamos nada; intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "rpc_busy_3": {
+                    "summary": "rpc_busy · Retry-After: 5",
+                    "value": {
+                      "error": {
+                        "code": "rpc_busy",
+                        "message": "La cuenta patrocinadora tiene otra transacción pendiente. No enviamos nada; intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "not_configured": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET)."
                       }
                     }
                   }
@@ -7440,7 +7669,7 @@
               },
               "message": {
                 "type": "string",
-                "description": "Human-readable message to show or log. The API returns it in Spanish (Mexico); use code for program logic."
+                "description": "Human-readable message to show or log. Spanish (Mexico) by default; send Accept-Language: en to get it in English (Content-Language says which one you got). The examples here are in Spanish. Use code for program logic: it never changes."
               }
             }
           }
@@ -7451,6 +7680,7 @@
         "required": [
           "ok",
           "email",
+          "emailAscii",
           "checks",
           "mx",
           "suggestion"
@@ -7461,6 +7691,13 @@
           },
           "email": {
             "type": "string"
+          },
+          "emailAscii": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same address with the domain in punycode (equal to email if it was already ASCII). null if the syntax is invalid."
           },
           "checks": {
             "type": "object",
@@ -7731,7 +7968,8 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "null when it couldn't be determined: the network didn't respond, a C contract on mainnet, or this server ran out of Horizon mainnet lookups."
           },
           "network": {
             "enum": [
@@ -7842,6 +8080,15 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "stale": {
+            "const": true,
+            "description": "Only when both sources failed (or a value older than 60 s is being refreshed) and the last good value was used, up to 10 minutes old."
+          },
+          "ageSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only with stale: age of the value used, in seconds."
           }
         }
       },
@@ -7904,6 +8151,7 @@
               "source",
               "at"
             ],
+            "description": "With to=USDC, GET /quote doesn't query Horizon mainnet: xlmPerUsdc is the last price this server knows (informational) or null. POST /ramp/orders always queries the DEX (null with USDC only if it failed).",
             "properties": {
               "xlmPerUsdc": {
                 "type": [
@@ -7917,6 +8165,15 @@
               "at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "stale": {
+                "const": true,
+                "description": "Only when Horizon mainnet failed or this server reached its mainnet lookup cap and the tranche's last known price was used (up to 10 minutes old)."
+              },
+              "ageSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Only with stale: age of the price used, in seconds."
               }
             }
           },
@@ -8018,6 +8275,15 @@
               "at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "stale": {
+                "const": true,
+                "description": "Only when Horizon mainnet failed or this server reached its mainnet lookup cap and the tranche's last known price was used (up to 10 minutes old)."
+              },
+              "ageSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Only with stale: age of the price used, in seconds."
               }
             }
           },
@@ -8404,6 +8670,7 @@
           "id",
           "status",
           "statusText",
+          "depositAccepted",
           "createdAt",
           "expiresAt",
           "amountMxn",
@@ -8432,10 +8699,14 @@
               "completed",
               "expired"
             ],
-            "description": "Same names as ramp_orders.status."
+            "description": "Same names as ramp_orders.status. expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false."
           },
           "statusText": {
             "type": "string"
+          },
+          "depositAccepted": {
+            "type": "boolean",
+            "description": "Whether POST …/simulate-deposit still settles this order: true only in awaiting_deposit and before expiresAt."
           },
           "createdAt": {
             "type": "string",
@@ -8560,7 +8831,7 @@
           },
           "quote": {
             "type": "object",
-            "description": "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used."
+            "description": "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used. fx and dex may carry stale and ageSeconds, as in GET /quote."
           },
           "links": {
             "type": "object",
@@ -8610,6 +8881,129 @@
         "examples": [
           "onr_test_aqgdrf2b7zqf"
         ]
+      },
+      "SponsorInfoResponse": {
+        "type": "object",
+        "description": "GET /sponsor: the testnet account that pays the fees, what it sponsors and its limits.",
+        "required": [
+          "network",
+          "available",
+          "sponsor",
+          "protocol",
+          "sponsors",
+          "limits"
+        ],
+        "properties": {
+          "network": {
+            "const": "testnet"
+          },
+          "available": {
+            "const": true,
+            "description": "An unconfigured server returns 503 not_configured instead."
+          },
+          "sponsor": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "sponsors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "description"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "deploy",
+                    "transfer"
+                  ]
+                },
+                "description": {
+                  "type": "string"
+                },
+                "accountWasmHashes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "description": "Only in deploy."
+                },
+                "verifiers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^C[A-Z2-7]{55}$"
+                  },
+                  "description": "Only in deploy: accepted WebAuthn verifier contracts."
+                },
+                "tokens": {
+                  "type": "array",
+                  "description": "Only in transfer.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "symbol",
+                      "contract"
+                    ],
+                    "properties": {
+                      "symbol": {
+                        "type": "string"
+                      },
+                      "contract": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "maxFeeXlm",
+              "maxInstructions",
+              "maxWriteBytes",
+              "maxFootprintEntries",
+              "perWalletPerDay",
+              "perIpPerHour",
+              "globalPerDay"
+            ],
+            "properties": {
+              "maxFeeXlm": {
+                "type": "number",
+                "description": "Maximum fee per transaction, in test XLM."
+              },
+              "maxInstructions": {
+                "type": "integer",
+                "description": "Maximum CPU instructions in the simulation."
+              },
+              "maxWriteBytes": {
+                "type": "integer",
+                "description": "Maximum bytes written by the simulation."
+              },
+              "maxFootprintEntries": {
+                "type": "integer",
+                "description": "Maximum ledger entries the simulation may touch."
+              },
+              "perWalletPerDay": {
+                "type": "integer"
+              },
+              "perIpPerHour": {
+                "type": "integer"
+              },
+              "globalPerDay": {
+                "type": "integer"
+              }
+            }
+          }
+        }
       },
       "PaymentId": {
         "type": "string",

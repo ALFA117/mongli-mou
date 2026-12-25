@@ -48,7 +48,8 @@ const APP = "app_pruebaPagos123";
 const HOT_VIEW = { publicKey: HOT.publicKey() };
 
 type Rec = Record<string, unknown>;
-type Plan = "ok" | "timeout" | "504" | { tx: string; ops: string[] };
+/** "503": Horizon ocupado (TRY_AGAIN_LATER; entra solo con ambiguousLands503). bump: otra instancia gastó la secuencia. */
+type Plan = "ok" | "timeout" | "504" | "503" | { tx: string; ops: string[]; bump?: boolean };
 
 /* ------------------------------------------------------------------ */
 /* Horizon falso                                                       */
@@ -66,6 +67,7 @@ class FakeHorizon {
   submits: Transaction[] = [];
   submitPlan: Plan[] = [];
   ambiguousLands = true;
+  ambiguousLands503 = false;
   paths: Rec[] = [];
   balances = new Map<string, Rec>();
   claimOps = new Map<string, Rec[]>();
@@ -159,7 +161,17 @@ class FakeHorizon {
       this.submits.push(tx);
       const hash = Buffer.from(tx.hash()).toString("hex");
       const mode = this.submitPlan.shift() ?? "ok";
-      if (typeof mode === "object") return this.json(400, { extras: { result_codes: { transaction: mode.tx, operations: mode.ops } } });
+      if (typeof mode === "object") {
+        if (mode.bump) {
+          const acc = this.accounts.get(tx.source)!;
+          acc.sequence = String(BigInt(acc.sequence) + BigInt(1));
+        }
+        return this.json(400, { extras: { result_codes: { transaction: mode.tx, operations: mode.ops } } });
+      }
+      if (mode === "503") {
+        if (this.ambiguousLands503) this.land(tx, hash);
+        return this.json(503, { title: "Service Unavailable", extras: { tx_status: "TRY_AGAIN_LATER" } });
+      }
       // Como la red: una secuencia vieja da tx_bad_seq y un createAccount a una cuenta que ya existe, op_already_exists.
       if (BigInt(tx.sequence) !== BigInt(this.accounts.get(tx.source)!.sequence) + BigInt(1)) {
         return this.json(400, { extras: { result_codes: { transaction: "tx_bad_seq" } } });
@@ -830,5 +842,161 @@ describe("Límites y fugas", () => {
       assert.equal(e.data.simulated, true);
       assert.equal(e.data.livemode, false);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ronda 3: concurrencia-3 y grifos-6                                  */
+/* ------------------------------------------------------------------ */
+
+describe("concurrencia-3 · reintentos de pagos y devolución del cupo", () => {
+  /** Límites que cuentan lo gastado y lo devuelto. */
+  const counting = () => {
+    const c = { take: 0, giveBack: 0, lookup: 0 };
+    const limits = lim(() => void c.take++, { giveBack: () => void c.giveBack++, lookup: () => void c.lookup++ });
+    return { c, limits };
+  };
+
+  it("tx_insufficient_fee: espera la secuencia y reintenta; paga una vez y no devuelve el cupo", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_insufficient_fee", ops: [], bump: true }];
+    const { c, limits } = counting();
+    const r = await sendMovement(pay(), idemFor("k-fee"), limits, h.deps());
+    assert.equal(r.replayed, false);
+    assert.equal(h.submits.length, 2);
+    assert.equal(landedWith(h, "k-fee"), 1);
+    assert.deepEqual([c.take, c.giveBack], [1, 0]);
+  });
+
+  it("503 TRY_AGAIN_LATER: espera y reintenta con la misma marca", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    const r = await sendMovement(pay(), idemFor("k-503"), undefined, h.deps());
+    assert.equal(r.replayed, false);
+    assert.equal(h.submits.length, 2);
+    assert.ok(h.now - T0 < 30_000, "no esperó la ventana de la transacción");
+    assert.equal(landedWith(h, "k-503"), 1);
+  });
+
+  it("503 que sí entró: el reintento choca con el marcador y devuelve ESE pago como primero (replayed: false)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    h.ambiguousLands503 = true;
+    const r = await sendMovement(pay(), idemFor("k-503b"), undefined, h.deps());
+    assert.equal(r.replayed, false, "lo envió esta petición: el webhook sale");
+    assert.equal(r.movement.hash, Buffer.from(h.submits[0].hash()).toString("hex"));
+    assert.equal(landedWith(h, "k-503b"), 1);
+  });
+
+  it("503 repetido: 503 horizon_unavailable con Retry-After y el cupo NO se devuelve (pudo entrar)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503", "503", "503"];
+    const { c, limits } = counting();
+    await assert.rejects(sendMovement(pay(), idemFor("k-503c"), limits, h.deps()), (e: unknown) => {
+      isCode("horizon_unavailable", 503)(e);
+      assert.equal((e as ApiError).headers?.["Retry-After"], "10");
+      return true;
+    });
+    assert.deepEqual([c.take, c.giveBack], [1, 0]);
+  });
+
+  it("503 que sí entró y luego horizon_unavailable: el replay que lo encuentra manda el webhook (una vez)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503", "503", "503"];
+    h.ambiguousLands503 = true;
+    const orig = h.fetch;
+    h.fetch = async (input, init) => {
+      const res = await orig(input, init);
+      // Solo el primer 503 entra a la red; los siguientes no.
+      if (String(input).endsWith("/transactions") && init?.method === "POST") h.ambiguousLands503 = false;
+      return res;
+    };
+    const idem = idemFor("k-503-land");
+    await assert.rejects(sendMovement(pay(), idem, undefined, h.deps()), isCode("horizon_unavailable", 503));
+    assert.equal(landedWith(h, "k-503-land"), 1);
+    const again = await sendMovement(pay(), idem, undefined, h.deps());
+    assert.equal(again.replayed, true);
+    assert.equal(again.movement.hash, Buffer.from(h.submits[0].hash()).toString("hex"));
+    assert.equal(again.announce, true, "el envío pudo entrar: el webhook no se pierde");
+    const third = await sendMovement(pay(), idem, undefined, h.deps());
+    assert.equal(third.announce, false, "solo una vez");
+  });
+
+  it("tx_insufficient_fee sin transacción propia pendiente (surge pricing): un reintento corto y falla rápido, sin esperar la secuencia", async () => {
+    resetSettlementState();
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_insufficient_fee", ops: [] }, { tx: "tx_insufficient_fee", ops: [] }, { tx: "tx_insufficient_fee", ops: [] }];
+    const { c, limits } = counting();
+    await assert.rejects(sendMovement(pay(), idemFor("k-surge"), limits, h.deps()), isCode("payment_failed", 502));
+    assert.equal(h.submits.length, 2, "un solo reintento");
+    assert.ok(h.now - T0 < 10_000, `no esperó la secuencia (tardó ${h.now - T0} ms)`);
+    assert.deepEqual([c.take, c.giveBack], [1, 1], "no salió nada: el cupo se devuelve");
+  });
+
+  it("rechazo definitivo (nada pudo entrar): el cupo de app e IP se devuelve", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_failed", ops: ["op_malformed", "op_success"] }];
+    const { c, limits } = counting();
+    await assert.rejects(sendMovement(pay(), idemFor("k-def"), limits, h.deps()), isCode("payment_failed", 502));
+    assert.deepEqual([c.take, c.giveBack], [1, 1]);
+  });
+
+  it("movementLimits: giveBack devuelve exactamente lo que gastó take", () => {
+    const app = `app_devuelve${Date.now()}`;
+    const l = movementLimits(app, "203.0.113.77", false, 10_000);
+    for (let i = 0; i < 20; i++) {
+      l.take();
+      l.giveBack!();
+    }
+    for (let i = 0; i < 20; i++) l.take(); // nada se perdió
+    assert.throws(l.take, isCode("payment_limited", 429));
+  });
+});
+
+describe("grifos-6 · caché y límite de la búsqueda de replay", () => {
+  it("un replay sale de la caché: ni límite de consultas ni GET a Horizon", async () => {
+    const h = new FakeHorizon();
+    const first = await sendMovement(pay(), idemFor("k-cache"), undefined, h.deps());
+    let calls = 0;
+    const orig = h.fetch;
+    h.fetch = async (i, init) => (calls++, orig(i, init));
+    let lookups = 0;
+    for (let i = 0; i < 10; i++) {
+      const again = await sendMovement(pay(), idemFor("k-cache"), lim(() => assert.fail("no gasta"), { lookup: () => void lookups++ }), h.deps());
+      assert.equal(again.replayed, true);
+      assert.equal(again.movement.hash, first.movement.hash);
+    }
+    assert.equal(calls, 0);
+    assert.equal(lookups, 0);
+  });
+
+  it("sin caché, el límite de consultas de estado va ANTES de cualquier GET a Horizon", async () => {
+    const h = new FakeHorizon();
+    await sendMovement(pay(), idemFor("k-lookup"), undefined, h.deps());
+    resetPaymentState(); // otra instancia: sin caché
+    let calls = 0;
+    const orig = h.fetch;
+    h.fetch = async (i, init) => (calls++, orig(i, init));
+    const limited = lim(() => {}, {
+      lookup: () => {
+        throw new ApiError(429, "lookups_limited", "x");
+      },
+    });
+    await assert.rejects(sendMovement(pay(), idemFor("k-lookup"), limited, h.deps()), isCode("lookups_limited", 429));
+    assert.equal(calls, 0);
+  });
+
+  it("un «no se ha usado» se recuerda unos segundos (el marcador sigue evitando el doble pago: ver op_already_exists)", async () => {
+    const h = new FakeHorizon();
+    let lookups = 0;
+    const l = lim(() => {}, {
+      check: () => {
+        throw new ApiError(429, "payment_limited", "x"); // corta después de la búsqueda
+      },
+      lookup: () => void lookups++,
+    });
+    await assert.rejects(sendMovement(pay(), idemFor("k-miss"), l, h.deps()), isCode("payment_limited", 429));
+    await assert.rejects(sendMovement(pay(), idemFor("k-miss"), l, h.deps()), isCode("payment_limited", 429));
+    assert.equal(lookups, 1, "la segunda usó el «no» guardado");
   });
 });

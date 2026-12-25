@@ -11,15 +11,25 @@
  */
 
 import { isIP } from "node:net";
-import { mensajePara, quiereIngles } from "./mensajes-en";
-import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
+import { quiereIngles, traduccion } from "./mensajes-en";
+import { expandIPv6 } from "./ssrf";
+import { getServerSecret, isProduction, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
 /** Tamaño máximo del cuerpo JSON de las rutas de verificación (bytes). */
 export const MAX_BODY_BYTES = 8 * 1024;
-/** Tope de IPs distintas en memoria; al pasarlo se purga el mapa. */
-const MAX_BUCKETS = 20_000;
+/** Tope de cubetas en memoria. Al pasarlo se desalojan las vencidas o vacías y luego, poco a poco, las cortas (60 s) más
+ *  viejas. Si no alcanza (el mapa está lleno de cubetas largas o de cortas recién creadas), se acepta el exceso. */
+export const MAX_BUCKETS = 20_000;
+/** Tope duro de memoria: solo por encima de este se desalojan cubetas largas por cliente. Los topes globales, nunca. */
+export const MAX_BUCKETS_DURO = 2 * MAX_BUCKETS;
+/** Ventana máxima de una cubeta «corta» (ip:*, app:*, webhooks:*): son las primeras que se desalojan. */
+const VENTANA_CORTA_MS = 60_000;
+/** Por debajo del tope duro, una purga saca a lo más estas cortas: nunca todas de golpe. */
+export const MAX_DESALOJO_POR_PURGA = 1_000;
+/** Por debajo del tope duro, una cubeta corta más joven que esto no se desaloja (su límite por minuto sigue vivo). */
+export const EDAD_MINIMA_DESALOJO_MS = 10_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -35,8 +45,35 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Retry-After de los 503 por un servicio externo caído u ocupado, cuando el error no trae uno: sin él, un SDK que
+ * reintenta lo hace de inmediato, gasta su cupo por minuto y recibe 429 cuando el servicio ya volvió.
+ */
+const RETRY_AFTER_503: Record<string, string> = {
+  horizon_unavailable: "30",
+  fx_unavailable: "10",
+  dex_unavailable: "10",
+  sponsor_unavailable: "30",
+  friendbot_unavailable: "60",
+  hot_account_empty: "60",
+  rpc_busy: "5",
+  treasury_low: "300",
+};
+/**
+ * Los 503 que no se arreglan esperando no llevan Retry-After: falta configurar el servidor (not_configured) o la
+ * llave configurada es de una cuenta que existe en mainnet (mainnet_account_rejected: hay que cambiarla).
+ */
+const SIN_RETRY_AFTER = new Set(["not_configured", "mainnet_account_rejected"]);
+
+/** Encabezados de un error con el Retry-After por omisión si es un 503 sin uno. */
+export function withDefaultRetryAfter(status: number, code: string, headers?: HeadersInit): Headers {
+  const h = new Headers(headers);
+  if (status === 503 && !h.has("retry-after") && !SIN_RETRY_AFTER.has(code)) h.set("Retry-After", RETRY_AFTER_503[code] ?? "30");
+  return h;
+}
+
 export function errorResponse(status: number, code: string, message: string, headers?: HeadersInit): Response {
-  return Response.json({ error: { code, message } }, { status, headers });
+  return Response.json({ error: { code, message } }, { status, headers: withDefaultRetryAfter(status, code, headers) });
 }
 const errorResponseBase = errorResponse;
 
@@ -44,9 +81,90 @@ const errorResponseBase = errorResponse;
 /* Límite de tasa (ventana fija de 60 s por IP, en memoria del proceso) */
 /* ------------------------------------------------------------------ */
 
-type Bucket = { count: number; resetAt: number };
+type Bucket = { count: number; resetAt: number; windowMs: number };
+/* El Map recorre en orden de creación: las primeras son las más viejas (al renovar una cubeta se mueve al final). */
 const buckets = new Map<string, Bucket>();
 let lastSweep = 0;
+/* Tamaño al que toca purgar otra vez. Si el mapa sigue lleno de cubetas largas, se espera a 1,000 nuevas antes de
+   recorrerlo de nuevo: así no se recorren 20,000 cubetas en cada petición. */
+let nextPurgeAt = MAX_BUCKETS;
+
+/** Topes de toda la instancia: no dependen del cliente y nunca se desalojan por falta de espacio (solo al vencer). */
+const GLOBAL_BUCKETS = new Set(["sponsor:global"]);
+function isGlobalBucket(key: string): boolean {
+  return GLOBAL_BUCKETS.has(key);
+}
+
+/* Solo para pruebas: cuántas veces se recorrió el mapa completo (purgas y barridos). */
+let scans = 0;
+
+const esCorta = (k: string, b: Bucket) => b.windowMs <= VENTANA_CORTA_MS && !isGlobalBucket(k);
+
+/**
+ * Hace espacio sin borrar los límites que importan (antes era buckets.clear(): llenar el mapa con IPs distintas
+ * reiniciaba el tope diario del patrocinador y los de llaves y pagos).
+ * 1) vencidas y vacías (count 0: ya devueltas con releaseRateLimit; no guardan ningún límite);
+ * 2) cortas (60 s) más viejas, hacia el 90 %, pero a lo más MAX_DESALOJO_POR_PURGA y solo las que tienen al menos
+ *    EDAD_MINIMA_DESALOJO_MS. Si con eso no se llega a la meta (muchas largas vivas, o una ráfaga de cortas nuevas),
+ *    se acepta el exceso: vaciar todas las cortas reiniciaría el límite por minuto de todos los clientes;
+ * 3) solo por encima de MAX_BUCKETS_DURO (memoria): primero cortas (de cualquier edad) y luego largas por cliente,
+ *    las más viejas. Las globales nunca.
+ */
+function purgeBuckets(now: number): void {
+  scans += 1;
+  for (const [k, b] of buckets) if (b.resetAt <= now || (b.count <= 0 && !isGlobalBucket(k))) buckets.delete(k);
+  const target = Math.floor(MAX_BUCKETS * 0.9);
+  if (buckets.size > target) {
+    scans += 1;
+    let quota = Math.min(buckets.size - target, MAX_DESALOJO_POR_PURGA);
+    const nacidaAntesDe = now - EDAD_MINIMA_DESALOJO_MS;
+    for (const [k, b] of buckets) {
+      if (quota <= 0) break;
+      // El mapa va en orden de creación: desde aquí todas son jóvenes, cortas o largas.
+      if (b.resetAt - b.windowMs > nacidaAntesDe) break;
+      if (esCorta(k, b)) {
+        buckets.delete(k);
+        quota -= 1;
+      }
+    }
+  }
+  if (buckets.size >= MAX_BUCKETS_DURO) {
+    const hardTarget = Math.floor(MAX_BUCKETS_DURO * 0.9);
+    scans += 1;
+    for (const [k, b] of buckets) {
+      if (buckets.size <= hardTarget) break;
+      if (esCorta(k, b)) buckets.delete(k);
+    }
+    if (buckets.size > hardTarget) {
+      scans += 1;
+      for (const [k] of buckets) {
+        if (buckets.size <= hardTarget) break;
+        if (!isGlobalBucket(k)) buckets.delete(k);
+      }
+    }
+  }
+  // Nunca más allá del tope duro: así MAX_BUCKETS_DURO sí es el máximo (la purga corre antes de crear la cubeta que lo
+  // pasaría).
+  nextPurgeAt = Math.min(Math.max(MAX_BUCKETS, buckets.size + 1_000), MAX_BUCKETS_DURO);
+}
+
+/** Solo para pruebas: cuántas veces se ha recorrido el mapa de cubetas desde el último reinicio. */
+export function rateLimitScanCount(): number {
+  return scans;
+}
+
+/** Solo para pruebas: cuántas cubetas hay en memoria. */
+export function rateLimitBucketCount(): number {
+  return buckets.size;
+}
+
+/** Solo para pruebas: vacía el mapa de límites. */
+export function resetRateLimitsForTests(): void {
+  buckets.clear();
+  lastSweep = 0;
+  nextPurgeAt = MAX_BUCKETS;
+  scans = 0;
+}
 
 /**
  * IP del cliente para los límites.
@@ -64,16 +182,36 @@ export function confiarEnProxy(env: Record<string, string | undefined> = process
 }
 
 export function clientIp(request: Request): string {
+  return clientIpFromHeaders(request.headers);
+}
+
+/**
+ * Lo mismo que clientIp, a partir de los encabezados (las páginas los leen con headers() de next/headers).
+ * Una IPv6 se reduce a su prefijo /64: a un cliente le asignan una /64 entera, y con la dirección completa cada una
+ * de sus 2^64 direcciones abriría una cubeta nueva en todos los límites por IP. Una IPv4 mapeada (::ffff:1.2.3.4)
+ * cuenta como esa IPv4.
+ */
+export function clientIpFromHeaders(headers: Headers): string {
   if (!confiarEnProxy()) return "directo";
   const valid = (v: string | undefined | null) => {
     const ip = v?.trim();
-    return ip && ip.length <= 45 && isIP(ip) ? ip : null;
+    return ip && ip.length <= 45 && isIP(ip) ? bucketIp(ip) : null;
   };
-  const fwd = request.headers.get("x-forwarded-for");
+  const fwd = headers.get("x-forwarded-for");
   if (fwd) return valid(fwd.split(",").at(-1)) ?? "unknown";
-  const real = request.headers.get("x-real-ip");
+  const real = headers.get("x-real-ip");
   if (real) return valid(real) ?? "unknown";
   return "local";
+}
+
+/** La clave de cubeta de una IP válida: la IPv4 tal cual; la IPv6 como su /64 («2001:db8:0:0::/64»). */
+export function bucketIp(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const g = expandIPv6(ip);
+  if (!g) return "unknown";
+  // ::ffff:a.b.c.d (IPv4 mapeada): la misma cubeta que a.b.c.d.
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return `${g[6] >>> 8}.${g[6] & 0xff}.${g[7] >>> 8}.${g[7] & 0xff}`;
+  return `${g.slice(0, 4).map((x) => x.toString(16)).join(":")}::/64`;
 }
 
 /**
@@ -99,17 +237,17 @@ export function takeRateLimit(
   now = Date.now(),
 ): { allowed: boolean; remaining: number; resetAt: number } {
   if (now - lastSweep > windowMs) {
+    scans += 1;
     for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
     lastSweep = now;
+    nextPurgeAt = Math.max(MAX_BUCKETS, Math.min(nextPurgeAt, buckets.size + 1_000));
   }
-  // Defensa ante muchas IP falsas en x-forwarded-for: no dejar crecer el mapa sin límite.
-  if (buckets.size > MAX_BUCKETS) {
-    for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
-    if (buckets.size > MAX_BUCKETS) buckets.clear();
-  }
+  // Muchas IP distintas: no dejar crecer el mapa sin límite, pero sin vaciarlo (ver purgeBuckets).
+  if (buckets.size >= nextPurgeAt) purgeBuckets(now);
   let bucket = buckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
-    bucket = { count: 0, resetAt: now + windowMs };
+    bucket = { count: 0, resetAt: now + windowMs, windowMs };
+    buckets.delete(key); // al final del orden: es la más nueva
     buckets.set(key, bucket);
   }
   bucket.count += 1;
@@ -119,10 +257,6 @@ export function takeRateLimit(
     resetAt: bucket.resetAt,
   };
 }
-
-/** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
- *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
- *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
 
 /**
  * Límite de creación de llaves: 5 por hora por IP (además del general de 60/min). Lanza 429 con los encabezados
@@ -146,6 +280,32 @@ export function takeKeyCreationSlot(request: Request): void {
   );
 }
 
+/**
+ * Consultas de estado que llegan a Horizon de testnet por IP y minuto (×5 en desarrollo local): GET /ramp/orders/{id},
+ * la búsqueda «¿ya está liquidada?» de simulate-deposit, la búsqueda de replay de POST /payments y /claims, y
+ * GET /payments/{id} y /claims/{id}. Cada una son 1 a 3 GET a Horizon, así que acota lo que una IP puede pedirle a
+ * Horizon por minuto (antes solo lo acotaba el límite general de 60/min, unas 180 GET/min). Lo que sale de la caché
+ * por id no gasta cupo.
+ */
+export const STATUS_LOOKUPS_PER_MINUTE = 30;
+
+/** Gasta una consulta de estado de esta IP; sin cupo, 429 lookups_limited con Retry-After (no se consulta Horizon). */
+export function takeStatusLookup(ip: string, now = Date.now(), dev = !isProduction()): void {
+  const limit = dev ? STATUS_LOOKUPS_PER_MINUTE * 5 : STATUS_LOOKUPS_PER_MINUTE;
+  const rl = takeRateLimit(`status:${ip}`, limit, 60_000, now);
+  if (rl.allowed) return;
+  const retry = Math.max(1, Math.ceil((rl.resetAt - now) / 1000));
+  throw new ApiError(
+    429,
+    "lookups_limited",
+    `Demasiadas consultas de estado desde esta conexión (máximo ${limit} por minuto que lleguen a Horizon). Intenta en ${retry} s.`,
+    { "Retry-After": String(retry) },
+  );
+}
+
+/** Devuelve un cupo gastado con takeRateLimit cuando la operación se rechazó antes de hacer nada (p. ej. el tope
+ *  global de la beta), para que reintentar no agote el límite por IP sin que haya salido ningún envío. `resetAt` es el
+ *  que devolvió ese takeRateLimit: si la cubeta ya venció y se creó otra, no se toca (no se regala cupo en la nueva). */
 export function releaseRateLimit(key: string, resetAt: number, now = Date.now()): void {
   const bucket = buckets.get(key);
   if (bucket && bucket.resetAt === resetAt && bucket.resetAt > now && bucket.count > 0) bucket.count -= 1;
@@ -203,24 +363,45 @@ type HandlerOptions = {
   relayer?: boolean;
 };
 
-/** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies ni Authorization). */
+/** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies). */
 export const PUBLIC_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After",
 };
 
+/** Encabezado que el SDK (packages/mongli-js) manda en todas sus peticiones. */
+const SDK_CLIENT_HEADER = "X-Mongli-Client";
+
+/** true si la ruta acepta llave opcional (/verify/*, /quote): ahí el SDK del navegador manda su pk_test. */
+function acceptsOptionalKey(request: Request | undefined): boolean {
+  if (!request) return false;
+  try {
+    const path = new URL(request.url).pathname;
+    return OPTIONAL_KEY_PATHS.some((re) => re.test(path));
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Respuesta a OPTIONS (preflight) de un endpoint público. Solo deja pasar Content-Type: Authorization no está
- * permitido desde otro sitio, así que ninguna llave viaja por CORS.
+ * Respuesta a OPTIONS (preflight) de un endpoint público. Deja pasar Content-Type, X-Mongli-Client (el SDK lo manda
+ * siempre) y los extras de la ruta. Authorization solo en /verify/* y /quote, donde la llave es opcional: desde el
+ * navegador el SDK solo acepta pk_test (pública) y la respuesta no permite credenciales (cookies). Las rutas que
+ * piden sk_test no tienen OPTIONS ni CORS.
  */
-export function corsPreflight(methods: string, extraHeaders: string[] = []): () => Response {
-  return () =>
+export function corsPreflight(methods: string, extraHeaders: string[] = []): (request?: Request) => Response {
+  return (request?: Request) =>
     new Response(null, {
       status: 204,
       headers: {
         ...PUBLIC_CORS_HEADERS,
         "Access-Control-Allow-Methods": `${methods}, OPTIONS`,
-        "Access-Control-Allow-Headers": ["Content-Type", ...extraHeaders].join(", "),
+        "Access-Control-Allow-Headers": [
+          "Content-Type",
+          SDK_CLIENT_HEADER,
+          ...extraHeaders,
+          ...(acceptsOptionalKey(request) ? ["Authorization"] : []),
+        ].join(", "),
         "Access-Control-Max-Age": "86400",
         "Cache-Control": "public, max-age=86400",
       },
@@ -240,10 +421,10 @@ export function handle(
   return async (request: Request) => withCors(await run(request), options.cors);
   async function run(request: Request): Promise<Response> {
     /* Errores en el idioma pedido: Accept-Language: en… da el mensaje en inglés; el code no cambia. */
-    const ingles = quiereIngles(request);
     const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) => {
-      const texto = mensajePara(request, code, message);
-      const h = { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" };
+      // Content-Language dice el idioma del texto que va: «es» si no hay traducción aunque se pidiera inglés.
+      const { texto, idioma } = traduccion(request, code, message);
+      const h = withDefaultRetryAfter(status, code, { ...headers, "Content-Language": idioma, Vary: "Accept-Language" });
       return options.relayer
         ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
         : errorResponseBase(status, code, texto, h);
@@ -280,15 +461,19 @@ export function handle(
         : options.cacheSeconds && options.cacheSeconds > 0
           ? `public, max-age=0, s-maxage=${options.cacheSeconds}, stale-while-revalidate=${options.cacheSeconds}`
           : "no-store";
+      // Lo que guarda la CDN (public) no lleva X-RateLimit-*: se lo repetiría a otros clientes con el cupo de quien
+      // la generó. Los errores y los 429 (no-store) sí los llevan.
+      const shared = (cc: string | null) => /\bpublic\b/i.test(cc ?? "");
       // Una ruta puede devolver su propia Response (por ejemplo 201 con Idempotent-Replayed): le sumamos los
       // encabezados de límite y de caché sin pisar los que ya trae.
       if (body instanceof Response) {
-        for (const [k, v] of Object.entries({ ...rlHeaders, "Cache-Control": cache })) {
-          if (!body.headers.has(k)) body.headers.set(k, v);
+        if (!body.headers.has("Cache-Control")) body.headers.set("Cache-Control", cache);
+        if (!shared(body.headers.get("Cache-Control"))) {
+          for (const [k, v] of Object.entries(rlHeaders)) if (!body.headers.has(k)) body.headers.set(k, v);
         }
         return body;
       }
-      return Response.json(body, { headers: { ...rlHeaders, "Cache-Control": cache } });
+      return Response.json(body, { headers: { ...(shared(cache) ? {} : rlHeaders), "Cache-Control": cache } });
     } catch (err) {
       if (err instanceof ApiError) {
         return errorResponse(err.status, err.code, err.message, {

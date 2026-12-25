@@ -1,7 +1,8 @@
-import { cached } from "./cache";
 import { getUsdMxn } from "./fx";
-import { ApiError, fetchJson, upstreamMessage, UpstreamError } from "./http";
-import { getDexUsdcToXlm, HORIZON, USDC_ISSUER } from "./stellar";
+import { ApiError, upstreamMessage } from "./http";
+import { getDexUsdcToXlm, getDexXlmToUsdc, MainnetBudgetError, peekDexUsdcToXlm } from "./stellar";
+
+export { getDexXlmToUsdc };
 
 export const QUOTE_LIMITS = { minMxn: 50, maxMxn: 20_000 } as const;
 export const QUOTE_FEES = { mongliBps: 50, fxBps: 20 } as const;
@@ -17,8 +18,9 @@ export type Quote = {
   direction: "onramp";
   amountMxn: number;
   to: QuoteAsset;
-  fx: { usdMxn: number; source: string; at: string };
-  dex: { xlmPerUsdc: number | null; source: typeof DEX_SOURCE; at: string };
+  fx: QuoteFx;
+  /** stale y ageSeconds solo aparecen si se usó el último precio conocido (sin cupo hacia Horizon mainnet). */
+  dex: { xlmPerUsdc: number | null; source: typeof DEX_SOURCE; at: string; stale?: true; ageSeconds?: number };
   fees: { mongliBps: 50; fxBps: 20; totalMxn: number };
   amountOut: number;
   expiresAt: string;
@@ -33,9 +35,9 @@ export type OfframpQuote = {
   to: "MXN";
   amountIn: number;
   assetIn: QuoteAsset;
-  fx: { usdMxn: number; source: string; at: string };
+  fx: QuoteFx;
   /** Solo con XLM: cuántos XLM hacen falta por 1 USDC vendiendo en el DEX (strict-send XLM -> USDC). */
-  dex: { xlmPerUsdc: number | null; usdcOut: number | null; source: typeof DEX_SOURCE; at: string };
+  dex: { xlmPerUsdc: number | null; usdcOut: number | null; source: typeof DEX_SOURCE; at: string; stale?: true; ageSeconds?: number };
   /** Valor de la cripto en pesos antes de comisiones. */
   grossMxn: number;
   fees: { mongliBps: 50; fxBps: 20; totalMxn: number };
@@ -52,15 +54,24 @@ export type QuoteRequest =
   | { direction: "onramp"; amountMxn: number; to: QuoteAsset }
   | { direction: "offramp"; amountIn: number; assetIn: QuoteAsset };
 
-type FxLike = { usdMxn: number; source: string; at: string };
-type DexXlmToUsdc = { usdcOut: number; xlmIn: number; at: string };
-type DexUsdcToXlm = { xlmPerUsdc: number; at: string };
+type FxLike = { usdMxn: number; source: string; at: string; stale?: true; ageSeconds?: number };
+/** stale y ageSeconds solo aparecen si las dos fuentes del tipo de cambio fallaron y se usó el último valor bueno. */
+export type QuoteFx = { usdMxn: number; source: string; at: string; stale?: true; ageSeconds?: number };
+type StaleMark = { stale?: true; ageSeconds?: number };
+type DexXlmToUsdc = { usdcOut: number; xlmIn: number; at: string } & StaleMark;
+type DexUsdcToXlm = { xlmPerUsdc: number; at: string } & StaleMark;
 
 /** Fuentes de datos (inyectables para probar sin red). */
 export type QuoteDeps = {
   getUsdMxn: () => Promise<FxLike>;
   getDexUsdcToXlm: (usdc: number) => Promise<DexUsdcToXlm>;
   getDexXlmToUsdc: (xlm: number) => Promise<DexXlmToUsdc>;
+  /**
+   * Solo GET /quote (quickQuoteDeps): con to=USDC el precio del DEX es informativo, así que NO se consulta Horizon
+   * mainnet; se usa el último precio conocido de esta instancia (o null). POST /ramp/orders no lo usa: xlmPerUsdc
+   * entra al token de la orden y es lo que paga el respaldo en XLM de la liquidación (xlmPlan).
+   */
+  peekDexUsdcToXlm?: (usdc: number) => DexUsdcToXlm | null;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -218,41 +229,46 @@ export function computeFees(amountMxn: number): { totalMxn: number; netMxn: numb
   return { totalMxn, netMxn: round2(amountMxn - totalMxn) };
 }
 
-/* ------------------------------------------------------------------ */
-/* DEX: XLM -> USDC (strict-send en mainnet, solo lectura y sin llave)  */
-/* ------------------------------------------------------------------ */
-
-type StrictSendPaths = {
-  _embedded?: { records?: { source_amount: string; destination_amount: string }[] };
-};
-
-/** Cuántos USDC entrega el DEX de mainnet por `xlmAmount` XLM (mejor ruta). Caché de 15 s por monto. */
-export function getDexXlmToUsdc(xlmAmount: number): Promise<DexXlmToUsdc> {
-  const amount = Math.max(0.0000001, floorTo(xlmAmount, 7)).toFixed(7);
-  return cached(`dex:xlm-usdc:${amount}`, 15_000, async () => {
-    const params = new URLSearchParams({
-      source_asset_type: "native",
-      source_amount: amount,
-      destination_assets: `USDC:${USDC_ISSUER}`,
-    });
-    const { data } = await fetchJson<StrictSendPaths>(`${HORIZON.mainnet}/paths/strict-send?${params}`);
-    const records = data._embedded?.records ?? [];
-    if (records.length === 0) throw new UpstreamError("El DEX no encontró ruta XLM→USDC", 200, 0);
-    const best = records.reduce((a, b) => (Number(b.destination_amount) > Number(a.destination_amount) ? b : a));
-    const usdcOut = Number(best.destination_amount);
-    if (!(usdcOut > 0)) throw new UpstreamError("El DEX devolvió 0 USDC", 200, 0);
-    return { usdcOut, xlmIn: Number(best.source_amount), at: new Date().toISOString() };
-  });
-}
-
 const defaultDeps: QuoteDeps = { getUsdMxn, getDexUsdcToXlm, getDexXlmToUsdc };
+/** Fuentes de GET /quote: con to=USDC no consulta Horizon mainnet (precio informativo del último conocido). */
+export const quickQuoteDeps: QuoteDeps = { ...defaultDeps, peekDexUsdcToXlm };
 
 async function loadFx(deps: QuoteDeps): Promise<FxLike> {
   try {
     return await deps.getUsdMxn();
   } catch (err) {
-    throw new ApiError(503, "fx_unavailable", `No pudimos obtener el tipo de cambio: ${upstreamMessage(err)}.`);
+    // fx.ts recuerda la falla 20 s: antes de eso un reintento recibe la misma respuesta.
+    throw new ApiError(503, "fx_unavailable", `No pudimos obtener el tipo de cambio: ${upstreamMessage(err)}.`, { "Retry-After": "30" });
   }
+}
+
+/** Mismo objeto fx en las dos direcciones; stale/ageSeconds solo si vienen. */
+function quoteFx(fx: FxLike): QuoteFx {
+  return {
+    usdMxn: fx.usdMxn,
+    source: fx.source,
+    at: fx.at,
+    ...(fx.stale ? { stale: true as const, ageSeconds: fx.ageSeconds ?? 0 } : {}),
+  };
+}
+
+/** stale y ageSeconds del precio del DEX, solo si vienen. */
+const dexStale = (p: StaleMark) => (p.stale ? { stale: true as const, ageSeconds: p.ageSeconds ?? 0 } : {});
+
+/**
+ * 503 dex_unavailable. Si fue el tope local de consultas a Horizon mainnet (y no había un precio reciente), el
+ * Retry-After dice cuándo vuelve a haber cupo.
+ */
+function dexUnavailable(err: unknown): ApiError {
+  if (err instanceof MainnetBudgetError) {
+    return new ApiError(
+      503,
+      "dex_unavailable",
+      `Llegamos al tope de consultas a Horizon mainnet de este servidor y no hay un precio XLM/USDC reciente. Intenta en ${err.retryAfterSeconds} s.`,
+      { "Retry-After": String(err.retryAfterSeconds) },
+    );
+  }
+  return new ApiError(503, "dex_unavailable", `No pudimos consultar el precio XLM/USDC en Horizon: ${upstreamMessage(err)}.`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,17 +286,22 @@ export async function buildQuote(
   const { totalMxn, netMxn } = computeFees(amountMxn);
   const usdc = netMxn / fx.usdMxn;
 
-  let dex: Quote["dex"] = { xlmPerUsdc: null, source: DEX_SOURCE, at: now.toISOString() };
-  let xlmOut: number | null = null;
-  try {
-    const price = await deps.getDexUsdcToXlm(usdc);
-    dex = { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: DEX_SOURCE, at: price.at };
-    xlmOut = price.xlmPerUsdc * usdc;
-  } catch (err) {
-    if (to === "XLM") {
-      throw new ApiError(503, "dex_unavailable", `No pudimos consultar el precio XLM/USDC en Horizon: ${upstreamMessage(err)}.`);
+  let price: DexUsdcToXlm | null = null;
+  if (to === "USDC" && deps.peekDexUsdcToXlm) {
+    // GET /quote con USDC: el monto no depende del DEX y Horizon mainnet no se consulta (último precio conocido o null).
+    price = deps.peekDexUsdcToXlm(usdc);
+  } else {
+    try {
+      price = await deps.getDexUsdcToXlm(usdc);
+    } catch (err) {
+      // Con USDC (POST /ramp/orders) un DEX caído deja xlmPerUsdc: null; con XLM no hay monto sin precio.
+      if (to === "XLM") throw dexUnavailable(err);
     }
   }
+  const dex: Quote["dex"] = price
+    ? { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: DEX_SOURCE, at: price.at, ...dexStale(price) }
+    : { xlmPerUsdc: null, source: DEX_SOURCE, at: now.toISOString() };
+  const xlmOut = price ? price.xlmPerUsdc * usdc : null;
 
   const amountOut = to === "USDC" ? floorTo(usdc, 2) : floorTo(xlmOut ?? 0, 4);
 
@@ -289,7 +310,7 @@ export async function buildQuote(
     direction: "onramp",
     amountMxn,
     to,
-    fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
+    fx: quoteFx(fx),
     dex,
     fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },
     amountOut,
@@ -320,14 +341,16 @@ export async function buildOfframpQuote(
     try {
       price = await deps.getDexXlmToUsdc(amountIn);
     } catch (err) {
-      throw new ApiError(503, "dex_unavailable", `No pudimos consultar el precio XLM/USDC en Horizon: ${upstreamMessage(err)}.`);
+      throw dexUnavailable(err);
     }
+    if (!(price.usdcOut > 0)) throw dexUnavailable(new Error("el DEX devolvió 0 USDC"));
     usdcGross = price.usdcOut;
     dex = {
       xlmPerUsdc: Number((amountIn / price.usdcOut).toFixed(7)),
       usdcOut: floorTo(price.usdcOut, 7),
       source: DEX_SOURCE,
       at: price.at,
+      ...dexStale(price),
     };
   }
 
@@ -366,7 +389,7 @@ export async function buildOfframpQuote(
     to: "MXN",
     amountIn,
     assetIn,
-    fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
+    fx: quoteFx(fx),
     dex,
     grossMxn,
     fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },

@@ -6,13 +6,13 @@ Mongli.mou is a **testnet beta**. It does not hold or move real money: the API r
 
 **Please do not open a public issue, discussion or pull request for a security problem.**
 
-Report it privately through one of these channels:
+Report it privately through **GitHub private vulnerability reporting**:
 
-1. **GitHub private vulnerability reporting**: the “Report a vulnerability” button in this repository's *Security* tab, when it is enabled.
-2. **The disclosure policy on the site**: https://mongli-mou.vercel.app/seguridad#divulgacion
-3. **security.txt** ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)): https://mongli-mou.vercel.app/.well-known/security.txt
+- **https://github.com/ALFA117/mongli-mou/security/advisories/new** (the “Report a vulnerability” button in this repository's *Security* tab). Only you and the maintainers can see the report. You need a GitHub account.
 
-The team does not have a dedicated security mailbox yet. When it exists, it will be published in `security.txt` and on the disclosure page first.
+The same channel is listed in our [security.txt](https://mongli-mou.vercel.app/.well-known/security.txt) ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)) and on the disclosure page of the site: https://mongli-mou.vercel.app/seguridad#divulgacion
+
+The team does not have a dedicated security mailbox yet. If one is added, it will be published in `security.txt` and on the disclosure page first. Please do not send security reports through Telegram.
 
 Please include:
 

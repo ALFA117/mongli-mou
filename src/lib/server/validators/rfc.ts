@@ -1,4 +1,5 @@
 import { expandYear, isFuture, ymdFromParts } from "./dates";
+import { normalizeIdText } from "./texto";
 
 /**
  * RFC del SAT.
@@ -18,8 +19,9 @@ const RE_MORAL = /^[A-ZÑ&]{3}\d{6}[A-Z0-9]{2}[0-9A]$/;
 /** RFC genéricos que el SAT acepta en facturas: público en general y extranjeros. */
 export const GENERIC_RFCS = new Set(["XAXX010101000", "XEXX010101000"]);
 
+/** NFC, sin invisibles, espacios ni guiones, y mayúsculas solo en a-z/ñ (ver texto.ts). */
 export function normalizeRfc(input: string): string {
-  return input.trim().toUpperCase().replace(/[\s-]/g, "");
+  return normalizeIdText(input);
 }
 
 /** Recibe los 11 (moral) o 12 (física) primeros caracteres. */

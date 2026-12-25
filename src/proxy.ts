@@ -1,7 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/** Pregunta si un saldo clm_… con forma válida NO existe en testnet (true = mandarlo a 404). Inyectable para pruebas. */
-export type SaldoFaltante = (id: string) => Promise<boolean>;
+/** La IP pasó su cupo de consultas a Horizon: 429 con Retry-After (segundos hasta que vence su cubeta). */
+export type Limitado = { limitado: true; retryAfterSeconds: number };
+
+/**
+ * Pregunta si un saldo clm_… con forma válida NO existe en testnet (true = mandarlo a 404; Limitado = la IP pasó su
+ * cupo de consultas a Horizon y se responde 429; "limitado" a secas = lo mismo con Retry-After de 60 s). Inyectable
+ * para pruebas.
+ */
+export type SaldoFaltante = (id: string, request: Request) => Promise<boolean | "limitado" | Limitado>;
 
 /*
  * Rutas por idioma. Inglés es el idioma por omisión y va sin prefijo (/rampas); español va en /es/rampas. Las páginas
@@ -28,14 +35,34 @@ function destino(lang: "en" | "es", path: string): string {
 }
 
 /* El SDK de Stellar solo se carga para /reclamar/clm_…: el resto de las páginas no paga ese costo. */
-const saldoFaltante: SaldoFaltante = async (id) => (await import("@/lib/server/reclamar-proxy")).claimMissing(id);
+const saldoFaltante: SaldoFaltante = async (id, request) => (await import("@/lib/server/reclamar-proxy")).claimMissingFor(id, request);
+
+/** 429 del Proxy: demasiadas consultas de saldos desde esta conexión (no se consultó Horizon). */
+function demasiadas(lang: "en" | "es", retryAfterSeconds: number): NextResponse {
+  const texto =
+    lang === "es"
+      ? "Demasiadas consultas de saldos desde esta conexión. Intenta de nuevo en un minuto."
+      : "Too many balance lookups from this connection. Try again in a minute.";
+  return new NextResponse(texto, {
+    status: 429,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": String(retryAfterSeconds), "Cache-Control": "no-store" },
+  });
+}
 
 /** Si la ruta es /reclamar/clm_… y Horizon confirma que el saldo no existe, la página de 404 del idioma. */
-async function saldoInexistente(lang: "en" | "es", path: string, faltante: SaldoFaltante): Promise<string | null> {
+async function saldoInexistente(
+  lang: "en" | "es",
+  path: string,
+  request: Request,
+  faltante: SaldoFaltante,
+): Promise<string | Limitado | null> {
   const m = RECLAMAR.exec(path);
   if (!m || !ID_BUENO.test(m[1])) return null;
   try {
-    return (await faltante(m[1])) ? `/${lang}/reclamar/no-encontrado` : null;
+    const r = await faltante(m[1], request);
+    if (r === "limitado") return { limitado: true, retryAfterSeconds: 60 };
+    if (typeof r === "object") return { limitado: true, retryAfterSeconds: Math.min(60, Math.max(1, Math.ceil(r.retryAfterSeconds))) };
+    return r ? `/${lang}/reclamar/no-encontrado` : null;
   } catch {
     return null; // ante cualquier falla (import, red), dejar pasar: la página muestra su propio aviso
   }
@@ -46,10 +73,15 @@ export function crearProxy(faltante: SaldoFaltante) {
   return async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
     // URL interna escrita a mano (/en/rampas): se sirve tal cual; lo que no existe cae en el 404 (fallback).
-    if (pathname.startsWith("/en/")) return NextResponse.next();
+    // Salvo /en/reclamar/…: también lleva el 404 de saldos inexistentes y el límite por IP (si no, /en/ sería la puerta
+    // para consultar Horizon sin límite con ids al azar).
+    const interna = pathname.startsWith("/en/");
+    if (interna && !RECLAMAR.test(pathname.slice(3))) return NextResponse.next();
     const lang = pathname === "/es" || pathname.startsWith("/es/") ? "es" : "en";
-    const path = lang === "es" ? pathname.slice(3) || "/" : pathname;
-    const nuevo = (await saldoInexistente(lang, path, faltante)) ?? destino(lang, path);
+    const path = lang === "es" || interna ? pathname.slice(3) || "/" : pathname;
+    const saldo = await saldoInexistente(lang, path, request, faltante);
+    if (saldo !== null && typeof saldo === "object") return demasiadas(lang, saldo.retryAfterSeconds);
+    const nuevo = saldo ?? destino(lang, path);
     if (nuevo === pathname) return NextResponse.next();
     const url = request.nextUrl.clone();
     url.pathname = nuevo;

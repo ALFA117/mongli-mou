@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ApiError, handle, methodNotAllowed } from "../src/lib/server/http";
+import { ApiError, handle, methodNotAllowed, readStringField } from "../src/lib/server/http";
 import { MENSAJES_EN, quiereIngles } from "../src/lib/server/mensajes-en";
 
 const req = (headers: Record<string, string> = {}) =>
@@ -45,8 +45,51 @@ describe("Idioma de los errores de la API", () => {
     const h = handle(async () => {
       throw new ApiError(400, "codigo_sin_traduccion", "Mensaje en español.");
     });
-    const body = await (await h(req({ "accept-language": "en" }))).json();
+    const res = await h(req({ "accept-language": "en" }));
+    const body = await res.json();
     assert.equal(body.error.message, "Mensaje en español.");
+    assert.equal(res.headers.get("content-language"), "es", "Content-Language dice el idioma del texto que va, no el pedido");
+  });
+
+  it("los missing_/invalid_<campo> de readStringField también van en inglés (email, clabe, curp, rfc, address, url, token…)", async () => {
+    const campos = ["email", "clabe", "curp", "rfc", "address", "url", "token", "destination"];
+    const casos: Array<[string, unknown, RegExp]> = [
+      ["missing", {}, /^The «(\w+)» field is missing\.$/],
+      ["invalid", { valor: 5 }, /^The «(\w+)» field must be a string in quotes\.$/],
+      ["invalid", { valor: "x".repeat(400) }, /^The «(\w+)» field is too long\.$/],
+    ];
+    for (const campo of campos) {
+      for (const [tipo, cuerpo, esperado] of casos) {
+        const json = "valor" in (cuerpo as object) ? { [campo]: (cuerpo as { valor: unknown }).valor } : {};
+        const h = handle(async (r) => readStringField(r, campo, "etiqueta en español", 320));
+        const res = await h(
+          new Request("https://mongli-mou.vercel.app/api/v1/x", {
+            method: "POST",
+            headers: { "x-forwarded-for": "203.0.113.78", "content-type": "application/json", "accept-language": "en" },
+            body: JSON.stringify(json),
+          }),
+        );
+        const body = await res.json();
+        assert.equal(res.status, 400, `${tipo}_${campo}`);
+        assert.equal(body.error.code, `${tipo}_${campo}`);
+        if (body.error.message !== MENSAJES_EN[body.error.code]) {
+          const m = esperado.exec(body.error.message);
+          assert.ok(m, `${body.error.code}: «${body.error.message}» no está en inglés`);
+          assert.equal(m[1], campo);
+        }
+        assert.doesNotMatch(body.error.message, /[áéíóúñ¿¡]|Falta|campo/, body.error.code);
+        assert.equal(res.headers.get("content-language"), "en", body.error.code);
+      }
+    }
+  });
+
+  it("un invalid_* con su propio texto (no el de readStringField) no se traduce con la regla genérica", async () => {
+    const h = handle(async () => {
+      throw new ApiError(400, "invalid_cosa_rara", "La cosa no sirve por otra razón.");
+    });
+    const res = await h(req({ "accept-language": "en" }));
+    assert.equal((await res.json()).error.message, "La cosa no sirve por otra razón.");
+    assert.equal(res.headers.get("content-language"), "es");
   });
 
   it("405 en inglés conserva el método permitido", async () => {

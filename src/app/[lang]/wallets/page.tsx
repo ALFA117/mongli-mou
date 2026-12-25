@@ -134,7 +134,7 @@ const TEXTO = {
     usamosResumen: "Qué usamos y cómo se reconecta",
     usamosA: "Usamos",
     usamosB:
-      " 0.11.0 de Stellar y contratos de OpenZeppelin; sus autores advierten que el kit no tiene auditoría independiente. Para reconectar desde otro navegador dependemos del indexador público de testnet: si todavía no confirma cómo nació tu wallet, el kit no la conecta por seguridad.",
+      " 0.11.1 de Stellar y contratos de OpenZeppelin; sus autores advierten que el kit no tiene auditoría independiente. Para reconectar desde otro navegador dependemos del indexador público de testnet: si todavía no confirma cómo nació tu wallet, el kit no la conecta por seguridad.",
     comoEyebrow: "Cómo funciona",
     comoTitle: "Cuatro piezas, ninguna guarda tu llave.",
     comoLead: "La passkey firma, el contrato verifica y alguien más paga la comisión.",
@@ -156,7 +156,7 @@ const TEXTO = {
     usamosResumen: "What we use and how reconnecting works",
     usamosA: "We use Stellar's",
     usamosB:
-      " 0.11.0 and OpenZeppelin contracts; its authors warn that the kit has no independent audit. To reconnect from another browser we rely on the public testnet indexer: if it hasn't yet confirmed how your wallet was created, the kit won't connect it, for safety.",
+      " 0.11.1 and OpenZeppelin contracts; its authors warn that the kit has no independent audit. To reconnect from another browser we rely on the public testnet indexer: if it hasn't yet confirmed how your wallet was created, the kit won't connect it, for safety.",
     comoEyebrow: "How it works",
     comoTitle: "Four pieces, none of them holds your key.",
     comoLead: "The passkey signs, the contract verifies and someone else pays the fee.",

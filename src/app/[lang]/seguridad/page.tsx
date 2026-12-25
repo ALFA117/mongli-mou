@@ -112,12 +112,12 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
     es: {
       t: "Límites por IP y por llave",
       corto: "Sin llave: 60 peticiones/min por IP (luego 429). Con sk_test, verificación y cotización suben a 300/min por app. Las llaves de prueba vencen a los 30 días.",
-      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado.",
+      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado. Los topes globales de la beta (patrocinador de comisiones, pagos y saldos reclamables de prueba, liquidaciones de la rampa) los comparten todas las apps y se pueden gastar sin cuenta (las llaves de prueba se crean sin registrarse): unas pocas conexiones pueden agotarlos y, hasta que se renueva su ventana, nadie puede usar esa parte. Llevarlos a la base de datos con cupos por app está en el plan; todavía no está hecho.",
     },
     en: {
       t: "Limits per IP and per key",
       corto: "Without a key: 60 requests/min per IP (then 429). With sk_test, verification and quotes go up to 300/min per app. Test keys expire after 30 days.",
-      d: "The counter lives in the memory of each server instance, and test keys are stateless.",
+      d: "The counter lives in the memory of each server instance, and test keys are stateless. The beta's global caps (fee sponsor, test payments and claimable balances, ramp settlements) are shared by every app and can be spent without an account (test keys are created without signing up): a few connections can use them up, and until their window resets nobody can use that part. Moving them to the database with per-app quotas is planned; it isn't done yet.",
     },
   },
   {
@@ -186,9 +186,12 @@ const TEXTO = {
       " beta en testnet de Stellar. No custodiamos ni movemos dinero real. Mongli.mou no es banco ni institución de fondos de pago electrónico. Los flujos de pesos de esta página son diseño y simulación hasta tener el sandbox de Etherfuse y la opinión legal.",
     divH2: "Divulgación responsable",
     divP: "Si encuentras una falla, no la explotes ni accedas a datos de otros. Repórtala en privado y te respondemos en menos de 72 horas.",
+    canal: "Repórtala con el reporte privado de vulnerabilidades de GitHub:",
+    canalLink: "Reportar una vulnerabilidad",
+    canalNota: "Solo tú y el equipo ven el reporte (necesitas una cuenta de GitHub). No abras un issue público ni lo mandes por Telegram.",
     nuestro: "Nuestro",
     publicado:
-      "(RFC 9116) ya está publicado. Todavía no hay correo del equipo: lo agregaremos en security.txt y aquí al abrir la beta privada.",
+      "(RFC 9116) ya está publicado y apunta al mismo canal. Todavía no hay correo del equipo para reportes.",
     comoReportar: "Cómo reportar",
     pasos: ["· Incluye pasos para reproducir y el endpoint afectado.", "· No hagas pruebas de carga ni de denegación de servicio."],
   },
@@ -205,15 +208,20 @@ const TEXTO = {
       " Stellar testnet beta. We don't hold or move real money. Mongli.mou is not a bank or an electronic payment funds institution. The peso flows on this page are design and simulation until we have the Etherfuse sandbox and a legal opinion.",
     divH2: "Responsible disclosure",
     divP: "If you find a flaw, don't exploit it or access other people's data. Report it privately and we'll reply within 72 hours.",
+    canal: "Report it through GitHub private vulnerability reporting:",
+    canalLink: "Report a vulnerability",
+    canalNota: "Only you and the team can see the report (you need a GitHub account). Don't open a public issue or send it over Telegram.",
     nuestro: "Our",
-    publicado:
-      "(RFC 9116) is already published. There's no team email yet: we'll add it to security.txt and here when the private beta opens.",
+    publicado: "(RFC 9116) is already published and points to the same channel. There's no team email for reports yet.",
     comoReportar: "How to report",
     pasos: ["· Include steps to reproduce and the affected endpoint.", "· Don't run load or denial-of-service tests."],
   },
 };
 
 const IDS = ["practicas", "garantias", "arquitectura", "regulacion", "divulgacion"];
+
+/** Canal de reportes: el reporte privado de vulnerabilidades de GitHub (activado en el repositorio). */
+const REPORTE_GITHUB = "https://github.com/ALFA117/mongli-mou/security/advisories/new";
 
 export default async function SeguridadPage() {
   const lang = await idioma();
@@ -279,6 +287,17 @@ export default async function SeguridadPage() {
           <div>
             <h2 className="text-h3 text-ink">{x.divH2}</h2>
             <p className="mt-2 max-w-2xl text-[15px] text-muted">{x.divP}</p>
+            <p className="mt-3 max-w-2xl text-[15px] text-muted">
+              {x.canal}{" "}
+              <a
+                href={REPORTE_GITHUB}
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-banana"
+              >
+                {x.canalLink}
+              </a>
+              . {x.canalNota}
+            </p>
             <p className="mt-3 max-w-2xl text-[15px] text-muted">
               {x.nuestro}{" "}
               <a

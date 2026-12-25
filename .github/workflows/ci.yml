@@ -42,6 +42,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Fails on high or critical advisories in production dependencies (dev tooling is not shipped).
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
+
       # next-env.d.ts and .next/types are git-ignored: generate them before type-checking.
       - name: Generate route types
         run: pnpm exec next typegen
