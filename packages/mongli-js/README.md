@@ -259,12 +259,20 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
   `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política y la cuenta que paga.
 - **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
   servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin.
-- **Siempre hace falta un patrocinador.** Una cuenta inteligente `C…` no puede pagar su propia comisión, así que
-  este módulo no tiene modo «sin patrocinio»: `sponsorUrl: null` (o vacío) lanza un error al crear el kit. Si el
+- **Tu propio relayer, sin servidor:** `createMongliPasskeyKit({ appName, relayer })` acepta un objeto con
+  `send(func, auth)` que arma la transacción, paga la comisión y la envía (no se combina con `sponsorUrl`). No cambia
+  las direcciones de las wallets. Devuelve `{ success: true, hash }`; si la enviaste pero no se confirmó o falló,
+  devuelve el `hash` de todos modos, y si no sabes si salió, lanza un error o devuelve `errorCode: "TIMEOUT"`: así
+  el SDK da el `code` correcto (ver la tabla de abajo). Un `{ success: false }` sin hash significa «no se envió nada».
+- **Siempre hace falta quien pague la comisión.** Una cuenta inteligente `C…` no puede pagar la suya, así que este
+  módulo no tiene modo «sin patrocinio»: `sponsorUrl: null` (o vacío) lanza un error al crear el kit. Si el
   patrocinador de Mongli.mou no está disponible (`503 sponsor_unavailable`) o la wallet llegó a su límite del día
-  (`429 sponsor_wallet_limit`, con `Retry-After`), los fondos siguen seguros con la passkey: espera, o usa tu propio
-  relayer con `sponsorUrl`. Armar a mano un `SmartAccountKit` con `deployerSecret` también funciona, pero esa llave
-  `S…` paga las comisiones y no debe ir al navegador; además cambia las direcciones de las wallets nuevas.
+  (`429 sponsor_wallet_limit`, con `Retry-After`), los fondos siguen seguros con la passkey: espera, usa otro relayer
+  con `sponsorUrl`, o pasa un `relayer` propio. En testnet basta una cuenta `G…` desechable fondeada con Friendbot
+  que firme y pague cada transacción desde el navegador (así lo hace la demo `/wallets`); su llave queda en el
+  navegador, así que úsala solo con XLM de prueba y nunca pongas ahí tu `sk_test_` ni una llave de mainnet. Armar a
+  mano un `SmartAccountKit` con `deployerSecret` no es lo mismo: esa llave `S…` también firma el despliegue y cambia
+  las direcciones de las wallets nuevas.
 - Desde tu servidor también puedes mandar `{ func, auth }` ya firmados con `mongli.sponsor.submit({ func, auth })`.
 - La passkey vive en el dispositivo de la persona; el kit solo guarda datos públicos (id de la credencial y dirección C).
 
@@ -274,10 +282,17 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 
 | `code` | Qué pasó | Qué hacer |
 |---|---|---|
-| `failed` | No entró o la red la rechazó. | Puedes reintentar. |
+| `failed` | No salió: el relayer la rechazó antes de enviarla (4xx, `503 sponsor_unavailable`, `429` de límite…), falló la simulación o, si trae `hash`, entró y la red la rechazó. No se movieron fondos. | Puedes reintentar. |
+| `cancelled` | La persona canceló el aviso de la passkey (o venció). No se firmó ni se envió nada. | Deja que lo intente otra vez; no muestres «revisa la wallet». |
 | `unconfirmed` | Se envió (trae `hash`) pero no se confirmó a tiempo. **Todavía puede entrar.** | Consulta el hash antes de reintentar. |
-| `timeout` | El patrocinador no respondió a tiempo y no hay hash. Pudo haberla enviado. | Revisa el saldo o el historial de la wallet antes de reintentar. |
+| `timeout` | No se sabe si salió y no hay hash: el relayer no respondió, se cayó la conexión o dio un 5xx ambiguo (por ejemplo, un `504`). | Revisa el saldo o el historial de la wallet antes de reintentar. |
 | `invalid_amount` | El monto no es válido. No se pidió la passkey. | Corrige el monto. |
+
+El código sale de lo que pasó, no del texto del error: el relayer que instala `createMongliPasskeyKit` anota si
+envió la transacción (con su hash), si la rechazó o si no se sabe, y el SDK lo junta con el tipo de error del kit
+(una cancelación de WebAuthn llega como fallo de firma con `NotAllowedError` o `AbortError` en `cause`). El error
+original del kit queda en `err.cause`. Con un `SmartAccountKit` que no creaste con `createMongliPasskeyKit`, el SDK no
+sabe qué hizo el relayer y, ante la duda, da `timeout`.
 
 Cada reintento firma una autorización nueva con la passkey, así que la red aceptaría los dos pagos. Ante
 `unconfirmed`, consulta el hash y reintenta solo si la transacción no existe:
@@ -388,6 +403,19 @@ trae la `idempotencyKey` para que repitas más tarde sin riesgo.
 Cada intento tiene un tiempo máximo: 130 s en los métodos que mueven dinero (el servidor puede tardar
 hasta ~2 min en confirmar un envío ambiguo) y 60 s en los demás. `timeoutMs` lo cambia para todos
 (de 1 ms a 2,147,483,647 ms).
+
+**Tiempo total de una llamada.** `timeoutMs` es por intento, no por llamada. Con los reintentos, un pago cuyo primer
+intento se agota tarda unos **2 × `timeoutMs` más las esperas** antes de fallar (≈ 260 s con los valores por omisión:
+130 s, la espera, y un segundo intento de 130 s; si choca con el primero, un `409 idempotency_in_progress` puede
+sumar su `Retry-After`). En el peor caso, con intentos que responden `5xx` justo antes de agotarse, son
+`(maxRetries + 1) × timeoutMs` más las esperas (cada espera es de 30 s como máximo, `maxRetryDelayMs`). Si tu código
+tiene un plazo propio (por ejemplo, una función serverless de 60 s), pásalo como `signal` para que el SDK corte todo a
+tiempo, esperas incluidas, o apaga los reintentos con `maxRetries: 0`:
+
+```ts
+await mongli.payments.create(body, { idempotencyKey, signal: AbortSignal.timeout(50_000) });
+// o: new Mongli({ maxRetries: 0, timeoutMs: 50_000 }) y reintenta tú con la misma idempotencyKey
+```
 
 ### Navegador
 

@@ -14,8 +14,17 @@ compatibilidad; lo anotamos siempre aquí.
   `smart-account-kit` y `@stellar/stellar-sdk` son dependencias opcionales: la raíz del SDK sigue sin dependencias.
 - `mongli.sponsor.info()` y `mongli.sponsor.submit({ func, auth })` para `GET` y `POST /api/v1/sponsor`. El envío no se
   reintenta solo.
-- `PasskeyWalletError.code`: `failed`, `unconfirmed` (se envió con `hash` pero no se confirmó a tiempo: consulta el hash
-  antes de reintentar), `timeout` (el patrocinador no respondió y no hay hash) o `invalid_amount`.
+- `PasskeyWalletError.code`: `failed` (no salió, o entró y la red la rechazó: no se movieron fondos), `cancelled` (la
+  persona canceló o dejó vencer el aviso de la passkey: no se firmó ni se envió nada), `unconfirmed` (se envió con
+  `hash` pero no se confirmó a tiempo: consulta el hash antes de reintentar), `timeout` (no se sabe si salió: el
+  relayer no respondió, se cayó la conexión o dio un 5xx ambiguo) o `invalid_amount`. El código se decide con lo que
+  anota el relayer del kit (envió con hash, rechazó, o no se sabe) y con el tipo y `cause` del error del kit, no
+  buscando «timeout» en el texto: cancelar el aviso de WebAuthn («The operation either timed out or was not
+  allowed») ya no sale como `timeout`, y un `Failed to fetch` o un `504` del patrocinador ya no salen como `failed`.
+  El error original queda en `err.cause`, y `createPasskeyWallet` también convierte en `PasskeyWalletError` los errores
+  que el kit lanza (por ejemplo, cancelar la passkey al crearla).
+- `createMongliPasskeyKit({ relayer })`: un relayer propio (objeto con `send(func, auth)`) para cuando el patrocinador
+  de Mongli.mou no está disponible o la wallet agotó su cupo del día, sin cambiar las direcciones de las wallets.
 
 ### Cambiado
 
@@ -26,7 +35,12 @@ compatibilidad; lo anotamos siempre aquí.
 - `secret_key_in_browser` también se lanza en React Native y Expo (`navigator.product === "ReactNative"`) y en la
   ventana de Electron (`process.type === "renderer"`); ahí tampoco se lee `MONGLI_SECRET_KEY` del entorno.
 - `smart-account-kit` como dependencia opcional: `^0.11.0` en vez de exactamente `0.11.0`, para aceptar 0.11.1 (que
-  siempre verifica la prueba WebAuthn al reconectar) sin conflictos de `peerDependencies`.
+  siempre verifica la prueba WebAuthn al reconectar) sin conflictos de `peerDependencies`. El rango sigue aceptando
+  0.11.0 **a propósito**, porque el sitio y las pruebas del repositorio todavía usan 0.11.0. Cuando el repositorio suba
+  a 0.11.1, el peer pasará a `>=0.11.1 <0.12.0` y se volverán a correr las pruebas de passkeys con esa versión.
+- El relayer del kit es ahora uno del SDK (habla el mismo protocolo `{ func, auth }` con `sponsorUrl`) que conserva el
+  estado HTTP y el código de error del patrocinador; los mensajes de `503 sponsor_unavailable` o `429
+  sponsor_wallet_limit` llegan con su motivo.
 
 ### Quitado
 
