@@ -1,4 +1,5 @@
 import { isFuture, ymdFromParts } from "./dates";
+import { normalizeIdText } from "./texto";
 
 /**
  * CURP (RENAPO), 18 caracteres:
@@ -49,8 +50,9 @@ export const CURP_STATES: Readonly<Record<string, string>> = {
 
 const RE_CURP = /^[A-Z][AEIOUX][A-Z]{2}\d{6}[HMX][A-Z]{2}[B-DF-HJ-NP-TV-ZÑ]{3}[0-9A-Z]\d$/;
 
+/** NFC, sin invisibles, espacios ni guiones, y mayúsculas solo en a-z/ñ (ver texto.ts). */
 export function normalizeCurp(input: string): string {
-  return input.trim().toUpperCase().replace(/[\s-]/g, "");
+  return normalizeIdText(input);
 }
 
 /** Recibe los 17 primeros caracteres. */

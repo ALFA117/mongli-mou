@@ -171,3 +171,45 @@ describe("CURP", () => {
     assert.deepEqual(r.data, { birthdate: null, sex: null, state: null });
   });
 });
+
+describe("entradas-2 · CURP y RFC copiados de PDF o macOS (Unicode)", () => {
+  const RFC = "MUÑO800101AB3";
+  const CURP = "MUPA800101HDFÑRN01";
+  const nfd = (s: string) => s.normalize("NFD");
+
+  it("los casos de referencia son válidos en NFC", () => {
+    assert.equal(validateRfc(RFC, NOW).ok, true);
+    assert.equal(validateCurp(CURP, NOW).ok, true);
+  });
+
+  it("acepta la Ñ descompuesta (NFD) y responde la forma NFC", () => {
+    assert.notEqual(nfd(RFC).length, RFC.length, "en NFD mide un carácter más");
+    const r = validateRfc(nfd(RFC), NOW);
+    assert.equal(r.ok, true);
+    assert.equal(r.rfc, RFC);
+    const c = validateCurp(nfd(CURP), NOW);
+    assert.equal(c.ok, true);
+    assert.equal(c.curp, CURP);
+    assert.equal(validateRfc(nfd(RFC.toLowerCase()), NOW).ok, true, "también en minúsculas");
+  });
+
+  it("quita caracteres de ancho cero, BOM, espacios raros y guiones tipográficos", () => {
+    for (const junk of ["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF", "\u00AD", "\u00A0", "\u2007", "\u3000", "\u2011", "\u2013"]) {
+      const code = junk.codePointAt(0)?.toString(16);
+      assert.equal(validateRfc(`${RFC}${junk}`, NOW).ok, true, `RFC + U+${code}`);
+      assert.equal(validateRfc(`MUÑO${junk}800101${junk}AB3`, NOW).ok, true, `RFC con U+${code} en medio`);
+      assert.equal(validateCurp(`${junk}${CURP}`, NOW).ok, true, `CURP + U+${code}`);
+    }
+  });
+
+  it("no convierte letras que no son ASCII en letras válidas (ı, ß, ﬁ, acentos)", () => {
+    // Antes, toUpperCase convertía «ı» en «I» y el formato pasaba.
+    const r = validateRfc("ıııı800101hdfrrn09", NOW);
+    assert.equal(r.checks.format, false);
+    assert.equal(r.rfc.includes("ı"), true, "se responde tal cual, sin convertir");
+    assert.equal(validateRfc("GOßE561231AB3", NOW).checks.format, false);
+    assert.equal(validateCurp("ﬁPA800101HDFRRN01", NOW).checks.format, false);
+    assert.equal(validateCurp("MÚPA800101HDFRRN01", NOW).checks.format, false);
+    assert.equal(validateRfc("MUÑO800101AB3\u0301", NOW).ok, false, "un acento suelto no se borra");
+  });
+});

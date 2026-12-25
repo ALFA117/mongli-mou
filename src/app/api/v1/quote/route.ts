@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { corsPreflight, handle, methodNotAllowed } from "@/lib/server/http";
-import { buildOfframpQuote, buildQuote, parseQuoteRequest, quoteWarnings } from "@/lib/server/quote";
+import { buildOfframpQuote, buildQuote, parseQuoteRequest, quickQuoteDeps, quoteWarnings } from "@/lib/server/quote";
 
 /**
  * GET /api/v1/quote — cotización en vivo (caché 15 s), con datos públicos (tipo de cambio + SDEX de Stellar).
@@ -12,7 +12,7 @@ export const GET = handle(
     await connection();
     const params = new URL(request.url).searchParams;
     const req = parseQuoteRequest(params);
-    const quote = req.direction === "offramp" ? await buildOfframpQuote(req.amountIn, req.assetIn) : await buildQuote(req.amountMxn, req.to);
+    const quote = req.direction === "offramp" ? await buildOfframpQuote(req.amountIn, req.assetIn) : await buildQuote(req.amountMxn, req.to, new Date(), quickQuoteDeps);
     const warnings = quoteWarnings(params, req.direction);
     return warnings.length ? { ...quote, warnings } : quote;
   },

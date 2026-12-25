@@ -1,10 +1,12 @@
 import { resolveMx as dnsResolveMx } from "node:dns/promises";
+import { domainToASCII, domainToUnicode } from "node:url";
 import disposableData from "../data/disposable-domains.json";
 import { EXTERNAL_TIMEOUT_MS } from "../http";
 
 /**
  * Verificación de correo sin enviar nada:
- * - sintaxis (subconjunto práctico de RFC 5321/5322, sin comillas ni IP literales),
+ * - sintaxis (subconjunto práctico de RFC 5321/5322, sin comillas ni IP literales); los dominios
+ *   internacionalizados (compañía.mx) se validan y se consultan en su forma punycode (xn--compaa-7va5a.mx),
  * - registros MX por DNS (con timeout),
  * - dominio desechable (lista pública disposable-email-domains),
  * - buzón de rol (admin@, info@, ventas@...),
@@ -66,7 +68,23 @@ export function splitEmail(input: string): { local: string; domain: string } | n
   const email = input.trim();
   const at = email.lastIndexOf("@");
   if (at <= 0 || at === email.length - 1) return null;
-  return { local: email.slice(0, at), domain: email.slice(at + 1).toLowerCase() };
+  return { local: email.slice(0, at), domain: email.slice(at + 1).normalize("NFC").toLowerCase() };
+}
+
+/**
+ * Dominio en ASCII para validar y consultar el DNS: los IDN pasan a punycode (UTS #46, igual que el navegador).
+ * "" si no se puede convertir. Un dominio que ya es ASCII se deja igual (las reglas de etiqueta lo revisan después).
+ */
+export function asciiDomain(domain: string): string {
+  const d = domain.normalize("NFC").toLowerCase();
+  const ascii = /^[\x00-\x7f]*$/.test(d) ? d : domainToASCII(d);
+  if (!ascii || !ascii.includes("xn--")) return ascii;
+  // domainToASCII no revisa guiones (CheckHyphens=false): «-compañía.mx» saldría como «xn---compaa-….mx». Se revisan
+  // DESPUÉS del mapeo UTS #46, que convierte otros guiones (U+FF0D de ancho completo, U+FE63 pequeño…) en «-»,
+  // decodificando las etiquetas xn-- (también las que ya llegaron en punycode). Punycode inválido: "".
+  const unicode = domainToUnicode(ascii);
+  if (!unicode || unicode.split(".").some((l) => l.startsWith("-") || l.endsWith("-"))) return "";
+  return ascii;
 }
 
 export function normalizeEmail(input: string): string {
@@ -79,9 +97,11 @@ export function isValidSyntax(input: string): boolean {
   if (email.length > 254) return false;
   const parts = splitEmail(email);
   if (!parts) return false;
-  const { local, domain } = parts;
+  const { local } = parts;
   if (local.length > 64 || !LOCAL_RE.test(local)) return false;
-  if (domain.length > 253) return false;
+  const domain = asciiDomain(parts.domain);
+  if (!domain) return false;
+  if (domain.length > 253 || local.length + 1 + domain.length > 254) return false;
   const labels = domain.split(".");
   if (labels.length < 2) return false;
   if (!labels.every((l) => LABEL_RE.test(l))) return false;
@@ -170,6 +190,8 @@ export async function lookupMx(
 export type EmailResult = {
   ok: boolean;
   email: string;
+  /** El mismo correo con el dominio en punycode (igual a email si ya era ASCII). null si la sintaxis no es válida. */
+  emailAscii: string | null;
   checks: { syntax: boolean; mx: boolean; disposable: boolean; role: boolean };
   mx: string[];
   suggestion: string | null;
@@ -185,21 +207,25 @@ export async function verifyEmail(input: string, resolver?: MxResolver): Promise
     return {
       ok: false,
       email,
+      emailAscii: null,
       checks: { syntax: false, mx: false, disposable: false, role: false },
       mx: [],
       suggestion: typo && parts ? `${parts.local}@${typo}` : null,
     };
   }
 
-  const disposable = isDisposableDomain(parts.domain);
+  // La sintaxis ya garantizó que el dominio se puede convertir: todo lo demás usa la forma ASCII.
+  const domain = asciiDomain(parts.domain);
+  const disposable = isDisposableDomain(domain);
   const role = isRoleLocal(parts.local);
-  const mxHosts = await lookupMx(parts.domain, resolver);
+  const mxHosts = await lookupMx(domain, resolver);
   const hasMx = mxHosts !== null && mxHosts.length > 0;
-  const typo = suggestDomain(parts.domain, hasMx);
+  const typo = suggestDomain(domain, hasMx);
 
   return {
     ok: syntax && hasMx && !disposable,
     email,
+    emailAscii: `${parts.local}@${domain}`,
     checks: { syntax, mx: hasMx, disposable, role },
     mx: mxHosts ?? [],
     suggestion: typo ? `${parts.local}@${typo}` : null,

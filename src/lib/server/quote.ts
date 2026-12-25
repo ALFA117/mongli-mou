@@ -8,6 +8,12 @@ export const QUOTE_FEES = { mongliBps: 50, fxBps: 20 } as const;
 export const QUOTE_TTL_MS = 2 * 60_000;
 export type QuoteAsset = "USDC" | "XLM";
 export type QuoteDirection = "onramp" | "offramp";
+/**
+ * Plazo del DEX con to=USDC, solo para GET /quote (quickQuoteDeps): ahí el precio es informativo y si no llega va
+ * xlmPerUsdc: null. POST /ramp/orders NO lo usa: xlmPerUsdc entra al token de la orden y es lo que paga el respaldo en
+ * XLM de la liquidación (xlmPlan); con null, ese respaldo pagaría el tope de 50 XLM en vez del equivalente.
+ */
+export const USDC_DEX_BUDGET_MS = 1_500;
 
 const DEX_SOURCE = "Horizon mainnet (SDEX)" as const;
 
@@ -17,7 +23,7 @@ export type Quote = {
   direction: "onramp";
   amountMxn: number;
   to: QuoteAsset;
-  fx: { usdMxn: number; source: string; at: string };
+  fx: QuoteFx;
   dex: { xlmPerUsdc: number | null; source: typeof DEX_SOURCE; at: string };
   fees: { mongliBps: 50; fxBps: 20; totalMxn: number };
   amountOut: number;
@@ -33,7 +39,7 @@ export type OfframpQuote = {
   to: "MXN";
   amountIn: number;
   assetIn: QuoteAsset;
-  fx: { usdMxn: number; source: string; at: string };
+  fx: QuoteFx;
   /** Solo con XLM: cuántos XLM hacen falta por 1 USDC vendiendo en el DEX (strict-send XLM -> USDC). */
   dex: { xlmPerUsdc: number | null; usdcOut: number | null; source: typeof DEX_SOURCE; at: string };
   /** Valor de la cripto en pesos antes de comisiones. */
@@ -52,7 +58,9 @@ export type QuoteRequest =
   | { direction: "onramp"; amountMxn: number; to: QuoteAsset }
   | { direction: "offramp"; amountIn: number; assetIn: QuoteAsset };
 
-type FxLike = { usdMxn: number; source: string; at: string };
+type FxLike = { usdMxn: number; source: string; at: string; stale?: true; ageSeconds?: number };
+/** stale y ageSeconds solo aparecen si las dos fuentes del tipo de cambio fallaron y se usó el último valor bueno. */
+export type QuoteFx = { usdMxn: number; source: string; at: string; stale?: true; ageSeconds?: number };
 type DexXlmToUsdc = { usdcOut: number; xlmIn: number; at: string };
 type DexUsdcToXlm = { xlmPerUsdc: number; at: string };
 
@@ -61,6 +69,8 @@ export type QuoteDeps = {
   getUsdMxn: () => Promise<FxLike>;
   getDexUsdcToXlm: (usdc: number) => Promise<DexUsdcToXlm>;
   getDexXlmToUsdc: (xlm: number) => Promise<DexXlmToUsdc>;
+  /** Espera máxima al DEX con to=USDC. Sin valor se espera completo (POST /ramp/orders); GET /quote usa USDC_DEX_BUDGET_MS. */
+  usdcDexBudgetMs?: number;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -246,13 +256,35 @@ export function getDexXlmToUsdc(xlmAmount: number): Promise<DexXlmToUsdc> {
 }
 
 const defaultDeps: QuoteDeps = { getUsdMxn, getDexUsdcToXlm, getDexXlmToUsdc };
+/** Fuentes de GET /quote: con to=USDC no espera al DEX más de USDC_DEX_BUDGET_MS. */
+export const quickQuoteDeps: QuoteDeps = { ...defaultDeps, usdcDexBudgetMs: USDC_DEX_BUDGET_MS };
 
 async function loadFx(deps: QuoteDeps): Promise<FxLike> {
   try {
     return await deps.getUsdMxn();
   } catch (err) {
-    throw new ApiError(503, "fx_unavailable", `No pudimos obtener el tipo de cambio: ${upstreamMessage(err)}.`);
+    // fx.ts recuerda la falla 20 s: antes de eso un reintento recibe la misma respuesta.
+    throw new ApiError(503, "fx_unavailable", `No pudimos obtener el tipo de cambio: ${upstreamMessage(err)}.`, { "Retry-After": "30" });
   }
+}
+
+/** Mismo objeto fx en las dos direcciones; stale/ageSeconds solo si vienen. */
+function quoteFx(fx: FxLike): QuoteFx {
+  return {
+    usdMxn: fx.usdMxn,
+    source: fx.source,
+    at: fx.at,
+    ...(fx.stale ? { stale: true as const, ageSeconds: fx.ageSeconds ?? 0 } : {}),
+  };
+}
+
+/** Promesa que se resuelve con null si `p` tarda más de `ms`; la consulta sigue en segundo plano (y llena la caché). */
+function withBudget<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /* ------------------------------------------------------------------ */
@@ -273,9 +305,21 @@ export async function buildQuote(
   let dex: Quote["dex"] = { xlmPerUsdc: null, source: DEX_SOURCE, at: now.toISOString() };
   let xlmOut: number | null = null;
   try {
-    const price = await deps.getDexUsdcToXlm(usdc);
-    dex = { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: DEX_SOURCE, at: price.at };
-    xlmOut = price.xlmPerUsdc * usdc;
+    // Con USDC el monto no depende del DEX (xlmPerUsdc solo se guarda para el respaldo en XLM de la liquidación):
+    // con un plazo (GET /quote) no esperamos a Horizon mainnet más que eso. Sin plazo (POST /ramp/orders) y con XLM
+    // se espera completo.
+    const pending = deps.getDexUsdcToXlm(usdc);
+    let price: DexUsdcToXlm | null;
+    if (to === "USDC" && deps.usdcDexBudgetMs !== undefined) {
+      pending.catch(() => {}); // si falla después del plazo, que no quede como rechazo sin atender
+      price = await withBudget(pending, deps.usdcDexBudgetMs);
+    } else {
+      price = await pending;
+    }
+    if (price) {
+      dex = { xlmPerUsdc: Number(price.xlmPerUsdc.toFixed(7)), source: DEX_SOURCE, at: price.at };
+      xlmOut = price.xlmPerUsdc * usdc;
+    }
   } catch (err) {
     if (to === "XLM") {
       throw new ApiError(503, "dex_unavailable", `No pudimos consultar el precio XLM/USDC en Horizon: ${upstreamMessage(err)}.`);
@@ -289,7 +333,7 @@ export async function buildQuote(
     direction: "onramp",
     amountMxn,
     to,
-    fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
+    fx: quoteFx(fx),
     dex,
     fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },
     amountOut,
@@ -366,7 +410,7 @@ export async function buildOfframpQuote(
     to: "MXN",
     amountIn,
     assetIn,
-    fx: { usdMxn: fx.usdMxn, source: fx.source, at: fx.at },
+    fx: quoteFx(fx),
     dex,
     grossMxn,
     fees: { mongliBps: QUOTE_FEES.mongliBps, fxBps: QUOTE_FEES.fxBps, totalMxn },

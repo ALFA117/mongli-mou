@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Account, Keypair, MuxedAccount, StrKey } from "@stellar/stellar-sdk";
 import {
+  asciiDomain,
   isDisposableDomain,
   isRoleLocal,
   isValidSyntax,
@@ -79,6 +80,67 @@ describe("Correo", () => {
     const bad = await verifyEmail("no-es-correo", resolver);
     assert.equal(bad.checks.syntax, false);
     assert.equal(bad.ok, false);
+  });
+});
+
+describe("entradas-3 · dominios internacionalizados (IDN)", () => {
+  it("convierte el dominio a punycode para validar la sintaxis", () => {
+    assert.equal(asciiDomain("compañía.mx"), "xn--compaa-7va5a.mx");
+    assert.equal(asciiDomain("Empresa.MX"), "empresa.mx");
+    assert.equal(isValidSyntax("ventas@compañía.mx"), true);
+    assert.equal(isValidSyntax("ventas@xn--compaa-7va5a.mx"), true);
+    assert.equal(isValidSyntax("ventas@COMPAÑÍA.MX"), true);
+    assert.equal(isValidSyntax("ventas@compan\u0303i\u0301a.mx"), true, "dominio en NFD");
+    assert.equal(isValidSyntax("ana@例え.テスト"), true);
+  });
+
+  it("sigue rechazando basura: etiquetas vacías, guiones en los extremos, prohibidos, parte local no ASCII", () => {
+    assert.equal(isValidSyntax("ventas@compañía..mx"), false);
+    assert.equal(isValidSyntax("ventas@-compañía.mx"), false);
+    assert.equal(isValidSyntax("ventas@compa ñía.mx"), false);
+    assert.equal(isValidSyntax("ventas@compañía"), false, "sin TLD");
+    assert.equal(isValidSyntax("ventas@ñ.%.mx"), false);
+    assert.equal(isValidSyntax("josé@empresa.mx"), false, "la parte local sigue en ASCII");
+    assert.equal(isValidSyntax(`ana@${"ñ".repeat(70)}.mx`), false, "etiqueta de más de 63 en punycode");
+  });
+
+  it("revisa los guiones DESPUÉS del mapeo UTS #46: U+FF0D y U+FE63 en el borde de una etiqueta se rechazan", () => {
+    for (const d of ["\uFF0Dcompañía.mx", "\uFE63compañía.mx", "compañía\uFF0D.mx", "compañía\uFE63.mx", "ventas.\uFF0Dcompañía.mx"]) {
+      assert.equal(asciiDomain(d), "", JSON.stringify(d));
+      assert.equal(isValidSyntax(`a@${d}`), false, JSON.stringify(d));
+    }
+    // En medio de la etiqueta siguen valiendo (se mapean a «-»).
+    assert.equal(asciiDomain("mi\uFF0Dcompañía.mx"), asciiDomain("mi-compañía.mx"));
+    assert.equal(isValidSyntax("a@mi\uFF0Dcompañía.mx"), true);
+  });
+
+  it("también decodifica las etiquetas xn-- que ya llegan en punycode", () => {
+    assert.equal(isValidSyntax("a@xn---compaa-dza9a.mx"), false, "«-compañía» en punycode");
+    assert.equal(isValidSyntax("a@xn--compaa--cza9a.mx"), false, "«compañía-» en punycode");
+    assert.equal(isValidSyntax("a@xn--compaa-7va5a.mx"), true);
+  });
+
+  it("consulta el MX y los desechables con la forma ASCII y responde las dos", async () => {
+    const asked: string[] = [];
+    const resolver = async (domain: string) => {
+      asked.push(domain);
+      if (domain !== "xn--compaa-7va5a.mx") throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+      return [{ exchange: "mx.xn--compaa-7va5a.mx", priority: 10 }];
+    };
+    const r = await verifyEmail("ventas@Compañía.mx", resolver);
+    assert.deepEqual(asked, ["xn--compaa-7va5a.mx"]);
+    assert.equal(r.ok, true);
+    assert.equal(r.checks.syntax, true);
+    assert.equal(r.checks.mx, true);
+    assert.equal(r.email, "ventas@compañía.mx");
+    assert.equal(r.emailAscii, "ventas@xn--compaa-7va5a.mx");
+    assert.equal(r.suggestion, null);
+  });
+
+  it("emailAscii es igual al correo si ya era ASCII, y null si la sintaxis no es válida", async () => {
+    const resolver = fakeMx({ "empresa.mx": ["mx1.empresa.mx"] });
+    assert.equal((await verifyEmail("ana@empresa.mx", resolver)).emailAscii, "ana@empresa.mx");
+    assert.equal((await verifyEmail("no-es-correo", resolver)).emailAscii, null);
   });
 });
 
