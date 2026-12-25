@@ -466,12 +466,13 @@ describe("P7 · Evidencia completa (rampa, pagos y saldos reclamables)", () => {
 });
 
 describe("P8 · CORS solo en endpoints públicos", () => {
-  it("OPTIONS /quote trae Access-Control-Allow-Origin: * y no permite Authorization", async () => {
+  it("OPTIONS /quote trae Access-Control-Allow-Origin: *, sin credenciales; deja pasar lo que manda el SDK", async () => {
     const { OPTIONS } = await import("../src/app/api/v1/quote/route");
-    const res = OPTIONS();
+    const res = OPTIONS(new Request("http://localhost/api/v1/quote", { method: "OPTIONS" }));
     assert.equal(res.status, 204);
     assert.equal(res.headers.get("access-control-allow-origin"), "*");
-    assert.equal(res.headers.get("access-control-allow-headers"), "Content-Type");
+    // X-Mongli-Client (lo manda siempre el SDK) y Authorization (pk_test opcional en /quote y /verify/*).
+    assert.equal(res.headers.get("access-control-allow-headers"), "Content-Type, X-Mongli-Client, Authorization");
     assert.equal(res.headers.get("access-control-allow-credentials"), null);
     assert.match(res.headers.get("access-control-allow-methods") ?? "", /GET/);
   });

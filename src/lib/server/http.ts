@@ -18,8 +18,12 @@ export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
 /** Tamaño máximo del cuerpo JSON de las rutas de verificación (bytes). */
 export const MAX_BODY_BYTES = 8 * 1024;
-/** Tope de IPs distintas en memoria; al pasarlo se purga el mapa. */
-const MAX_BUCKETS = 20_000;
+/** Tope de cubetas en memoria. Al pasarlo se desalojan las vencidas o vacías y luego las cortas (60 s) más viejas. */
+export const MAX_BUCKETS = 20_000;
+/** Tope duro de memoria: solo por encima de este se desalojan cubetas largas por cliente. Los topes globales, nunca. */
+export const MAX_BUCKETS_DURO = 2 * MAX_BUCKETS;
+/** Ventana máxima de una cubeta «corta» (ip:*, app:*, webhooks:*): son las primeras que se desalojan. */
+const VENTANA_CORTA_MS = 60_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -35,8 +39,32 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Retry-After de los 503 por un servicio externo caído u ocupado, cuando el error no trae uno: sin él, un SDK que
+ * reintenta lo hace de inmediato, gasta su cupo por minuto y recibe 429 cuando el servicio ya volvió.
+ */
+const RETRY_AFTER_503: Record<string, string> = {
+  horizon_unavailable: "30",
+  fx_unavailable: "10",
+  dex_unavailable: "10",
+  sponsor_unavailable: "30",
+  friendbot_unavailable: "60",
+  hot_account_empty: "60",
+  rpc_busy: "5",
+  treasury_low: "300",
+};
+/** Los 503 que no se arreglan esperando (falta configurar el servidor) no llevan Retry-After. */
+const SIN_RETRY_AFTER = new Set(["not_configured"]);
+
+/** Encabezados de un error con el Retry-After por omisión si es un 503 sin uno. */
+export function withDefaultRetryAfter(status: number, code: string, headers?: HeadersInit): Headers {
+  const h = new Headers(headers);
+  if (status === 503 && !h.has("retry-after") && !SIN_RETRY_AFTER.has(code)) h.set("Retry-After", RETRY_AFTER_503[code] ?? "30");
+  return h;
+}
+
 export function errorResponse(status: number, code: string, message: string, headers?: HeadersInit): Response {
-  return Response.json({ error: { code, message } }, { status, headers });
+  return Response.json({ error: { code, message } }, { status, headers: withDefaultRetryAfter(status, code, headers) });
 }
 const errorResponseBase = errorResponse;
 
@@ -44,9 +72,57 @@ const errorResponseBase = errorResponse;
 /* Límite de tasa (ventana fija de 60 s por IP, en memoria del proceso) */
 /* ------------------------------------------------------------------ */
 
-type Bucket = { count: number; resetAt: number };
+type Bucket = { count: number; resetAt: number; windowMs: number };
+/* El Map recorre en orden de creación: las primeras son las más viejas (al renovar una cubeta se mueve al final). */
 const buckets = new Map<string, Bucket>();
 let lastSweep = 0;
+/* Tamaño al que toca purgar otra vez. Si el mapa sigue lleno de cubetas largas, se espera a 1,000 nuevas antes de
+   recorrerlo de nuevo: así no se recorren 20,000 cubetas en cada petición. */
+let nextPurgeAt = MAX_BUCKETS;
+
+/** Topes de toda la instancia: no dependen del cliente y nunca se desalojan por falta de espacio (solo al vencer). */
+const GLOBAL_BUCKETS = new Set(["sponsor:global"]);
+function isGlobalBucket(key: string): boolean {
+  return GLOBAL_BUCKETS.has(key);
+}
+
+/**
+ * Hace espacio sin borrar los límites que importan (antes era buckets.clear(): llenar el mapa con IPs distintas
+ * reiniciaba el tope diario del patrocinador y los de llaves y pagos).
+ * 1) vencidas y vacías (count 0: ya devueltas con releaseRateLimit; no guardan ningún límite);
+ * 2) cortas (60 s) más viejas, hasta bajar al 90 %;
+ * 3) solo por encima de MAX_BUCKETS_DURO (memoria), largas por cliente más viejas. Las globales nunca.
+ */
+function purgeBuckets(now: number): void {
+  for (const [k, b] of buckets) if (b.resetAt <= now || (b.count <= 0 && !isGlobalBucket(k))) buckets.delete(k);
+  const target = Math.floor(MAX_BUCKETS * 0.9);
+  if (buckets.size > target) {
+    for (const [k, b] of buckets) {
+      if (buckets.size <= target) break;
+      if (b.windowMs <= VENTANA_CORTA_MS && !isGlobalBucket(k)) buckets.delete(k);
+    }
+  }
+  if (buckets.size >= MAX_BUCKETS_DURO) {
+    const hardTarget = Math.floor(MAX_BUCKETS_DURO * 0.9);
+    for (const [k] of buckets) {
+      if (buckets.size <= hardTarget) break;
+      if (!isGlobalBucket(k)) buckets.delete(k);
+    }
+  }
+  nextPurgeAt = Math.max(MAX_BUCKETS, buckets.size + 1_000);
+}
+
+/** Solo para pruebas: cuántas cubetas hay en memoria. */
+export function rateLimitBucketCount(): number {
+  return buckets.size;
+}
+
+/** Solo para pruebas: vacía el mapa de límites. */
+export function resetRateLimitsForTests(): void {
+  buckets.clear();
+  lastSweep = 0;
+  nextPurgeAt = MAX_BUCKETS;
+}
 
 /**
  * IP del cliente para los límites.
@@ -101,15 +177,14 @@ export function takeRateLimit(
   if (now - lastSweep > windowMs) {
     for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
     lastSweep = now;
+    nextPurgeAt = Math.max(MAX_BUCKETS, Math.min(nextPurgeAt, buckets.size + 1_000));
   }
-  // Defensa ante muchas IP falsas en x-forwarded-for: no dejar crecer el mapa sin límite.
-  if (buckets.size > MAX_BUCKETS) {
-    for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
-    if (buckets.size > MAX_BUCKETS) buckets.clear();
-  }
+  // Muchas IP distintas: no dejar crecer el mapa sin límite, pero sin vaciarlo (ver purgeBuckets).
+  if (buckets.size >= nextPurgeAt) purgeBuckets(now);
   let bucket = buckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
-    bucket = { count: 0, resetAt: now + windowMs };
+    bucket = { count: 0, resetAt: now + windowMs, windowMs };
+    buckets.delete(key); // al final del orden: es la más nueva
     buckets.set(key, bucket);
   }
   bucket.count += 1;
@@ -203,24 +278,45 @@ type HandlerOptions = {
   relayer?: boolean;
 };
 
-/** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies ni Authorization). */
+/** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies). */
 export const PUBLIC_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After",
 };
 
+/** Encabezado que el SDK (packages/mongli-js) manda en todas sus peticiones. */
+const SDK_CLIENT_HEADER = "X-Mongli-Client";
+
+/** true si la ruta acepta llave opcional (/verify/*, /quote): ahí el SDK del navegador manda su pk_test. */
+function acceptsOptionalKey(request: Request | undefined): boolean {
+  if (!request) return false;
+  try {
+    const path = new URL(request.url).pathname;
+    return OPTIONAL_KEY_PATHS.some((re) => re.test(path));
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Respuesta a OPTIONS (preflight) de un endpoint público. Solo deja pasar Content-Type: Authorization no está
- * permitido desde otro sitio, así que ninguna llave viaja por CORS.
+ * Respuesta a OPTIONS (preflight) de un endpoint público. Deja pasar Content-Type, X-Mongli-Client (el SDK lo manda
+ * siempre) y los extras de la ruta. Authorization solo en /verify/* y /quote, donde la llave es opcional: desde el
+ * navegador el SDK solo acepta pk_test (pública) y la respuesta no permite credenciales (cookies). Las rutas que
+ * piden sk_test no tienen OPTIONS ni CORS.
  */
-export function corsPreflight(methods: string, extraHeaders: string[] = []): () => Response {
-  return () =>
+export function corsPreflight(methods: string, extraHeaders: string[] = []): (request?: Request) => Response {
+  return (request?: Request) =>
     new Response(null, {
       status: 204,
       headers: {
         ...PUBLIC_CORS_HEADERS,
         "Access-Control-Allow-Methods": `${methods}, OPTIONS`,
-        "Access-Control-Allow-Headers": ["Content-Type", ...extraHeaders].join(", "),
+        "Access-Control-Allow-Headers": [
+          "Content-Type",
+          SDK_CLIENT_HEADER,
+          ...extraHeaders,
+          ...(acceptsOptionalKey(request) ? ["Authorization"] : []),
+        ].join(", "),
         "Access-Control-Max-Age": "86400",
         "Cache-Control": "public, max-age=86400",
       },
@@ -243,7 +339,7 @@ export function handle(
     const ingles = quiereIngles(request);
     const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) => {
       const texto = mensajePara(request, code, message);
-      const h = { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" };
+      const h = withDefaultRetryAfter(status, code, { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" });
       return options.relayer
         ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
         : errorResponseBase(status, code, texto, h);
@@ -280,15 +376,19 @@ export function handle(
         : options.cacheSeconds && options.cacheSeconds > 0
           ? `public, max-age=0, s-maxage=${options.cacheSeconds}, stale-while-revalidate=${options.cacheSeconds}`
           : "no-store";
+      // Lo que guarda la CDN (public) no lleva X-RateLimit-*: se lo repetiría a otros clientes con el cupo de quien
+      // la generó. Los errores y los 429 (no-store) sí los llevan.
+      const shared = (cc: string | null) => /\bpublic\b/i.test(cc ?? "");
       // Una ruta puede devolver su propia Response (por ejemplo 201 con Idempotent-Replayed): le sumamos los
       // encabezados de límite y de caché sin pisar los que ya trae.
       if (body instanceof Response) {
-        for (const [k, v] of Object.entries({ ...rlHeaders, "Cache-Control": cache })) {
-          if (!body.headers.has(k)) body.headers.set(k, v);
+        if (!body.headers.has("Cache-Control")) body.headers.set("Cache-Control", cache);
+        if (!shared(body.headers.get("Cache-Control"))) {
+          for (const [k, v] of Object.entries(rlHeaders)) if (!body.headers.has(k)) body.headers.set(k, v);
         }
         return body;
       }
-      return Response.json(body, { headers: { ...rlHeaders, "Cache-Control": cache } });
+      return Response.json(body, { headers: { ...(shared(cache) ? {} : rlHeaders), "Cache-Control": cache } });
     } catch (err) {
       if (err instanceof ApiError) {
         return errorResponse(err.status, err.code, err.message, {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { Account, Asset, Claimant, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { idempotencyFor } from "../src/lib/server/idempotency";
-import { claimExists, claimMissing, resetClaimCache } from "../src/lib/server/reclamar-proxy";
+import { claimExists, claimMissing, MISSING_TTL_MS, RECLAMAR_POR_MINUTO, resetClaimCache } from "../src/lib/server/reclamar-proxy";
 import type { SettlementDeps } from "../src/lib/server/settlement";
 
 const SECRET = "secreto-de-pruebas-unitarias-con-mas-de-32-caracteres";
@@ -101,7 +101,7 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     assert.equal(await claimExists(`clm_${"cd".repeat(32)}`, deps({ NODE_ENV: "development" })), null);
     assert.equal(urls.length, 0, "sin MONGLI_TESTNET_SECRET no consulta nada ni genera cuentas");
   });
-  it("un saldo confirmado no vuelve a consultar Horizon; uno que no existe sí se vuelve a consultar", async () => {
+  it("un saldo confirmado no vuelve a consultar Horizon; uno que no existe se recuerda poco tiempo", async () => {
     const { hash, record } = claimTx();
     const { deps, urls } = horizon(new Map([[hash, record]]));
     assert.equal(await claimMissing(`clm_${hash}`, deps()), false);
@@ -110,6 +110,46 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     const falso = `clm_${"ef".repeat(32)}`;
     assert.equal(await claimMissing(falso, deps()), true);
     assert.equal(await claimMissing(falso, deps()), true);
-    assert.equal(urls.length, 3, "los que no existen no se guardan");
+    assert.equal(urls.length, 2, "el que no existe sale de la memoria negativa");
+    // Pasado MISSING_TTL_MS se vuelve a consultar (uno recién creado puede tardar en aparecer en Horizon).
+    const later = { ...deps(), now: () => Date.now() + MISSING_TTL_MS + 1 };
+    assert.equal(await claimMissing(falso, later), true);
+    assert.equal(urls.length, 3);
+  });
+
+  it("límite por IP antes de consultar Horizon: al pasarlo responde «limitado» sin consultar", async () => {
+    const { deps, urls } = horizon(new Map());
+    const ip = `198.51.100.${Math.floor(Math.random() * 250)}`;
+    for (let i = 0; i < RECLAMAR_POR_MINUTO; i++) {
+      assert.equal(await claimMissing(`clm_${i.toString(16).padStart(64, "0")}`, deps(), ip), true, `consulta ${i}`);
+    }
+    assert.equal(urls.length, RECLAMAR_POR_MINUTO);
+    assert.equal(await claimMissing(`clm_${"9".repeat(64)}`, deps(), ip), "limitado");
+    assert.equal(urls.length, RECLAMAR_POR_MINUTO, "pasado el límite no consulta Horizon");
+    // Lo que ya está en memoria no gasta cupo ni consulta.
+    assert.equal(await claimMissing(`clm_${"0".repeat(64)}`, deps(), ip), true);
+    assert.equal(urls.length, RECLAMAR_POR_MINUTO);
+    // Otra IP tiene su propio cupo.
+    assert.equal(await claimMissing(`clm_${"8".repeat(64)}`, deps(), "198.51.100.251"), true);
+  });
+
+  it("sin MONGLI_TESTNET_SECRET no consulta nada ni gasta el cupo de la IP", async () => {
+    const { deps, urls } = horizon(new Map());
+    for (let i = 0; i < RECLAMAR_POR_MINUTO + 5; i++) {
+      assert.equal(await claimMissing(`clm_${i.toString(16).padStart(64, "a")}`, deps({ NODE_ENV: "development" }), "198.51.100.252"), false);
+    }
+    assert.equal(urls.length, 0);
+  });
+
+  it("la memoria negativa tiene tope de tamaño (sale la más vieja)", async () => {
+    const { deps, urls } = horizon(new Map());
+    const d = deps();
+    const ids = Array.from({ length: 5_001 }, (_, i) => `clm_${i.toString(16).padStart(64, "0")}`);
+    for (const id of ids) await claimMissing(id, d);
+    assert.equal(urls.length, 5_001);
+    await claimMissing(ids[5_000], d);
+    assert.equal(urls.length, 5_001, "la más nueva sigue en memoria");
+    await claimMissing(ids[0], d);
+    assert.equal(urls.length, 5_002, "la más vieja salió al pasar el tope");
   });
 });
