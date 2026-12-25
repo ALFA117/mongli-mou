@@ -485,23 +485,17 @@ export function ConsoleApp() {
     }
   };
 
-  /* Al mantener el botón, la llave se borra del navegador en ese momento; el panel se queda 0.7 s con «Llave olvidada». */
-  const olvidando = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (olvidando.current) clearTimeout(olvidando.current);
-    },
-    [],
-  );
+  /* Al mantener el botón, la llave se borra del navegador en ese momento; el panel se quita un poco después, cuando ya se vio
+     «Llave olvidada» y se soltó la tecla. Mientras tanto, nada debe volver a guardarla. */
+  const olvidando = useRef(false);
   const olvidarAlMantener = () => {
+    olvidando.current = true;
     persist(null, false);
-    olvidando.current = setTimeout(forget, 700);
   };
 
   const forget = () => {
     persist(null, false);
-    if (olvidando.current) clearTimeout(olvidando.current);
-    olvidando.current = null;
+    olvidando.current = false;
     setKey(null);
     setCreated(null);
     setShowOnce(false);
@@ -633,7 +627,13 @@ export function ConsoleApp() {
                     </p>
                   </div>
                 </div>
-                <OlvidarLlave alMantener={olvidarAlMantener} alConfirmar={forget} />
+                <OlvidarLlave
+                  alMantener={olvidarAlMantener}
+                  alTerminar={() => {
+                    if (olvidando.current) forget(); // si ya se confirmó en el diálogo, no repetir
+                  }}
+                  alConfirmar={forget}
+                />
               </div>
             </div>
           )}

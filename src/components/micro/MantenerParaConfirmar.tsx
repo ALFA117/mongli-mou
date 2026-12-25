@@ -11,16 +11,23 @@ import { useMovimientoReducido } from "./useMovimientoReducido";
 const RESORTE = { type: "spring", stiffness: 520, damping: 24 } as const;
 const MANTENER_MS = 1500;
 const VACIAR_MS = 900;
+const VER_HECHO_MS = 700;
+const MARGEN_PX = 10;
 
 export function MantenerParaConfirmar({
   alConfirmar,
+  alTerminar,
   etiqueta,
   hecho,
   ayuda,
   icono,
   className = "",
 }: {
+  /** En cuanto se completa: aquí se hace el cambio. */
   alConfirmar: () => void;
+  /** Cuando ya se vio «hecho» y la persona soltó la tecla o el dedo: aquí se puede quitar el botón y mover el foco. Si se
+      hiciera antes, la tecla que sigue abajo activaría el botón que reciba el foco. */
+  alTerminar: () => void;
   etiqueta: string;
   hecho: string;
   /** Para lector de pantalla: qué hay que hacer y cuánto dura. */
@@ -41,6 +48,19 @@ export function MantenerParaConfirmar({
   const tecla = useRef<string | null>(null);
   const anim = useRef<AnimationPlaybackControls | null>(null);
   const animEscala = useRef<AnimationPlaybackControls | null>(null);
+  /* Pendiente de terminar: null si no aplica; si no, si ya pasó el tiempo para ver «hecho». */
+  const porTerminar = useRef<{ visto: boolean; reloj: ReturnType<typeof setTimeout> } | null>(null);
+  const alTerminarRef = useRef(alTerminar);
+  useEffect(() => {
+    alTerminarRef.current = alTerminar;
+  }, [alTerminar]);
+  const terminar = useCallback((yaMismo = false) => {
+    const p = porTerminar.current;
+    if (!p || (!yaMismo && (!p.visto || puntero.current !== null || tecla.current !== null))) return;
+    clearTimeout(p.reloj);
+    porTerminar.current = null;
+    alTerminarRef.current();
+  }, []);
 
   const escalar = useCallback(
     (a: number, velocity = 0) => {
@@ -66,6 +86,14 @@ export function MantenerParaConfirmar({
         manteniendo.current = false;
         setListo(true);
         escalar(1, 0.9);
+        const pendiente = {
+          visto: false,
+          reloj: setTimeout(() => {
+            pendiente.visto = true;
+            terminar();
+          }, VER_HECHO_MS),
+        };
+        porTerminar.current = pendiente;
         alConfirmar();
       },
     });
@@ -74,13 +102,14 @@ export function MantenerParaConfirmar({
   const soltar = useCallback(() => {
     puntero.current = null;
     tecla.current = null;
+    terminar();
     if (!manteniendo.current) return;
     manteniendo.current = false;
     anim.current?.stop();
     escalar(1);
     if (reducido) progreso.set(0);
     else anim.current = animate(progreso, 0, { duration: Math.max(200, VACIAR_MS * progreso.get()) / 1000, ease: [0.33, 1, 0.68, 1] });
-  }, [escalar, progreso, reducido]);
+  }, [escalar, progreso, reducido, terminar]);
 
   useEffect(() => {
     const alOcultar = () => {
@@ -94,8 +123,10 @@ export function MantenerParaConfirmar({
       manteniendo.current = false;
       anim.current?.stop();
       animEscala.current?.stop();
+      /* Se fue a otra página antes de terminar (Next la oculta y guarda su estado): se termina ya. */
+      terminar(true);
     },
-    [],
+    [terminar],
   );
 
   const capa = "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-opacity duration-150 motion-reduce:transition-none";
@@ -111,6 +142,12 @@ export function MantenerParaConfirmar({
           puntero.current = e.pointerId;
           e.currentTarget.setPointerCapture(e.pointerId);
           empezar();
+        }}
+        onPointerMove={(e) => {
+          /* Salirse del botón cancela, como en cualquier botón. */
+          if (!manteniendo.current || e.pointerId !== puntero.current) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < r.left - MARGEN_PX || e.clientX > r.right + MARGEN_PX || e.clientY < r.top - MARGEN_PX || e.clientY > r.bottom + MARGEN_PX) soltar();
         }}
         onPointerUp={soltar}
         onPointerCancel={soltar}

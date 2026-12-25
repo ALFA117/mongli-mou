@@ -73,6 +73,12 @@ export function Pildora({ indice, className = "", children }: { indice: number; 
       const a = animate(opacity, [0.35, 1], { duration: 0.16, ease: "easeOut" });
       return () => a.stop();
     }
+    /* La ventana cambió mientras la página estaba oculta (Activity vuelve a correr los efectos): medir de nuevo. */
+    const el = ref.current;
+    if (!el || ancho.get() !== el.offsetWidth || arriba.get() !== m.t || abajo.get() !== el.offsetHeight - m.b) {
+      colocar();
+      return;
+    }
     if (izq.get() === m.i && der.get() === m.d) return;
     const aDerecha = m.i + m.d > izq.get() + der.get();
     const [delante, detras] = aDerecha ? [der, izq] : [izq, der];
@@ -82,7 +88,7 @@ export function Pildora({ indice, className = "", children }: { indice: number; 
       a1.stop();
       a2.stop();
     };
-  }, [medir, colocar, izq, der, opacity]);
+  }, [medir, colocar, izq, der, ancho, arriba, abajo, opacity]);
 
   /* Cambió el tamaño (ventana, fuente, o el panel dejó de estar oculto): recolocar sin animar. */
   useEffect(() => {

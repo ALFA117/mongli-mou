@@ -13,7 +13,8 @@ const BARRIDO = { duration: 0.62, ease: [0.35, 0.1, 0.65, 0.9] as [number, numbe
 const GRADOS = 14;
 const ATAJO_MS = 120;
 
-export const HUESO = "rounded bg-surface-3 text-transparent select-none";
+/* Con colores forzados el navegador pintaría el texto de relleno y parecería un dato: se conservan los colores propios. */
+export const HUESO = "rounded bg-surface-3 text-transparent select-none forced-colors:[forced-color-adjust:none]";
 
 export function Revelar({
   cargando,

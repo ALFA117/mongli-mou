@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { MantenerParaConfirmar } from "@/components/micro/MantenerParaConfirmar";
@@ -32,13 +32,26 @@ const TX = {
 
 /* Olvidar la llave no se puede deshacer (solo se mostró completa una vez): se confirma manteniendo el botón, o con el
    diálogo para quien no puede mantener pulsado. */
-export function OlvidarLlave({ alMantener, alConfirmar }: { alMantener: () => void; alConfirmar: () => void }) {
+export function OlvidarLlave({ alMantener, alTerminar, alConfirmar }: {
+  /** El botón se completó: borrar la llave guardada. */
+  alMantener: () => void;
+  /** Un momento después, con la tecla ya suelta: quitar el panel. */
+  alTerminar: () => void;
+  /** «Sí, olvidar» en el diálogo: todo de una vez. */
+  alConfirmar: () => void;
+}) {
   const tx = TX[useLang()];
   const dialogo = useRef<HTMLDialogElement>(null);
+  /* Next guarda la página oculta al navegar: un diálogo modal que se quedara abierto bloquearía la página siguiente. */
+  useLayoutEffect(() => {
+    const d = dialogo.current;
+    return () => d?.close();
+  }, []);
   return (
     <div className="flex flex-col items-start sm:items-end">
       <MantenerParaConfirmar
         alConfirmar={alMantener}
+        alTerminar={alTerminar}
         etiqueta={tx.manten}
         hecho={tx.hecho}
         ayuda={tx.ayuda}

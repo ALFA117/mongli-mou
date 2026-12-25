@@ -205,7 +205,18 @@ export function InterruptorElastico({
       if (s.dragging) {
         s.dragging = false;
         s.pressed = false;
-        s.suppressClick = true; // el click que sigue no alterna
+        if (ev.type === "pointercancel") {
+          // El sistema cortó el gesto (llamada, giro de pantalla): no se aplica nada.
+          goRest(checkedRef.current);
+          if (reduce) fade.set(checkedRef.current ? 1 : 0);
+          return;
+        }
+        /* El click que sigue a un arrastre con mouse no alterna. Con el dedo no llega ningún click: la marca caduca sola
+           para no comerse el próximo toque en la etiqueta. */
+        s.suppressClick = true;
+        setTimeout(() => {
+          s.suppressClick = false;
+        }, 50);
         let next = s.pos / (W - S) > 0.5;
         if (ev.timeStamp - s.lastT < 80 && Math.abs(s.vx) > FLICK) next = s.vx > 0;
         commit(next);
