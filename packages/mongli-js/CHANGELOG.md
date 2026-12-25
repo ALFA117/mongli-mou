@@ -40,7 +40,26 @@ compatibilidad; lo anotamos siempre aquí.
   a 0.11.1, el peer pasará a `>=0.11.1 <0.12.0` y se volverán a correr las pruebas de passkeys con esa versión.
 - El relayer del kit es ahora uno del SDK (habla el mismo protocolo `{ func, auth }` con `sponsorUrl`) que conserva el
   estado HTTP y el código de error del patrocinador; los mensajes de `503 sponsor_unavailable` o `429
-  sponsor_wallet_limit` llegan con su motivo.
+  sponsor_wallet_limit` llegan con su motivo. Lee el código y el mensaje en las mismas ubicaciones que el
+  `RelayerClient` del kit (`code`, `errorCode`, `data.code`, `data.errorCode`, `data.message`, `error` con forma de
+  código como `POOL_CAPACITY`) y manda `X-Client-Name: @mongli/sdk` y `X-Client-Version` (el kit manda las suyas).
+- **Puede romper:** `kit.relayer` ya no se puede reasignar. `createMongliPasskeyKit` lo instala como propiedad de solo
+  lectura (asignarle otro valor lanza `TypeError` en modo estricto), porque la clasificación de errores depende de él.
+  Para otro relayer usa las opciones `sponsorUrl` o `relayer`.
+- Contrato del relayer propio (`sponsorUrl` u objeto `relayer`) para la clasificación: si ya envió la transacción,
+  responde con su `hash` aunque sea un error; un 4xx o un `200` con `success: false` sin hash significa «no se envió»
+  (`failed`); un 5xx sin hash, un `408`, una respuesta sin `success` booleano o un `send` que lanza cuentan como «no
+  se sabe» (`timeout`).
+- Operaciones cruzadas sobre un mismo kit: el relayer guarda cada envío con su número y cuenta las operaciones en
+  curso. Si dos operaciones se cruzan, o hubo más de un envío desde que empezó una, ninguna usa la anotación del
+  relayer: con el hash del kit da `unconfirmed` (o `failed` si entró y falló) y sin hash da `timeout`. Antes una podía
+  quedarse con el envío de la otra (un pago que sí salió daba `failed`, o `unconfirmed` con el hash de otro pago).
+  Cuando hay hash del kit, se prefiere al del relayer.
+- Con un kit que no creó `createMongliPasskeyKit`, solo da `failed` sin hash una lista explícita de códigos del kit de
+  antes de enviar (configuración, estado de la wallet, credencial, WebAuthn, simulación, firmantes y validación). El
+  `3004 CREDENTIAL_DEPLOYMENT_FAILED`, con el que el kit envuelve un relayer caído al desplegar, ahora da `timeout`.
+- `fundTestnetWallet` va por RPC sin el relayer: un fallo sin hash que no sea de antes de enviar da `timeout` (antes
+  `failed`), porque el kit reporta igual un fallo de Friendbot que uno del RPC después de enviar.
 
 ### Quitado
 

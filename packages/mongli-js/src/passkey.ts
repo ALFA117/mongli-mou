@@ -30,6 +30,7 @@ import {
   type SmartAccountConfig,
   type StorageAdapter,
 } from "smart-account-kit";
+import { SDK_VERSION } from "./client.js";
 
 /** Contratos y servicios públicos de la testnet (nada secreto). */
 export const MONGLI_PASSKEY_TESTNET = {
@@ -57,6 +58,10 @@ export type MongliPasskeyOptions = {
   /**
    * URL completa del patrocinador (tu propio relayer con el protocolo `{ func, auth }`); gana sobre `baseUrl`.
    * No hay modo sin patrocinio: una cuenta inteligente C… no puede pagar su comisión, así que `null` se rechaza.
+   *
+   * Contrato que el SDK supone para clasificar los errores: si el relayer ya envió la transacción, responde con su
+   * `hash` (aunque sea un error); un 4xx (o un 200 con `success: false`) sin `hash` significa «no se envió nada». Un
+   * 5xx sin hash, un 408 o una respuesta que no se entiende cuentan como «no se sabe» (`timeout`).
    */
   sponsorUrl?: string;
   /**
@@ -93,22 +98,35 @@ export type MongliRelayer = { send(func: string, auth: string[]): Promise<Relaye
 /** Si el relayer envió la transacción: sí (con hash), no, o no se sabe (sin respuesta, red caída, 5xx ambiguo). */
 type Envio = { sent: "yes" | "no" | "unknown"; hash?: string };
 
+/**
+ * Lo que anotó el relayer durante una operación: cuántos envíos empezaron desde la marca, el único envío si hubo uno, y
+ * si otra operación del mismo kit corrió al mismo tiempo. La anotación solo es de esta operación si no hubo otra a la
+ * vez y hubo a lo más un envío.
+ */
+type Anotacion = { count: number; envio?: Envio; overlapped: boolean };
+
 const TX_HASH = /^[0-9a-f]{64}$/i;
 /** Lo que espera el kit antes de abortar una llamada al relayer (el mismo valor que su RelayerClient). */
 const RELAYER_TIMEOUT_MS = 360_000;
 /** Códigos 5xx del patrocinador de Mongli.mou que se dan antes de enviar la transacción (o la red la rechazó). */
 const SPONSOR_NOT_SENT_CODES = new Set(["sponsor_unavailable", "rpc_busy", "sponsored_tx_rejected"]);
+/** Envíos recientes que guarda el relayer (bastan para las operaciones en curso de un kit). */
+const MAX_ENVIOS = 64;
 
 const hashOf = (v: unknown): string | undefined => (typeof v === "string" && TX_HASH.test(v.trim()) ? v.trim() : undefined);
 const asObject = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" ? (v as Record<string, unknown>) : null);
 
 /**
- * Relayer del kit que además anota qué pasó con el último envío. El kit solo le pasa al código el texto del error del
+ * Relayer del kit que además anota qué pasó con cada envío. El kit solo le pasa al código el texto del error del
  * relayer; con esta anotación sabemos, sin adivinar por el texto, si la transacción pudo haber salido.
+ *
+ * Cada envío se guarda con su número. Las operaciones (`begin`/`end`) se cuentan para saber si dos corrieron a la vez
+ * sobre el mismo kit: en ese caso ninguna usa la anotación, porque no hay forma de saber de cuál es cada envío.
  */
 class RecordingRelayer extends RelayerClient {
   #seq = 0;
-  #last: { seq: number; envio: Envio } | undefined;
+  readonly #envios = new Map<number, Envio>();
+  readonly #active = new Set<{ overlapped: boolean }>();
 
   constructor(
     url: string,
@@ -121,12 +139,20 @@ class RecordingRelayer extends RelayerClient {
     const seq = ++this.#seq;
     try {
       const { response, envio } = await this.sender(func, auth);
-      this.#last = { seq, envio };
+      this.#record(seq, envio);
       return response;
     } catch (err) {
       // Un relayer propio que lanza: no sabemos si alcanzó a enviarla.
-      this.#last = { seq, envio: { sent: "unknown" } };
+      this.#record(seq, { sent: "unknown" });
       return { success: false, error: err instanceof Error ? err.message : "Relayer request failed" };
+    }
+  }
+
+  #record(seq: number, envio: Envio): void {
+    this.#envios.set(seq, envio);
+    for (const old of this.#envios.keys()) {
+      if (this.#envios.size <= MAX_ENVIOS) break;
+      this.#envios.delete(old);
     }
   }
 
@@ -135,14 +161,70 @@ class RecordingRelayer extends RelayerClient {
     return { success: false, error: "sendXdr no está soportado: este kit envía func + auth al relayer." };
   }
 
-  /** Marca el inicio de una operación; `since` devuelve el último envío anotado desde entonces. */
+  /** Marca el número del último envío; `since` cuenta los envíos que empezaron después. */
   mark(): number {
     return this.#seq;
   }
 
-  since(mark: number): Envio | undefined {
-    return this.#last && this.#last.seq > mark ? this.#last.envio : undefined;
+  /** Cuántos envíos empezaron desde la marca y, si fue uno solo, qué anotó. */
+  since(mark: number): { count: number; envio?: Envio } {
+    const count = this.#seq - mark;
+    return { count, envio: count === 1 ? this.#envios.get(mark + 1) : undefined };
   }
+
+  /** Empieza una operación del kit. Si ya había otra en curso, las dos quedan marcadas como cruzadas. */
+  begin(): { mark: number; end: () => Anotacion } {
+    const op = { overlapped: this.#active.size > 0 };
+    for (const other of this.#active) other.overlapped = true;
+    this.#active.add(op);
+    const mark = this.mark();
+    return {
+      mark,
+      end: () => {
+        this.#active.delete(op);
+        return { ...this.since(mark), overlapped: op.overlapped };
+      },
+    };
+  }
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const looksLikeErrorCode = (v: string): boolean => /^[A-Z][A-Z0-9_:-]*$/.test(v);
+
+/**
+ * Código de error del cuerpo. Lee la forma del patrocinador de Mongli.mou (`error.code`) y las mismas ubicaciones que
+ * `extractErrorCode` del RelayerClient del kit (`code`, `errorCode`, `data.code`, `data.errorCode`, `data.error` o
+ * `error` con forma de código, como `{ error: "POOL_CAPACITY" }` del relayer de OpenZeppelin).
+ */
+function extractErrorCode(body: Record<string, unknown> | null): string | undefined {
+  if (!body) return undefined;
+  const nested = asObject(body.error);
+  const data = asObject(body.data);
+  const dataError = str(data?.error);
+  const rawError = str(body.error);
+  return (
+    str(nested?.code) ||
+    str(body.code) ||
+    str(body.errorCode) ||
+    str(data?.code) ||
+    str(data?.errorCode) ||
+    (looksLikeErrorCode(dataError) ? dataError : "") ||
+    (looksLikeErrorCode(rawError) ? rawError : "") ||
+    undefined
+  );
+}
+
+/** Mensaje de error del cuerpo, en el orden de `extractErrorMessage` del kit más `error.message` del patrocinador. */
+function extractErrorMessage(body: Record<string, unknown> | null, status: number): string {
+  const rawError = str(body?.error);
+  return (
+    str(body?.message) ||
+    str(asObject(body?.error)?.message) ||
+    (rawError && !looksLikeErrorCode(rawError) ? rawError : "") ||
+    str(asObject(body?.data)?.message) ||
+    rawError ||
+    `Relayer request failed with status ${status}`
+  );
 }
 
 /** POST `{ func, auth }` a una URL de relayer, conservando el estado HTTP y el código del cuerpo. */
@@ -153,7 +235,8 @@ async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ r
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // El RelayerClient del kit también se identifica con estas cabeceras; el patrocinador las deja pasar en CORS.
+      headers: { "Content-Type": "application/json", "X-Client-Name": "@mongli/sdk", "X-Client-Version": SDK_VERSION },
       body: JSON.stringify({ func, auth }),
       signal: controller.signal,
     });
@@ -180,32 +263,40 @@ async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ r
       envio: { sent: hash ? "yes" : "unknown", hash },
     };
   }
-  const nested = asObject(body?.error);
-  const code =
-    (typeof nested?.code === "string" && nested.code) ||
-    (typeof body?.code === "string" && body.code) ||
-    (typeof body?.errorCode === "string" && body.errorCode) ||
-    undefined;
-  const message =
-    (typeof body?.message === "string" && body.message.trim()) ||
-    (typeof nested?.message === "string" && nested.message.trim()) ||
-    (typeof body?.error === "string" && body.error.trim()) ||
-    `Relayer request failed with status ${res.status}`;
-  const response: RelayerResponse = { success: false, error: message, errorCode: code, details: body ?? undefined, hash };
-  // Un 4xx es un rechazo antes de enviar (o la transacción entró y falló: no movió fondos). Un 5xx o 408 es ambiguo
-  // (por ejemplo, un 504 de la plataforma mientras el patrocinador esperaba la confirmación), salvo los códigos del
-  // patrocinador que se dan antes de enviar.
-  const ambiguous = res.ok || res.status === 408 || (res.status >= 500 && !(code && SPONSOR_NOT_SENT_CODES.has(code)));
-  return { response, envio: hash ? { sent: "unknown", hash } : { sent: ambiguous ? "unknown" : "no" } };
+  const code = extractErrorCode(body);
+  const response: RelayerResponse = {
+    success: false,
+    error: extractErrorMessage(body, res.status),
+    errorCode: code,
+    details: data ?? undefined,
+    hash,
+  };
+  if (hash) return { response, envio: { sent: "unknown", hash } };
+  // Sin hash: un 4xx, o un 200 con `success: false` explícito (como `POOL_CAPACITY` del relayer de OpenZeppelin), es un
+  // rechazo antes de enviar. Un 2xx que no se entiende, un 408 o un 5xx es ambiguo (por ejemplo, un 504 de la
+  // plataforma mientras el patrocinador esperaba la confirmación), salvo los códigos del patrocinador de antes de enviar.
+  const ambiguous = res.ok
+    ? body?.success !== false
+    : res.status === 408 || (res.status >= 500 && !(code && SPONSOR_NOT_SENT_CODES.has(code)));
+  return { response, envio: { sent: ambiguous ? "unknown" : "no" } };
 }
 
 /** Un relayer propio: lo que devuelve dice si se envió (ver MongliRelayer). */
 async function sendToCustom(relayer: MongliRelayer, func: string, auth: string[]): Promise<{ response: RelayerResponse; envio: Envio }> {
-  const response = await relayer.send(func, auth);
-  const hash = hashOf(response?.hash);
-  if (response?.success) return { response, envio: { sent: hash ? "yes" : "unknown", hash } };
-  if (hash || response?.errorCode === "TIMEOUT") return { response: response ?? { success: false }, envio: { sent: "unknown", hash } };
-  return { response: response ?? { success: false, error: "Relayer request failed" }, envio: { sent: "no" } };
+  const raw: unknown = await relayer.send(func, auth);
+  const obj = asObject(raw);
+  const hash = hashOf(obj?.hash);
+  if (!obj || typeof obj.success !== "boolean") {
+    // No es `{ success: boolean, … }` (por ejemplo, un send que olvidó el return): no sabemos si se envió.
+    return {
+      response: { success: false, error: "El relayer propio devolvió una respuesta que no se entiende (falta success).", hash },
+      envio: { sent: "unknown", hash },
+    };
+  }
+  const response = obj as unknown as RelayerResponse;
+  if (response.success) return { response, envio: { sent: hash ? "yes" : "unknown", hash } };
+  if (hash || response.errorCode === "TIMEOUT") return { response, envio: { sent: "unknown", hash } };
+  return { response, envio: { sent: "no" } };
 }
 
 /** SmartAccountKit listo para la testnet, con el patrocinador de Mongli.mou (o tu relayer) pagando las comisiones. */
@@ -243,7 +334,8 @@ export function createMongliPasskeyKit(options: MongliPasskeyOptions): SmartAcco
     ? new RecordingRelayer("custom://relayer", (func, auth) => sendToCustom(ownRelayer as MongliRelayer, func, auth))
     : new RecordingRelayer(sponsorUrl, (func, auth) => sendToUrl(sponsorUrl.replace(/\/+$/, ""), func, auth));
   // El kit no tiene opción para un relayer propio (solo relayerUrl), pero lee su campo público `relayer` en cada envío
-  // (smart-account-kit 0.11.x; la demo /wallets hace lo mismo en src/lib/passkey/kit.ts).
+  // (smart-account-kit 0.11.x; la demo /wallets hace lo mismo en src/lib/passkey/kit.ts). Queda de solo lectura: la
+  // clasificación de errores depende de este relayer (para otro relayer, usa las opciones sponsorUrl o relayer).
   Object.defineProperty(kit, "relayer", { value: relayer, writable: false, configurable: true });
   appNames.set(kit, options.appName.trim());
   relayers.set(kit, relayer);
@@ -284,7 +376,19 @@ export class PasskeyWalletError extends Error {
 type TxResult = { success: boolean; hash?: string; error?: unknown };
 
 /** Códigos de SmartAccountError (smart-account-kit) que usa la clasificación. */
-const KIT_CODE = { WEBAUTHN_CANCELLED: 4004, TRANSACTION_SIGNING_FAILED: 5002, CONTRACT_ERROR: 10000 } as const;
+const KIT_CODE = { WEBAUTHN_CANCELLED: 4004 } as const;
+
+/**
+ * Códigos del kit que solo se dan antes de enviar: configuración (1xxx), estado de la wallet (2xxx), credencial sin
+ * el 3004 (CREDENTIAL_DEPLOYMENT_FAILED, que también envuelve un relayer caído al desplegar), WebAuthn (4xxx),
+ * simulación (5001), firmantes y políticas (6xxx) y validación (7xxx). No están 5002, 5003 y 5004 (firma, envío y
+ * confirmación, que pueden ser posteriores al envío), ni almacenamiento (8xxx), sesión (9xxx) o errores del contrato
+ * (10000).
+ */
+const KIT_BEFORE_SENDING_CODES = new Set([
+  1001, 1002, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 3001, 3002, 3003, 4001, 4002, 4003, 4004, 5001, 6001,
+  6002, 6003, 7001, 7002, 7003,
+]);
 
 function chain(err: unknown): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
@@ -304,47 +408,66 @@ function passkeyCancelled(err: unknown): boolean {
 function failedOnChain(err: unknown): boolean {
   return chain(err).some(
     (e) =>
-      e.code === KIT_CODE.CONTRACT_ERROR || // error del contrato decodificado del resultado
+      e.code === 10000 || // CONTRACT_ERROR: error del contrato decodificado del resultado
       e.deploymentStatus === "failed" || // TransactionConfirmationError del despliegue
       // sendAndPoll del kit no da un código propio para el estado FAILED: este es su texto fijo para ese caso.
       (e.name === "SubmissionError" && typeof e.message === "string" && e.message.startsWith("Transaction failed on-chain")),
   );
 }
 
-/**
- * Decide el código con la estructura y no con el texto: qué anotó el relayer de este kit (si envió, si no, o si no se
- * sabe), si el kit trae hash, y el tipo y `cause` del error del kit.
- */
-function classify(r: TxResult, envio: Envio | undefined, recorded: boolean): { code: PasskeyWalletErrorCode; hash?: string } {
-  const err = r.error;
-  if (envio?.sent === "yes") return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash: envio.hash ?? r.hash };
-  if (envio?.sent === "unknown") return { code: envio.hash || r.hash ? "unconfirmed" : "timeout", hash: envio.hash ?? r.hash };
-  // El relayer no la envió (o no llegó a llamarse): la firma es lo primero, así que una cancelación no salió.
-  if (passkeyCancelled(err)) return { code: "cancelled" };
-  // Con hash y sin relayer: el kit la mandó por RPC (fundTestnetWallet).
-  if (r.hash) return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash: r.hash };
-  if (recorded) return { code: "failed" };
-  // Un kit que no creó createMongliPasskeyKit (o con otro relayer): no sabemos si se envió, salvo errores de antes
-  // de enviar (configuración, wallet, credencial, WebAuthn, simulación, validación, almacenamiento o sesión).
+/** El primer código numérico del kit en la cadena de causas es de los que solo se dan antes de enviar. */
+function beforeSending(err: unknown): boolean {
   const kitCode = chain(err).find((e) => typeof e.code === "number")?.code as number | undefined;
-  const beforeSending = kitCode !== undefined && kitCode < 10000 && kitCode !== KIT_CODE.TRANSACTION_SIGNING_FAILED && (kitCode < 5002 || kitCode > 5004);
-  return { code: beforeSending ? "failed" : "timeout" };
+  return kitCode !== undefined && KIT_BEFORE_SENDING_CODES.has(kitCode);
 }
 
-/** Corre una operación del kit y convierte un fallo (devuelto o lanzado) en PasskeyWalletError con su código. */
-async function run<T extends TxResult>(kit: SmartAccountKit, what: string, op: () => Promise<T | undefined>): Promise<T> {
+/**
+ * Decide el código con la estructura y no con el texto: qué anotó el relayer de este kit durante la operación (si
+ * envió, si no, o si no se sabe), si el kit trae hash, y el tipo y `cause` del error del kit.
+ *
+ * `nota` es undefined cuando la anotación no sirve: un kit que no creó createMongliPasskeyKit, una operación que no
+ * pasa por el relayer (fundTestnetWallet) o dos operaciones cruzadas sobre el mismo kit. Entonces solo cuentan el hash
+ * del kit y el tipo de error, y ante la duda sale `timeout`.
+ */
+function classify(r: TxResult, nota: Anotacion | undefined): { code: PasskeyWalletErrorCode; hash?: string } {
+  const err = r.error;
+  const fiable = nota !== undefined && !nota.overlapped && nota.count <= 1;
+  const envio = fiable ? nota.envio : undefined;
+  // El hash del kit es de esta operación; el del relayer, solo si la anotación es fiable.
+  const hash = r.hash ?? envio?.hash;
+  if (envio?.sent === "yes") return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash };
+  if (envio?.sent === "unknown") return { code: hash ? (failedOnChain(err) ? "failed" : "unconfirmed") : "timeout", hash };
+  // El relayer no la envió (o no se sabe a quién era el envío): la firma va primero, así que una cancelación no salió.
+  if (passkeyCancelled(err)) return { code: "cancelled" };
+  if (r.hash) return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash: r.hash };
+  // Anotación fiable: el relayer dijo que no la envió (o no se llamó).
+  if (fiable) return { code: "failed" };
+  return { code: beforeSending(err) ? "failed" : "timeout" };
+}
+
+/**
+ * Corre una operación del kit y convierte un fallo (devuelto o lanzado) en PasskeyWalletError con su código.
+ * `viaRelayer: false` para las operaciones que el kit no manda por el relayer (fundWallet va por RPC).
+ */
+async function run<T extends TxResult>(
+  kit: SmartAccountKit,
+  what: string,
+  op: () => Promise<T | undefined>,
+  options: { viaRelayer?: boolean } = {},
+): Promise<T> {
   const relayer = relayers.get(kit);
-  const recorded = relayer !== undefined && (kit as { relayer?: unknown }).relayer === relayer;
-  const mark = relayer?.mark() ?? 0;
+  const recorded = relayer !== undefined && (kit as { relayer?: unknown }).relayer === relayer && options.viaRelayer !== false;
+  const tracking = recorded ? relayer.begin() : undefined;
   let r: TxResult | undefined;
   try {
     r = await op();
   } catch (err) {
     r = { success: false, error: err };
   }
+  const nota = tracking?.end();
   if (r?.success) return r as T;
   const failure: TxResult = r ?? { success: false };
-  const { code, hash } = classify(failure, recorded ? relayer.since(mark) : undefined, recorded);
+  const { code, hash } = classify(failure, nota);
   const e = failure.error;
   const motivo = (e instanceof Error ? e.message : typeof e === "string" ? e : "sin respuesta").replace(/\.$/, "");
   const aviso = {
@@ -379,9 +502,17 @@ export async function connectPasskeyWallet(kit: SmartAccountKit, options: { fres
   return r ? { contractId: r.contractId, credentialId: r.credentialId } : null;
 }
 
-/** Fondea la wallet conectada con XLM de prueba (Friendbot → wallet). Solo testnet. */
+/**
+ * Fondea la wallet conectada con XLM de prueba (Friendbot → wallet). Solo testnet.
+ *
+ * El kit lo manda por RPC desde una cuenta temporal, sin el relayer, y envuelve igual (TRANSACTION_SUBMISSION_FAILED)
+ * un fallo de Friendbot que uno del RPC después de enviar. Por eso aquí un fallo sin hash que no sea de antes de enviar
+ * (simulación, validación) da `timeout`: vuelve a leer el saldo antes de pedir más.
+ */
 export async function fundTestnetWallet(kit: SmartAccountKit): Promise<{ hash?: string; amount?: number }> {
-  const r = await run(kit, "No se pudo fondear la wallet", () => kit.fundWallet(MONGLI_PASSKEY_TESTNET.nativeTokenContract));
+  const r = await run(kit, "No se pudo fondear la wallet", () => kit.fundWallet(MONGLI_PASSKEY_TESTNET.nativeTokenContract), {
+    viaRelayer: false,
+  });
   return { hash: r.hash, amount: (r as { amount?: number }).amount };
 }
 

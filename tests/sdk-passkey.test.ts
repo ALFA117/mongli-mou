@@ -351,6 +351,238 @@ describe("SDK: @mongli/sdk/passkey", () => {
       }
     });
 
+    function deferred<T = void>() {
+      let resolve!: (v: T) => void;
+      const promise = new Promise<T>((r) => (resolve = r));
+      return { promise, resolve };
+    }
+
+    /**
+     * Kit real con el relayer del SDK donde cada pago se distingue por el destino: `transfers` cambia lo que hace
+     * kit.transfer para un destino y `polls` lo que responde el RPC (falso) para un hash.
+     */
+    async function kitCruzado() {
+      const p = await load();
+      const { wrapError, SmartAccountErrorCode } = await import("smart-account-kit");
+      const kit = p.createMongliPasskeyKit({ appName: "A", storage: await memory() });
+      const k = kit as unknown as Kit;
+      const tx = await transferTx();
+      const polls = new Map<string, () => Promise<unknown>>();
+      const transfers = new Map<string, () => Promise<unknown>>();
+      k.rpc.pollTransaction = async (hash: unknown) => (polls.get(String(hash)) ?? (async () => ({ status: "SUCCESS", ledger: 1 })))();
+      k.transfer = async (_token: unknown, to: unknown) => {
+        const custom = transfers.get(String(to));
+        if (custom) return custom();
+        try {
+          return await k.sendAndPoll(tx);
+        } catch (err) {
+          return { success: false, error: wrapError(err, SmartAccountErrorCode.TRANSACTION_SIGNING_FAILED) };
+        }
+      };
+      return { p, kit, polls, transfers };
+    }
+
+    /** fetch falso que responde en orden de llegada y avisa cuando llega cada petición. */
+    function fetchEnOrden(responses: Array<() => Response>) {
+      const arrived = responses.map(() => deferred());
+      let n = 0;
+      const impl = async () => {
+        const i = n++;
+        arrived[i]?.resolve();
+        return (responses[i] ?? (() => assert.fail(`petición de más: ${i + 1}`)))();
+      };
+      return { impl, arrived: arrived.map((d) => d.promise) };
+    }
+
+    describe("auditoría ronda 2 (major): dos operaciones cruzadas sobre el mismo kit", () => {
+      const HASH_A = "aa".repeat(32);
+      const HASH_B = "bb".repeat(32);
+
+      it("A sale (el relayer da hash) y se cae el sondeo; B es rechazado con 4xx: A nunca da failed", async () => {
+        const { p, kit, polls } = await kitCruzado();
+        const gate = deferred();
+        polls.set(HASH_A, async () => {
+          await gate.promise;
+          throw new TypeError("fetch failed");
+        });
+        const f = fetchEnOrden([
+          () => json(200, { success: true, hash: HASH_A, status: "pending" }),
+          () => sponsorError(422, "simulation_failed", "La simulación falló."),
+        ]);
+        const [a, b] = await withFetch(f.impl, async () => {
+          const pagoA = codeOf(p, p.payXlm(kit, "GA_A", "1"));
+          await f.arrived[0];
+          const pagoB = codeOf(p, p.payXlm(kit, "GA_B", "1"));
+          const rb = await pagoB;
+          gate.resolve();
+          return [await pagoA, rb];
+        });
+        // A sí salió: «failed» invitaría a pagar dos veces. Sin hash del kit y con la anotación revuelta, timeout.
+        assert.equal(a.code, "timeout");
+        assert.equal(a.hash, undefined);
+        // B se cruzó con A: no se sabe de quién es cada envío, así que tampoco se le dice «puedes reintentar».
+        assert.equal(b.code, "timeout");
+        assert.equal(b.hash, undefined);
+      });
+
+      it("A se queda sin confirmar con SU hash mientras B sale bien: A da unconfirmed con HASH_A, no con el de B", async () => {
+        const { p, kit, polls } = await kitCruzado();
+        const gate = deferred();
+        polls.set(HASH_A, async () => {
+          await gate.promise;
+          return { status: "NOT_FOUND" };
+        });
+        const f = fetchEnOrden([
+          () => json(200, { success: true, hash: HASH_A, status: "pending" }),
+          () => json(200, { success: true, hash: HASH_B, status: "pending" }),
+        ]);
+        const [a, b] = await withFetch(f.impl, async () => {
+          const pagoA = codeOf(p, p.payXlm(kit, "GA_A", "1"));
+          await f.arrived[0];
+          const rb = await p.payXlm(kit, "GA_B", "1");
+          gate.resolve();
+          return [await pagoA, rb];
+        });
+        assert.deepEqual(b, { hash: HASH_B });
+        assert.equal(a.code, "unconfirmed");
+        assert.equal(a.hash, HASH_A);
+        assert.match(a.message, new RegExp(`consulta ${HASH_A}`));
+      });
+
+      it("A se cancela en la passkey mientras B sale: A da cancelled, sin el hash de B", async () => {
+        const { p, kit, transfers } = await kitCruzado();
+        const { wrapError, SmartAccountErrorCode } = await import("smart-account-kit");
+        const gate = deferred();
+        transfers.set("GA_A", async () => {
+          await gate.promise;
+          return {
+            success: false,
+            error: wrapError(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"), SmartAccountErrorCode.TRANSACTION_SIGNING_FAILED),
+          };
+        });
+        const f = fetchEnOrden([() => json(200, { success: true, hash: HASH_B, status: "pending" })]);
+        const [a, b] = await withFetch(f.impl, async () => {
+          const pagoA = codeOf(p, p.payXlm(kit, "GA_A", "1"));
+          const rb = await p.payXlm(kit, "GA_B", "1");
+          gate.resolve();
+          return [await pagoA, rb];
+        });
+        assert.deepEqual(b, { hash: HASH_B });
+        assert.equal(a.code, "cancelled");
+        assert.equal(a.hash, undefined);
+      });
+
+      it("una tras otra sobre el mismo kit, cada una usa su propia anotación", async () => {
+        const { p, kit } = await kitCruzado();
+        (kit as unknown as Kit).rpc.pollTransaction = async () => {
+          throw new TypeError("fetch failed");
+        };
+        const f = fetchEnOrden([
+          () => sponsorError(422, "simulation_failed", "La simulación falló."),
+          () => json(200, { success: true, hash: HASH_A, status: "pending" }),
+          () => sponsorError(429, "sponsor_wallet_limit", "Límite del día."),
+        ]);
+        const [r1, r2, r3] = await withFetch(f.impl, async () => [
+          await codeOf(p, p.payXlm(kit, "GA_1", "1")),
+          await codeOf(p, p.payXlm(kit, "GA_2", "1")),
+          await codeOf(p, p.payXlm(kit, "GA_3", "1")),
+        ]);
+        assert.deepEqual([r1.code, r1.hash], ["failed", undefined]);
+        assert.deepEqual([r2.code, r2.hash], ["unconfirmed", HASH_A]);
+        assert.deepEqual([r3.code, r3.hash], ["failed", undefined]);
+      });
+    });
+
+    it("kit ajeno: 3004 (despliegue con el relayer caído), 5003 y 5004 dan timeout; configuración, validación, WebAuthn y simulación dan failed", async () => {
+      const p = await load();
+      const { SmartAccountError, SmartAccountErrorCode: C } = await import("smart-account-kit");
+      const err = (code: number) => new SmartAccountError("x", code, { cause: new TypeError("Failed to fetch") });
+      const cases: Array<[number, string]> = [
+        [C.CREDENTIAL_DEPLOYMENT_FAILED, "timeout"],
+        [C.TRANSACTION_SUBMISSION_FAILED, "timeout"],
+        [C.TRANSACTION_TIMEOUT, "timeout"],
+        [C.TRANSACTION_SIGNING_FAILED, "timeout"],
+        [C.STORAGE_WRITE_FAILED, "timeout"],
+        [C.INVALID_CONFIG, "failed"],
+        [C.WALLET_NOT_CONNECTED, "failed"],
+        [C.CREDENTIAL_NOT_FOUND, "failed"],
+        [C.WEBAUTHN_NOT_SUPPORTED, "failed"],
+        [C.TRANSACTION_SIMULATION_FAILED, "failed"],
+        [C.SIGNER_NOT_FOUND, "failed"],
+        [C.INVALID_ADDRESS, "failed"],
+      ];
+      for (const [code, expected] of cases) {
+        const fakeKit = { createWallet: async () => ({ contractId: "C", credentialId: "x", submitResult: { success: false, error: err(code) } }) } as never;
+        const r = await codeOf(p, p.createPasskeyWallet(fakeKit, "ana@example.com"));
+        assert.equal(r.code, expected, String(code));
+      }
+    });
+
+    it("relayer propio que devuelve algo que no es { success: boolean } da timeout (no se sabe si envió)", async () => {
+      const replies: unknown[] = [undefined, null, "ok", { hash: "nada" }, { success: "true" }];
+      let reply: unknown;
+      const { p, kit } = await kitThatSends({ relayer: { send: async () => reply } });
+      for (const r of replies) {
+        reply = r;
+        const e = await codeOf(p, p.payXlm(kit, "GA…", "2.5"));
+        assert.equal(e.code, "timeout", JSON.stringify(r));
+        assert.equal(e.hash, undefined);
+      }
+      reply = { success: "true", hash: HASH };
+      const conHash = await codeOf(p, p.payXlm(kit, "GA…", "2.5"));
+      assert.deepEqual([conHash.code, conHash.hash], ["unconfirmed", HASH]);
+    });
+
+    it("sponsorUrl con la forma del relayer de OpenZeppelin: lee data.code, data.message y errorCode; un 200 con success:false sin hash es failed", async () => {
+      const { p, kit } = await kitThatSends();
+      const relayer = (kit as unknown as Kit).relayer;
+      const calls: RequestInit[] = [];
+      const cases: Array<[Response, string | undefined, string]> = [
+        [json(200, { success: false, error: "POOL_CAPACITY", data: { code: "POOL_CAPACITY", message: "Todos los canales están ocupados" } }), "POOL_CAPACITY", "Todos los canales están ocupados"],
+        [json(400, { success: false, error: "INVALID_PARAMS" }), "INVALID_PARAMS", "INVALID_PARAMS"],
+        [json(400, { success: false, data: { errorCode: "FEE_LIMIT_EXCEEDED" } }), "FEE_LIMIT_EXCEEDED", "Relayer request failed with status 400"],
+        [json(422, { success: false, error: "La simulación falló", code: "SIMULATION_FAILED" }), "SIMULATION_FAILED", "La simulación falló"],
+        [json(429, { success: false, error: { code: "sponsor_wallet_limit", message: "Límite del día." } }), "sponsor_wallet_limit", "Límite del día."],
+      ];
+      for (const [res, code, message] of cases) {
+        const r = (await withFetch(async (_u, init) => (calls.push(init), res.clone()), () => relayer.send("AAAA", []))) as {
+          success: boolean;
+          errorCode?: string;
+          error?: string;
+        };
+        assert.equal(r.success, false);
+        assert.equal(r.errorCode, code);
+        assert.equal(r.error, message);
+        const e = await withFetch(async () => res.clone(), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")));
+        assert.equal(e.code, "failed", JSON.stringify(code));
+      }
+      // Se identifica como el RelayerClient del kit (el patrocinador deja pasar estas cabeceras en CORS).
+      const headers = new Headers(calls[0].headers);
+      assert.equal(headers.get("x-client-name"), "@mongli/sdk");
+      assert.match(headers.get("x-client-version") ?? "", /^\d+\.\d+\.\d+/);
+      // Un 200 que no dice success (o sin cuerpo) sigue siendo ambiguo; un 200 con success:false y hash, unconfirmed.
+      assert.equal((await withFetch(async () => new Response("", { status: 200 }), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")))).code, "timeout");
+      const conHash = await withFetch(
+        async () => json(200, { success: false, error: "ONCHAIN_FAILED", data: { hash: HASH } }),
+        () => codeOf(p, p.payXlm(kit, "GA…", "2.5")),
+      );
+      assert.deepEqual([conHash.code, conHash.hash], ["unconfirmed", HASH]);
+    });
+
+    it("fundTestnetWallet va por RPC sin el relayer: un fallo de envío sin hash da timeout; la simulación, failed; con hash, unconfirmed", async () => {
+      const p = await load();
+      const { SmartAccountError, SimulationError, SmartAccountErrorCode: C } = await import("smart-account-kit");
+      const kit = p.createMongliPasskeyKit({ appName: "A", storage: await memory() });
+      const set = (r: unknown) => ((kit as unknown as { fundWallet: () => Promise<unknown> }).fundWallet = async () => r);
+      set({ success: false, error: new SmartAccountError("fetch failed", C.TRANSACTION_SUBMISSION_FAILED, { cause: new TypeError("fetch failed") }) });
+      assert.equal((await codeOf(p, p.fundTestnetWallet(kit))).code, "timeout");
+      set({ success: false, error: new SimulationError("simulation failed") });
+      assert.equal((await codeOf(p, p.fundTestnetWallet(kit))).code, "failed");
+      set({ success: false, hash: HASH, error: new SmartAccountError("Transaction confirmation timed out", C.TRANSACTION_SUBMISSION_FAILED) });
+      const r = await codeOf(p, p.fundTestnetWallet(kit));
+      assert.deepEqual([r.code, r.hash], ["unconfirmed", HASH]);
+    });
+
     it("relayer propio: valida la forma y no se combina con sponsorUrl", async () => {
       const p = await load();
       const storage = await memory();

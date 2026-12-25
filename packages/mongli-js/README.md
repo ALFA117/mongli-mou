@@ -258,12 +258,18 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
   transacción, 20 transacciones patrocinadas por wallet al día y 30 por conexión a la hora.
   `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política y la cuenta que paga.
 - **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
-  servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin.
+  servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin. El SDK lee el código y el motivo del
+  error en las mismas ubicaciones que el kit (`code`, `errorCode`, `data.code`, `data.message`…) y, para dar el `code`
+  correcto, supone este contrato: si tu relayer ya envió la transacción, responde con su `hash` aunque sea un error;
+  un 4xx (o un `200` con `success: false`) **sin** hash significa «no se envió nada». Un 5xx sin hash, un `408` o una
+  respuesta que no se entiende cuentan como «no se sabe» (`timeout`). No respondas un 4xx sin hash si ya la enviaste.
 - **Tu propio relayer, sin servidor:** `createMongliPasskeyKit({ appName, relayer })` acepta un objeto con
   `send(func, auth)` que arma la transacción, paga la comisión y la envía (no se combina con `sponsorUrl`). No cambia
   las direcciones de las wallets. Devuelve `{ success: true, hash }`; si la enviaste pero no se confirmó o falló,
   devuelve el `hash` de todos modos, y si no sabes si salió, lanza un error o devuelve `errorCode: "TIMEOUT"`: así
-  el SDK da el `code` correcto (ver la tabla de abajo). Un `{ success: false }` sin hash significa «no se envió nada».
+  el SDK da el `code` correcto (ver la tabla de abajo). Un `{ success: false }` sin hash significa «no se envió nada»;
+  algo que no sea un objeto con `success` booleano (por ejemplo, un `send` que olvidó el `return`) cuenta como «no se
+  sabe» (`timeout`).
 - **Siempre hace falta quien pague la comisión.** Una cuenta inteligente `C…` no puede pagar la suya, así que este
   módulo no tiene modo «sin patrocinio»: `sponsorUrl: null` (o vacío) lanza un error al crear el kit. Si el
   patrocinador de Mongli.mou no está disponible (`503 sponsor_unavailable`) o la wallet llegó a su límite del día
@@ -292,7 +298,19 @@ El código sale de lo que pasó, no del texto del error: el relayer que instala 
 envió la transacción (con su hash), si la rechazó o si no se sabe, y el SDK lo junta con el tipo de error del kit
 (una cancelación de WebAuthn llega como fallo de firma con `NotAllowedError` o `AbortError` en `cause`). El error
 original del kit queda en `err.cause`. Con un `SmartAccountKit` que no creaste con `createMongliPasskeyKit`, el SDK no
-sabe qué hizo el relayer y, ante la duda, da `timeout`.
+sabe qué hizo el relayer y, ante la duda, da `timeout`: solo da `failed` sin hash si el error del kit es de los que
+pasan antes de enviar (configuración, estado de la wallet, credencial, WebAuthn, simulación, firmantes o validación).
+
+- **Operaciones en paralelo sobre un mismo kit:** si dos operaciones del mismo kit se cruzan (dos clics en «Pagar», o
+  un `payXlm` sin `await` mientras otro sigue esperando la confirmación), el SDK no puede saber de cuál es cada envío
+  del relayer y no usa lo que anotó: con el hash del propio kit da `unconfirmed` (o `failed` si entró y falló), y sin
+  hash da `timeout` aunque alguna no haya salido. La clasificación es conservadora; si quieres el código exacto, no
+  lances la siguiente operación hasta que termine la anterior.
+- **`fundTestnetWallet`:** el kit lo manda por RPC desde una cuenta temporal, sin el relayer, y reporta igual un fallo
+  de Friendbot que uno del RPC después de enviar. Por eso ahí un fallo sin hash da `timeout`: vuelve a leer el saldo
+  antes de pedir más (son XLM de prueba).
+- `kit.relayer` es el relayer del SDK y es de solo lectura: para otro relayer usa las opciones `sponsorUrl` o
+  `relayer`, no lo reasignes.
 
 Cada reintento firma una autorización nueva con la passkey, así que la red aceptaría los dos pagos. Ante
 `unconfirmed`, consulta el hash y reintenta solo si la transacción no existe:
