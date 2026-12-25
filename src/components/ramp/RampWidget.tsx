@@ -1527,12 +1527,14 @@ async function apiError(r: Response, fallback: string, lang: Lang): Promise<stri
 
 /* «Confirmando en la red…»: si el servidor responde 503 settlement_pending u horizon_lagging, el pago pudo salir (o Horizon
    va atrasado y no podemos descartarlo). No es un error: consultamos GET /ramp/orders/{id} con espera creciente, nunca
-   antes de lo que pide Retry-After, hasta ver completed. Si sigue en awaiting_deposit, volvemos a simular (idempotente
-   con la cuenta marcador: nunca paga dos veces). Con un límite de intentos y, al final, un botón Reintentar. */
+   antes de lo que pide Retry-After, hasta ver completed. Si sigue en awaiting_deposit y el GET dice que todavía se acepta
+   el depósito (depositAccepted !== false), volvemos a simular (idempotente con la cuenta marcador: nunca paga dos
+   veces). Pasado el plazo (depositAccepted: false) solo seguimos consultando: otra instancia respondería 410 aunque el
+   pago todavía pueda aparecer. Con «expired» (definitivo) paramos. Con un límite de intentos y, al final, Reintentar. */
 /** El servidor pide esperar: el pago pudo salir o la red todavía no deja confirmarlo. */
 const CONFIRM_CODES = new Set(["settlement_pending", "horizon_lagging"]);
 /** Al consultar el estado, estos códigos son pasajeros: se reintenta con la siguiente espera. */
-const TRANSIENT_CODES = new Set([...CONFIRM_CODES, "settlement_lookup_incomplete", "horizon_unavailable", "rate_limited"]);
+const TRANSIENT_CODES = new Set([...CONFIRM_CODES, "settlement_lookup_incomplete", "horizon_unavailable", "rate_limited", "lookups_limited"]);
 const CONFIRM_MAX_ATTEMPTS = 6;
 const CONFIRM_RESIMULATE_MAX = 2;
 const CONFIRM_BASE_MS = 2_000;
@@ -1842,8 +1844,14 @@ export function RampWidget() {
         finish(d);
         return;
       }
-      // Horizon ya está al día y el pago no aparece: nada salió. Volver a simular es seguro (idempotente con la cuenta marcador).
-      if ((d?.status === "awaiting_deposit" || d?.status === "expired") && resimulated < CONFIRM_RESIMULATE_MAX) {
+      // «expired» es definitivo (Horizon ya pasó el vencimiento y no hay pago): no hay nada más que esperar.
+      if (d?.status === "expired") {
+        stop(tx.vencida);
+        return;
+      }
+      // Horizon ya está al día y el pago no aparece: nada salió. Volver a simular es seguro (idempotente con la cuenta
+      // marcador), pero solo mientras el servidor todavía acepte el depósito; si no, seguimos consultando el GET.
+      if (d?.status === "awaiting_deposit" && d.depositAccepted !== false && resimulated < CONFIRM_RESIMULATE_MAX) {
         resimulated++;
         let p: Response | null = null;
         try {

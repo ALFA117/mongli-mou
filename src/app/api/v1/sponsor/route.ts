@@ -7,6 +7,13 @@ const notConfigured = () =>
   new ApiError(503, "not_configured", "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET).");
 
 /**
+ * Plazo máximo de la función (Vercel con Fluid compute: 300 s es el valor por omisión y el máximo del plan Hobby). Un
+ * POST puede sumar preflight, simulación, la cola de envío, reintentos de secuencia y el sondeo (~110 s, más si hay que
+ * crear la cuenta patrocinadora con Friendbot): así el límite queda explícito.
+ */
+export const maxDuration = 300;
+
+/**
  * /api/v1/sponsor — patrocinador de comisiones en la testnet de Stellar (sin llave).
  *
  * POST { func, auth }: el mismo protocolo que el relayer de OpenZeppelin, así que smart-account-kit lo usa con

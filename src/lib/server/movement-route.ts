@@ -7,7 +7,7 @@
 
 import { after, connection } from "next/server";
 import { authenticateSecretKey, getServerSecret, isProduction, type KeyInfo } from "./apikeys";
-import { ApiError, clientIp, isCrossSiteBrowserRequest, peekRateLimit, readJsonObject, takeRateLimit } from "./http";
+import { ApiError, clientIp, isCrossSiteBrowserRequest, peekRateLimit, readJsonObject, releaseRateLimit, takeRateLimit, takeStatusLookup } from "./http";
 import { idempotencyFor, memoBelongsTo, parseIdempotencyMemo, readIdempotencyKey } from "./idempotency";
 import {
   ATTEMPTS_PER_HOUR_PER_APP,
@@ -42,8 +42,11 @@ function requireSecretKey(request: Request): KeyInfo {
 
 type Check = [key: string, limit: number, text: string];
 
-/** Revisa TODAS las cubetas antes de gastar alguna: un 429 por IP o global no gasta el cupo de la app. */
-function limited(code: string, checks: Check[], spend: boolean): void {
+/**
+ * Revisa TODAS las cubetas antes de gastar alguna: un 429 por IP o global no gasta el cupo de la app. Con `spend`,
+ * devuelve lo gastado (para devolverlo con releaseRateLimit si el envío no sale).
+ */
+function limited(code: string, checks: Check[], spend: boolean): { key: string; resetAt: number }[] {
   const now = Date.now();
   for (const [key, limit, text] of checks) {
     const rl = peekRateLimit(key, limit, now);
@@ -52,7 +55,8 @@ function limited(code: string, checks: Check[], spend: boolean): void {
       throw new ApiError(429, code, `${text} Intenta en ${Math.ceil(retry / 60)} min.`, { "Retry-After": String(retry) });
     }
   }
-  if (spend) for (const [key, , ] of checks) takeRateLimit(key, Number.MAX_SAFE_INTEGER, HOUR, now);
+  if (!spend) return [];
+  return checks.map(([key]) => ({ key, resetAt: takeRateLimit(key, Number.MAX_SAFE_INTEGER, HOUR, now).resetAt }));
 }
 
 /**
@@ -62,6 +66,9 @@ function limited(code: string, checks: Check[], spend: boolean): void {
  * - envíos en total (`globalPerHour`, sin ×5): contados en Horizon dentro de la cola, justo antes de firmar, así que
  *   valen para todas las instancias; si Horizon no responde, 503 global_limit_unavailable sin enviar.
  * - intentos: por app y por IP (en memoria), para todo lo que llega a Horizon sin ser replay (también los 400 de destino).
+ * - búsqueda de replay en Horizon: una consulta de estado de la IP (takeStatusLookup), salvo acierto de la caché.
+ * - si el envío termina sin que nada pudiera entrar a la red (rechazo definitivo, treasury_low…), los envíos por app e
+ *   IP gastados se devuelven (giveBack).
  */
 export function movementLimits(app: string, ip: string, dev = !isProduction(), globalPerHour = MOVEMENTS_PER_HOUR_GLOBAL): MovementLimits {
   const factor = dev ? 5 : 1;
@@ -77,11 +84,19 @@ export function movementLimits(app: string, ip: string, dev = !isProduction(), g
     [`movement-attempts:app:${app}`, attemptsApp, `Ya hiciste ${attemptsApp} intentos de pago de prueba en la última hora con esta app (cuentan también los rechazados por destino o trustline).`],
     [`movement-attempts:ip:${ip}`, attemptsIp, `Ya hiciste ${attemptsIp} intentos de pago de prueba en la última hora desde esta conexión.`],
   ];
+  let taken: { key: string; resetAt: number }[] = [];
   return {
-    check: () => limited("payment_limited", sends, false),
-    attempt: () => limited("attempts_limited", attempts, true),
-    take: () => limited("payment_limited", sends, true),
+    check: () => void limited("payment_limited", sends, false),
+    attempt: () => void limited("attempts_limited", attempts, true),
+    take: () => {
+      taken = limited("payment_limited", sends, true);
+    },
     global: (deps, hot) => requireGlobalRoom("movement", globalPerHour, deps, hot),
+    lookup: () => takeStatusLookup(ip, Date.now(), dev),
+    giveBack: () => {
+      for (const t of taken) releaseRateLimit(t.key, t.resetAt);
+      taken = [];
+    },
   };
 }
 
@@ -170,6 +185,7 @@ export async function getMovement(kind: MovementKind, request: Request, id: stri
   if (!(kind === "payment" ? PAYMENT_ID_RE : CLAIM_ID_RE).test(id)) throw notFound();
 
   const hot = await getHotAccount();
+  takeStatusLookup(clientIp(request)); // antes de consultar Horizon
   const m = await readMovement(id.slice(4), hot);
   const parsed = m ? parseIdempotencyMemo(m.memo) : null;
   if (!m || m.kind !== kind || !parsed || !memoBelongsTo(getServerSecret()!.value, parsed, auth.app)) throw notFound();

@@ -1,12 +1,23 @@
 import { connection } from "next/server";
-import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, readStringField, releaseRateLimit, takeRateLimit } from "@/lib/server/http";
+import {
+  ApiError,
+  clientIp,
+  handle,
+  isCrossSiteBrowserRequest,
+  methodNotAllowed,
+  readStringField,
+  releaseRateLimit,
+  takeRateLimit,
+  takeStatusLookup,
+} from "@/lib/server/http";
 import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
 import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
 import { runSimulateDeposit } from "@/lib/server/ramp-unannounced";
 import {
+  clearPendingSend,
   defaultSettlementDeps,
-  findSettlement,
+  findSettlementCached,
   getHotAccount,
   hasPendingSend,
   historyClosedAt,
@@ -16,6 +27,13 @@ import {
   type Settlement,
 } from "@/lib/server/settlement";
 import { orderView, rampCompletedData, requireOrder, requireServerSecret } from "../../../_shared";
+
+/**
+ * Plazo máximo de la función (Vercel con Fluid compute: 300 s es el valor por omisión y el máximo del plan Hobby). El
+ * peor caso de una liquidación (envío 30 s + sondeo de una respuesta ambigua hasta maxTime + 90 s + recargas con
+ * Friendbot) ronda 150-200 s: así queda explícito y el cliente recibe 503 settlement_pending y no un 504 sin formato.
+ */
+export const maxDuration = 300;
 
 /**
  * POST /api/v1/ramp/orders/{id}/simulate-deposit — marca el SPEI como SIMULADO y liquida DE VERDAD en testnet:
@@ -44,15 +62,27 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     // El límite por IP vive en la memoria de cada instancia. El GLOBAL (SETTLEMENTS_PER_HOUR_GLOBAL) lo revisa
     // settleOrder contando en Horizon las liquidaciones de la última hora: vale para todas las instancias.
     const ipKey = `ramp-settle:${ip}`;
+    // Las búsquedas en Horizon de esta petición (¿ya está liquidada?, hasta dónde llegó la historia) gastan UNA consulta
+    // de estado de la IP, antes de la primera GET; lo que sale de la caché no gasta nada.
+    let lookupTaken = false;
+    const takeLookup = () => {
+      if (lookupTaken) return;
+      lookupTaken = true;
+      takeStatusLookup(ip);
+    };
 
     // La decisión (ya liquidada, se une al envío en curso, vencida, primera vez) vive en runSimulateDeposit.
     const out = await runSimulateDeposit(order, expired, {
       now: Date.now,
-      findSettlement: (o) => findSettlement(o, hot),
-      historyClosedAt: () => historyClosedAt(defaultSettlementDeps, hot.horizon),
+      findSettlement: (o, opts) => findSettlementCached(o, hot, defaultSettlementDeps, { ...opts, beforeNetwork: takeLookup }),
+      historyClosedAt: () => {
+        takeLookup();
+        return historyClosedAt(defaultSettlementDeps, hot.horizon);
+      },
       isSettling,
       hasPendingSend,
       settleOrder: (o) => settleOrder(o),
+      clearPendingSend,
       takeLimit: () => {
         const perIp = takeRateLimit(ipKey, perIpLimit, 60 * 60 * 1000);
         if (!perIp.allowed) {

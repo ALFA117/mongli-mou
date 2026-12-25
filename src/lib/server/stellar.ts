@@ -81,8 +81,10 @@ export function getLedgerSnapshot(network: Network): Promise<NetworkSnapshot> {
 /* Existencia de cuentas y contratos                                   */
 /* ------------------------------------------------------------------ */
 
-/** true si la cuenta G existe, false si Horizon responde 404, null si no se pudo saber. */
+/** true si la cuenta G existe, false si Horizon responde 404, null si no se pudo saber (o no hubo cupo en mainnet). */
 export async function accountExists(accountId: string, network: Network): Promise<boolean | null> {
+  // Mainnet: sin cupo en el tope local de consultas no se pregunta (null = no se pudo saber).
+  if (network === "mainnet" && !takeMainnetToken().ok) return null;
   try {
     const { response } = await fetchTimed(`${HORIZON[network]}/accounts/${encodeURIComponent(accountId)}`);
     if (response.status === 200) return true;
@@ -177,35 +179,200 @@ export async function probeFriendbot(): Promise<Probe> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tope de consultas salientes a Horizon mainnet (por instancia)       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Token bucket compartido por TODAS las consultas a Horizon mainnet que dependen de la petición del cliente (precio del
+ * DEX y existencia de cuentas en /verify/stellar). Horizon de la SDF limita por IP de salida (unas 3,600 por hora), y
+ * las IP de salida de Vercel se comparten: sin este tope, montos distintos o llaves gratis multiplicaban las consultas.
+ * Vive en memoria de cada instancia. El estado de la red (/status, /network) no pasa por aquí: tiene su propia caché
+ * de 10 s (a lo más 6 consultas por minuto).
+ */
+export const MAINNET_BUDGET_PER_MINUTE = 30;
+export const MAINNET_BUDGET_BURST = 30;
+
+let mainnetBucket: { tokens: number; at: number } | null = null;
+
+/** Toma una consulta del tope. Sin cupo: cuántos segundos faltan para la siguiente. */
+export function takeMainnetToken(now = Date.now()): { ok: true } | { ok: false; retryAfterSeconds: number } {
+  const perMs = MAINNET_BUDGET_PER_MINUTE / 60_000;
+  const b = mainnetBucket ?? { tokens: MAINNET_BUDGET_BURST, at: now };
+  b.tokens = Math.min(MAINNET_BUDGET_BURST, b.tokens + Math.max(0, now - b.at) * perMs);
+  b.at = now;
+  mainnetBucket = b;
+  if (b.tokens >= 1) {
+    b.tokens -= 1;
+    return { ok: true };
+  }
+  return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - b.tokens) / perMs / 1000)) };
+}
+
+/** Se agotó el tope local de consultas a Horizon mainnet (no se consultó nada). */
+export class MainnetBudgetError extends UpstreamError {
+  readonly retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number) {
+    super(`Tope local de consultas a Horizon mainnet alcanzado; intenta en ${retryAfterSeconds} s`, null, 0);
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Precio en el DEX (SDEX) de mainnet                                  */
 /* ------------------------------------------------------------------ */
 
 type StrictSendPaths = {
-  _embedded: { records: { source_amount: string; destination_amount: string; path: unknown[] }[] };
+  _embedded?: { records?: { source_amount: string; destination_amount: string }[] };
 };
 
-export type DexPrice = { xlmPerUsdc: number; xlmOut: number; usdcIn: number; at: string };
+/** Caché del precio fresco de cada tramo. */
+export const DEX_TTL_MS = 15_000;
+/** Máxima antigüedad del último precio conocido que se sirve con stale: true (sin cupo hacia Horizon mainnet). */
+export const DEX_STALE_MAX_MS = 10 * 60_000;
+
+/** Precio del DEX para un monto: `rate` = unidades que salen por unidad que entra. */
+export type DexRate = { rate: number; at: string; stale?: true; ageSeconds?: number };
+type DexDir = "usdc-xlm" | "xlm-usdc";
 
 /**
- * Cuántos XLM entrega el DEX de mainnet por `usdcAmount` USDC (strict-send,
- * mejor ruta). Caché de 15 s por monto redondeado a centavos.
+ * Tramo de monto con el que se consulta el DEX: el primero de la serie 1-2-5 (1, 2, 5, 10, 20, 50…) que no es menor
+ * que el monto. Se consulta el TRAMO y el precio por unidad se escala al monto pedido: así cambiar el monto en un
+ * centavo no genera otra consulta (hay unas pocas decenas de tramos por dirección). Consultar el tramo de arriba da un
+ * precio igual o un poco peor que el del monto exacto (strict-send: más monto, más impacto en el libro), o sea del
+ * lado conservador.
  */
-export function getDexUsdcToXlm(usdcAmount: number): Promise<DexPrice> {
-  const amount = Math.max(0.01, Math.round(usdcAmount * 100) / 100).toFixed(2);
-  return cached(`dex:usdc-xlm:${amount}`, 15_000, async () => {
-    const params = new URLSearchParams({
-      source_asset_type: "credit_alphanum4",
-      source_asset_code: "USDC",
-      source_asset_issuer: USDC_ISSUER,
-      source_amount: amount,
-      destination_assets: "native",
+export function dexTranche(amount: number): number {
+  if (!(amount > 1)) return 1;
+  for (let e = Math.max(0, Math.floor(Math.log10(amount)) - 1); ; e++) {
+    for (const m of [1, 2, 5]) {
+      const t = m * 10 ** e;
+      if (t >= amount - 1e-9) return t;
+    }
+  }
+}
+
+/** Último precio bueno de cada tramo (no vence: se sirve marcado stale hasta DEX_STALE_MAX_MS). */
+const lastDex = new Map<string, { rate: number; at: string; savedAt: number }>();
+
+/** Solo para pruebas: olvida los precios y el tope de consultas. */
+export function resetDexStateForTests(): void {
+  lastDex.clear();
+  mainnetBucket = null;
+}
+
+/** Último precio conocido del tramo, o del tramo más cercano de la misma dirección; null si no hay uno reciente. */
+function lastKnownDex(dir: DexDir, tranche: number, now: number): { rate: number; at: string; savedAt: number } | null {
+  let best: { rate: number; at: string; savedAt: number } | null = null;
+  let bestDistance = Infinity;
+  for (const [key, v] of lastDex) {
+    const [d, t] = key.split(":");
+    if (d !== dir || now - v.savedAt > DEX_STALE_MAX_MS) continue;
+    const distance = Math.abs(Math.log(Number(t) / tranche));
+    if (distance < bestDistance || (distance === bestDistance && best && v.savedAt > best.savedAt)) {
+      best = v;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+const staleView = (v: { rate: number; at: string; savedAt: number }, now: number): DexRate => ({
+  rate: v.rate,
+  at: v.at,
+  stale: true,
+  ageSeconds: Math.max(0, Math.floor((now - v.savedAt) / 1000)),
+});
+
+async function fetchDexRate(dir: DexDir, tranche: number): Promise<{ rate: number; at: string }> {
+  const params =
+    dir === "usdc-xlm"
+      ? new URLSearchParams({
+          source_asset_type: "credit_alphanum4",
+          source_asset_code: "USDC",
+          source_asset_issuer: USDC_ISSUER,
+          source_amount: tranche.toFixed(2),
+          destination_assets: "native",
+        })
+      : new URLSearchParams({
+          source_asset_type: "native",
+          source_amount: tranche.toFixed(7),
+          destination_assets: `USDC:${USDC_ISSUER}`,
+        });
+  const { data } = await fetchJson<StrictSendPaths>(`${HORIZON.mainnet}/paths/strict-send?${params}`);
+  const records = data._embedded?.records ?? [];
+  const label = dir === "usdc-xlm" ? "USDC→XLM" : "XLM→USDC";
+  if (records.length === 0) throw new UpstreamError(`El DEX no encontró ruta ${label}`, 200, 0);
+  const best = records.reduce((a, b) => (Number(b.destination_amount) > Number(a.destination_amount) ? b : a));
+  const out = Number(best.destination_amount);
+  const inp = Number(best.source_amount);
+  if (!(out > 0) || !(inp > 0)) throw new UpstreamError(`El DEX devolvió una ruta ${label} vacía`, 200, 0);
+  return { rate: out / inp, at: new Date().toISOString() };
+}
+
+/**
+ * Precio del DEX de mainnet para `amount` (en el activo de origen), con caché de 15 s por tramo. Cada consulta nueva a
+ * Horizon gasta una del tope por instancia; sin cupo, se sirve el último precio conocido con stale: true y ageSeconds,
+ * y si no hay uno reciente lanza MainnetBudgetError (no se consulta nada).
+ */
+async function dexRate(dir: DexDir, amount: number): Promise<DexRate> {
+  const tranche = dexTranche(amount);
+  const key = `${dir}:${tranche}`;
+  try {
+    return await cached(`dex:${key}`, DEX_TTL_MS, async () => {
+      const token = takeMainnetToken();
+      if (!token.ok) throw new MainnetBudgetError(token.retryAfterSeconds);
+      const fresh = await fetchDexRate(dir, tranche);
+      lastDex.set(key, { ...fresh, savedAt: Date.now() });
+      return fresh;
     });
-    const { data } = await fetchJson<StrictSendPaths>(`${HORIZON.mainnet}/paths/strict-send?${params}`);
-    const records = data._embedded?.records ?? [];
-    if (records.length === 0) throw new UpstreamError("El DEX no encontró ruta USDC→XLM", 200, 0);
-    const best = records.reduce((a, b) => (Number(b.destination_amount) > Number(a.destination_amount) ? b : a));
-    const xlmOut = Number(best.destination_amount);
-    const usdcIn = Number(best.source_amount);
-    return { xlmPerUsdc: xlmOut / usdcIn, xlmOut, usdcIn, at: new Date().toISOString() };
-  });
+  } catch (err) {
+    if (err instanceof MainnetBudgetError) {
+      const known = lastKnownDex(dir, tranche, Date.now());
+      if (known) return staleView(known, Date.now());
+    }
+    throw err;
+  }
+}
+
+/**
+ * Último precio conocido para `amount` SIN consultar la red (para el precio informativo de GET /quote con to=USDC).
+ * Lleva stale: true si tiene más de DEX_TTL_MS; null si no hay uno de los últimos DEX_STALE_MAX_MS.
+ */
+function peekDexRate(dir: DexDir, amount: number): DexRate | null {
+  const now = Date.now();
+  const known = lastKnownDex(dir, dexTranche(amount), now);
+  if (!known) return null;
+  return now - known.savedAt <= DEX_TTL_MS ? { rate: known.rate, at: known.at } : staleView(known, now);
+}
+
+export type DexPrice = { xlmPerUsdc: number; xlmOut: number; usdcIn: number; at: string; stale?: true; ageSeconds?: number };
+export type DexXlmPrice = { usdcOut: number; xlmIn: number; at: string; stale?: true; ageSeconds?: number };
+
+const staleFields = (r: DexRate) => (r.stale ? { stale: true as const, ageSeconds: r.ageSeconds ?? 0 } : {});
+
+function usdcToXlm(usdcAmount: number, r: DexRate): DexPrice {
+  return { xlmPerUsdc: r.rate, xlmOut: r.rate * usdcAmount, usdcIn: usdcAmount, at: r.at, ...staleFields(r) };
+}
+
+/**
+ * Cuántos XLM entrega el DEX de mainnet por `usdcAmount` USDC (strict-send, mejor ruta), con el precio de su tramo
+ * (dexTranche) escalado al monto.
+ */
+export async function getDexUsdcToXlm(usdcAmount: number): Promise<DexPrice> {
+  const amount = Math.max(0.01, usdcAmount);
+  return usdcToXlm(amount, await dexRate("usdc-xlm", amount));
+}
+
+/** Como getDexUsdcToXlm pero sin red: el último precio conocido (o null). */
+export function peekDexUsdcToXlm(usdcAmount: number): DexPrice | null {
+  const amount = Math.max(0.01, usdcAmount);
+  const r = peekDexRate("usdc-xlm", amount);
+  return r ? usdcToXlm(amount, r) : null;
+}
+
+/** Cuántos USDC entrega el DEX de mainnet por `xlmAmount` XLM (mejor ruta), con el precio de su tramo escalado. */
+export async function getDexXlmToUsdc(xlmAmount: number): Promise<DexXlmPrice> {
+  const amount = Math.max(0.0000001, xlmAmount);
+  const r = await dexRate("xlm-usdc", amount);
+  return { usdcOut: r.rate * amount, xlmIn: amount, at: r.at, ...staleFields(r) };
 }

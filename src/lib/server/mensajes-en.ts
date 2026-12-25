@@ -46,6 +46,7 @@ export const MENSAJES_EN: Record<string, string> = {
 
   // Límites
   rate_limited: "Too many requests. See Retry-After and the X-RateLimit-* headers.",
+  lookups_limited: "Too many status lookups from this connection that reach Horizon. See Retry-After.",
   order_creation_limited: "Too many test orders from this connection. See Retry-After.",
   settlement_limited: "Too many test settlements right now. See Retry-After.",
   payment_limited: "Too many test payments for this app or connection. See Retry-After.",

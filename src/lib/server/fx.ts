@@ -51,6 +51,12 @@ export const FX_TTL_MS = 15_000;
 export const FX_ERROR_TTL_MS = 20_000;
 /** Máxima antigüedad del último valor bueno que se sirve (con stale: true) cuando caen las dos fuentes. */
 export const FX_STALE_MAX_MS = 10 * 60_000;
+/**
+ * Con una recarga en curso, hasta esta antigüedad el último valor bueno se sirve SIN marca (es prácticamente la caché
+ * que se está renovando). Más viejo, se sirve con stale: true y ageSeconds aunque no haya falla registrada: una
+ * instancia que estuvo quieta 9 min no debe presentar ese valor como fresco.
+ */
+export const FX_RELOADING_FRESH_MS = 60_000;
 
 /** Último valor bueno, última falla y recarga en curso de esta instancia (en serverless duran lo que la instancia caliente). */
 let lastGood: { rate: FxRate; savedAt: number } | null = null;
@@ -119,7 +125,8 @@ function reload(load: () => Promise<FxRate>): Promise<FxRate> {
  *   para no esperar otra vez los dos timeouts en cada cotización.
  * - Si ya hay una recarga en curso y un valor bueno reciente, responde ese valor de inmediato en vez de esperar la
  *   recarga (solo espera quien la empezó): con las fuentes colgadas, una sola petición espera los 2×6 s. Lleva
- *   stale: true si la última recarga falló; si no, es el valor de la caché que se está renovando.
+ *   stale: true y ageSeconds si la última recarga falló o si el valor tiene más de FX_RELOADING_FRESH_MS (60 s); si
+ *   no, es prácticamente el valor de la caché que se está renovando.
  * Lanza solo si no hay un valor bueno reciente.
  */
 export async function getUsdMxn(load: () => Promise<FxRate> = loadBoth): Promise<FxRate> {
@@ -127,7 +134,9 @@ export async function getUsdMxn(load: () => Promise<FxRate> = loadBoth): Promise
   if (lastGood && now - lastGood.savedAt < FX_TTL_MS) return lastGood.rate;
   if (lastFailure && lastFailure.until > now) return staleOrThrow(lastFailure.error, now);
   if (reloading) {
-    if (lastGood && now - lastGood.savedAt <= FX_STALE_MAX_MS) return lastFailure ? staleRate(lastGood, now) : lastGood.rate;
+    if (lastGood && now - lastGood.savedAt <= FX_STALE_MAX_MS) {
+      return !lastFailure && now - lastGood.savedAt <= FX_RELOADING_FRESH_MS ? lastGood.rate : staleRate(lastGood, now);
+    }
     return reloading.catch((error: unknown) => staleOrThrow(error, Date.now()));
   }
   try {

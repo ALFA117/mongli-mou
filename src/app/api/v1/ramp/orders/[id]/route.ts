@@ -1,7 +1,7 @@
 import { connection } from "next/server";
-import { ApiError, handle, methodNotAllowed } from "@/lib/server/http";
+import { ApiError, clientIp, handle, methodNotAllowed, takeStatusLookup } from "@/lib/server/http";
 import { isOrderId, readOrderToken } from "@/lib/server/orders";
-import { getHotAccount, readOrderState } from "@/lib/server/settlement";
+import { defaultSettlementDeps, getHotAccount, isSettling, readOrderState } from "@/lib/server/settlement";
 import { orderView, requireOrder, requireServerSecret } from "../../_shared";
 
 /**
@@ -10,6 +10,8 @@ import { orderView, requireOrder, requireServerSecret } from "../../_shared";
  * «expired» es definitivo: solo se responde cuando Horizon ya ingirió un ledger cerrado después de expiresAt. Entre
  * expiresAt y ese momento la orden sigue en awaiting_deposit con depositAccepted: false (ya no se puede simular).
  * El token también puede ir en el encabezado X-Order-Token.
+ * Caché por orden (una liquidación o un «expired» definitivo se recuerdan; «todavía no» unos segundos) y, cuando hay que
+ * consultar Horizon, una consulta de estado de la IP (429 lookups_limited si se acabaron, sin consultar nada).
  */
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async (req) => {
@@ -19,7 +21,10 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const secret = requireServerSecret();
     const { order } = requireOrder(readOrderToken(req), id, secret);
     const hot = await getHotAccount();
-    const { status, settlement } = await readOrderState(order, hot);
+    const ip = clientIp(req);
+    const { status, settlement } = await readOrderState(order, hot, defaultSettlementDeps, isSettling(order.id), {
+      beforeNetwork: () => takeStatusLookup(ip),
+    });
     return orderView(order, status, hot, settlement);
   })(request);
 }

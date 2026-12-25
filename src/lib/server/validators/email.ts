@@ -81,9 +81,17 @@ export function asciiDomain(domain: string): string {
   if (!ascii || !ascii.includes("xn--")) return ascii;
   // domainToASCII no revisa guiones (CheckHyphens=false): «-compañía.mx» saldría como «xn---compaa-….mx». Se revisan
   // DESPUÉS del mapeo UTS #46, que convierte otros guiones (U+FF0D de ancho completo, U+FE63 pequeño…) en «-»,
-  // decodificando las etiquetas xn-- (también las que ya llegaron en punycode). Punycode inválido: "".
+  // decodificando las etiquetas xn-- (también las que ya llegaron en punycode).
   const unicode = domainToUnicode(ascii);
   if (!unicode || unicode.split(".").some((l) => l.startsWith("-") || l.endsWith("-"))) return "";
+  // Punycode inválido: "". domainToUnicode deja tal cual la etiqueta xn-- que no sabe decodificar («xn--a», «xn--zz»),
+  // así que se exige que cada etiqueta xn-- se decodifique (deje de empezar con «xn--») y que el viaje de ida y vuelta
+  // dé el mismo dominio.
+  const asciiLabels = ascii.split(".");
+  const unicodeLabels = unicode.split(".");
+  if (asciiLabels.length !== unicodeLabels.length) return "";
+  if (asciiLabels.some((l, i) => l.startsWith("xn--") && unicodeLabels[i].startsWith("xn--"))) return "";
+  if (domainToASCII(unicode) !== ascii) return "";
   return ascii;
 }
 

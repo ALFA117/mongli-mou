@@ -12,7 +12,7 @@
 
 import { ApiError } from "./http";
 import type { OrderPayload } from "./orders";
-import { expiryIsFinal, orderExpired, type SettleResult, type Settlement, type SettlementPlan } from "./settlement";
+import { expiryIsFinal, orderExpired, sentNothing, type SettleResult, type Settlement, type SettlementPlan } from "./settlement";
 
 /** Códigos de error con los que el pago pudo haber salido. */
 export const AMBIGUOUS_SETTLEMENT_CODES: ReadonlySet<string> = new Set(["settlement_pending"]);
@@ -72,7 +72,11 @@ export function resetRampUnannounced(): void {
 
 export type SimulateDepositDeps = {
   now: () => number;
-  findSettlement: (order: OrderPayload) => Promise<Settlement | null>;
+  /**
+   * ¿Ya está liquidada? `allowCachedMiss: false` pide una búsqueda nueva (con la orden vencida, un «no está» viejo de
+   * la caché no basta para responder 410). La ruta pasa la búsqueda con caché y el límite por IP de consultas.
+   */
+  findSettlement: (order: OrderPayload, opts: { allowCachedMiss: boolean }) => Promise<Settlement | null>;
   /** Instante (ms) del último ledger que Horizon ya ingirió (historyClosedAt). */
   historyClosedAt: () => Promise<number>;
   isSettling: (orderId: string) => boolean;
@@ -81,6 +85,8 @@ export type SimulateDepositDeps = {
   settleOrder: (order: OrderPayload) => Promise<SettleResult>;
   /** Toma el cupo por IP (lanza 429 si no hay) y devuelve cómo devolverlo. */
   takeLimit: () => () => void;
+  /** Olvida el envío ambiguo de la orden en esta instancia (settlement.ts: clearPendingSend). */
+  clearPendingSend?: (orderId: string) => void;
 };
 
 export type SimulateDepositOutcome = {
@@ -110,7 +116,7 @@ const settlementPending = () =>
  *   más allá de `exp` se responde 503 settlement_pending con Retry-After (no un 410 terminal que haría que el
  *   integrador deje de reintentar y que el webhook marcado nunca salga).
  * - Primera vez: toma el cupo por IP y liquida. Si nada salió (tope global, no se pudo contar, la orden venció en la
- *   cola o tx_too_late), devuelve el cupo.
+ *   cola, tx_too_late o un rechazo definitivo sin ningún envío que pudiera entrar), devuelve el cupo.
  */
 export async function runSimulateDeposit(order: OrderPayload, expired: boolean, deps: SimulateDepositDeps): Promise<SimulateDepositOutcome> {
   const id = order.id;
@@ -118,7 +124,7 @@ export async function runSimulateDeposit(order: OrderPayload, expired: boolean, 
   // Primero hasta dónde llegó Horizon y DESPUÉS la búsqueda: así «no está» es definitivo.
   const closed = sentHere ? await deps.historyClosedAt().catch(() => null) : null;
 
-  const already = await deps.findSettlement(order);
+  const already = await deps.findSettlement(order, { allowCachedMiss: !expired });
   if (already) return { settlement: already, plan: null, reused: true, announce: shouldAnnounceRamp(id, true), speiAt: null };
 
   if (deps.isSettling(id)) {
@@ -128,7 +134,10 @@ export async function runSimulateDeposit(order: OrderPayload, expired: boolean, 
 
   if (expired) {
     if (sentHere && !expiryIsFinal(order, closed)) throw settlementPending();
-    takeRampUnannounced(id); // Horizon ya pasó `exp` y no hay pago: el envío ambiguo no entró.
+    // Horizon ya pasó `exp` y no hay pago: el envío ambiguo no entró. Se olvida (marca de webhook y pendiente de
+    // settleOnce): si no, el Map de pendientes crecería y cada reintento volvería a leer la historia.
+    takeRampUnannounced(id);
+    deps.clearPendingSend?.(id);
     throw orderExpired();
   }
 
@@ -138,7 +147,9 @@ export async function runSimulateDeposit(order: OrderPayload, expired: boolean, 
   try {
     result = await deps.settleOrder(order);
   } catch (err) {
-    if (err instanceof ApiError && NOTHING_SENT_CODES.has(err.code)) release();
+    // No salió nada (tope global, venció en la cola, o un rechazo definitivo sin ningún envío que pudiera entrar):
+    // el cupo por IP se devuelve.
+    if ((err instanceof ApiError && NOTHING_SENT_CODES.has(err.code)) || sentNothing(err)) release();
     // Envío ambiguo: el pago pudo entrar. El reintento que lo encuentre manda el webhook (si no, se perdería).
     noteRampSettleError(id, err, Boolean(order.webhookUrl && order.app));
     throw err;

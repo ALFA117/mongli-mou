@@ -1,10 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+/** La IP pasó su cupo de consultas a Horizon: 429 con Retry-After (segundos hasta que vence su cubeta). */
+export type Limitado = { limitado: true; retryAfterSeconds: number };
+
 /**
- * Pregunta si un saldo clm_… con forma válida NO existe en testnet (true = mandarlo a 404; "limitado" = la IP pasó su
- * cupo de consultas a Horizon y se responde 429). Inyectable para pruebas.
+ * Pregunta si un saldo clm_… con forma válida NO existe en testnet (true = mandarlo a 404; Limitado = la IP pasó su
+ * cupo de consultas a Horizon y se responde 429; "limitado" a secas = lo mismo con Retry-After de 60 s). Inyectable
+ * para pruebas.
  */
-export type SaldoFaltante = (id: string, request: Request) => Promise<boolean | "limitado">;
+export type SaldoFaltante = (id: string, request: Request) => Promise<boolean | "limitado" | Limitado>;
 
 /*
  * Rutas por idioma. Inglés es el idioma por omisión y va sin prefijo (/rampas); español va en /es/rampas. Las páginas
@@ -34,14 +38,14 @@ function destino(lang: "en" | "es", path: string): string {
 const saldoFaltante: SaldoFaltante = async (id, request) => (await import("@/lib/server/reclamar-proxy")).claimMissingFor(id, request);
 
 /** 429 del Proxy: demasiadas consultas de saldos desde esta conexión (no se consultó Horizon). */
-function demasiadas(lang: "en" | "es"): NextResponse {
+function demasiadas(lang: "en" | "es", retryAfterSeconds: number): NextResponse {
   const texto =
     lang === "es"
       ? "Demasiadas consultas de saldos desde esta conexión. Intenta de nuevo en un minuto."
       : "Too many balance lookups from this connection. Try again in a minute.";
   return new NextResponse(texto, {
     status: 429,
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "60", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": String(retryAfterSeconds), "Cache-Control": "no-store" },
   });
 }
 
@@ -51,12 +55,13 @@ async function saldoInexistente(
   path: string,
   request: Request,
   faltante: SaldoFaltante,
-): Promise<string | "limitado" | null> {
+): Promise<string | Limitado | null> {
   const m = RECLAMAR.exec(path);
   if (!m || !ID_BUENO.test(m[1])) return null;
   try {
     const r = await faltante(m[1], request);
-    if (r === "limitado") return r;
+    if (r === "limitado") return { limitado: true, retryAfterSeconds: 60 };
+    if (typeof r === "object") return { limitado: true, retryAfterSeconds: Math.min(60, Math.max(1, Math.ceil(r.retryAfterSeconds))) };
     return r ? `/${lang}/reclamar/no-encontrado` : null;
   } catch {
     return null; // ante cualquier falla (import, red), dejar pasar: la página muestra su propio aviso
@@ -72,7 +77,7 @@ export function crearProxy(faltante: SaldoFaltante) {
     const lang = pathname === "/es" || pathname.startsWith("/es/") ? "es" : "en";
     const path = lang === "es" ? pathname.slice(3) || "/" : pathname;
     const saldo = await saldoInexistente(lang, path, request, faltante);
-    if (saldo === "limitado") return demasiadas(lang);
+    if (saldo !== null && typeof saldo === "object") return demasiadas(lang, saldo.retryAfterSeconds);
     const nuevo = saldo ?? destino(lang, path);
     if (nuevo === pathname) return NextResponse.next();
     const url = request.nextUrl.clone();

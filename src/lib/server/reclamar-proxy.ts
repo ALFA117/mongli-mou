@@ -87,8 +87,10 @@ function fresh(cache: Map<string, number>, key: string, now: number): boolean {
   return false;
 }
 
-/** true = mandar a la página de 404 · false = dejar pasar · "limitado" = la IP pasó su cupo de consultas (429). */
-export type ClaimCheck = boolean | "limitado";
+/** La IP pasó su cupo de consultas: 429 con Retry-After (segundos hasta que vence su cubeta). */
+export type Limitado = { limitado: true; retryAfterSeconds: number };
+/** true = mandar a la página de 404 · false = dejar pasar · Limitado = la IP pasó su cupo de consultas (429). */
+export type ClaimCheck = boolean | Limitado;
 
 /**
  * true si el Proxy debe mandar este saldo a la página de 404: solo cuando Horizon confirma que no existe.
@@ -98,12 +100,18 @@ export type ClaimCheck = boolean | "limitado";
 export async function claimMissing(id: string, deps: SettlementDeps = proxyDeps, ip?: string): Promise<ClaimCheck> {
   const key = id.toLowerCase();
   const now = deps.now();
-  const limitada = () => ip !== undefined && !takeRateLimit(`reclamar:${ip}`, RECLAMAR_POR_MINUTO, 60_000, now).allowed;
-  if (fresh(confirmed, key, now)) return limitada() ? "limitado" : false;
+  /** null = hay cupo (y se gastó); si no, cuánto falta para que venza la cubeta de la IP. */
+  const limitada = (): Limitado | null => {
+    if (ip === undefined) return null;
+    const rl = takeRateLimit(`reclamar:${ip}`, RECLAMAR_POR_MINUTO, 60_000, now);
+    return rl.allowed ? null : { limitado: true, retryAfterSeconds: Math.max(1, Math.ceil((rl.resetAt - now) / 1000)) };
+  };
+  if (fresh(confirmed, key, now)) return limitada() ?? false;
   if (fresh(missing, key, now)) return true;
   if (ip !== undefined) {
     if (!readSettlementConfig(deps.env).ok) return false; // sin configurar no se consulta nada: no gasta cupo
-    if (limitada()) return "limitado";
+    const limite = limitada();
+    if (limite) return limite;
   }
   const exists = await claimExists(key, deps);
   if (exists === true) remember(confirmed, key, now + CONFIRMED_TTL_MS, CONFIRMED_MAX);

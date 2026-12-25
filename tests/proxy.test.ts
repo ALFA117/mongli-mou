@@ -73,6 +73,12 @@ describe("Proxy de idiomas", () => {
     }
     assert.equal(vistos.length, 2, "el verificador recibe la petición (para leer la IP)");
   });
+  it("el Retry-After del 429 sale de cuándo vence la cubeta de la IP (resetAt), no un 60 fijo", async () => {
+    const pronto = crearProxy(async () => ({ limitado: true, retryAfterSeconds: 12 }));
+    const res = await pronto(new NextRequest(new URL(`/reclamar/clm_${"e".repeat(64)}`, "https://mongli-mou.vercel.app")));
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get("retry-after"), "12");
+  });
   it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
     consultados.length = 0;
     for (const p of ["/", "/rampas", "/es/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/" + EXISTE, "/reclamar/no-encontrado"])

@@ -126,7 +126,8 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
       assert.equal(await claimMissing(`clm_${i.toString(16).padStart(64, "0")}`, deps(), ip), true, `consulta ${i}`);
     }
     assert.equal(urls.length, RECLAMAR_POR_MINUTO);
-    assert.equal(await claimMissing(`clm_${"9".repeat(64)}`, deps(), ip), "limitado");
+    const lim = await claimMissing(`clm_${"9".repeat(64)}`, deps(), ip);
+    assert.ok(typeof lim === "object" && lim.limitado, "limitado");
     assert.equal(urls.length, RECLAMAR_POR_MINUTO, "pasado el límite no consulta Horizon");
     // Lo que la memoria negativa manda al 404 (página estática) no gasta cupo ni consulta.
     assert.equal(await claimMissing(`clm_${"0".repeat(64)}`, deps(), ip), true);
@@ -165,7 +166,8 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     const ahora = Date.now();
     const en = (t: number) => ({ ...deps(), now: () => t });
     for (let i = 0; i < RECLAMAR_POR_MINUTO; i++) await claimMissing(`clm_${i.toString(16).padStart(64, "b")}`, en(ahora), ip);
-    assert.equal(await claimMissing(`clm_${"7".repeat(64)}`, en(ahora), ip), "limitado");
+    // Retry-After sale de resetAt de la cubeta (según deps.now), no un 60 fijo.
+    assert.deepEqual(await claimMissing(`clm_${"7".repeat(64)}`, en(ahora + 45_000), ip), { limitado: true, retryAfterSeconds: 15 });
     // Un minuto después (según deps.now) la cubeta venció: vuelve a haber cupo.
     assert.equal(await claimMissing(`clm_${"7".repeat(64)}`, en(ahora + 61_000), ip), true);
   });
@@ -177,7 +179,8 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
     const ip = "198.51.100.254";
     for (let i = 0; i < RECLAMAR_POR_MINUTO; i++) assert.equal(await claimMissing(`clm_${hash}`, deps(), ip), false, `visita ${i}`);
     assert.equal(urls.length, 1, "el Proxy solo consultó la primera vez");
-    assert.equal(await claimMissing(`clm_${hash}`, deps(), ip), "limitado", "recargar sin fin un saldo real también se limita");
+    const lim = await claimMissing(`clm_${hash}`, deps(), ip);
+    assert.ok(typeof lim === "object" && lim.limitado, "recargar sin fin un saldo real también se limita");
     // Sin IP (uso interno) no hay límite.
     assert.equal(await claimMissing(`clm_${hash}`, deps()), false);
   });

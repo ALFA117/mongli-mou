@@ -12,7 +12,7 @@
 
 import { isIP } from "node:net";
 import { mensajePara, quiereIngles } from "./mensajes-en";
-import { getServerSecret, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
+import { getServerSecret, isProduction, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
 export const RATE_LIMIT_PER_MINUTE = 60;
@@ -142,7 +142,9 @@ function purgeBuckets(now: number): void {
       }
     }
   }
-  nextPurgeAt = Math.max(MAX_BUCKETS, buckets.size + 1_000);
+  // Nunca más allá del tope duro: así MAX_BUCKETS_DURO sí es el máximo (la purga corre antes de crear la cubeta que lo
+  // pasaría).
+  nextPurgeAt = Math.min(Math.max(MAX_BUCKETS, buckets.size + 1_000), MAX_BUCKETS_DURO);
 }
 
 /** Solo para pruebas: cuántas veces se ha recorrido el mapa de cubetas desde el último reinicio. */
@@ -254,6 +256,29 @@ export function takeKeyCreationSlot(request: Request): void {
       "X-RateLimit-Remaining": "0",
       "X-RateLimit-Reset": String(Math.ceil(rl.resetAt / 1000)),
     },
+  );
+}
+
+/**
+ * Consultas de estado que llegan a Horizon de testnet por IP y minuto (×5 en desarrollo local): GET /ramp/orders/{id},
+ * la búsqueda «¿ya está liquidada?» de simulate-deposit, la búsqueda de replay de POST /payments y /claims, y
+ * GET /payments/{id} y /claims/{id}. Cada una son 1 a 3 GET a Horizon, así que acota lo que una IP puede pedirle a
+ * Horizon por minuto (antes solo lo acotaba el límite general de 60/min, unas 180 GET/min). Lo que sale de la caché
+ * por id no gasta cupo.
+ */
+export const STATUS_LOOKUPS_PER_MINUTE = 30;
+
+/** Gasta una consulta de estado de esta IP; sin cupo, 429 lookups_limited con Retry-After (no se consulta Horizon). */
+export function takeStatusLookup(ip: string, now = Date.now(), dev = !isProduction()): void {
+  const limit = dev ? STATUS_LOOKUPS_PER_MINUTE * 5 : STATUS_LOOKUPS_PER_MINUTE;
+  const rl = takeRateLimit(`status:${ip}`, limit, 60_000, now);
+  if (rl.allowed) return;
+  const retry = Math.max(1, Math.ceil((rl.resetAt - now) / 1000));
+  throw new ApiError(
+    429,
+    "lookups_limited",
+    `Demasiadas consultas de estado desde esta conexión (máximo ${limit} por minuto que lleguen a Horizon). Intenta en ${retry} s.`,
+    { "Retry-After": String(retry) },
   );
 }
 

@@ -789,9 +789,13 @@ async function signAndSend(
   let res: rpc.Api.SendTransactionResponse;
   try {
     res = await withTimeout(deps, deps.rpc.sendTransaction(tx));
-  } catch {
-    // No sabemos si entró: suponemos que sí (la secuencia queda usada y el cliente recibe pending con el hash).
-    // Si no entró, la siguiente recibe txBadSeq y vuelve a la última aceptada.
+  } catch (err) {
+    // El RPC respondió claramente sin aceptarla (error JSON-RPC, HTTP 4xx/503, o ni siquiera hubo conexión): no
+    // entró. La secuencia queda como estaba y sponsorSubmit devuelve el cupo.
+    if (sendClearlyRejected(err)) throw sequenceBusy("El RPC de Soroban rechazó el envío.");
+    // Sin respuesta (tope de tiempo, conexión cortada a medio camino): no sabemos si entró y suponemos que sí (la
+    // secuencia queda usada y el cliente recibe pending con el hash). Si no entró, la siguiente recibe txBadSeq y
+    // vuelve a la última aceptada.
     seqState.set(pub, { used: sequence, accepted: state?.accepted });
     return { hash: localHash, feeStroops: prepared.fee, ambiguous: true };
   }
@@ -818,6 +822,38 @@ async function signAndSend(
   // PENDING o DUPLICATE: la secuencia quedó usada.
   seqState.set(pub, { used: sequence, accepted: sequence });
   return { hash: res.hash || localHash, feeStroops: prepared.fee };
+}
+
+/** Errores de red con los que la petición nunca llegó al RPC (no hubo conexión). */
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ERR_INVALID_URL", "UND_ERR_CONNECT_TIMEOUT"]);
+
+function errorCode(err: unknown): string | undefined {
+  for (let e: unknown = err, depth = 0; e && typeof e === "object" && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return undefined;
+}
+
+/**
+ * ¿La excepción de sendTransaction dice con certeza que la transacción NO entró? Solo así se responde 503 rpc_busy y
+ * se devuelve el cupo; ante la duda (tope de tiempo, conexión cortada después de enviar, error desconocido) el envío
+ * se trata como ambiguo. Exportada para las pruebas.
+ * - Error JSON-RPC: stellar-sdk lanza el objeto `error` de la respuesta ({ code: número, message }), sin ser Error.
+ * - HTTP 4xx (incluye 429) o 503: el servidor respondió sin procesarla. Otros 5xx (502, 504) pueden venir de un proxy
+ *   después de que el RPC la recibió: ambiguos.
+ * - Sin conexión (ECONNREFUSED, ENOTFOUND…): la petición nunca salió.
+ */
+export function sendClearlyRejected(err: unknown): boolean {
+  if (err instanceof NetTimeout) return false;
+  if (err && typeof err === "object" && !(err instanceof Error)) {
+    const o = err as { code?: unknown; message?: unknown };
+    if (typeof o.code === "number" && typeof o.message === "string") return true;
+  }
+  const status = (err as { response?: { status?: unknown } } | null)?.response?.status;
+  if (typeof status === "number") return (status >= 400 && status < 500) || status === 503;
+  const code = errorCode(err);
+  return code !== undefined && NEVER_CONNECTED.has(code);
 }
 
 /** Por qué la transacción preparada ya no es la que llegó (null si es la misma). Exportada para las pruebas. */

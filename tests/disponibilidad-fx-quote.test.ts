@@ -1,7 +1,7 @@
 /**
  * Disponibilidad de la cotización (disponibilidad-6 y disponibilidad-8):
  *  - tipo de cambio: último valor bueno con stale cuando caen las dos fuentes, y caché corta de la falla;
- *  - en GET /quote, USDC no espera a Horizon mainnet más que un plazo corto; POST /ramp/orders sí espera.
+ *  - en GET /quote, USDC no consulta Horizon mainnet (último precio conocido); POST /ramp/orders sí espera al DEX.
  * Sin red: las fuentes se inyectan y el reloj se simula.
  */
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { clearCache } from "../src/lib/server/cache";
 import { FX_ERROR_TTL_MS, FX_STALE_MAX_MS, FX_TTL_MS, getUsdMxn, resetFxState, type FxRate } from "../src/lib/server/fx";
 import { ApiError, UpstreamError } from "../src/lib/server/http";
-import { buildOfframpQuote, buildQuote, quickQuoteDeps, USDC_DEX_BUDGET_MS, type QuoteDeps } from "../src/lib/server/quote";
+import { buildOfframpQuote, buildQuote, quickQuoteDeps, type QuoteDeps } from "../src/lib/server/quote";
 
 const T0 = Date.UTC(2026, 11, 24, 12, 0, 0);
 const GOOD: FxRate = { usdMxn: 18.5, source: "fuente de prueba", at: "2026-12-24T11:59:00.000Z", latencyMs: 120 };
@@ -169,70 +169,66 @@ describe("disponibilidad-6 · tipo de cambio cuando caen las fuentes", () => {
   });
 });
 
-describe("disponibilidad-8 · USDC no espera a Horizon mainnet", () => {
+describe("disponibilidad-8 / disponibilidad-1a · GET /quote con USDC no consulta Horizon mainnet", () => {
   const fx = async () => ({ usdMxn: 18, source: "fx", at: "2026-12-24T11:59:00.000Z" });
   const never = () => new Promise<never>(() => {});
+  const noDex = async (): Promise<never> => {
+    throw new Error("con to=USDC en GET /quote no se debe consultar el DEX");
+  };
 
-  it("el plazo de GET /quote es corto", () => {
-    assert.ok(USDC_DEX_BUDGET_MS <= 2_000);
-    assert.equal(quickQuoteDeps.usdcDexBudgetMs, USDC_DEX_BUDGET_MS);
+  it("GET /quote usa el último precio conocido (sin red), no la consulta al DEX", () => {
+    assert.equal(typeof quickQuoteDeps.peekDexUsdcToXlm, "function");
   });
 
-  it("sin plazo (POST /ramp/orders) espera al DEX completo aunque tarde más que el plazo de GET /quote", async () => {
+  it("con to=USDC y peek: nunca llama a getDexUsdcToXlm; sin precio conocido, xlmPerUsdc: null y el mismo monto", async () => {
+    let calls = 0;
     const q = await buildQuote(1000, "USDC", new Date(T0), {
       getUsdMxn: fx,
-      getDexUsdcToXlm: () => new Promise((r) => setTimeout(() => r({ xlmPerUsdc: 10, at: "2026-12-24T11:59:30.000Z" }), USDC_DEX_BUDGET_MS + 200)),
+      getDexUsdcToXlm: () => {
+        calls++;
+        return noDex();
+      },
+      getDexXlmToUsdc: never,
+      peekDexUsdcToXlm: () => null,
+    });
+    assert.equal(calls, 0);
+    assert.equal(q.dex.xlmPerUsdc, null);
+    assert.equal(q.amountOut, 55.16);
+  });
+
+  it("con to=USDC y un precio conocido viejo: lo usa marcado stale, sin consultar", async () => {
+    const q = await buildQuote(1000, "USDC", new Date(T0), {
+      getUsdMxn: fx,
+      getDexUsdcToXlm: noDex,
+      getDexXlmToUsdc: never,
+      peekDexUsdcToXlm: () => ({ xlmPerUsdc: 10, at: "2026-12-24T11:50:00.000Z", stale: true, ageSeconds: 600 }),
+    });
+    assert.deepEqual(q.dex, { xlmPerUsdc: 10, source: "Horizon mainnet (SDEX)", at: "2026-12-24T11:50:00.000Z", stale: true, ageSeconds: 600 });
+    assert.equal(q.amountOut, 55.16, "el monto en USDC no depende del DEX");
+  });
+
+  it("sin peek (POST /ramp/orders) espera al DEX completo aunque tarde", async () => {
+    const q = await buildQuote(1000, "USDC", new Date(T0), {
+      getUsdMxn: fx,
+      getDexUsdcToXlm: () => new Promise((r) => setTimeout(() => r({ xlmPerUsdc: 10, at: "2026-12-24T11:59:30.000Z" }), 50)),
       getDexXlmToUsdc: never,
     });
     assert.equal(q.dex.xlmPerUsdc, 10, "xlmPerUsdc entra al token: el respaldo en XLM paga el equivalente, no el tope de 50 XLM");
     assert.equal(q.amountOut, 55.16);
+    assert.deepEqual(Object.keys(q.dex), ["xlmPerUsdc", "source", "at"], "sin stale cuando el precio es fresco");
   });
 
-  it("sin plazo, un DEX que falla con to=USDC sigue dando xlmPerUsdc: null (no 503)", async () => {
+  it("sin peek, un DEX que falla con to=USDC sigue dando xlmPerUsdc: null (no 503)", async () => {
     const q = await buildQuote(1000, "USDC", new Date(T0), { getUsdMxn: fx, getDexUsdcToXlm: async () => Promise.reject(new Error("x")), getDexXlmToUsdc: never });
     assert.equal(q.dex.xlmPerUsdc, null);
   });
 
-  it("con el DEX colgado, to=USDC responde a tiempo con xlmPerUsdc: null y el mismo monto", async () => {
-    const t = Date.now();
-    const q = await buildQuote(1000, "USDC", new Date(T0), {
-      getUsdMxn: fx,
-      getDexUsdcToXlm: never,
-      getDexXlmToUsdc: never,
-      usdcDexBudgetMs: 30,
-    });
-    assert.ok(Date.now() - t < 1_000, `tardó ${Date.now() - t} ms`);
-    assert.equal(q.dex.xlmPerUsdc, null);
-    assert.equal(q.amountOut, 55.16);
-  });
-
-  it("si el DEX responde dentro del plazo, se usa su precio", async () => {
-    const q = await buildQuote(1000, "USDC", new Date(T0), {
-      getUsdMxn: fx,
-      getDexUsdcToXlm: async () => ({ xlmPerUsdc: 10, at: "2026-12-24T11:59:30.000Z" }),
-      getDexXlmToUsdc: never,
-      usdcDexBudgetMs: 1_000,
-    });
-    assert.equal(q.dex.xlmPerUsdc, 10);
-  });
-
-  it("si el DEX falla después del plazo no queda un rechazo sin atender", async () => {
-    let fail: (e: Error) => void = () => {};
-    const late = new Promise<never>((_, reject) => {
-      fail = reject;
-    });
-    const q = await buildQuote(1000, "USDC", new Date(T0), { getUsdMxn: fx, getDexUsdcToXlm: () => late, getDexXlmToUsdc: never, usdcDexBudgetMs: 10 });
-    assert.equal(q.dex.xlmPerUsdc, null);
-    fail(new Error("Horizon tardío"));
-    await new Promise((r) => setTimeout(r, 10)); // si quedara sin atender, node:test lo reportaría
-  });
-
-  it("con to=XLM sí espera al DEX (sin plazo) y su falla sigue siendo 503 dex_unavailable", async () => {
+  it("con to=XLM el peek no se usa: espera al DEX y su falla sigue siendo 503 dex_unavailable", async () => {
     const q = await buildQuote(1000, "XLM", new Date(T0), {
       getUsdMxn: fx,
-      getDexUsdcToXlm: () => new Promise((r) => setTimeout(() => r({ xlmPerUsdc: 10, at: "2026-12-24T11:59:30.000Z" }), 60)),
+      getDexUsdcToXlm: () => new Promise((r) => setTimeout(() => r({ xlmPerUsdc: 10, at: "2026-12-24T11:59:30.000Z" }), 30)),
       getDexXlmToUsdc: never,
-      usdcDexBudgetMs: 10,
+      peekDexUsdcToXlm: () => ({ xlmPerUsdc: 99, at: "2026-12-24T11:00:00.000Z" }),
     });
     assert.equal(q.amountOut, 551.6666);
     await assert.rejects(

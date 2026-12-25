@@ -833,6 +833,43 @@ describe("sponsor: tiempos de espera (concurrencia-2, disponibilidad-5)", () => 
     );
   });
 
+  it("un rechazo claro del RPC al enviar (error JSON-RPC, HTTP 503, sin conexión): 503 rpc_busy con Retry-After 5, cupo devuelto y secuencia sin gastar", async () => {
+    const clear: unknown[] = [
+      { code: -32603, message: "internal error" },
+      Object.assign(new Error("Request failed with status code 503"), { response: { status: 503 } }),
+      Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }),
+    ];
+    for (const thrown of clear) {
+      resetSponsorStateForTests();
+      const instances: Record<string, string> = {};
+      const { deps, calls } = fakeDeps(
+        {
+          instances,
+          send: async (n, tx) => {
+            if (n === 1) throw thrown;
+            return { status: "PENDING", hash: Buffer.from(tx.hash()).toString("hex") } as never;
+          },
+        },
+        { perWalletPerDay: 1 },
+      );
+      const wallet = walletIn(instances);
+      await assert.rejects(sponsorSubmit(deps, b64(transferCall(wallet, Keypair.random().publicKey()))), (e: unknown) => {
+        assert.ok(e instanceof ApiError, String(e));
+        assert.equal(e.status, 503);
+        assert.equal(e.code, "rpc_busy");
+        assert.equal(e.headers?.["Retry-After"], "5");
+        return true;
+      });
+      // El cupo de la wallet (1 por día) se devolvió y la secuencia no se dio por usada.
+      const r = await sponsorSubmit(deps, b64(transferCall(wallet, Keypair.random().publicKey())));
+      assert.equal(r.status, "confirmed");
+      assert.deepEqual(
+        calls.sent.map((t) => t.sequence),
+        ["101", "101"],
+      );
+    }
+  });
+
   it("espera en la cola con tope: si se pasa, 503 rpc_busy sin enviar y con el cupo devuelto", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
