@@ -202,3 +202,4 @@ h2 { font-size: 1.3rem; margin: 40px 0 6px; letter-spacing: -0.01em; }
 .task-id { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .82rem; margin-top: 8px !important; }
 .task-id code { background: var(--todo-bg); padding: 1px 6px; border-radius: 6px; color: var(--ink); }
 .task-id a { font-weight: 700; color: var(--doing); }
+.tag-now { font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--ink); }

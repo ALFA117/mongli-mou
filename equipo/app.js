@@ -6,6 +6,7 @@
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const STATUSES = ["todo", "doing", "waiting", "done"];
+const PLAN_URL = "https://github.com/ALFA117/mongli-mou/blob/main/docs/sprint/PLAN-SPRINT.md";
 const EDIT_URL = "https://github.com/ALFA117/mongli-mou/edit/main/equipo/tareas.json";
 
 const T = {
@@ -50,6 +51,11 @@ const T = {
     sponsorLink: "Ver la cuenta del patrocinador",
     target: "meta",
     markDone: "Ya la terminé: marcarla en GitHub",
+    hours: (n) => `${n} h`,
+    now: "Se puede adelantar",
+    nowHint: "Se puede escribir antes del 4 de enero (no se cobra).",
+    planRef: "Plan",
+    planDoc: "Ver el plan completo",
     taskId: "ID",
     howTitle: "¿Terminaste una tarea?",
     howSteps: ["Abre «Marcar en GitHub» (con tu cuenta de GitHub; Diego y Edgar tienen acceso).", "Busca el ID de la tarea (por ejemplo t-d1-cliente) con Cmd/Ctrl + F.", "Cambia \"status\": \"todo\" por \"done\" (o \"doing\" si va en curso) y agrega \"done\": \"AAAA-MM-DD\".", "Pulsa «Commit changes» y luego «Propose changes»: se abre un PR.", "Cuando el PR se fusiona, la página se actualiza sola en un minuto."],
@@ -96,6 +102,11 @@ const T = {
     sponsorLink: "See the sponsor account",
     target: "target",
     markDone: "I finished it: mark it on GitHub",
+    hours: (n) => `${n} h`,
+    now: "Can start early",
+    nowHint: "Can be written before January 4 (not billed).",
+    planRef: "Plan",
+    planDoc: "See the full plan",
     taskId: "ID",
     howTitle: "Finished a task?",
     howSteps: ["Open “Mark on GitHub” (with your GitHub account; Diego and Edgar have access).", "Find the task ID (for example t-d1-cliente) with Cmd/Ctrl + F.", "Change \"status\": \"todo\" to \"done\" (or \"doing\" if in progress) and add \"done\": \"YYYY-MM-DD\".", "Click “Commit changes”, then “Propose changes”: a PR opens.", "When the PR is merged, the page updates by itself within a minute."],
@@ -294,15 +305,18 @@ function taskRow(x) {
   const L = x[state.lang];
   const id = `d-${x.id}`;
   const meta = h("span", { class: "meta" }, pill(x.status), avatar(x.owner),
-    x.week ? h("span", { text: t().week(x.week) }) : null);
+    x.week ? h("span", { text: t().week(x.week) }) : null,
+    x.hours ? h("span", { text: t().hours(x.hours) }) : null,
+    x.now && x.status !== "done" ? h("span", { class: "tag-now", title: t().nowHint, text: t().now }) : null);
   const btn = h("button", { type: "button", "aria-expanded": String(open), "aria-controls": id,
     onclick: () => { if (state.open.has(x.id)) state.open.delete(x.id); else state.open.add(x.id); renderView(); } },
   chevron(), h("span", { class: "title", text: L.title }), meta);
   const detail = h("div", { class: "detail", id, hidden: !open },
-    L.detail ? h("p", { text: L.detail }) : null,
+    ...(L.detail ? L.detail.split("\n\n").map((p) => h("p", { text: p })) : []),
     x.done ? h("p", { text: t().doneOn(fmtDate(x.done)) }) : null,
     x.links ? h("div", { class: "links" }, x.links.map((l) => h("a", { href: l.href, target: "_blank", rel: "noopener", text: loc(l) }))) : null,
     h("p", { class: "task-id" }, `${t().taskId}: `, h("code", { text: x.id }),
+      x.plan ? h("a", { href: PLAN_URL, target: "_blank", rel: "noopener", text: `${t().planRef} ${x.plan}` }) : null,
       x.status !== "done" ? h("a", { href: EDIT_URL, target: "_blank", rel: "noopener", text: t().markDone }) : null));
   return h("li", { class: `card task${x.status === "done" ? " is-done" : ""}` }, btn, detail);
 }
