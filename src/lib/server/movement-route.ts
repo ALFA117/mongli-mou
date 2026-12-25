@@ -28,7 +28,7 @@ import {
 } from "./payments";
 import { getHotAccount, requireGlobalRoom } from "./settlement";
 import { checkWebhookUrl, resolvePublic, SsrfError, type SafeTarget } from "./ssrf";
-import { deliverWebhook, deriveWebhookSecret, newMessageId } from "./webhooks";
+import { deliverWebhook, deriveWebhookSecret, eventMessageId } from "./webhooks";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -121,10 +121,12 @@ export function scheduleWebhook(input: {
   serverSecret: string;
   app: string;
   type: "payment.completed" | "claim.created" | "ramp.order.completed";
+  /** Hash de la transacción en Stellar: identifica al evento. */
+  hash: string;
   data: Record<string, unknown>;
 }): { id: string; type: string; url: string; scheduled: true } {
   const { target, type } = input;
-  const id = newMessageId();
+  const id = eventMessageId(input.serverSecret, input.app, type, input.hash);
   const body = JSON.stringify({ type, timestamp: new Date().toISOString(), data: { ...input.data, app: input.app, livemode: false } });
   const secret = deriveWebhookSecret(input.serverSecret, input.app);
   after(async () => {
@@ -163,7 +165,7 @@ export async function postMovement(kind: MovementKind, request: Request): Promis
     const data = { ...view };
     delete data.ok;
     view.webhook = {
-      ...scheduleWebhook({ target, serverSecret: server.value, app: auth.app, type, data: { ...data, simulated: false } }),
+      ...scheduleWebhook({ target, serverSecret: server.value, app: auth.app, type, hash: movement.hash, data: { ...data, simulated: false } }),
       note: "Se envía después de responder, firmado con tu whsec_ (Standard Webhooks), con hasta 3 intentos en ~15 s. No se reenvía en reintentos idempotentes (salvo que el primer intento respondiera 503 payment_pending en esta misma instancia).",
     };
   }

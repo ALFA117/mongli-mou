@@ -53,7 +53,9 @@ import {
   recentlySent,
   refill,
   serial,
+  sequenceSpent,
   submitTx,
+  SUBMIT_WAIT_MS,
   ensureTreasury,
   TESTNET_PASSPHRASE,
   TESTNET_USDC_ISSUER,
@@ -721,7 +723,7 @@ async function submitLoop(
 
     const sentAt = deps.now();
     const { tx, xdr, hash, maxTime } = buildMovementTx(hot, fresh.sequence, input, plan, idem, sentAt);
-    const result = await submitTx(deps, hot.horizon, xdr);
+    const result = await submitTx(deps, hot.horizon, xdr, SUBMIT_WAIT_MS);
     if (result.kind !== "rejected") {
       noteSend("movement", hash, sentAt);
       mayHaveEntered.add(hash);
@@ -738,6 +740,7 @@ async function submitLoop(
       // seguro: el marcador hace que solo una de las dos transacciones pueda entrar.
       const deadline = maxTime * 1000 + AMBIGUOUS_GRACE_MS;
       for (;;) {
+        const gastada = seqRetries < SEQ_RETRIES && (await sequenceSpent(deps, hot, fresh.sequence));
         const closed = await historyClosedAt(deps, hot.horizon).catch(() => null);
         const { status, data } = await hget<{ hash: string; ledger: number; successful: boolean }>(deps, `${hot.horizon}/transactions/${hash}`).catch(() => ({
           status: 0,
@@ -747,8 +750,16 @@ async function submitLoop(
           unannounced.delete(key);
           return { movement: await confirmedOrRead(tx, hash, data.ledger ?? null, hot, deps), replayed: false };
         }
+        if (gastada && status === 404 && closed !== null && closed >= sentAt) {
+          // Otra instancia firmó con la misma secuencia y ganó: no esperamos los ~35 s de la ventana (bloquearían la
+          // cola). El hash se queda en mayHaveEntered por si la réplica de Horizon iba atrasada.
+          break;
+        }
         if (closed !== null && closed > maxTime * 1000 && (status === 404 || status === 200)) {
           mayHaveEntered.delete(hash); // ya no puede entrar
+          // Pudo ganar otra instancia con esta misma llave: entonces el pago sí existe y se devuelve.
+          const ganador = await findMovementByMarker(idem, hot, deps);
+          if (ganador) return replay(ganador, input, key);
           throw new ApiError(502, "payment_failed", "Horizon no confirmó el envío y la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se pagará dos veces.");
         }
         if (deps.now() > deadline) {
@@ -762,6 +773,11 @@ async function submitLoop(
         }
         await deps.sleep(2_500);
       }
+      // Si la que ganó usó esta misma llave, el pago ya existe; si no, se firma otra vez con la secuencia fresca.
+      const ganador = await findMovementByMarker(idem, hot, deps);
+      if (ganador && !mayHaveEntered.has(ganador.hash)) return replay(ganador, input, key);
+      seqRetries++;
+      continue;
     }
 
     if (result.kind === "busy") {

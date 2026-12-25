@@ -241,13 +241,19 @@ export type SubmitResult =
   | { kind: "busy"; detail: string }
   | { kind: "unknown"; detail: string };
 
-export async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string): Promise<SubmitResult> {
+/**
+ * Espera máxima de la respuesta de Horizon al enviar un pago. Un ledger tarda ~5 s; si dos instancias chocan con la misma
+ * secuencia, Horizon se queda callado hasta 30 s. Pasado este tiempo no se da por perdido: se pregunta por su hash.
+ */
+export const SUBMIT_WAIT_MS = 10_000;
+
+export async function submitTx(deps: SettlementDeps, horizon: string, xdrB64: string, waitMs = TX_WINDOW_SEC * 1000): Promise<SubmitResult> {
   let response: Response;
   try {
     response = await deps.fetch(`${horizon}/transactions`, {
       method: "POST",
       cache: "no-store",
-      signal: AbortSignal.timeout(TX_WINDOW_SEC * 1000),
+      signal: AbortSignal.timeout(waitMs),
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: `tx=${encodeURIComponent(xdrB64)}`,
     });
@@ -1063,6 +1069,17 @@ export async function waitForSequence(deps: SettlementDeps, hot: HotAccount, seq
   }
 }
 
+/**
+ * ¿Otra transacción de la cuenta caliente (de otra instancia) ya gastó la secuencia que sigue a `usada`? Si además la
+ * nuestra no está en la historia leída DESPUÉS, ya no puede entrar y no hace falta esperar a que venza su ventana. Una
+ * réplica atrasada de Horizon podría engañarnos: por eso quien llama siempre reintenta con la misma cuenta marcador, que
+ * impide pagar dos veces. Si no se puede leer la cuenta, `false`: se sigue esperando como siempre.
+ */
+export async function sequenceSpent(deps: SettlementDeps, hot: HotAccount, usada: string): Promise<boolean> {
+  const acc = await loadAccount(deps, hot.horizon, hot.publicKey).catch(() => null);
+  return !!acc && BigInt(acc.sequence) > BigInt(usada);
+}
+
 /** Choques de secuencia (o red ocupada) que se reintentan con la secuencia fresca antes de rendirse. */
 export const SEQ_RETRIES = 2;
 /** Espera antes de reintentar cuando Horizon respondió 503 / TRY_AGAIN_LATER. */
@@ -1145,13 +1162,14 @@ async function settleOnceInner(
     // La cola `serial` o los pasos anteriores pudieron tardar: una orden vencida ya no se firma.
     if (Math.floor(nowMs / 1000) >= order.exp) throw orderExpired();
     const { xdr, hash, maxTime } = buildTx(hot, fresh.sequence, order, plan, nowMs);
-    const result = await submitTx(deps, hot.horizon, xdr);
+    const result = await submitTx(deps, hot.horizon, xdr, SUBMIT_WAIT_MS);
     if (result.kind !== "rejected") {
       noteSend("ramp", hash, nowMs);
       mayHaveEntered.add(hash);
     }
 
     if (result.kind === "ok") {
+      pending.delete(order.id); // ya entró: un envío anterior de esta orden no puede entrar también (misma marca)
       return { settlement: settlementFromPlan(order, plan, result.hash, result.ledger, deps.now()), reused: false, plan };
     }
 
@@ -1162,6 +1180,7 @@ async function settleOnceInner(
       markPending(order.id, maxTime);
       const deadline = maxTime * 1000 + AMBIGUOUS_GRACE_MS;
       for (;;) {
+        const gastada = seqRetries < SEQ_RETRIES && (await sequenceSpent(deps, hot, fresh.sequence));
         const closed = await historyClosedAt(deps, hot.horizon).catch(() => null);
         const { status, data } = await hget<{ hash: string; ledger: number; successful: boolean }>(
           deps,
@@ -1170,6 +1189,15 @@ async function settleOnceInner(
         if (status === 200 && data?.successful) {
           pending.delete(order.id);
           return { settlement: settlementFromPlan(order, plan, hash, data.ledger ?? null, deps.now()), reused: false, plan };
+        }
+        if (gastada && status === 404 && closed !== null && closed >= nowMs) {
+          // Otra instancia firmó con la misma secuencia y ganó: no esperamos los ~35 s de la ventana (bloquearían la cola).
+          const other = await findSettlement(order, hot, deps);
+          if (other) {
+            pending.delete(order.id);
+            return { settlement: other, reused: true, plan: null };
+          }
+          break;
         }
         if (closed !== null && closed > maxTime * 1000 && (status === 404 || status === 200)) {
           pending.delete(order.id);
@@ -1190,6 +1218,9 @@ async function settleOnceInner(
         }
         await deps.sleep(2_500);
       }
+      seqRetries++;
+      checkedSeq = null; // vuelve a buscar la marca con la secuencia fresca antes de firmar otra
+      continue;
     }
 
     if (result.kind === "busy") {
@@ -1211,8 +1242,9 @@ async function settleOnceInner(
     }
 
     // 6) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
-    // tx_too_late: el ledger cerró después de maxTime, que nunca pasa de `exp`; si ya venció, es la orden la que venció.
-    if (result.tx === "tx_too_late" && Math.floor(deps.now() / 1000) >= order.exp) throw orderExpired();
+    // tx_too_late: el ledger cerraría después de maxTime. Si maxTime es el vencimiento de la orden, la que venció es la
+    // orden: la red rechaza las transacciones a las que les quedan pocos segundos, y reintentar ya no sirve.
+    if (result.tx === "tx_too_late" && maxTime >= order.exp) throw orderExpired();
     const ops = result.ops;
     if (ops[1] === "op_already_exists") {
       // La cuenta marcador de esta orden ya existe: otra instancia (o un envío ambiguo anterior) ya la pagó.

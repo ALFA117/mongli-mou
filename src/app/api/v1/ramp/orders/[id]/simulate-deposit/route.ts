@@ -124,7 +124,7 @@ async function rampWebhook(order: OrderPayload, settlement: Settlement, hot: Hot
     const target = await checkWebhookTarget(url);
     const data = rampCompletedData(order, settlement, hot);
     return {
-      ...scheduleWebhook({ target, serverSecret, app: order.app as string, type: "ramp.order.completed", data }),
+      ...scheduleWebhook({ target, serverSecret, app: order.app as string, type: "ramp.order.completed", hash: settlement.hash, data }),
       note: "Se envía después de responder, firmado con tu whsec_ (Standard Webhooks), con hasta 3 intentos en ~15 s. El SPEI es simulado (simulatedDeposit: true); el hash de la liquidación es real en testnet.",
     };
   } catch (err) {

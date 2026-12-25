@@ -187,3 +187,16 @@ describe("INT-10 · las rutas privadas rechazan a quien no trae llave o token", 
     }
   });
 });
+
+describe("DIN-H2: dos instancias avisan del mismo pago", () => {
+  it("el webhook-id depende del movimiento: el receptor descarta el repetido", async () => {
+    const { eventMessageId } = await import("../src/lib/server/webhooks");
+    const id = (app: string, type: string, hash: string) => eventMessageId("secreto-de-pruebas-con-mas-de-32-caracteres", app, type, hash);
+    const base = id("app_a", "payment.completed", "a".repeat(64));
+    assert.match(base, /^msg_[0-9a-f]{24}$/);
+    assert.equal(base, id("app_a", "payment.completed", "a".repeat(64)));
+    assert.notEqual(base, id("app_b", "payment.completed", "a".repeat(64)));
+    assert.notEqual(base, id("app_a", "claim.created", "a".repeat(64)));
+    assert.notEqual(base, id("app_a", "payment.completed", "b".repeat(64)));
+  });
+});

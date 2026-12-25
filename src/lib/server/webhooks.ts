@@ -136,6 +136,12 @@ export function verifyWebhook(
 
 const rid = (prefix: string) => `${prefix}_${randomBytes(9).toString("base64url").replace(/[-_]/g, "x")}`;
 export const newMessageId = () => rid("msg");
+/**
+ * Id fijo para un evento de dinero: el mismo movimiento da siempre el mismo id. Si dos instancias avisan del mismo pago,
+ * el receptor lo descarta por `webhook-id`, como pide Standard Webhooks.
+ */
+export const eventMessageId = (serverSecret: string, app: string, type: string, hash: string) =>
+  `msg_${createHmac("sha256", serverSecret).update(`webhook-id:v1:${app}:${type}:${hash}`).digest("hex").slice(0, 24)}`;
 
 /** Ejemplo fijo con la misma forma que POST /payments y POST /claims (hash y cuentas de muestra). */
 const SAMPLE_HASH = "5f0c1d7e9a8b3c2d4e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5";
