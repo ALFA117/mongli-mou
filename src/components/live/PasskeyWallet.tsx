@@ -21,6 +21,8 @@ import { IconPaw, IconShield } from "@/components/brand/icons";
 import { DEFAULT_PAYMENT_XLM, FUND_AMOUNT_XLM, PASSKEY_APP_NAME, PASSKEY_STORAGE_KEY, PASSKEY_TESTNET } from "@/lib/passkey/config";
 import { explainPasskeyError, type Explained } from "@/lib/passkey/errors";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
+import { leerMonto } from "@/lib/montos";
+import { aStroops, revisarPago, segundosQueFaltan, type PagoPendiente } from "@/lib/passkey/envio";
 import type { Lang } from "@/lib/i18n";
 import type { SmartAccountKit } from "@/lib/passkey/kit";
 import type { TestnetFeePayer } from "@/lib/passkey/fee-payer";
@@ -42,9 +44,10 @@ type Phase =
   | "sent"
   | "cancelled"
   | "error";
-type Op = "create" | "connect" | "restore" | "fund" | "send" | "balance";
+/** "check": un pago pudo salir y hay que revisarlo en la red antes de permitir otro. "review": revisarlo en el explorador. */
+type Op = "create" | "connect" | "restore" | "fund" | "send" | "balance" | "check" | "review";
 type StepState = "pending" | "active" | "done" | "error";
-type Failure = Explained & { during: Op };
+type Failure = Explained & { during: Op; link?: string };
 type Tx = { hash: string; kind: "deploy" | "fund" | "payment"; amount?: string; to?: string };
 
 /* Textos de la interfaz en los dos idiomas. Los montos y llaves nunca van junto a la mascota. */
@@ -58,6 +61,7 @@ const ES = {
   ],
   connectSteps: ["Elegir tu passkey", "Verificar la wallet en testnet", "Leer el saldo"],
   fundSteps: ["Pedir XLM de prueba a Friendbot", `Transferir ${FUND_AMOUNT_XLM} XLM de prueba a tu wallet`, "Leer el saldo"],
+  checkSteps: ["Buscar el pago en la red"],
   sendSteps: ["Preparar el pago", "Firmar con tu passkey y enviar a testnet", "Leer el saldo nuevo"],
   restoreSteps: ["Leer tu wallet guardada en este navegador", "Verificar la wallet en testnet", "Leer el saldo"],
   defaultUser: "prueba-mongli",
@@ -69,6 +73,21 @@ const ES = {
   badAddress: "Pega una dirección de Stellar: empieza con G (cuenta) o C (contrato) y tiene 56 caracteres.",
   ownWallet: "Esa es tu propia wallet. Manda a otra dirección.",
   badAmount: "Escribe un monto mayor que cero, con hasta 7 decimales.",
+  commaAmount: "Usa punto para los decimales: 50.50",
+  maybeSent: "El pago pudo salir: se perdió la respuesta.",
+  maybeSentFix: "No lo mandes otra vez todavía. Revisa en la red si entró.",
+  stillWaiting: "El pago todavía no aparece en la red.",
+  stillWaitingFix: (s: number) => `Aún puede entrar. Vuelve a revisar en unos ${s} s; después de eso ya será seguro mandarlo de nuevo.`,
+  notSentTitle: "El pago no salió",
+  notSentBody: "Tu saldo no cambió y la operación ya venció. Puedes mandarlo de nuevo.",
+  otherMove: "Tu saldo cambió, pero no por el monto de este pago.",
+  otherMoveFix: "Abre tu wallet en stellar.expert y confirma si el pago aparece antes de mandar otro.",
+  checkSent: "Revisar si salió",
+  reviewed: "Ya lo revisé",
+  openWallet: "Ver mi wallet en stellar.expert",
+  halfTitle: "Quedó una wallet a medias",
+  halfBody: "Tu passkey ya existe, pero la wallet no terminó de desplegarse. Al continuar la terminamos, sin crear otra passkey.",
+  finish: "Terminar de crear tu wallet",
   overBalance: (b: string) => `Tu saldo es ${b} XLM. Manda menos o fondea la wallet.`,
   sentTitle: "Pago firmado con passkey",
   sentBody: (a: string) => `${a} XLM enviados en testnet.`,
@@ -145,6 +164,7 @@ const EN: typeof ES = {
   ],
   connectSteps: ["Pick your passkey", "Verify the wallet on testnet", "Read the balance"],
   fundSteps: ["Get test XLM from Friendbot", `Transfer ${FUND_AMOUNT_XLM} test XLM to your wallet`, "Read the balance"],
+  checkSteps: ["Look for the payment on the network"],
   sendSteps: ["Prepare the payment", "Sign with your passkey and submit to testnet", "Read the new balance"],
   restoreSteps: ["Read the wallet saved in this browser", "Verify the wallet on testnet", "Read the balance"],
   defaultUser: "mongli-test",
@@ -156,6 +176,21 @@ const EN: typeof ES = {
   badAddress: "Paste a Stellar address: it starts with G (account) or C (contract) and is 56 characters long.",
   ownWallet: "That's your own wallet. Send to a different address.",
   badAmount: "Enter an amount greater than zero, with up to 7 decimals.",
+  commaAmount: "Use a period for decimals: 50.50",
+  maybeSent: "The payment may have gone out: we lost the response.",
+  maybeSentFix: "Don't send it again yet. Check on the network whether it went through.",
+  stillWaiting: "The payment isn't on the network yet.",
+  stillWaitingFix: (s: number) => `It can still go through. Check again in about ${s} s; after that it will be safe to send it again.`,
+  notSentTitle: "The payment didn't go out",
+  notSentBody: "Your balance didn't change and the operation has expired. You can send it again.",
+  otherMove: "Your balance changed, but not by this payment's amount.",
+  otherMoveFix: "Open your wallet on stellar.expert and confirm whether the payment is there before sending another one.",
+  checkSent: "Check whether it went out",
+  reviewed: "I've checked",
+  openWallet: "View my wallet on stellar.expert",
+  halfTitle: "A wallet was left half-created",
+  halfBody: "Your passkey exists, but the wallet didn't finish deploying. Continue and we'll finish it without creating another passkey.",
+  finish: "Finish creating your wallet",
   overBalance: (b: string) => `Your balance is ${b} XLM. Send less or fund the wallet.`,
   sentTitle: "Payment signed with your passkey",
   sentBody: (a: string) => `${a} XLM sent on testnet.`,
@@ -269,6 +304,10 @@ export function PasskeyWallet() {
   const [lastTx, setLastTx] = useState<Tx | null>(null);
   const [destination, setDestination] = useState("");
   const [amount, setAmount] = useState(String(DEFAULT_PAYMENT_XLM));
+  /** Un pago del que se perdió la respuesta: mientras exista, no se puede mandar otro. */
+  const pendiente = useRef<PagoPendiente | null>(null);
+  /** Passkey creada cuya wallet no terminó de desplegarse (por ejemplo, se recargó la página). */
+  const [aMedias, setAMedias] = useState(false);
   const [formError, setFormError] = useState<{ field: "destination" | "amount"; msg: string } | null>(null);
 
   const mark = (i: number, s: StepState) =>
@@ -350,6 +389,13 @@ export function PasskeyWallet() {
         const creds = await kit.credentials.getAll();
         const deployed = creds.find((c) => c.deploymentStatus === "deployed");
         if (deployed) result = await kit.connectWallet({ credentialId: deployed.credentialId });
+        else {
+          const media = creds.at(-1);
+          if (media?.contractId) {
+            progress.current = { credentialId: media.credentialId, contractId: media.contractId, deployed: false, funded: false };
+            setAMedias(true);
+          }
+        }
       }
       if (!result) {
         setSteps([]);
@@ -473,6 +519,7 @@ export function PasskeyWallet() {
       await refreshBalance(contractId);
       mark(i, "done");
       progress.current = { deployed: false, funded: false };
+      setAMedias(false);
       setPhase("ready");
       toast({ tone: "success", title: x.readyTitle, body: x.readyBody });
     } catch (err) {
@@ -512,6 +559,60 @@ export function PasskeyWallet() {
     }
   }, [diagnose, fail, getSdk, refreshBalance, x]);
 
+  /** El movimiento ya entró: si solo falla leer el saldo, se avisa, pero no se ofrece repetir el movimiento. */
+  const leerSaldoTras = useCallback(
+    async (contractId: string) => {
+      try {
+        await refreshBalance(contractId);
+      } catch {
+        setBalance(null);
+        toast({ tone: "error", title: x.balanceErr });
+      }
+    },
+    [refreshBalance, toast, x],
+  );
+
+  /** Lee la red para saber si el pago del que se perdió la respuesta salió. Nunca firma ni envía nada. */
+  const check = useCallback(async () => {
+    const p = pendiente.current;
+    if (!p || running.current || !wallet) return;
+    running.current = true;
+    setFailure(null);
+    setPhase("sending");
+    startSteps(x.checkSteps);
+    mark(0, "active");
+    try {
+      const { sdk } = await getSdk();
+      const ahora = await sdk.readXlmBalance(wallet.contractId);
+      setBalance(sdk.stroopsToXlm(ahora));
+      const t = Date.now();
+      const r = revisarPago(p, ahora, t);
+      mark(0, "done");
+      if (r === "pagado") {
+        pendiente.current = null;
+        setLastTx({ hash: "", kind: "payment", amount: p.amount, to: p.to });
+        setPhase("sent");
+        toast({ tone: "success", title: x.sentTitle, body: x.sentBody(fmt.format(Number(p.amount))) });
+      } else if (r === "no_salio") {
+        pendiente.current = null;
+        setSteps([]);
+        setPhase("ready");
+        toast({ tone: "info", title: x.notSentTitle, body: x.notSentBody });
+      } else if (r === "espera") {
+        setFailure({ kind: "error", cause: x.stillWaiting, fix: x.stillWaitingFix(segundosQueFaltan(p, t)), during: "check" });
+        setPhase("error");
+      } else {
+        setFailure({ kind: "error", cause: x.otherMove, fix: x.otherMoveFix, during: "review", link: `${EXPERT}/contract/${wallet.contractId}` });
+        setPhase("error");
+      }
+    } catch (err) {
+      mark(0, "error");
+      fail(err, "check");
+    } finally {
+      running.current = false;
+    }
+  }, [fail, fmt, getSdk, toast, wallet, x]);
+
   const fund = useCallback(async () => {
     if (running.current || !wallet) return;
     running.current = true;
@@ -528,7 +629,7 @@ export function PasskeyWallet() {
       if (!r.success || !r.hash) throw new Error(r.error ?? "Funding failed");
       setLastTx({ hash: r.hash, kind: "fund", amount: String(FUND_AMOUNT_XLM) });
       mark((i = 2), "active");
-      await refreshBalance(wallet.contractId);
+      await leerSaldoTras(wallet.contractId);
       mark(i, "done");
       setPhase("sent");
     } catch (err) {
@@ -537,12 +638,15 @@ export function PasskeyWallet() {
     } finally {
       running.current = false;
     }
-  }, [fail, getSdk, preparePayer, refreshBalance, wallet, x]);
+  }, [fail, getSdk, leerSaldoTras, preparePayer, wallet, x]);
 
   const send = useCallback(async () => {
     if (running.current || !wallet) return;
+    // Hay un pago sin aclarar: primero se revisa. Firmar otro podría pagar dos veces.
+    if (pendiente.current) return void check();
     const to = destination.trim().toUpperCase();
-    const amt = amount.trim().replace(",", ".");
+    const leido = leerMonto(amount);
+    const amt = leido.ok ? leido.valor : "";
     if (!ADDRESS_RE.test(to)) {
       setFormError({ field: "destination", msg: x.badAddress });
       return;
@@ -552,7 +656,7 @@ export function PasskeyWallet() {
       return;
     }
     if (!AMOUNT_RE.test(amt) || Number(amt) <= 0) {
-      setFormError({ field: "amount", msg: x.badAmount });
+      setFormError({ field: "amount", msg: !leido.ok && leido.motivo === "coma" ? x.commaAmount : x.badAmount });
       return;
     }
     if (balance !== null && Number(amt) > Number(balance)) {
@@ -565,8 +669,10 @@ export function PasskeyWallet() {
     setPhase("sending");
     startSteps(x.sendSteps);
     let i = 0;
+    let antes: bigint | null = null;
     try {
       const { kit, sdk, payer } = await getSdk();
+      sdk.reiniciarEnvio(kit);
       if (!sdk.isValidStellarAddress(to)) {
         throw new Error("Invalid destination checksum");
       }
@@ -574,13 +680,15 @@ export function PasskeyWallet() {
       // Con patrocinador no hace falta la cuenta del navegador para pagar: él pone la comisión.
       if (sponsorRef.current) setFeePayer(sponsorRef.current);
       else await preparePayer(payer);
+      // Saldo de partida: si se pierde la respuesta, sirve para saber si el pago salió.
+      antes = await sdk.readXlmBalance(wallet.contractId);
       mark((i = 1), "active");
       // El kit simula, te pide la passkey para firmar la autorización, re-simula y el patrocinador (o la cuenta del navegador) la envía.
       const r = await kit.transfer(PASSKEY_TESTNET.nativeTokenContract, to, Number(amt));
       if (!r.success) throw r.error;
       setLastTx({ hash: r.hash, kind: "payment", amount: amt, to });
       mark((i = 2), "active");
-      await refreshBalance(wallet.contractId);
+      await leerSaldoTras(wallet.contractId);
       mark(i, "done");
       setPhase("sent");
       toast({ tone: "success", title: x.sentTitle, body: x.sentBody(fmt.format(Number(amt))) });
@@ -591,13 +699,18 @@ export function PasskeyWallet() {
         setSteps([]);
         setPhase("ready");
         setFormError({ field: "destination", msg: x.checksum });
+      } else if (antes !== null && kitRef.current && (await loadSdk()).pudoSalir(kitRef.current)) {
+        // La transacción pudo entrar aunque aquí se vea como falla: nada de «Reintentar».
+        pendiente.current = { to, amount: amt, montoStroops: aStroops(amt), antes, desde: Date.now() };
+        setFailure({ kind: "error", cause: x.maybeSent, fix: x.maybeSentFix, during: "check" });
+        setPhase("error");
       } else {
         fail(err, "send");
       }
     } finally {
       running.current = false;
     }
-  }, [amount, balance, destination, fail, fmt, getSdk, preparePayer, refreshBalance, toast, wallet, x]);
+  }, [amount, balance, check, destination, fail, fmt, getSdk, leerSaldoTras, preparePayer, toast, wallet, x]);
 
   const refresh = useCallback(async () => {
     if (!wallet || running.current) return;
@@ -623,6 +736,8 @@ export function PasskeyWallet() {
       /* almacenamiento bloqueado */
     }
     progress.current = { deployed: false, funded: false };
+    pendiente.current = null;
+    setAMedias(false);
     setWallet(null);
     setBalance(null);
     setLastTx(null);
@@ -634,7 +749,13 @@ export function PasskeyWallet() {
 
   const retry = () => {
     const during = failure?.during;
-    if (during === "send") void send();
+    if (during === "check") void check();
+    else if (during === "review") {
+      pendiente.current = null;
+      setFailure(null);
+      setSteps([]);
+      setPhase("ready");
+    } else if (during === "send") void send();
     else if (during === "fund") void fund();
     else if (during === "connect") void connect();
     else if (during === "restore") void restore();
@@ -871,6 +992,11 @@ export function PasskeyWallet() {
                 <p className="break-words font-semibold text-ink">{failure.cause}</p>
                 <p className="mt-1 break-words text-sm text-muted">{failure.fix}</p>
                 {failure.code && <p className="mt-1 break-all font-mono text-xs text-subtle">{failure.code}</p>}
+                {failure.link && (
+                  <p className="mt-2 text-sm">
+                    <ExternalA href={failure.link}>{x.openWallet}</ExternalA>
+                  </p>
+                )}
               </div>
             </motion.div>
           ) : phase === "cancelled" && failure ? (
@@ -912,10 +1038,17 @@ export function PasskeyWallet() {
                 </p>
               )}
               <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span className="text-muted">Hash</span>
-                <Mono value={lastTx.hash} keep={8} className="min-w-0 text-ink" />
-                <CopyButton value={lastTx.hash} label={x.copyHash} />
-                <ExternalA href={`${EXPERT}/tx/${lastTx.hash}`}>{x.viewExpert}</ExternalA>
+                {lastTx.hash ? (
+                  <>
+                    <span className="text-muted">Hash</span>
+                    <Mono value={lastTx.hash} keep={8} className="min-w-0 text-ink" />
+                    <CopyButton value={lastTx.hash} label={x.copyHash} />
+                    <ExternalA href={`${EXPERT}/tx/${lastTx.hash}`}>{x.viewExpert}</ExternalA>
+                  </>
+                ) : wallet ? (
+                  /* Se confirmó por el saldo: la respuesta con el hash se perdió. */
+                  <ExternalA href={`${EXPERT}/contract/${wallet.contractId}`}>{x.openWallet}</ExternalA>
+                ) : null}
               </div>
             </motion.div>
           ) : (phase === "idle" || phase === "creating" || phase === "deploying" || phase === "connecting") && !failure ? (
@@ -928,7 +1061,13 @@ export function PasskeyWallet() {
               className="mb-4 flex items-start gap-2 text-sm text-muted"
             >
               <Wallet className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {x.idle}
+              {aMedias ? (
+                <span>
+                  <strong className="text-ink">{x.halfTitle}.</strong> {x.halfBody}
+                </span>
+              ) : (
+                x.idle
+              )}
             </motion.p>
           ) : null}
         </AnimatePresence>
@@ -965,7 +1104,9 @@ export function PasskeyWallet() {
                             ? x.retry
                             : phase === "cancelled"
                               ? x.tryAgain
-                              : x.create}
+                              : aMedias
+                                ? x.finish
+                                : x.create}
                 </Button>
                 {(phase === "idle" || phase === "cancelled" || (phase === "error" && failure?.during !== "create")) && (
                   <Button variant="secondary" onClick={() => void connect()}>
@@ -982,7 +1123,8 @@ export function PasskeyWallet() {
               <>
                 {(phase === "error" || phase === "cancelled") && (
                   <Button ref={primaryRef} onClick={retry}>
-                    <RotateCcw className="size-4" aria-hidden /> {phase === "cancelled" ? x.tryAgain : x.retry}
+                    <RotateCcw className="size-4" aria-hidden />{" "}
+                    {phase === "cancelled" ? x.tryAgain : failure?.during === "check" ? x.checkSent : failure?.during === "review" ? x.reviewed : x.retry}
                   </Button>
                 )}
                 <Button
