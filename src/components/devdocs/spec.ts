@@ -653,6 +653,7 @@ const CLAIM_EXAMPLE = {
   claimHash: null,
   claimExplorerUrl: null,
   claimPage: `/reclamar/clm_${CLAIM_HASH}`,
+  claimPageEs: `/es/reclamar/clm_${CLAIM_HASH}`,
   note: "Saldo reclamable real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter).",
 };
 

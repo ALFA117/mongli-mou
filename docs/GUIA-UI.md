@@ -27,7 +27,7 @@ Marca: un **mono** de vinil (pelaje cacao, cara crema, sudadera verde selva) y *
   - `Pestanas`: pestañas accesibles (flechas, Inicio/Fin); todos los paneles quedan en el HTML y un `#ancla` abre la pestaña que lo contiene. `etiqueta` (nombre accesible) y los `label` se pasan ya traducidos.
 
 ## Idiomas (inglés por omisión, español en `/es`)
-- **Inglés es el idioma por omisión y va sin prefijo** (`/rampas`); **español va en `/es`** (`/es/rampas`). Por dentro todo vive en `src/app/[lang]/`; `next.config.ts` reescribe `/x` → `/en/x`. La página para revisores es `/en` (por dentro `src/app/[lang]/en`).
+- **Inglés es el idioma por omisión y va sin prefijo** (`/rampas`); **español va en `/es`** (`/es/rampas`). Por dentro todo vive en `src/app/[lang]/`; `src/proxy.ts` reescribe `/x` → `/en/x`. La página para revisores es `/en` (por dentro `src/app/[lang]/en`).
 - `src/lib/i18n.ts`: `Lang` (`"en" | "es"`), `ruta(lang, "/rampas#x")` (agrega `/es` en español; deja igual `/api/…`, archivos, enlaces externos y `#anclas`), `partirRuta`, `otroIdioma` (botón de idioma), `alternos` (canonical y hreflang), `t(lang, { en, es })` y `CONTACTO` (Telegram del equipo para marcas de agua y pie).
 - `src/lib/idioma-servidor.ts`, solo en **componentes de servidor**: `idioma()` (lee `next/root-params`) y `metaPagina(path, { en: { title, description }, es: { … } })` para el `generateMetadata` de cada página (canonical, hreflang y Open Graph propios). `path` es la ruta en inglés, sin `/es`.
 - `src/components/i18n/Idioma.tsx`, en **componentes de cliente**: `useLang()` y `useRuta()` (`const r = useRuta(); <Link href={r("/rampas")}>`).

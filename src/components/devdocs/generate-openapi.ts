@@ -508,7 +508,7 @@ const schemas: Record<string, object> = {
   ClaimResponse: {
     type: "object",
     description: "Real claimable balance on the Stellar testnet. Same body in POST /claims and GET /claims/{id}; status is read from Horizon on every lookup.",
-    required: ["ok", "object", "mode", "network", "real", "id", "status", "statusText", "asset", "amount", "destination", "from", "balanceId", "expiresInDays", "expiresAt", "hash", "ledger", "createdAt", "explorerUrl", "claimedAt", "claimHash", "claimExplorerUrl", "claimPage", "note"],
+    required: ["ok", "object", "mode", "network", "real", "id", "status", "statusText", "asset", "amount", "destination", "from", "balanceId", "expiresInDays", "expiresAt", "hash", "ledger", "createdAt", "explorerUrl", "claimedAt", "claimHash", "claimExplorerUrl", "claimPage", "claimPageEs", "note"],
     properties: {
       ok: { const: true },
       object: { const: "claim" },
@@ -532,7 +532,8 @@ const schemas: Record<string, object> = {
       claimedAt: { type: ["string", "null"], format: "date-time" },
       claimHash: { type: ["string", "null"] },
       claimExplorerUrl: { type: ["string", "null"], format: "uri" },
-      claimPage: { type: "string", description: "Public page with the status and how to claim it." },
+      claimPage: { type: "string", description: "Public page with the status and how to claim it (in English)." },
+      claimPageEs: { type: "string", description: "The same page in Spanish." },
       note: { type: "string" },
       webhook: { type: "object", description: "Only in the POST that created it and if you sent webhookUrl (claim.created event)." },
     },

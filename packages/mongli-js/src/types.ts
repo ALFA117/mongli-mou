@@ -468,8 +468,10 @@ export type Claim = MovementBase & {
   claimedAt: string | null;
   claimHash: string | null;
   claimExplorerUrl: string | null;
-  /** Página pública para reclamarlo (relativa al sitio). */
+  /** Página pública para reclamarlo, en inglés (relativa al sitio). */
   claimPage: string;
+  /** La misma página en español. */
+  claimPageEs?: string;
 };
 
 /* ------------------------------------------------------------------ */

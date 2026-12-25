@@ -5084,6 +5084,7 @@
                   "claimHash": null,
                   "claimExplorerUrl": null,
                   "claimPage": "/reclamar/clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a",
+                  "claimPageEs": "/es/reclamar/clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a",
                   "note": "Saldo reclamable real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter)."
                 }
               }
@@ -5874,6 +5875,7 @@
                   "claimHash": "a04b131dff618ca8e6d6385edb1c66dec930d6f20ddd1b7381590ddcf0e7c4ca",
                   "claimExplorerUrl": "https://stellar.expert/explorer/testnet/tx/a04b131dff618ca8e6d6385edb1c66dec930d6f20ddd1b7381590ddcf0e7c4ca",
                   "claimPage": "/reclamar/clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a",
+                  "claimPageEs": "/es/reclamar/clm_02110fa0fa40868dd645a1dbcb71737c687c390137be2b3b10ecb69843facd2a",
                   "note": "Saldo reclamable real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter)."
                 }
               }
@@ -9308,6 +9310,7 @@
           "claimHash",
           "claimExplorerUrl",
           "claimPage",
+          "claimPageEs",
           "note"
         ],
         "properties": {
@@ -9417,7 +9420,11 @@
           },
           "claimPage": {
             "type": "string",
-            "description": "Public page with the status and how to claim it."
+            "description": "Public page with the status and how to claim it (in English)."
+          },
+          "claimPageEs": {
+            "type": "string",
+            "description": "The same page in Spanish."
           },
           "note": {
             "type": "string"

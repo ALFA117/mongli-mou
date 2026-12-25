@@ -342,7 +342,7 @@ async function LiveEvidence({ lang }: { lang: Lang }) {
           <p className="mt-3 font-semibold text-ink">{x.emptyTitle}</p>
           <p className="mt-1 text-sm text-muted">
             {x.emptyA}{" "}
-            <Link href={ruta(lang, "/rampas")} className="text-banana-fg underline-offset-4 hover:underline">
+            <Link href={ruta(lang, "/rampas")} className="text-banana-fg underline underline-offset-4">
               /rampas
             </Link>{" "}
             {x.emptyB}
@@ -365,11 +365,11 @@ async function LiveEvidence({ lang }: { lang: Lang }) {
       )}
       <p className="text-xs text-subtle">
         {x.resetA}{" "}
-        <ExtLink href={EVIDENCE_MD} x={x}>
+        <ExtLink href={EVIDENCE_MD} x={x} className="underline">
           EVIDENCE.md
         </ExtLink>{" "}
         {x.resetB}{" "}
-        <ExtLink href={EVIDENCE_JSON} x={x}>
+        <ExtLink href={EVIDENCE_JSON} x={x} className="underline">
           {x.resetJson}
         </ExtLink>
         .
@@ -575,14 +575,14 @@ export default async function EvidenciaPage() {
                     </li>
                     <li>
                       {x.s2a} <span className="font-mono text-ink">ACCOUNTS</span> {x.s2b}{" "}
-                      <a href="/.well-known/stellar.toml" className="text-banana-fg underline-offset-4 hover:underline">
+                      <a href="/.well-known/stellar.toml" className="text-banana-fg underline underline-offset-4">
                         stellar.toml
                       </a>{" "}
                       {x.s2c}
                     </li>
                     <li>
                       {x.s3a}{" "}
-                      <Link href={ruta(lang, "/rampas")} className="text-banana-fg underline-offset-4 hover:underline">
+                      <Link href={ruta(lang, "/rampas")} className="text-banana-fg underline underline-offset-4">
                         /rampas
                       </Link>{" "}
                       {x.s3b}
@@ -600,7 +600,7 @@ export default async function EvidenciaPage() {
                     <CodeBlock code={x.curl} lang="bash" title="curl" />
                     <p className="mt-3 text-sm text-muted">
                       {x.quickA}{" "}
-                      <Link href={ruta(lang, "/desarrolladores/inicio-rapido")} prefetch={false} className="font-semibold text-banana-fg underline-offset-4 hover:underline">
+                      <Link href={ruta(lang, "/desarrolladores/inicio-rapido")} prefetch={false} className="font-semibold text-banana-fg underline underline-offset-4">
                         {x.quickLink}
                       </Link>
                       .

@@ -1020,6 +1020,7 @@ export function claimView(m: Movement, hot: Pick<HotAccount, "publicKey">, state
     claimHash: state.claimHash,
     claimExplorerUrl: state.claimHash ? explorerTx(state.claimHash) : null,
     claimPage: `/reclamar/${claimId(m.hash)}`,
+    claimPageEs: `/es/reclamar/${claimId(m.hash)}`,
     note: `Saldo reclamable real en la testnet de Stellar: ${m.amount} ${ASSET_NOTE[m.asset]}, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter).`,
   };
 }

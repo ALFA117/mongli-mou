@@ -56,7 +56,7 @@ function Idioma({ pathname, cerrar }: { pathname: string; cerrar: () => void }) 
     href: otro.href + (otro.href === "/es" && pathname === "/en" ? "" : hash),
     hrefLang: HTML_LANG[otro.lang],
     lang: HTML_LANG[otro.lang],
-    "aria-label": otro.lang === "es" ? "Ver esta página en español" : "View this page in English",
+    "aria-label": otro.lang === "es" ? "ES: Ver esta página en español" : "EN: View this page in English",
     onClick: cerrar,
     /* Cambiar de idioma cambia el layout raíz ([lang]): Next recarga la página completa. Precargarla no sirve y, desde
        /es, la precarga RSC de la ruta reescrita en inglés respondía 404 en producción. */
@@ -191,10 +191,10 @@ export function Nav() {
       /* En /recorrido la barra va sobre la foto de la selva, que en el centro tiene un cielo muy claro: arriba usa los
          colores de noche y un velo oscuro translúcido para que los enlaces se lean sobre cualquier parte de la foto. */
       data-theme={sobreFoto ? "dark" : undefined}
-      className="sticky top-0 z-50 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+      className="sticky top-0 z-50 px-3 max-[360px]:px-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
       <nav
         aria-label={en ? "Main" : "Principal"}
-        className={`mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-full border px-3 py-2 transition-[background-color,border-color,box-shadow] duration-300 sm:px-4 ${
+        className={`mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-full border px-3 py-2 max-[360px]:gap-1 max-[360px]:px-1 transition-[background-color,border-color,box-shadow] duration-300 sm:px-4 ${
           scrolled
             ? "border-line bg-surface/80 shadow-1 backdrop-blur-xl"
             : sobreFoto
@@ -202,7 +202,7 @@ export function Nav() {
               : "border-transparent bg-transparent"
         }`}
       >
-        <Link href={r("/")} onClick={cerrar} className="flex min-h-11 items-center gap-2 rounded-full pr-2" aria-label={en ? "Mongli.mou, home" : "Mongli.mou, inicio"}>
+        <Link href={r("/")} onClick={cerrar} className="flex min-h-11 items-center gap-2 rounded-full pr-2 max-[360px]:pr-0" aria-label={en ? "Mongli.mou, home" : "Mongli.mou, inicio"}>
           <Logo />
         </Link>
 
@@ -227,7 +227,7 @@ export function Nav() {
           ))}
         </ul>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 max-[360px]:gap-1 sm:gap-2">
           <Idioma pathname={pathname} cerrar={cerrar} />
           <ThemeToggle en={en} />
           <Link

@@ -8,7 +8,9 @@ import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
 import type { Lang } from "@/lib/i18n";
+import { leerMonto } from "@/lib/montos";
 import { esperarTrasSimular, TRANSIENT_CODES } from "./confirmacion";
+import { borrarOrden, comoRetomar, guardarOrden, leerOrden } from "./orden-guardada";
 
 /* Widget de rampa MXN ↔ USDC/XLM.
    Depósito (MXN → USDC/XLM)
@@ -76,12 +78,21 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60))
 /** Fuente del tipo de cambio tal como la manda la API (nombre propio); en inglés solo cambia «BCE» por «ECB». */
 const fuente = (src: string, lang: Lang) => (lang === "en" ? src.replace("(BCE)", "(ECB)") : src);
 
+/** Monto escrito como número; 0 si no se entiende (amountError y offAmountError dicen por qué). */
+const montoNum = (raw: string) => {
+  const m = leerMonto(raw);
+  return m.ok ? Number(m.valor) : 0;
+};
+const comaError = (lang: Lang) => (lang === "en" ? "Use a period for decimals: 50.50" : "Usa punto para los decimales: 50.50");
+
 function amountError(raw: string, lang: Lang) {
   const { mxn } = formatos(lang);
-  const v = Number(raw.replace(/,/g, ""));
+  const m = leerMonto(raw);
+  const v = montoNum(raw);
   const en = lang === "en";
-  if (!raw) return en ? "Enter how many pesos you want to deposit." : "Escribe cuántos pesos quieres depositar.";
-  if (!/^\d+(\.\d{1,2})?$/.test(raw.replace(/,/g, "")))
+  if (!m.ok && m.motivo === "coma") return comaError(lang);
+  if (!m.ok && m.motivo === "vacio") return en ? "Enter how many pesos you want to deposit." : "Escribe cuántos pesos quieres depositar.";
+  if (!m.ok || !/^\d+(\.\d{1,2})?$/.test(m.valor))
     return en ? "Numbers only, with up to two decimals, for example 500 or 1250.50." : "Solo números y hasta dos decimales, por ejemplo 500 o 1250.50.";
   if (v < MIN) return en ? `The minimum is ${mxn(MIN)} MXN. Raise the amount to get a quote.` : `El mínimo es ${mxn(MIN)} MXN. Sube el monto para cotizar.`;
   if (v > MAX) return en ? `In the beta the maximum per order is ${mxn(MAX)} MXN (there's no KYC yet).` : `En la beta el máximo por orden es ${mxn(MAX)} MXN (aún no hay KYC).`;
@@ -362,14 +373,15 @@ const offRate = (q: OffQuote) => ((q.dex.usdcOut ?? q.amountIn) * q.fx.usdMxn) /
 
 function offAmountError(raw: string, asset: Asset, lang: Lang) {
   const en = lang === "en";
-  const s = raw.replace(/,/g, "").trim();
-  if (!s) return en ? `Enter how many ${asset} you want to withdraw.` : `Escribe cuántos ${asset} quieres retirar.`;
+  const m = leerMonto(raw);
+  if (!m.ok && m.motivo === "coma") return comaError(lang);
+  if (!m.ok && m.motivo === "vacio") return en ? `Enter how many ${asset} you want to withdraw.` : `Escribe cuántos ${asset} quieres retirar.`;
   const d = OFF_DECIMALS[asset];
-  if (!new RegExp(`^\\d+(\\.\\d{1,${d}})?$`).test(s)) {
+  if (!m.ok || !new RegExp(`^\\d+(\\.\\d{1,${d}})?$`).test(m.valor)) {
     const ej = asset === "USDC" ? "25.50" : "250";
     return en ? `Numbers only, with up to ${d} decimals, for example ${ej}.` : `Solo números y hasta ${d} decimales, por ejemplo ${ej}.`;
   }
-  if (Number(s) <= 0) return en ? "The amount must be greater than zero." : "El monto debe ser mayor que cero.";
+  if (Number(m.valor) <= 0) return en ? "The amount must be greater than zero." : "El monto debe ser mayor que cero.";
   return "";
 }
 
@@ -635,7 +647,7 @@ function OfframpFlow({ active }: { active: boolean }) {
   const [raw, setRaw] = useState("25");
   const [inverted, setInverted] = useState(false);
   const aErr = offAmountError(raw, asset, lang);
-  const amount = aErr ? 0 : Number(raw.replace(/,/g, "").trim());
+  const amount = aErr ? 0 : montoNum(raw);
   const { quote, prevOut, state, err, errCode, left, reload } = useQuote<OffQuote>(
     `from=${asset}&to=MXN&amount=${amount}`,
     active && !aErr && (step === "monto" || step === "destino"),
@@ -834,7 +846,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                   inputMode="decimal"
                   autoComplete="off"
                   value={raw}
-                  onChange={(e) => setRaw(e.target.value.replace(/[^\d.,]/g, ""))}
+                  onChange={(e) => setRaw(e.target.value)}
                   aria-invalid={!!aErr || limitErr}
                   aria-describedby="off-amount-msg"
                   className="tabular min-h-12 w-full min-w-0 bg-transparent font-mono text-2xl text-ink outline-none"
@@ -858,8 +870,9 @@ function OfframpFlow({ active }: { active: boolean }) {
                 </div>
               </div>
               <p id="off-amount-msg" className={`mt-1.5 min-h-5 text-xs ${aErr || limitErr ? "text-danger" : "text-subtle"}`} aria-live="polite">
-                {aErr ||
-                  (limitErr ? err : null) ||
+                {aErr || (limitErr ? err : null) || (raw.includes(",") ? `${fmtIn(amount, asset)} ${asset} · ` : "")}
+                {!aErr &&
+                  !limitErr &&
                   (quote && quote.assetIn === asset
                     ? tx.limites(fmtIn(quote.limits.minIn, asset), fmtIn(quote.limits.maxIn, asset), asset, mxn(MIN), mxn(MAX))
                     : tx.limitesBeta(mxn(MIN), mxn(MAX)))}
@@ -1242,7 +1255,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                     <span>{tx.recibo}</span>
                     <SimBadge>{tx.reciboBadge}</SimBadge>
                   </p>
-                  <dl className="grid gap-1.5 text-sm">
+                  <dl className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-sm">
                     {(
                       [
                         [tx.filas.folio, order.id],
@@ -1260,7 +1273,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                     ).map(([k, v]) => (
                       <div key={k} className="flex justify-between gap-3">
                         <dt className="shrink-0 text-muted">{k}</dt>
-                        <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.rastreo ? "break-all" : "truncate"}`}>{v}</dd>
+                        <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.rastreo || k === tx.filas.folio ? "break-all" : "break-words"}`}>{v}</dd>
                       </div>
                     ))}
                   </dl>
@@ -1334,7 +1347,7 @@ const TXT_ON = {
     cambio: (antes: string, ahora: string, a: string) => `The price changed: was ${antes}, now ${ahora} ${a}.`,
     errorCausa: "It may be the exchange-rate source. Try again in a few seconds.",
     reintentar: "Retry",
-    invertir: "Invert exchange rate",
+    invertir: (r: string) => `${r}. Invert`,
     precioValido: "Price valid for",
     tipoCambio: "Exchange rate",
     informativo: "Informational in the beta.",
@@ -1346,7 +1359,7 @@ const TXT_ON = {
     crearWallet: "Create a testnet account here",
     creandoCuenta: "Creating and funding with Friendbot…",
     cuentaLista: "Testnet account created and funded with test XLM by Friendbot. It has no USDC trustline, so this order settles in test XLM.",
-    cuentaSecreta: "Its secret key exists only in this browser and is never sent to us. Save it if you want to use the account later (testnet only, no value):",
+    cuentaSecreta: "Its secret key exists only in this browser and is never sent to us. It is lost if you reload the page: save it if you want to use the account later (testnet only, no value):",
     secretaLabel: "Secret key (testnet)",
     cuentaError: "Friendbot didn't answer. Try again in a minute or paste a G… account of yours.",
     regresar: "Back to amount",
@@ -1371,6 +1384,8 @@ const TXT_ON = {
     simular: "Simulate SPEI received",
     cancelar: "Cancel order",
     vencida: "The order expired. Cancel it and create a new one.",
+    retomando: "Resuming your order",
+    estado: "Status:",
     listo: "Done: the payment reached your testnet wallet.",
     listoTexto: "The SPEI was simulated; the payment on the Stellar testnet is real and you can verify it.",
     reintentarSeguro: "Retrying is safe: if the payment already went out, we show you the same hash.",
@@ -1427,7 +1442,7 @@ const TXT_ON = {
     cambio: (antes: string, ahora: string, a: string) => `El precio cambió: antes ${antes}, ahora ${ahora} ${a}.`,
     errorCausa: "Puede ser la fuente de tipo de cambio. Reintenta en unos segundos.",
     reintentar: "Reintentar",
-    invertir: "Invertir tipo de cambio",
+    invertir: (r: string) => `${r}. Invertir`,
     precioValido: "Precio válido",
     tipoCambio: "Tipo de cambio",
     informativo: "Informativo en la beta.",
@@ -1439,7 +1454,7 @@ const TXT_ON = {
     crearWallet: "Crea una cuenta de testnet aquí",
     creandoCuenta: "Creando y fondeando con Friendbot…",
     cuentaLista: "Cuenta de testnet creada y fondeada con XLM de prueba por Friendbot. No tiene trustline a USDC, así que esta orden se liquida en XLM de prueba.",
-    cuentaSecreta: "Su llave secreta solo existe en este navegador y nunca nos llega. Guárdala si quieres usar la cuenta después (solo testnet, sin valor):",
+    cuentaSecreta: "Su llave secreta solo existe en este navegador y nunca nos llega. Se pierde si recargas la página: guárdala si quieres usar la cuenta después (solo testnet, sin valor):",
     secretaLabel: "Llave secreta (testnet)",
     cuentaError: "Friendbot no respondió. Intenta en un minuto o pega una cuenta G… tuya.",
     regresar: "Regresar al monto",
@@ -1464,6 +1479,8 @@ const TXT_ON = {
     simular: "Simular SPEI recibido",
     cancelar: "Cancelar orden",
     vencida: "La orden venció. Cancélala y crea una nueva.",
+    retomando: "Retomando tu orden",
+    estado: "Estado:",
     listo: "Listo: el pago llegó a tu wallet de testnet.",
     listoTexto: "El SPEI fue simulado; el pago en Stellar testnet es real y lo puedes verificar.",
     reintentarSeguro: "Reintentar es seguro: si el pago ya salió, te mostramos el mismo hash.",
@@ -1508,7 +1525,27 @@ type RampOrder = {
   feesMxn: number;
   asset: Asset;
   amountOut: number;
+  dest: string;
 };
+type VistaOrden = Pick<RampOrder, "id" | "memo" | "amountMxn" | "feesMxn" | "asset" | "amountOut"> & {
+  payment: { clabe: string; reference: string };
+  expiresAt: string;
+  destination: string;
+};
+/** La respuesta de la API (al crear o al consultar) como la usa el widget. */
+const ordenDe = (d: VistaOrden, token: string): RampOrder => ({
+  id: d.id,
+  token,
+  clabe: d.payment.clabe,
+  ref: d.payment.reference,
+  memo: d.memo,
+  deadline: new Date(d.expiresAt).getTime(),
+  amountMxn: d.amountMxn,
+  feesMxn: d.feesMxn,
+  asset: d.asset,
+  amountOut: d.amountOut,
+  dest: d.destination,
+});
 /** Liquidación real en testnet que devuelve la API. */
 type Settled = { asset: Asset; amount: string; hash: string; ledger: number | null; memo: string; explorerUrl: string; note: string };
 
@@ -1615,7 +1652,7 @@ export function RampWidget() {
   const [asset, setAsset] = useState<Asset>("USDC");
   const [inverted, setInverted] = useState(false);
   const aErr = amountError(raw, lang);
-  const amount = Number(raw.replace(/,/g, "")) || 0;
+  const amount = montoNum(raw);
   const { quote, prevOut, state, err, left, reload } = useQuote<Quote>(
     `amount=${amount}&to=${asset}`,
     !aErr && mode === "on" && step === "monto",
@@ -1635,6 +1672,8 @@ export function RampWidget() {
 
   const [order, setOrder] = useState<RampOrder | null>(null);
   const [creating, setCreating] = useState(false);
+  /** Consultando la orden que quedó guardada antes de recargar. */
+  const [retomando, setRetomando] = useState(false);
   const [createErr, setCreateErr] = useState("");
   const [status, setStatus] = useState<Status>("awaiting_deposit");
   const [settled, setSettled] = useState<Settled | null>(null);
@@ -1739,18 +1778,9 @@ export function RampWidget() {
         return;
       }
       const d = await r.json();
-      setOrder({
-        id: d.id,
-        token: d.token,
-        clabe: d.payment.clabe,
-        ref: d.payment.reference,
-        memo: d.memo,
-        deadline: new Date(d.expiresAt).getTime(),
-        amountMxn: d.amountMxn,
-        feesMxn: d.feesMxn,
-        asset: d.asset,
-        amountOut: d.amountOut,
-      });
+      const o = ordenDe(d, d.token);
+      setOrder(o);
+      guardarOrden(o);
       setSettled(null);
       setSettleErr("");
       setStatus("awaiting_deposit");
@@ -1773,6 +1803,7 @@ export function RampWidget() {
       note: d.settlement.note,
     });
     setStatus("completed");
+    borrarOrden();
   };
 
   const statusUrl = (o: RampOrder) => `/api/v1/ramp/orders/${o.id}?token=${encodeURIComponent(o.token)}`;
@@ -1843,6 +1874,7 @@ export function RampWidget() {
       }
       // «expired» es definitivo (Horizon ya pasó el vencimiento y no hay pago): no hay nada más que esperar.
       if (d?.status === "expired") {
+        borrarOrden();
         stop(tx.vencida);
         return;
       }
@@ -1899,6 +1931,45 @@ export function RampWidget() {
     };
   }, []);
 
+  /* Al recargar, la orden guardada se retoma con lo que diga el servidor. Se lee en un efecto (no en el render) para que
+     la hidratación coincida, y sin setStep: nadie pulsó nada, así que el foco no se mueve. */
+  const retomar = useEffectEvent(async (vivo: () => boolean) => {
+    const g = order || creating ? null : leerOrden();
+    setRetomando(!!g);
+    if (!g) return;
+    let que: ReturnType<typeof comoRetomar> = "despues";
+    try {
+      const r = await fetch(`/api/v1/ramp/orders/${g.id}`, {
+        headers: { "X-Order-Token": g.token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      const d = await r.json().catch(() => null);
+      if (!vivo()) return;
+      que = comoRetomar(r.status, d);
+      if (que === "pagar" || que === "confirmar" || que === "recibo") {
+        const o = ordenDe(d, g.token);
+        setOrder(o);
+        setStepState(que === "pagar" ? "pagar" : "seguimiento");
+        if (que === "recibo") finish(d);
+        if (que === "confirmar") void confirm(o, null);
+      }
+    } catch {
+      /* sin red o sin respuesta: empieza de cero y la orden queda guardada para la próxima carga */
+    }
+    if (!vivo()) return;
+    if (que === "olvidar") borrarOrden();
+    setRetomando(false);
+  });
+  useEffect(() => {
+    let vivo = true;
+    const id = setTimeout(() => void retomar(() => vivo), 0);
+    return () => {
+      vivo = false;
+      clearTimeout(id);
+    };
+  }, []);
+
   /** SPEI simulado → liquidación REAL en testnet. Idempotente en el servidor: reintentar nunca paga dos veces. */
   const simulate = async () => {
     if (!order || settling.current) return;
@@ -1946,6 +2017,7 @@ export function RampWidget() {
   };
 
   const reset = () => {
+    borrarOrden();
     confirmRun.current += 1;
     enConfirmacion.current = null;
     timers.current.forEach(clearTimeout);
@@ -1963,6 +2035,11 @@ export function RampWidget() {
   const stepIdx = STEP_IDS.indexOf(step);
   const deadlineLeft = order && now ? Math.max(0, Math.round((order.deadline - now) / 1000)) : 25 * 60;
   const statusIdx = timeline.findIndex((t) => t.id === status);
+  /* Venció sin simular el SPEI: ya no hay nada que retomar. */
+  const vencida = step === "pagar" && !!now && deadlineLeft <= 0;
+  useEffect(() => {
+    if (vencida) borrarOrden();
+  }, [vencida]);
 
   return (
     <div className="w-full overflow-hidden rounded-[1.4rem] border border-line-strong bg-surface shadow-2">
@@ -2008,7 +2085,16 @@ export function RampWidget() {
               </li>
             ))}
           </ol>
+          {/* Siempre montada: así el lector de pantalla anuncia cada cambio, también el final. Los errores ya son role="alert". */}
+          <p className="sr-only" aria-live="polite">
+            {step !== "seguimiento" || settleErr || confirmStuck ? "" : status === "completed" ? tx.listo : `${tx.estado} ${timeline[statusIdx].t}`}
+          </p>
 
+          {retomando ? (
+            <div className="grid min-h-96 place-items-center p-5" role="status">
+              <BananaDots label={tx.retomando} />
+            </div>
+          ) : (
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={step}
@@ -2036,7 +2122,7 @@ export function RampWidget() {
                       inputMode="decimal"
                       autoComplete="off"
                       value={raw}
-                      onChange={(e) => setRaw(e.target.value.replace(/[^\d.,]/g, ""))}
+                      onChange={(e) => setRaw(e.target.value)}
                       aria-invalid={!!aErr}
                       aria-describedby="ramp-amount-msg"
                       className="tabular min-h-14 w-full min-w-0 bg-transparent font-mono text-2xl text-ink outline-none"
@@ -2044,7 +2130,7 @@ export function RampWidget() {
                     <span className="font-mono text-sm text-muted">MXN</span>
                   </div>
                   <p id="ramp-amount-msg" className={`mt-1.5 min-h-5 text-xs ${aErr ? "text-danger" : "text-subtle"}`}>
-                    {aErr || tx.limites(mxn(MIN), mxn(MAX))}
+                    {aErr || `${raw.includes(",") ? `${mxn(amount)} MXN · ` : ""}${tx.limites(mxn(MIN), mxn(MAX))}`}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {CHIPS.map((c) => (
@@ -2127,7 +2213,7 @@ export function RampWidget() {
                           type="button"
                           onClick={() => setInverted((v) => !v)}
                           className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-mono text-muted hover:text-ink"
-                          aria-label={tx.invertir}
+                          aria-label={tx.invertir(rateText)}
                         >
                           {rateText} <ArrowDownUp className="size-3.5" aria-hidden />
                         </button>
@@ -2298,7 +2384,7 @@ export function RampWidget() {
                   <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto]">
                     <button
                       type="button"
-                      disabled={!!now && deadlineLeft <= 0}
+                      disabled={vencida}
                       onClick={simulate}
                       className="min-h-12 cursor-pointer rounded-xl bg-banana px-5 font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -2308,7 +2394,7 @@ export function RampWidget() {
                       {tx.cancelar}
                     </button>
                   </div>
-                  {!!now && deadlineLeft <= 0 && <p className="mt-2 text-xs text-danger">{tx.vencida}</p>}
+                  {vencida && <p className="mt-2 text-xs text-danger">{tx.vencida}</p>}
                 </div>
               )}
 
@@ -2407,20 +2493,20 @@ export function RampWidget() {
                         {tx.recibo}
                         <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{tx.reciboBadge}</span>
                       </p>
-                      <dl className="grid gap-1.5">
+                      <dl className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
                         {[
                           [tx.filas.folio, order.id],
                           [tx.filas.pagaste, mxn(order.amountMxn)],
                           [tx.filas.comisiones, mxn(order.feesMxn)],
                           [tx.filas.cotizado, `${num(order.amountOut, order.asset === "XLM" ? 4 : 2)} ${order.asset}`],
                           [tx.filas.recibiste, `${fmtStellar(settled.amount, settled.asset)} ${settled.asset}`],
-                          ["Wallet", `${addr.trim().slice(0, 4)}…${addr.trim().slice(-4)}`],
+                          ["Wallet", `${order.dest.slice(0, 4)}…${order.dest.slice(-4)}`],
                           ["Memo", settled.memo],
                           ...(settled.ledger ? [["Ledger", settled.ledger.toLocaleString(loc)]] : []),
                         ].map(([k, v]) => (
                           <div key={k} className="flex justify-between gap-3">
                             <dt className="shrink-0 text-muted">{k}</dt>
-                            <dd className="tabular min-w-0 truncate font-mono text-ink" title={v}>
+                            <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.folio || k === "Memo" ? "break-all" : "break-words"}`} title={v}>
                               {v}
                             </dd>
                           </div>
@@ -2445,7 +2531,7 @@ export function RampWidget() {
                       <p className="mt-3 border-t border-line pt-3 text-xs text-muted">{notaLiquidacion(settled.note, lang)}</p>
                       <p className="mt-2 text-xs text-subtle">
                         {tx.todas}{" "}
-                        <Link href={aRuta("/evidencia")} className="text-banana-fg underline-offset-4 hover:underline">
+                        <Link href={aRuta("/evidencia")} className="text-banana-fg underline underline-offset-4">
                           /evidencia
                         </Link>
                         .
@@ -2453,13 +2539,15 @@ export function RampWidget() {
                     </motion.div>
                   )}
 
+                  {/* A media liquidación no se puede empezar otra: se perdería el comprobante de esta. */}
                   <button
                     type="button"
+                    disabled={status !== "completed" && !settleErr && !confirmStuck}
                     onClick={() => {
                       reset();
                       toast({ tone: "info", title: tx.toastTitulo, body: tx.toastTexto });
                     }}
-                    className="mt-5 min-h-12 w-full cursor-pointer rounded-xl border border-line px-5 text-sm font-medium text-ink hover:border-line-strong"
+                    className="mt-5 min-h-12 w-full cursor-pointer rounded-xl border border-line px-5 text-sm font-medium text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
                   >
                     {tx.otra}
                   </button>
@@ -2467,6 +2555,7 @@ export function RampWidget() {
               )}
             </motion.div>
           </AnimatePresence>
+          )}
       </div>
 
       <p className="border-t border-line bg-surface-2/60 px-5 py-3 text-xs text-subtle">
