@@ -6,6 +6,7 @@
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const STATUSES = ["todo", "doing", "waiting", "done"];
+const EDIT_URL = "https://github.com/ALFA117/mongli-mou/edit/main/equipo/tareas.json";
 
 const T = {
   es: {
@@ -48,6 +49,11 @@ const T = {
     sprintCount: "Se cuentan desde el 4 de enero.",
     sponsorLink: "Ver la cuenta del patrocinador",
     target: "meta",
+    markDone: "Ya la terminé: marcarla en GitHub",
+    taskId: "ID",
+    howTitle: "¿Terminaste una tarea?",
+    howSteps: ["Abre «Marcar en GitHub» (con tu cuenta de GitHub; Diego y Edgar tienen acceso).", "Busca el ID de la tarea (por ejemplo t-d1-cliente) con Cmd/Ctrl + F.", "Cambia \"status\": \"todo\" por \"done\" (o \"doing\" si va en curso) y agrega \"done\": \"AAAA-MM-DD\".", "Pulsa «Commit changes» y luego «Propose changes»: se abre un PR.", "Cuando el PR se fusiona, la página se actualiza sola en un minuto."],
+    howLink: "Marcar en GitHub",
   },
   en: {
     skip: "Skip to tasks",
@@ -89,6 +95,11 @@ const T = {
     sprintCount: "Counted from January 4.",
     sponsorLink: "See the sponsor account",
     target: "target",
+    markDone: "I finished it: mark it on GitHub",
+    taskId: "ID",
+    howTitle: "Finished a task?",
+    howSteps: ["Open “Mark on GitHub” (with your GitHub account; Diego and Edgar have access).", "Find the task ID (for example t-d1-cliente) with Cmd/Ctrl + F.", "Change \"status\": \"todo\" to \"done\" (or \"doing\" if in progress) and add \"done\": \"YYYY-MM-DD\".", "Click “Commit changes”, then “Propose changes”: a PR opens.", "When the PR is merged, the page updates by itself within a minute."],
+    howLink: "Mark on GitHub",
   },
 };
 
@@ -290,7 +301,9 @@ function taskRow(x) {
   const detail = h("div", { class: "detail", id, hidden: !open },
     L.detail ? h("p", { text: L.detail }) : null,
     x.done ? h("p", { text: t().doneOn(fmtDate(x.done)) }) : null,
-    x.links ? h("div", { class: "links" }, x.links.map((l) => h("a", { href: l.href, target: "_blank", rel: "noopener", text: loc(l) }))) : null);
+    x.links ? h("div", { class: "links" }, x.links.map((l) => h("a", { href: l.href, target: "_blank", rel: "noopener", text: loc(l) }))) : null,
+    h("p", { class: "task-id" }, `${t().taskId}: `, h("code", { text: x.id }),
+      x.status !== "done" ? h("a", { href: EDIT_URL, target: "_blank", rel: "noopener", text: t().markDone }) : null));
   return h("li", { class: `card task${x.status === "done" ? " is-done" : ""}` }, btn, detail);
 }
 
@@ -352,9 +365,16 @@ function renderDates() {
   }));
 }
 
+function renderHow() {
+  const el = document.getElementById("how");
+  el.replaceChildren(h("h2", { text: t().howTitle }),
+    h("ol", {}, t().howSteps.map((x) => h("li", { text: x }))),
+    h("a", { class: "btn", href: EDIT_URL, target: "_blank", rel: "noopener", text: t().howLink }));
+}
+
 function update() {
   writeHash();
-  renderStatic(); renderClock(); renderSummary(); renderMetrics(); renderFilters(); renderView(); renderDates();
+  renderStatic(); renderClock(); renderSummary(); renderMetrics(); renderFilters(); renderView(); renderDates(); renderHow();
 }
 
 // ---------- datos en vivo del patrocinador ----------

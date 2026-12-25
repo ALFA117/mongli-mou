@@ -192,3 +192,13 @@ h2 { font-size: 1.3rem; margin: 40px 0 6px; letter-spacing: -0.01em; }
 .foot p { margin: 0 0 6px; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); background: var(--ink); color: var(--panel); padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Cómo marcar una tarea */
+.how { padding: 16px 18px; margin-top: 40px; }
+.how h2 { margin: 0 0 8px; }
+.how ol { margin: 0 0 14px; padding-left: 20px; color: var(--muted); }
+.how li { margin-bottom: 4px; }
+.how .btn { display: inline-block; text-decoration: none; }
+.task-id { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .82rem; margin-top: 8px !important; }
+.task-id code { background: var(--todo-bg); padding: 1px 6px; border-radius: 6px; color: var(--ink); }
+.task-id a { font-weight: 700; color: var(--doing); }
