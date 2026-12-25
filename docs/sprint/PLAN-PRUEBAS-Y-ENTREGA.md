@@ -20,10 +20,10 @@
 | Soroban RPC + smart-account-kit 0.11.1 | Wallets con passkey y patrocinador | Probar Face ID y huella reales en dos dispositivos | La pantalla dice qué falló y, si el pago pudo salir, revisa la red antes de permitir otro | D2-01 |
 | Friendbot | Fondos de prueba | Nada | 503 `treasury_low` o aviso en pantalla | — |
 | Tipo de cambio (dos fuentes) | Cotización con el valor del día | Nada | Usa el último valor conocido y dice su edad | — |
-| Etherfuse v2 (sandbox) | Solo diseño y contrato fijado | Llave del sandbox, cliente, órdenes y webhook entrante | Se reporta tal cual; no se simulan órdenes de Etherfuse | P-01, D1-01 a D1-16 |
+| Etherfuse v2 (sandbox) | Diseño, tipos y ejemplos de respuesta con su prueba; sin cliente ni conexión | Llave del sandbox, cliente, órdenes y webhook entrante | Se reporta tal cual; no se simulan órdenes de Etherfuse | P-01, D1-01 a D1-16 |
 | Supabase (Postgres) | Esquema probado en memoria, **sin conectar** | Crear el proyecto, permisos y conexión | La API debe fallar cerrada (503) | D3-01 a D3-07 |
 | npm (`@mongli-mou/sdk`) | Paquete que se arma e importa en la CI, **sin publicar** | Organización con 2FA y etiqueta de versión | Se instala desde el repo | t-npm, D2-07 |
-| Vercel y GitHub | Sitio, tablero, CI y vigilancia | Sondas cada 5 minutos | Se puede regresar a la versión anterior | D3-03b |
+| Vercel y GitHub | Sitio, tablero, CI y vigilancia | Encender las sondas cada 5 minutos: ya están escritas, falta aprobarlas y aplicarlas en Supabase | Se puede regresar a la versión anterior | D3-03b |
 
 **Orden recomendado:** Supabase → llaves persistentes → límites compartidos → Etherfuse → conciliación → pilotos. D1 depende de que D3 tenga la base lista.
 
@@ -35,7 +35,7 @@
 | Dinero | `src/lib/server/payments.ts`, `settlement.ts` | Cola por proceso + cuenta marcador en la red: la red misma impide el pago doble |
 | Patrocinador | `src/lib/server/sponsor.ts` | Solo firma la operación permitida; tope por wallet, IP y día |
 | SDK | `packages/mongli-js` | Tipos, reintentos seguros y verificación de webhooks |
-| Base de datos | `supabase/migrations/0001_mongli_core.sql` | 48 pruebas en memoria; no está aplicada en ningún lado |
+| Base de datos | `supabase/migrations/` (0001 y 0002) y `supabase/jobs/cron.sql` | 53 pruebas en memoria; nada está aplicado en ningún lado |
 | CI | `.github/workflows/ci.yml` | Auditoría de dependencias, tipos, lint, pruebas, base, paquete del SDK y compilación |
 
 **Reglas para cada cambio:** rama propia, prueba que falle sin el arreglo, CI en verde, aprobación de la otra persona y despliegue desde `main`. Nada de secretos en el repo ni en capturas.
@@ -44,16 +44,17 @@
 
 | Tipo | Qué cubre | Comando | Resultado del 25-dic |
 |---|---|---|---|
-| Unidad y API | Lógica, rutas, SDK, mensajes en dos idiomas | `pnpm exec tsx --test tests/*.test.ts` | 688 de 688 |
-| Base de datos | Permisos, saldo cero, estados, idempotencia | `node scripts/test-db.mjs` | 48 de 48 |
+| Unidad y API | Lógica, rutas, SDK, mensajes en dos idiomas | `pnpm exec tsx --test tests/*.test.ts` | 764 pruebas el 25-dic-2026: 760 pasan, 0 fallan y 4 se saltan (comparan con el OpenAPI de Etherfuse; pasan con `ETHERFUSE_OPENAPI=descargar`) |
+| Base de datos | Permisos, saldo cero, estados, idempotencia, historial de sondas y sus jobs | `node scripts/test-db.mjs` | 53 de 53 |
 | Tipos, lint, compilación | Todo el repo y el SDK | `pnpm exec tsc --noEmit`, `pnpm exec eslint .`, `pnpm build` | Limpio |
 | Dependencias | Vulnerabilidades altas o críticas | `pnpm audit --prod --audit-level=high` | 0 |
 | Casos de uso | Los [20 casos](../CASOS-DE-USO.md) con red real | `node scripts/casos-de-uso.mjs` | 20 de 20 |
 | Ataques | 16 familias, solo contra tu computadora | `node scripts/ataques.mjs` | 16 de 16 detenidos |
 | Passkey de punta a punta | Crear, fondear y pagar | `pnpm exec tsx scripts/passkey-sponsor-e2e.mts 1` | Pasa, con hashes en testnet |
+| Reclamar con la extensión | Fondear, trustline, firmar y cobrar en `/reclamar`, con red o cuenta equivocada y respuesta perdida | `pnpm exec tsx tests/reclamar-freighter.e2e.ts` (servidor local y navegador; ver el encabezado del archivo) | Reclamo de XLM comprobado en testnet con la extensión **simulada**. Falta la extensión real |
 | Producción | 28 revisiones de solo lectura | `bash docs/instawards/build/verify_live.sh` | Se corre después de cada despliegue |
 
-**Cuándo correr cada una:** unidad, base, tipos, lint, dependencias y compilación en cada PR (las corre la CI). Casos de uso, ataques y passkey antes de cada despliegue que toque dinero, llaves o wallets. Producción después de cada despliegue.
+**Cuándo correr cada una:** unidad, base, tipos, lint, dependencias y compilación en cada PR (las corre la CI). Casos de uso, ataques, passkey y reclamar antes de cada despliegue que toque dinero, llaves o wallets. Producción después de cada despliegue.
 
 ## 4. Pruebas de usuario
 
@@ -129,18 +130,19 @@ El guion **se niega a correr contra un servidor remoto**. Reglas: nunca atacar p
 
 | Entregable | Meta del SOW | Evidencia | Preparado |
 |---|---|---|---|
-| **D1** · USD 2,200 | 20 órdenes del sandbox con hash y 2 desarrolladores externos | [D1-evidencia.md](D1-evidencia.md) | Contrato v2, decisiones y plantilla. Falta la llave del sandbox |
+| **D1** · USD 2,200 | 20 órdenes del sandbox con hash y 2 desarrolladores externos | [D1-evidencia.md](D1-evidencia.md) | Tipos y ejemplos de la v2, plantilla y borrador de decisiones por aprobar. Falta la llave del sandbox |
 | **D2** · USD 1,400 | 30 wallets, 30 transacciones patrocinadas, app de ejemplo y versión publicada | [D2-evidencia.md](D2-evidencia.md) | Módulo y patrocinador en producción. Falta publicar y la app de ejemplo |
-| **D3** · USD 1,400 | Base conectada, 100 % de conciliación, 14 días de uptime y 5 pilotos | [D3-uptime.md](D3-uptime.md), [RESUMEN.md](../pilotos/RESUMEN.md) | Esquema probado, guion y fichas |
-| **Cierre** | Reporte y formulario | [CIERRE.md](CIERRE.md) | Plantilla con fechas |
+| **D3** · USD 1,400 | Base conectada, 100 % de conciliación, 14 días de uptime y 5 pilotos | [D3-uptime.md](D3-uptime.md), [RESUMEN.md](../pilotos/RESUMEN.md) | Esquema y sondas probados en memoria, sin aplicar; guion, fichas e invitación |
+| **Cierre** | Reporte y formulario | [CIERRE.md](CIERRE.md) | Plantilla con fechas, agendas de los [checkpoints](CHECKPOINTS.md) y script que cuenta wallets y transacciones patrocinadas |
 
 ### Lista antes del 4 de enero
 
 - [ ] Llave del sandbox de Etherfuse (P-01, Diego)
 - [ ] Organización `mongli-mou` en npm con 2FA (t-npm, Diego)
-- [ ] 2FA en todas las cuentas del proyecto (P-03, los dos)
+- [ ] 2FA en todas las cuentas del proyecto y variables de Vercel revisadas por entorno (P-03). El escaneo de secretos ya está: 0 en el historial
 - [ ] Nombres de 2 desarrolladores externos y 5 pilotos, con 2 de reserva (P-07)
-- [ ] Decidir D1 con el SOW de 20 órdenes (P-02)
+- [ ] Aprobar entre los dos el borrador de [D1-decisiones.md](D1-decisiones.md) (P-02)
+- [ ] Aprobar entre los dos la migración 0002 y los jobs de las sondas, antes del 3 de enero (D3-03a)
 - [ ] Preguntas a BAF por escrito: regla del 100 %, días de los checkpoints y apertura del formulario
 
 ### Lista para cada despliegue
@@ -166,4 +168,6 @@ El guion **se niega a correr contra un servidor remoto**. Reglas: nunca atacar p
 | Las llaves `sk_test` no se pueden revocar | Duran 30 días y solo mueven fondos de prueba | Edgar | D3-09 |
 | Secreto propio para el patrocinador | Rotar el secreto del servidor cambia su cuenta | Edgar | D2-03 |
 | Face ID, huella y lector de pantalla reales; Safari en un iPhone | Solo se probó con un autenticador virtual en Chromium | Edgar | D2-01 |
+| Reclamar con la extensión Freighter (Varial) real | Solo se probó con la extensión simulada; están los pasos a mano como respaldo | Por asignar | Sin tarea todavía |
+| Permisos que pg_net da sobre sus tablas | Quien pudiera correr SQL como la API podría falsear mediciones. Hoy no aplica: la base no está conectada | Edgar | D3-03b |
 | Texto de consentimiento y aviso de privacidad | No los ha revisado un abogado | Los dos | D3-11 |

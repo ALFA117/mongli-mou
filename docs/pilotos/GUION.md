@@ -14,6 +14,30 @@ Dura de 30 a 45 minutos. Una persona del equipo guía y anota en una copia de [F
 - [ ] Se sabe qué tareas aplican hoy. Las que dependen de algo que aún no existe se saltan y se anota «no disponible».
 - [ ] Si se va a grabar la pantalla, está marcado en el consentimiento.
 
+### Si es un taller con una sola red
+
+Quienes usan el mismo Wi-Fi casi siempre salen con la misma IP, así que **toda la sala comparte los topes por hora**. El que primero se acaba es el de llaves: **5 por hora por IP**.
+
+| Tope por hora y por IP | Cuánto alcanza en una red | Qué se ve al llegar |
+|---|---|---|
+| 5 llaves nuevas | 5 personas o equipos | `key_creation_limited` |
+| 6 órdenes de rampa liquidadas, **aunque cada equipo ya tenga su llave** | 6 depósitos simulados (paso 5) | `settlement_limited` |
+| 30 transacciones patrocinadas | Unas 15 personas, si cada una crea su wallet y hace un pago | `sponsor_ip_limit` |
+
+Qué hacer:
+
+1. **Hasta 5 equipos por hora en la red**, cada uno con una llave y una orden. La llave solo hace falta para el paso 6 del [inicio rápido](https://mongli-mou.vercel.app/es/desarrolladores/inicio-rapido).
+2. **Si son más, repartir conexiones:** unos equipos en el Wi-Fi y otros con los datos de su celular. Conviene probarlo antes, porque varios celulares de la misma compañía también pueden compartir IP.
+3. **Preparar las llaves antes no sube el tope de la rampa.** Quita la espera del paso 1, pero en la red siguen siendo 6 órdenes liquidadas por hora: del séptimo equipo en adelante falla el paso 5. Los equipos de más usan otra conexión o **se saltan el paso 5**; el paso 6 no depende de él.
+4. **Si aun así se preparan**, son a lo más 5 por hora desde tu red. Duran 30 días y todavía no se pueden anular. A cada equipo se le da la suya en privado: nunca en el proyector, en un chat de grupo ni en el repo.
+5. **Quienes comparten llave** cambian cada uno el `Idempotency-Key`. Si lo repiten con otro destino, la API responde 422.
+6. **Si ya salió el error**, la respuesta dice cuántos minutos esperar. Mientras tanto, los pasos 2, 3 y 4 no usan llave.
+7. **No proyectar el paso 1:** imprime la `sk_test`.
+
+Los topes viven en la memoria de cada servidor y a veces dejan pasar de más. No hay que contar con eso.
+
+Para medir tiempos se usa [HOJA-15-MIN.md](HOJA-15-MIN.md); para invitar, [INVITACION.md](INVITACION.md).
+
 ## Al empezar (3 min)
 
 Decir con estas ideas:
