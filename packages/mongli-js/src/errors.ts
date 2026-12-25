@@ -36,6 +36,8 @@ export type MongliErrorInit = {
   /** La Idempotency-Key que se mandó: reúsala para reintentar sin mover dinero dos veces. */
   idempotencyKey?: string | null;
   rateLimit?: RateLimitInfo | null;
+  /** X-Request-Id de la respuesta. */
+  requestId?: string | null;
   /** Cuántos intentos HTTP se hicieron antes de rendirse. */
   attempts?: number;
   /** Cuerpo crudo de la respuesta (ya interpretado como JSON si se pudo). */
@@ -58,6 +60,8 @@ export class MongliError extends Error {
   readonly retryAfter: number | null;
   readonly idempotencyKey: string | null;
   readonly rateLimit: RateLimitInfo | null;
+  /** Id de la petición (X-Request-Id): mándalo al reportar un problema. null si no hubo respuesta o no lo trae. */
+  readonly requestId: string | null;
   readonly attempts: number;
   readonly body: unknown;
 
@@ -72,6 +76,7 @@ export class MongliError extends Error {
     this.retryAfter = init.retryAfter ?? null;
     this.idempotencyKey = init.idempotencyKey ?? null;
     this.rateLimit = init.rateLimit ?? null;
+    this.requestId = init.requestId ?? null;
     this.attempts = init.attempts ?? 1;
     this.body = init.body;
   }

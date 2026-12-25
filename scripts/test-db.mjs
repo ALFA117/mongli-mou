@@ -71,12 +71,11 @@ let extSeq = 0;
 /** Cliente nuevo (para que cada prueba tenga sus propios topes KYC). */
 async function newCustomer(level, app = S.appA, mode = 'test') {
   return (
-    await one(`insert into customers (app_id, mode, external_id, kyc_level) values ($1, $2, $3, $4) returning id`, [
-      app,
-      mode,
-      `qa-${++extSeq}`,
-      level,
-    ])
+    await one(
+      `insert into customers (app_id, mode, external_id, kyc_level, kyc_verified_at)
+       values ($1, $2, $3, $4::int, case when $4::int >= 2 then now() end) returning id`,
+      [app, mode, `qa-${++extSeq}`, level],
+    )
   ).id;
 }
 
@@ -128,7 +127,7 @@ async function setup() {
   ).id;
   S.cus2 = (
     await one(
-      `insert into customers (app_id, mode, external_id, email, kyc_level) values ($1, 'test', 'u-2', 'beto@ejemplo.mx', 2) returning id`,
+      `insert into customers (app_id, mode, external_id, email, kyc_level, kyc_verified_at) values ($1, 'test', 'u-2', 'beto@ejemplo.mx', 2, now()) returning id`,
       [S.appA],
     )
   ).id;
@@ -1291,7 +1290,7 @@ test('QA rol mongli_api: flujo completo con permisos mínimos y actor en el hist
     ]);
     // Cliente, rampa de salida (dominio clabe), webhook (URL segura) y verificación con el rol de la API.
     const cApi = (
-      await one(`insert into customers (app_id, mode, external_id, email, kyc_level) values ($1, 'test', 'qa-api-1', 'qa@ejemplo.mx', 2) returning id`, [
+      await one(`insert into customers (app_id, mode, external_id, email, kyc_level, kyc_verified_at) values ($1, 'test', 'qa-api-1', 'qa@ejemplo.mx', 2, now()) returning id`, [
         S.appA,
       ])
     ).id;
@@ -1327,6 +1326,247 @@ test('QA rol mongli_api: flujo completo con permisos mínimos y actor en el hist
   });
   const a = await q(`select action from audit_log where entity = 'api_key' and entity_id = $1 order by seq`, [keyId]);
   assert.deepEqual(a.rows.map((r) => r.action), ['api_key.created', 'api_key.scopes_changed']);
+});
+
+// ---------------------------------------------------------------------
+// Regresiones de la auditoría de datos (hallazgos DAT-*)
+// ---------------------------------------------------------------------
+
+test('DAT-01: ninguna función mongli_* queda abierta a PUBLIC y un trigger prestado no falsifica el historial', async () => {
+  await ctx(S.appB, 'test');
+  const orderB = await insertRamp({ app: S.appB, customer: await newCustomer(1, S.appB), amount: 1000 });
+  const events = () => one(`select count(*)::int as n from ramp_order_events where ramp_order_id = $1`, [orderB]);
+  const before = (await events()).n;
+  await asRole('mongli_api', async () => {
+    await ctx(S.appA, 'test');
+    await expectError(
+      () =>
+        inTx(async () => {
+          await db.exec(`
+            create temp table prestada (id uuid, app_id uuid, mode public.app_mode, status text, direction text, fiat_amount_minor bigint);
+            create trigger prestado after insert or update on prestada
+              for each row execute function public.mongli_ramp_orders_history();
+          `);
+          await q(`insert into prestada values ($1, $2, 'test', 'sending', 'on', 1)`, [orderB, S.appB]);
+          await q(`update prestada set status = 'completed'`);
+        }),
+      'permission denied for function',
+    );
+  });
+  assert.equal((await events()).n, before, 'la orden de B no recibe eventos falsos');
+  const open = await q(
+    `select p.proname from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname like 'mongli\\_%'
+       and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   where a.grantee = 0 and a.privilege_type = 'EXECUTE')`,
+  );
+  assert.deepEqual(open.rows.map((r) => r.proname), [], 'PUBLIC no ejecuta ninguna mongli_*');
+  // Lista cerrada de lo que sí ejecuta la API: ampliarla debe ser una decisión consciente.
+  const api = await q(
+    `select p.proname from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and has_function_privilege('mongli_api', p.oid, 'execute') order by 1`,
+  );
+  assert.deepEqual(api.rows.map((r) => r.proname), [
+    'mongli_audit_verify', 'mongli_audit_write', 'mongli_current_actor', 'mongli_current_app_id', 'mongli_current_mode',
+    'mongli_fmt_mxn', 'mongli_is_safe_webhook_url', 'mongli_is_valid_clabe', 'mongli_post_ledger_transaction',
+  ]);
+});
+
+test('DAT-02: una orden vencida que nadie marcó expired no rebasa el tope KYC al convertirse', async () => {
+  await ctx(S.appA, 'test');
+  /** Orden en awaiting_deposit con la cotización vencida hace 2 días y sin evento 'expired' (el sondeo no corrió). */
+  const stale = async (customer, amount) => {
+    const id = await insertRamp({ customer, amount });
+    await setRampStatus(id, 'awaiting_deposit');
+    await db.exec(`set session_replication_role = replica`);
+    await q(
+      `update ramp_orders set created_at = created_at - interval '2 days', quote_expires_at = quote_expires_at - interval '2 days' where id = $1`,
+      [id],
+    );
+    await db.exec(`set session_replication_role = origin`);
+    return id;
+  };
+  const c = await newCustomer(1); // tope diario 5,000 MXN
+  const late = await stale(c, 200000);
+  await insertRamp({ customer: c, amount: 200000 });
+  await insertRamp({ customer: c, amount: 200000 }); // 4,000 de hoy; con la tardía serían 6,000
+  await setRampStatus(late, 'deposit_received');
+  await expectError(() => setRampStatus(late, 'converting'), 'kyc_daily_limit_exceeded');
+  await setRampStatus(late, 'refund_pending');
+  // Si cabe en el tope de hoy, sí se convierte.
+  const c2 = await newCustomer(1);
+  const late2 = await stale(c2, 100000);
+  await setRampStatus(late2, 'deposit_received');
+  await setRampStatus(late2, 'converting');
+});
+
+test('DAT-04: tablas, secuencias y funciones de migraciones futuras nacen cerradas', async () => {
+  for (const role of ['anon', 'authenticated']) {
+    for (const sql of [
+      `select * from futura_qa`,
+      `insert into futura_qa values (2, 'falso')`,
+      `select nextval('futura_qa_seq')`,
+      `select futura_qa_fn()`,
+    ]) {
+      await expectError(
+        () =>
+          inTx(async () => {
+            await db.exec(`
+              create table public.futura_qa (id int, secreto text);
+              create sequence public.futura_qa_seq;
+              create function public.futura_qa_fn() returns bigint language sql security definer
+                set search_path = public, pg_temp as 'select count(*) from public.customers';
+              set local role ${role};
+            `);
+            await q(sql);
+          }),
+        'permission denied',
+        `(${role}: ${sql}) `,
+      );
+    }
+  }
+});
+
+test('DAT-05: la API no crea cuentas con saldo negativo permitido ni elige el id de los asientos', async () => {
+  const idem = (cols, vals) =>
+    q(
+      `insert into idempotency_keys (app_id, mode, key, request_method, request_path, request_hash${cols})
+       overriding system value values ($1, 'test', 'dat05-idem-1', 'POST', '/v1/onramps', $2${vals})`,
+      [S.appA, sha('x')],
+    );
+  await asRole('mongli_api', async () => {
+    await ctx(S.appA, 'test');
+    await expectError(
+      () =>
+        q(
+          `insert into ledger_accounts (app_id, mode, code, asset_code, asset_scale, kind, normal_balance, allow_negative)
+           values ($1, 'test', 'dat05:trampa', 'MXN', 2, 'liability', 'credit', true)`,
+          [S.appA],
+        ),
+      'permission denied',
+    );
+    await expectError(
+      () =>
+        inTx(async () => {
+          const id = await ledgerTx('dat05-id-0001');
+          await q(
+            `insert into ledger_entries (id, transaction_id, account_id, app_id, mode, direction, amount, asset_code)
+             overriding system value
+             values (900001, $1, $2, $4, 'test', 'debit', 5, 'MXN'), (900002, $1, $3, $4, 'test', 'credit', 5, 'MXN')`,
+            [id, S.acc['provider:etherfuse:mxn'], S.acc['revenue:fees'], S.appA],
+          );
+        }),
+      'permission denied',
+    );
+    await expectError(
+      () =>
+        q(
+          `insert into audit_log (id, app_id, mode, actor, action, entity) overriding system value
+           values (900001, $1, 'test', 'x', 'qa.id', 'qa')`,
+          [S.appA],
+        ),
+      'permission denied',
+    );
+    await expectError(() => idem(', id', ', 900001'), 'permission denied');
+    // Lo legítimo sigue pasando: cuenta nueva (nace sin allow_negative), asientos directos y llave de idempotencia.
+    const acc = await one(
+      `insert into ledger_accounts (app_id, mode, code, name, asset_code, asset_scale, kind, normal_balance, customer_id)
+       values ($1, 'test', 'customer:u-1:dat05', 'Apartado', 'MXN', 2, 'liability', 'credit', $2) returning allow_negative`,
+      [S.appA, S.cus1],
+    );
+    assert.equal(acc.allow_negative, false);
+    await inTx(async () => {
+      const id = await ledgerTx('dat05-ok-0001');
+      await entry(id, 'provider:etherfuse:mxn', 'debit', 5);
+      await entry(id, 'revenue:fees', 'credit', 5);
+    });
+    await idem('', '');
+  });
+});
+
+test('DAT-06: la vigencia de una llave de API solo se acorta y queda en la bitácora', async () => {
+  await ctx(S.appA, 'test');
+  const newKey = async (prefix, expires) =>
+    (
+      await one(
+        `insert into api_keys (app_id, mode, prefix, key_hash, scopes, created_at, expires_at)
+         values ($1, 'test', $2, $3, '{verify:read}', now() - interval '2 days', now() + $4::interval) returning id`,
+        [S.appA, prefix, sha(prefix), expires],
+      )
+    ).id;
+  const expired = await newKey('mm_test_Dat06Venc', '-1 day');
+  const alive = await newKey('mm_test_Dat06Viva', '10 days');
+  const forever = await newKey('mm_test_Dat06Sin1', null);
+  await asRole('mongli_api', async () => {
+    await ctx(S.appA, 'test');
+    for (const id of [expired, alive]) {
+      await expectError(() => q(`update api_keys set expires_at = now() + interval '10 years' where id = $1`, [id]), 'api_key_expiry_locked');
+      await expectError(() => q(`update api_keys set expires_at = null where id = $1`, [id]), 'api_key_expiry_locked');
+    }
+    await q(`update api_keys set expires_at = now() + interval '1 day', scopes = '{*}' where id = $1`, [alive]);
+    await q(`update api_keys set expires_at = now() + interval '1 day' where id = $1`, [forever]);
+  });
+  const actions = async (id) =>
+    (await q(`select action from audit_log where entity = 'api_key' and entity_id = $1 order by seq`, [id])).rows.map((r) => r.action);
+  assert.deepEqual(await actions(expired), ['api_key.created']);
+  assert.deepEqual(await actions(alive), ['api_key.created', 'api_key.scopes_changed', 'api_key.expiry_changed']);
+  assert.deepEqual(await actions(forever), ['api_key.created', 'api_key.expiry_changed']);
+});
+
+test('DAT-06: nivel KYC, estado y límites del cliente dejan rastro; nivel 2 o más exige kyc_verified_at', async () => {
+  let id;
+  await asRole('mongli_api', async () => {
+    await ctx(S.appA, 'test');
+    await q(`select set_config('app.actor', 'api_key:mm_test_Dat06Kyc1', false)`);
+    id = await newCustomer(1);
+    await expectError(() => q(`update customers set kyc_level = 3 where id = $1`, [id]), 'customers_kyc_verified_required');
+    await expectError(
+      () => q(`insert into customers (app_id, mode, kyc_level) values ($1, 'test', 2)`, [S.appA]),
+      'customers_kyc_verified_required',
+    );
+    await q(`update customers set kyc_level = 3, kyc_verified_at = now() where id = $1`, [id]);
+    await q(`update customers set status = 'blocked', daily_limit_mxn_minor = 1000 where id = $1`, [id]);
+    await q(`update customers set phone = '+525512345678' where id = $1`, [id]); // un dato común no genera evento
+  });
+  const { rows } = await q(`select action, actor, data from audit_log where entity = 'customer' and entity_id = $1 order by seq`, [id]);
+  assert.deepEqual(
+    rows.map((r) => r.action),
+    ['customer.created', 'customer.kyc_changed', 'customer.status_changed', 'customer.limits_changed'],
+  );
+  assert.ok(rows.every((r) => r.actor === 'api_key:mm_test_Dat06Kyc1'));
+  assert.equal(rows[1].data.from.kyc_level, 1);
+  assert.equal(rows[1].data.to.kyc_level, 3);
+});
+
+test('DAT-06: la bitácora firma con app.actor aunque quien inserta diga ser otro', async () => {
+  await asRole('mongli_api', async () => {
+    await ctx(S.appA, 'test');
+    await q(`select set_config('app.actor', 'api_key:mm_test_Dat06Act1', false)`);
+    const r = await one(
+      `insert into audit_log (app_id, mode, actor, action, entity) values ($1, 'test', 'user:admin', 'qa.actor', 'qa') returning actor`,
+      [S.appA],
+    );
+    assert.equal(r.actor, 'api_key:mm_test_Dat06Act1');
+  });
+});
+
+test('DAT-08: la misma llave de idempotencia sirve en test y en live, y se sigue detectando dentro de cada modo', async () => {
+  const claim = (mode) =>
+    q(
+      `insert into idempotency_keys (app_id, mode, key, request_method, request_path, request_hash)
+       values ($1, $2, 'pedido-00123', 'POST', '/v1/onramps', $3) on conflict do nothing returning id`,
+      [S.appB, mode, sha(mode)],
+    );
+  await asRole('mongli_api', async () => {
+    for (const mode of ['test', 'live']) {
+      await ctx(S.appB, mode);
+      assert.equal((await claim(mode)).rows.length, 1, `la llave queda guardada en ${mode}`);
+      assert.equal((await claim(mode)).rows.length, 0, `repetirla en ${mode} no crea otra`);
+      const seen = await q(`select request_hash from idempotency_keys where key = 'pedido-00123'`);
+      assert.equal(seen.rows.length, 1, `en ${mode} la API ve su propia llave`);
+      assert.deepEqual(Buffer.from(seen.rows[0].request_hash), sha(mode));
+    }
+  });
 });
 
 // ---------------------------------------------------------------------

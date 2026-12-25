@@ -19,17 +19,70 @@ import {
   type StorageAdapter,
 } from "smart-account-kit";
 import { PASSKEY_APP_NAME, PASSKEY_STORAGE_KEY, PASSKEY_TESTNET } from "./config";
+import { estadoDelEnvio, type EstadoEnvio } from "./envio";
 import type { TestnetFeePayer } from "./fee-payer";
+
+/* Qué pasó con el último envío de cada kit: decide si es seguro ofrecer «Reintentar» (ver envio.ts). */
+const envios = new WeakMap<SmartAccountKit, { estado: EstadoEnvio }>();
+/** Antes de cada operación: todavía no se ha enviado nada. */
+export function reiniciarEnvio(kit: SmartAccountKit): void {
+  envios.set(kit, { estado: "no" });
+}
+/** true si la última operación pudo haber llegado a la red aunque el kit haya fallado. */
+export const pudoSalir = (kit: SmartAccountKit): boolean => (envios.get(kit)?.estado ?? "no") !== "no";
+
+const objeto = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" ? (v as Record<string, unknown>) : null);
+const texto = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+/** Cliente de /api/v1/sponsor que además anota si la transacción pudo salir (el del kit pierde el estado HTTP). */
+class SponsorRelayer extends RelayerClient {
+  constructor(
+    private direccion: string,
+    private anota: (e: EstadoEnvio) => void,
+  ) {
+    super(direccion);
+  }
+
+  override async send(funcXdr: string, authXdrs: string[]): Promise<RelayerResponse> {
+    this.anota("quiza"); // si la página se queda sin respuesta, esto es lo que sabemos
+    let res: Response;
+    try {
+      res = await fetch(this.direccion, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Client-Name": "mongli-web", "X-Client-Version": "1" },
+        body: JSON.stringify({ func: funcXdr, auth: authXdrs }),
+        signal: AbortSignal.timeout(150_000),
+      });
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Relayer request failed" };
+    }
+    const body = objeto(await res.json().catch(() => null));
+    const error = objeto(body?.error);
+    const hash = texto(body?.hash);
+    const codigo = texto(error?.code);
+    const exito = res.ok && body?.success === true;
+    this.anota(estadoDelEnvio(res.status, exito, codigo, hash));
+    if (exito) return { success: true, hash, status: texto(body?.status) };
+    const mensaje = texto(body?.message) ?? texto(error?.message) ?? `Relayer request failed with status ${res.status}`;
+    return { success: false, error: mensaje, errorCode: codigo, details: body ?? undefined, hash };
+  }
+}
 
 /** "Relayer" que corre en el navegador: delega en la cuenta de comisiones de testnet. */
 class InBrowserRelayer extends RelayerClient {
-  constructor(private payer: TestnetFeePayer) {
+  constructor(
+    private payer: TestnetFeePayer,
+    private anota: (e: EstadoEnvio) => void,
+  ) {
     // La URL no se usa: sobreescribimos send/sendXdr y nunca hacemos fetch a ella.
     super("in-browser://testnet-fee-payer");
   }
 
   override async send(funcXdr: string, authXdrs: string[]): Promise<RelayerResponse> {
+    this.anota("quiza");
     const r = await this.payer.submit(funcXdr, authXdrs);
+    // Sin hash, la cuenta del navegador falló al simular o la red no la aceptó: no salió.
+    this.anota(r.success ? "si" : r.hash ? "quiza" : "no");
     return r.success ? { success: true, hash: r.hash, status: "confirmed" } : { success: false, error: r.error, hash: r.hash };
   }
 
@@ -65,13 +118,13 @@ export function createPasskeyKit({ payer, sponsorUrl, storage, webAuthn, rpId, a
     ...(allowedOrigins ? { allowedOrigins } : {}),
     ...(sponsorUrl ? { relayerUrl: sponsorUrl } : {}),
   });
-  // Con el patrocinador del servidor el kit usa su RelayerClient normal; sin él, el relayer del navegador.
-  if (sponsorUrl) return kit;
+  const anota = (estado: EstadoEnvio) => void envios.set(kit, { estado });
+  const relayer = sponsorUrl ? new SponsorRelayer(sponsorUrl, anota) : new InBrowserRelayer(payer, anota);
   // El kit no expone una opción para un relayer propio, solo `relayerUrl`. Su campo `relayer`
   // es público en tiempo de ejecución y el kit lo lee en cada envío, así que lo fijamos aquí.
   // Versión fijada a 0.11.1 en package.json. Al subir de 0.11.0 se revisó que el kit siga leyendo
   // `this.relayer` en cada envío; si se actualiza el kit, revisar que siga así.
-  Object.defineProperty(kit, "relayer", { value: new InBrowserRelayer(payer), writable: false, configurable: true });
+  Object.defineProperty(kit, "relayer", { value: relayer, writable: false, configurable: true });
   return kit;
 }
 

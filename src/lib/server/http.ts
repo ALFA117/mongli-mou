@@ -366,7 +366,7 @@ type HandlerOptions = {
 /** Encabezados CORS de los endpoints públicos (sin credenciales: el navegador no manda cookies). */
 export const PUBLIC_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After",
+  "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, X-Request-Id",
 };
 
 /** Encabezado que el SDK (packages/mongli-js) manda en todas sus peticiones. */
@@ -414,6 +414,20 @@ function withCors(response: Response, cors: boolean | undefined): Response {
   return response;
 }
 
+/**
+ * Una línea JSON por cada respuesta 5xx, para encontrar en los registros la petición de la que habla un integrador.
+ * Solo lleva método, ruta sin consulta, código y duración: nunca llaves, tokens, cuerpo, IP ni el mensaje.
+ */
+function logFalla(request: Request, id: string, status: number, code: string, ms: number, app?: string): void {
+  let path = "";
+  try {
+    path = new URL(request.url).pathname.slice(0, 200);
+  } catch {
+    /* sin ruta: basta el id */
+  }
+  console.error(JSON.stringify({ evento: "api_5xx", id, metodo: request.method, ruta: path, status, code, ms, ...(app ? { app } : {}) }));
+}
+
 export function handle(
   fn: (request: Request) => Promise<unknown>,
   options: HandlerOptions = {},
@@ -429,11 +443,15 @@ export function handle(
         ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
         : errorResponseBase(status, code, texto, h);
     };
+    // Id para rastrear una petición: va en X-Request-Id y en el registro de los 5xx.
+    const requestId = `req_${crypto.randomUUID().replace(/-/g, "")}`;
+    const started = Date.now();
     const keyed = optionalApiKey(request);
     const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
     // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.
     const rl = takeRateLimit(keyed.app && keyed.raised ? `app:${keyed.app}` : `ip:${clientIp(request)}`, limit);
     const rlHeaders: Record<string, string> = {
+      "X-Request-Id": requestId,
       "X-RateLimit-Limit": String(limit),
       "X-RateLimit-Remaining": String(rl.remaining),
       "X-RateLimit-Reset": String(Math.ceil(rl.resetAt / 1000)),
@@ -476,13 +494,15 @@ export function handle(
       return Response.json(body, { headers: { ...(shared(cache) ? {} : rlHeaders), "Cache-Control": cache } });
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.status >= 500) logFalla(request, requestId, err.status, err.code, Date.now() - started, keyed.app);
         return errorResponse(err.status, err.code, err.message, {
           ...rlHeaders,
           "Cache-Control": "no-store",
           ...(err.headers ?? {}),
         });
       }
-      console.error("[api] error inesperado", err);
+      logFalla(request, requestId, 500, "internal_error", Date.now() - started, keyed.app);
+      console.error("[api] error inesperado", requestId, err);
       return errorResponse(500, "internal_error", "Ocurrió un error inesperado. Intenta de nuevo.", {
         ...rlHeaders,
         "Cache-Control": "no-store",

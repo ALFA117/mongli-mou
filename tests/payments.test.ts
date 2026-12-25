@@ -565,6 +565,66 @@ describe("Idempotencia sin base: cuenta marcador y fallas cerradas", () => {
     assert.equal(landedWith(h, "k-to"), 1);
   });
 
+  describe("DIN-H1: otra instancia gana la misma secuencia mientras Horizon no contesta", () => {
+    /** Nuestro envío se queda sin respuesta y no entra; otra instancia usa esa secuencia (con su propia transacción). */
+    const pierdeTurno = (h: FakeHorizon, otra?: (deps: SettlementDeps) => Promise<unknown>) => {
+      h.submitPlan = ["timeout"];
+      h.ambiguousLands = false;
+      const orig = h.fetch;
+      let hecho = false;
+      h.fetch = async (input, init) => {
+        const esEnvio = init?.method === "POST" && String(input).endsWith("/transactions");
+        if (!esEnvio || hecho) return orig(input, init);
+        hecho = true;
+        const r = orig(input, init);
+        await r.catch(() => {});
+        if (otra) await otra({ ...h.deps(), fetch: orig as typeof fetch });
+        else h.accounts.get(HOT.publicKey())!.sequence = "101";
+        return r;
+      };
+    };
+    /** El mismo pago enviado por otra instancia (otro proceso: sin la cola ni la memoria de este). */
+    const otraInstancia = (h: FakeHorizon, llave: string) => async (deps: SettlementDeps) => {
+      const hot = await getHotAccount(deps);
+      const { tx, hash } = buildMovementTx(hot, h.accounts.get(HOT.publicKey())!.sequence, pay(), { op: "payment" }, idemFor(llave), h.now - 2_000); // otro segundo: otro hash
+      h.land(tx, hash);
+    };
+
+    it("llaves distintas: no espera los 35 s ni responde 502; firma otra vez y paga una sola vez", async () => {
+      const h = new FakeHorizon();
+      pierdeTurno(h);
+      const r = await sendMovement(pay(), idemFor("k-turno"), undefined, h.deps());
+      assert.equal(r.replayed, false);
+      assert.ok(h.now - T0 < 15_000, `tardó ${h.now - T0} ms`);
+      assert.equal(h.submits.length, 2);
+      assert.equal(landedWith(h, "k-turno"), 1);
+    });
+
+    it("misma llave: devuelve el pago de la otra instancia sin firmar otro", async () => {
+      const h = new FakeHorizon();
+      pierdeTurno(h, otraInstancia(h, "k-gemela"));
+      const r = await sendMovement(pay(), idemFor("k-gemela"), undefined, h.deps());
+      assert.equal(r.replayed, true);
+      assert.ok(h.now - T0 < 15_000);
+      assert.equal(h.submits.length, 1);
+      assert.equal(landedWith(h, "k-gemela"), 1);
+    });
+
+    it("con la historia de Horizon atrasada no se adelanta: espera la ventana completa", async () => {
+      const h = new FakeHorizon();
+      pierdeTurno(h);
+      const base = h.fetch;
+      let enviado = false;
+      h.fetch = async (input, init) => {
+        if (init?.method === "POST") enviado = true;
+        if (enviado) h.lag = 5 * 60_000;
+        return base(input, init);
+      };
+      await assert.rejects(sendMovement(pay(), idemFor("k-lag"), undefined, h.deps()), isCode("payment_pending", 503));
+      assert.equal(h.submits.length, 1);
+    });
+  });
+
   it("otra instancia ya envió la misma llave (la red responde op_already_exists en el marcador) → replay, un solo pago", async () => {
     const h = new FakeHorizon();
     const hot = await getHotAccount(h.deps());

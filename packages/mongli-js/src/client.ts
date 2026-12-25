@@ -70,21 +70,21 @@ export type MongliOptions = {
    * sk_test_… (servidor) o pk_test_… (navegador; solo identifica tu app).
    * Si no la pasas, en el servidor se lee MONGLI_SECRET_KEY del entorno.
    */
-  apiKey?: string;
+  apiKey?: string | undefined;
   /** Por omisión https://mongli-mou.vercel.app/api/v1. Acepta la raíz del sitio o la ruta /api/v1. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /** Tiempo máximo de cada intento, en ms (por omisión 60 000, y 130 000 en los métodos que mueven dinero). */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
   /** Reintentos ante 429, 5xx, red caída o tiempo agotado, solo donde repetir es seguro (por omisión 2; 0 los apaga). */
-  maxRetries?: number;
+  maxRetries?: number | undefined;
   /** Base de la espera exponencial entre reintentos, en ms (por omisión 500). */
-  retryBaseDelayMs?: number;
+  retryBaseDelayMs?: number | undefined;
   /** Si el servidor pide esperar más que esto (Retry-After), no se reintenta: se lanza el error. Por omisión 30 000 ms. */
-  maxRetryDelayMs?: number;
+  maxRetryDelayMs?: number | undefined;
   /** whsec_… para `mongli.webhooks.verify` (también se puede pasar en cada llamada). */
-  webhookSecret?: string;
+  webhookSecret?: string | undefined;
   /** fetch propio (pruebas, proxies). Por omisión, el fetch global. */
-  fetch?: typeof fetch;
+  fetch?: typeof fetch | undefined;
 };
 
 export type RequestOptions = {
@@ -93,10 +93,10 @@ export type RequestOptions = {
    * `claims.create`) se genera una si no la pasas. En los demás POST se envía, pero el servidor la ignora y el SDK
    * no reintenta.
    */
-  idempotencyKey?: string;
-  timeoutMs?: number;
-  maxRetries?: number;
-  signal?: AbortSignal;
+  idempotencyKey?: string | undefined;
+  timeoutMs?: number | undefined;
+  maxRetries?: number | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 type Auth = "none" | "optional" | "secret";
@@ -468,6 +468,7 @@ export class Mongli {
         retryAfter,
         idempotencyKey,
         rateLimit: readRateLimit(response.headers),
+        requestId: response.headers.get("x-request-id"),
         attempts: attempt,
         body: data,
       });

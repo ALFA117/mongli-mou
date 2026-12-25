@@ -33,7 +33,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepack": "node -e \"require('node:fs').accessSync('dist/index.js')\" || (echo 'Falta dist/: compila primero desde la raiz del repo con pnpm exec tsc -p packages/mongli-js/tsconfig.json' && exit 1)"
+    "prepack": "node scripts/prepack.mjs"
   },
   "keywords": [
     "mongli",

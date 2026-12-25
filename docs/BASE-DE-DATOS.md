@@ -16,13 +16,13 @@ node scripts/test-db.mjs
 
 - Usa `@electric-sql/pglite` (Postgres real compilado a WebAssembly, **en memoria**). No necesita Docker, Supabase ni red.
 - Antes de migrar crea los roles `anon` y `authenticated` con los privilegios por defecto que les da Supabase, para probar que la migración se los quita.
-- Aplica todos los `supabase/migrations/*.sql` en orden y corre 40 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales (sección 12).
-- Tarda alrededor de 1.5 s. Sale con código 1 si algo falla, así que sirve tal cual en CI.
+- Aplica todos los `supabase/migrations/*.sql` en orden y corre 48 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales y 8 son regresiones de la auditoría de datos, `DAT-*` (sección 12).
+- Tarda pocos segundos. Sale con código 1 si algo falla, así que sirve tal cual en CI.
 
 Resultado actual:
 
 ```
-40/40 pruebas pasaron en 1.4 s.
+48/48 pruebas pasaron en 4.5 s.
 ```
 
 ## 2. Cómo aplicarla en Supabase
@@ -34,11 +34,11 @@ supabase db push            # aplica supabase/migrations/0001_mongli_core.sql
 
 o pegar el archivo en el SQL Editor. La migración no usa extensiones (`gen_random_uuid()` y `sha256()` son nativas).
 
-Después, la API del servidor debe usar el rol **`mongli_api`** (sin `BYPASSRLS`), nunca `service_role`:
+Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`, pero no el rol de login: lo agrega la tarea D3-02.
 
 ```sql
+-- Conexión abierta como mongli_api_login: no lleva SET ROLE.
 begin;
-set local role mongli_api;
 select set_config('app.current_app_id', '<uuid de la app>', true),
        set_config('app.current_mode',   'test',              true),   -- o 'live'
        set_config('app.actor',          'api_key:mm_test_Ab12Cd34', true);
@@ -47,6 +47,10 @@ commit;
 ```
 
 El tercer argumento `true` hace que el valor dure solo la transacción (obligatorio con el pooler de Supabase en modo transacción). Los roles `anon` y `authenticated` quedan sin permisos sobre estas tablas: nada de esto se expone por PostgREST al navegador.
+
+⚠️ **No uses `set local role mongli_api` sobre una conexión del dueño (`postgres`).** Un `RESET ROLE` inyectado en cualquier consulta devuelve la sesión al dueño, que se salta el RLS y ve todas las apps. Con el rol de login propio, `RESET ROLE` regresa a `mongli_api_login`, que no tiene más permisos que la API.
+
+**Migraciones siguientes:** la 0001 cambia los permisos por omisión del rol que la corre. Lo que ese rol cree después en `public` nace cerrado para `anon` y `authenticated`, y sus funciones nacen sin `EXECUTE` para PUBLIC (esto último en cualquier esquema). Cada migración debe dar a `mongli_api` los `GRANT` que necesite, también el `EXECUTE` de sus funciones, y prender el RLS de sus tablas. No cubre lo que cree otro rol (por ejemplo `supabase_admin`). Falta confirmarlo en el Supabase real.
 
 ---
 
@@ -60,7 +64,7 @@ El tercer argumento `true` hace que el valor dure solo la transacción (obligato
         ▼               ▼                 ▼                  ▼                   ▼                 ▼
  ┌─────────────┐ ┌──────────────┐ ┌────────────────┐ ┌─────────────────┐ ┌───────────────┐ ┌──────────────┐
  │ api_keys    │ │ customers    │ │ ledger_accounts│ │ idempotency_keys│ │ webhook_      │ │ audit_log    │
- │ prefix,hash │ │ kyc_level ───┼─┼─► kyc_level_   │ │ (app_id, key) ! │ │ endpoints     │ │ seq, hash,   │
+ │ prefix,hash │ │ kyc_level ───┼─┼─► kyc_level_   │ │ (app,modo,key)! │ │ endpoints     │ │ seq, hash,   │
  │ scopes,mode │ │ límites      │ │   limits       │ │ request_hash    │ │ url segura    │ │ prev_hash    │
  └─────────────┘ └──────┬───────┘ └───────┬────────┘ │ response frozen │ └──────┬────────┘ │ append-only  │
                         │                 │          └─────────────────┘        │          └──────────────┘
@@ -88,19 +92,19 @@ Todas las tablas de negocio llevan `app_id` y `mode` (`test` | `live`). Las rela
 | Tabla | Para qué | Lo que la base garantiza |
 |---|---|---|
 | `apps` | Tenant ("tu propio Mongli") | slug con formato; sin `live_enabled` no hay llaves, rampas ni transacciones live; una app no activa no abre rampas |
-| `api_keys` | Llaves `mm_test_…` / `mm_live_…` | Solo prefijo + sha256 (32 bytes); prefijo coincide con el modo; scopes de una lista cerrada; live exige `apps.live_enabled`; hash/prefijo/modo inmutables; revocación definitiva; no se borran ni truncan; alta, cambio de scopes y revocación van a `audit_log` |
+| `api_keys` | Llaves `mm_test_…` / `mm_live_…` | Solo prefijo + sha256 (32 bytes); prefijo coincide con el modo; scopes de una lista cerrada; live exige `apps.live_enabled`; hash/prefijo/modo inmutables; revocación definitiva; `expires_at` solo se puede acortar; no se borran ni truncan; alta, cambio de scopes, cambio de vigencia y revocación van a `audit_log` |
 | `kyc_level_limits` | Topes por nivel 0–3 (centavos MXN) | por operación ≤ diario ≤ mensual; los topes no bajan al subir de nivel |
-| `customers` | Usuarios finales de la app | `kyc_level` entre 0 y 3 (CHECK + FK); correo en minúsculas; teléfono E.164; límites propios nunca mayores al tope del nivel |
-| `ledger_accounts` | Plan de cuentas por app y modo | `normal_balance` coherente con el tipo; escala 2 para MXN y 7 para XLM/USDC; código, activo y tipo inmutables; una cuenta de cliente siempre es `liability` sin `allow_negative`; la API no puede cambiar `allow_negative` |
+| `customers` | Usuarios finales de la app | `kyc_level` entre 0 y 3 (CHECK + FK); correo en minúsculas; teléfono E.164; límites propios nunca mayores al tope del nivel; nivel 2 o más exige `kyc_verified_at`; el alta y los cambios de nivel, estado y límites van a `audit_log` (sin PII) |
+| `ledger_accounts` | Plan de cuentas por app y modo | `normal_balance` coherente con el tipo; escala 2 para MXN y 7 para XLM/USDC; código, activo y tipo inmutables; una cuenta de cliente siempre es `liability` sin `allow_negative`; la API no puede fijar `allow_negative` al crear la cuenta ni cambiarlo después |
 | `ledger_transactions` | Encabezado de cada movimiento | Nace en `pending`; solo `pending → posted|archived`; `posted_at` lo pone la base; idempotente por `(app, modo, llave)`; no se borra; una reversa (`reverses_id`) es espejo exacto de una `posted` y solo hay una por transacción |
 | `ledger_entries` | Asientos | `amount > 0` con `direction` (check de signo); `signed_amount` derivado; activo = activo de la cuenta; solo se agregan a transacciones `pending`; inmutables |
-| `idempotency_keys` | `Idempotency-Key` de la API | Única por `(app_id, key)`; `api_key_id` de la misma app y modo; hash sha256 del cuerpo; solo guarda respuestas 2xx/4xx; la respuesta guardada no cambia; llave, ruta y hash inmutables; caduca a los 7 días |
-| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` solo en test; topes KYC al crear y otra vez al convertir un pago tardío; no se borran ni truncan |
+| `idempotency_keys` | `Idempotency-Key` de la API | Única por `(app_id, mode, key)`; `api_key_id` de la misma app y modo; hash sha256 del cuerpo; solo guarda respuestas 2xx/4xx; la respuesta guardada no cambia; llave, ruta y hash inmutables; caduca a los 7 días |
+| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` solo en test; topes KYC al crear y otra vez al convertir si la cotización ya venció, aunque nadie haya marcado `expired`; no se borran ni truncan |
 | `ramp_order_events` | Historial de estados | Append-only y sin TRUNCATE; solo lo llena el trigger (la API solo lo lee) |
 | `verifications` | Resultados de Mongli Verify | Nunca el dato en claro (hash + máscara); `pass` no puede traer un check en `false`; no se editan (sí se pueden borrar por derecho ARCO) |
 | `webhook_endpoints` | Destinos de webhooks | HTTPS con nombre público (`mongli_is_safe_webhook_url`: sin IP privada o reservada, ni disfrazada en entero/hex/octal, sin localhost, `.local`, `.internal`, IPv6 literal ni `user@`); `http://localhost` solo en test; el secreto vive en Vault (`vault_secret_id`) |
 | `webhook_deliveries` | Cada intento de entrega | Un evento por endpoint; cada intento cuenta exactamente +1; backoff exponencial por defecto (30 s·2ⁿ, tope 12 h); intentos agotados → `dead`; replay manual `dead → pending` |
-| `audit_log` | Bitácora | Append-only (UPDATE, DELETE y TRUNCATE bloqueados); cadena de hashes sha256 por app con `seq` sin huecos; `mongli_audit_verify()` detecta alteraciones |
+| `audit_log` | Bitácora | Append-only (UPDATE, DELETE y TRUNCATE bloqueados); cadena de hashes sha256 por app con `seq` sin huecos; `mongli_audit_verify()` detecta alteraciones; el `actor` siempre es el de `app.actor`, no el que mande quien inserta |
 | `status_transitions` | Catálogo de transiciones | Fuente única de verdad de las tres máquinas de estado |
 
 ---
@@ -156,7 +160,7 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 | 12 | Montos, destino y cotización inmutables; cotización vencida no avanza; on-ramp completada exige hash | trigger de guarda + CHECKs | `ramp_order_immutable`, `quote_expired`, `…needs_hash` |
 | 13 | `kyc_level` entre 0 y 3 | CHECK + FK a `kyc_level_limits` | 4 y −1 fallan |
 | 14 | Topes por nivel (operación, 24 h, 30 días) y límites propios | trigger `BEFORE INSERT` en `ramp_orders` con `FOR UPDATE` del cliente | nivel 0 no opera; tope por operación y diario; límite propio > nivel falla |
-| 15 | Llave de idempotencia única por app; la respuesta guardada no cambia; no se guardan 5xx | `UNIQUE (app_id, key)`, CHECK 200–499, trigger | duplicada = 23505; 503 falla; respuesta congelada |
+| 15 | Llave de idempotencia única por app y modo; la respuesta guardada no cambia; no se guardan 5xx | `UNIQUE (app_id, mode, key)`, CHECK 200–499, trigger | duplicada = 23505; la misma llave en test y en live son dos filas; 503 falla; respuesta congelada |
 | 16 | `audit_log` no se edita ni se borra; la cadena verifica | triggers + hash encadenado | UPDATE/DELETE/TRUNCATE fallan; alteración con triggers apagados se detecta en `seq = 2` |
 | 17 | Aislamiento por app (RLS) | políticas por `app_id` con `current_setting('app.current_app_id', true)` | la app A no ve ni escribe datos de B; sin modo no escribe; sin app no ve nada |
 | 18 | El RLS no puede engañar a la partida doble | funciones de validación `SECURITY DEFINER` | cambiar de app antes del COMMIT no evita el rechazo |
@@ -172,14 +176,20 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 | 28 | Reversas correctas | trigger diferido + índice único parcial `ledger_transactions_reverses_once` | mismo sentido, otro monto, segunda reversa, reversa de una `pending` y auto-reversa fallan |
 | 29 | Una cuenta de cliente no se salta `insufficient_funds` | CHECK `ledger_accounts_customer_is_liability` + permiso de columna | cuenta de cliente `clearing` o con `allow_negative` falla; la API no puede cambiar `allow_negative` |
 | 30 | Matriz completa de la rampa | catálogo | las 17 transiciones permitidas pasan y las 73 restantes fallan; el catálogo coincide con la especificación escrita en la prueba |
-| 31 | Los topes KYC no se esquivan | `created_at := now()` en el trigger; vigencia máxima de 1 h; nueva revisión al convertir un pago tardío | `created_at` de hace 31 días se ignora; cotización de 2 h falla; pago tardío que rebasa el tope diario no se convierte (va a `refund_pending`) |
+| 31 | Los topes KYC no se esquivan | `created_at := now()` en el trigger; vigencia máxima de 1 h; nueva revisión al convertir si `now() > quote_expires_at` o si hubo evento `expired` | `created_at` de hace 31 días se ignora; cotización de 2 h falla; pago tardío que rebasa el tope diario no se convierte (va a `refund_pending`), lo haya marcado `expired` el sondeo o no |
 | 32 | Lo que ya vio el cliente no cambia | trigger de guarda | cambiar o borrar `deposit_clabe`, `deposit_memo`, `provider_ref`, `provider`, hash o `completed_at` falla |
-| 33 | El historial no se falsifica | sin INSERT para `mongli_api`; trigger `SECURITY DEFINER`; TRUNCATE bloqueado | insertar un evento falso o truncar `ramp_orders`, `ramp_order_events` o `api_keys` falla |
+| 33 | El historial no se falsifica | sin INSERT para `mongli_api`; trigger `SECURITY DEFINER` que la API no puede ejecutar ni colgar de otra tabla; TRUNCATE bloqueado | insertar un evento falso, colgar el trigger de una tabla temporal o truncar `ramp_orders`, `ramp_order_events` o `api_keys` falla |
 | 34 | Sin dinero en live sin habilitar | trigger `mongli_app_can_operate_guard` | rampa o transacción live de una app sin live falla; `sandbox` en live falla; app suspendida no abre rampas |
 | 35 | La API verifica su bitácora aunque mezcle test y live | `mongli_audit_verify` `SECURITY DEFINER` limitada a la app del contexto | antes daba falso "alterado" en `seq 2`; verificar otra app da `forbidden_app` |
 | 36 | Webhooks sin SSRF disfrazado | `mongli_is_safe_webhook_url()` | 20 URLs (entero, hex, octal, `127.1`, `.localhost`, `.internal`, `[::1]`, 100.64/10, 198.18/15, multicast, puerto > 65535…) fallan |
-| 37 | Nada sensible abierto en Supabase | revocaciones para `anon`/`authenticated` y PUBLIC | `anon` y `authenticated` no leen tablas ni llaman funciones; ninguna función `SECURITY DEFINER` (no trigger) es ejecutable por PUBLIC |
+| 37 | Nada sensible abierto en Supabase | revocaciones para `anon`/`authenticated` y PUBLIC | `anon` y `authenticated` no leen tablas ni llaman funciones; ninguna función `mongli_*`, ni las de trigger, es ejecutable por PUBLIC |
 | 38 | La API funciona con permisos mínimos | grants exactos | flujo completo de rampa, cliente, CLABE, webhook, verificación, llave y ledger con `mongli_api`; el historial guarda `app.actor` |
+| 39 | Lo que creen las migraciones futuras nace cerrado | `ALTER DEFAULT PRIVILEGES` | tabla, secuencia y función nuevas dan `permission denied` a `anon` y `authenticated` |
+| 40 | La API no elige `allow_negative` ni los `id` de identidad | INSERT por columna en `ledger_accounts`, `ledger_entries`, `audit_log` e `idempotency_keys` | cuenta con `allow_negative` e `id` con `OVERRIDING SYSTEM VALUE` dan `permission denied`; los INSERT normales pasan |
+| 41 | Una llave vencida no revive | trigger de guarda: `expires_at` solo se acorta | alargarla o quitarle el vencimiento da `api_key_expiry_locked`; acortarla deja `api_key.expiry_changed` |
+| 42 | Subir el nivel KYC deja rastro y exige verificación | CHECK `customers_kyc_verified_required` + trigger de auditoría | nivel 2 o 3 sin `kyc_verified_at` falla; quedan `customer.created`, `customer.kyc_changed`, `customer.status_changed` y `customer.limits_changed` |
+| 43 | La API no firma la bitácora como otro actor desde el INSERT | el trigger pone siempre `mongli_current_actor()` | insertar con `user:admin` guarda el de `app.actor` |
+| 44 | No entran asientos a una transacción que otra conexión está registrando | `FOR SHARE` sobre la transacción en `mongli_ledger_entries_guard()` | **sin comprobar**: PGlite tiene una sola conexión. Se prueba en **D3-06** con Postgres real (ver sección 11, punto 9) |
 
 ---
 
@@ -189,13 +199,13 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 |---|---|
 | `app.current_app_id` | Obligatoria. Todas las políticas filtran `app_id = mongli_current_app_id()` |
 | `app.current_mode` | Si está fijada, filtra también por modo. **Para escribir es obligatoria** (`WITH CHECK` exige `mode = current_mode`) |
-| `app.actor` | Quién hizo el cambio (`api_key:<prefijo>`, `user:<uuid>`, `worker:recon`). Va a `audit_log.actor` y `ramp_order_events.actor` |
+| `app.actor` | Quién hizo el cambio (`api_key:<prefijo>`, `user:<uuid>`, `worker:recon`). Va a `audit_log.actor` y `ramp_order_events.actor`. La fija la API: quien pueda ejecutar SQL como `mongli_api` también puede cambiarla |
 
 Notas:
 - El dueño de las tablas (el que corre migraciones) y `service_role` se saltan el RLS por diseño de Postgres/Supabase. Por eso la API usa `mongli_api`.
 - Las funciones que suman o validan datos de varias filas (`mongli_ledger_assert_transaction`, límites KYC, cadena de auditoría) son `SECURITY DEFINER` con `search_path` fijo: así el RLS de quien llama no puede esconder filas para pasar una validación.
-- Ninguna función `SECURITY DEFINER` que no sea trigger queda ejecutable por PUBLIC (PostgREST las publicaría como RPC). `mongli_api` solo puede ejecutar `mongli_post_ledger_transaction` y `mongli_audit_verify`.
-- `mongli_api` tiene SELECT en `ramp_order_events` (no INSERT) y solo puede cambiar `name` en `ledger_accounts`.
+- Ninguna función `mongli_*` queda ejecutable por PUBLIC, tampoco las de trigger: PostgREST las publicaría como RPC y, con `EXECUTE`, se podrían colgar de una tabla temporal. `mongli_api` ejecuta solo una lista cerrada de 9: `mongli_post_ledger_transaction`, `mongli_audit_verify`, `mongli_audit_write`, `mongli_is_safe_webhook_url`, `mongli_is_valid_clabe`, `mongli_fmt_mxn` y las tres `mongli_current_*`. La prueba compara la lista exacta.
+- `mongli_api` tiene SELECT en `ramp_order_events` (no INSERT) y solo puede cambiar `name` en `ledger_accounts`. En `ledger_accounts`, `ledger_entries`, `audit_log` e `idempotency_keys` su INSERT es por columna: un `INSERT` que nombre `allow_negative`, el `id` de identidad o `created_at` da `42501`.
 - La revisión de saldo bloquea las cuentas con `FOR UPDATE` y vuelve a leer los asientos; eso es correcto con **READ COMMITTED** (el nivel por defecto). No abras transacciones de dinero en `REPEATABLE READ` o `SERIALIZABLE`: la segunda transacción no vería los asientos de la primera.
 
 ## 7. Funciones públicas
@@ -222,7 +232,7 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 | `illegal_transition`, `invalid_initial_status`, `ramp_order_immutable`, `quote_expired` | 409 |
 | `kyc_limit_exceeded`, `kyc_daily_limit_exceeded`, `kyc_monthly_limit_exceeded`, `kyc_limit_above_level` | 422 |
 | `customer_not_found` | 404 · `customer_not_active` 403 |
-| `live_mode_disabled`, `app_not_active`, `forbidden_app` | 403 · `api_key_revoked`, `api_key_immutable`, `api_key_no_delete` 409 |
+| `live_mode_disabled`, `app_not_active`, `forbidden_app` | 403 · `api_key_revoked`, `api_key_immutable`, `api_key_expiry_locked`, `api_key_no_delete` 409 |
 | `webhook_attempt_not_counted`, `webhook_attempts_exhausted`, `webhook_delivery_immutable` | 409 |
 | `audit_log_append_only`, `ramp_history_append_only`, `verification_immutable` | 409 |
 | `app_context_missing` | 500 (bug de la API) |
@@ -242,7 +252,7 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 
 - **Sin extensiones**: se usa `sha256()` nativo en lugar de `pgcrypto`, y `gen_random_uuid()` del núcleo. No hay `pg_cron`, `pgmq` ni Vault en PGlite; por eso la purga de llaves vencidas y la cola de webhooks se quedan para la siguiente migración (solo Supabase).
 - **Saldos derivados, no guardados**: el reporte 08 propone `posted_balance` en la cuenta. Aquí el saldo se calcula desde los asientos (vista + validación diferida), que no se puede desincronizar. Cuando el volumen lo pida, se agrega un saldo materializado con `lock_version` sin cambiar las garantías.
-- **Llave de idempotencia por `(app_id, key)`** (sin modo), tal como pide el contrato: una UUID v4 no se repite entre test y live.
+- **Llave de idempotencia por `(app_id, mode, key)`**, igual que `ledger_transactions`. La llave la elige el integrador (`pedido-00123` es válida), así que puede repetirse entre test y live; sin el modo, la de test bloqueaba la de live y el RLS escondía la fila que chocaba. La restricción conserva el nombre `idempotency_keys_app_key_unique`.
 - **Dirección Stellar**: el dominio acepta exactamente G/C de 56 y M de 69 caracteres, que es más estricto que `^[GCM][A-Z2-7]{55,68}$` y lo cumple. El checksum CRC16 se valida en la API con `StrKey`.
 - **`verifications.checks`** usa la convención "true = pasó". La API de `/api/v1/verify/email` devuelve `disposable` y `role` con el sentido contrario; al guardar hay que normalizarlos como `not_disposable` y `not_role`.
 
@@ -253,9 +263,11 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 3. Tablas que faltan del reporte 08: `assets`, `bank_accounts`, `wallets`, `fiat_movements` (clave de rastreo SPEI única), `chain_transactions`/`chain_events` (hash y event id únicos), `inbound_webhooks` (`UNIQUE(provider, external_event_id)`), `recon_runs`/`recon_exceptions`, `tenant_members` para el dashboard con Supabase Auth.
 4. Pasar estas pruebas también a pgTAP dentro de `supabase test db` para correrlas contra el Postgres real de Supabase en CI.
 5. Validar los topes KYC con cumplimiento (y la vigencia máxima de cotización de 1 h).
-6. La cadena de `audit_log` detecta filas editadas, faltantes en medio o fuera de orden, pero **no** que alguien con privilegios de dueño borre las últimas filas. Para eso hay que anclar periódicamente el último `hash` fuera de la base (por ejemplo, en un memo de Stellar o en un log externo).
+6. La cadena de `audit_log` detecta filas editadas, faltantes en medio o fuera de orden, pero **no** que alguien con privilegios de dueño borre las últimas filas ni que reescriba la cadena entera: si apaga el trigger, cambia una fila y recalcula todos los hashes, `mongli_audit_verify()` responde `ok = true`. El remedio es el mismo para los dos casos: guardar cada día el último `hash` fuera de la base (memo de Stellar o archivo de evidencia) y compararlo.
 7. Una entrega de webhook que se queda en `delivering` (el worker murió) no vuelve sola a `pending`; el worker de la 0002 necesita un lease con vencimiento.
 8. Con muchos asientos por cuenta, la revisión de saldo recorre todo el historial de la cuenta en cada COMMIT. Cuando haya volumen, agregar saldo materializado con `lock_version`.
+9. **D3-06 (Postgres real):** probar la carrera de la invariante 44, que PGlite no puede reproducir. La conexión 1 pasa una transacción a `posted` sin hacer COMMIT; la conexión 2 le inserta dos asientos balanceados. La 2 debe esperar y, tras el COMMIT de la 1, fallar con `ledger_tx_not_pending`. Comprobar primero que la prueba falla sin el `for share`.
+10. Los topes de 24 h y 30 días suman por `created_at`, no por la fecha de conversión. Queda un caso abierto: si primero se convierten órdenes viejas pagadas tarde y **después** se crean órdenes nuevas, las viejas no cuentan en la ventana y el cliente puede convertir más que su tope en un mismo día (comprobado: 10,000 MXN con tope de 5,000). Decidirlo en P-02, junto con el precio que se usa en un pago tardío.
 
 ## 12. Revisión QA adversarial
 
@@ -277,3 +289,18 @@ Se intentó romper cada invariante. Estos huecos estaban abiertos y quedaron cer
 | SSRF disfrazado | `https://2130706433/`, `https://0x7f000001/`, `https://0177.0.0.1/`, `https://127.1/`, `*.localhost`, `*.internal`, 100.64/10 y otros pasaban el CHECK | `mongli_is_safe_webhook_url()` |
 | `api_key_id` de otra app | Una llave de idempotencia de A podía apuntar a una llave de API de B | FK compuesta `(api_key_id, app_id, mode)` |
 | Cambio de scopes sin rastro | Subir una llave a `*` no dejaba registro | Evento `api_key.scopes_changed` en `audit_log` |
+
+### Auditoría de datos (DAT-01 a DAT-09)
+
+También se corrigió directo en la 0001, que todavía no está aplicada en ningún lado. Cada fila tiene su prueba `DAT-*`, salvo DAT-07 y DAT-09.
+
+| Hallazgo | Qué pasaba | Arreglo |
+|---|---|---|
+| DAT-01 · Trigger prestado | `mongli_api` colgaba `mongli_ramp_orders_history()` de una tabla temporal y escribía historial y bitácora falsos en otra app | Sin `EXECUTE` para PUBLIC en ninguna `mongli_*`; lista cerrada para la API |
+| DAT-02 · Vencida sin marcar | Una orden vencida hace días que nadie pasó a `expired` se convertía sin volver a revisar los topes | La revisión mira `quote_expires_at`, no solo el evento `expired` |
+| DAT-04 · Objetos futuros abiertos | Tablas y funciones de migraciones posteriores nacían abiertas a `anon` | `ALTER DEFAULT PRIVILEGES` |
+| DAT-05 · INSERT de tabla completa | La API creaba cuentas con `allow_negative` y ocupaba los `id` que seguían en la secuencia, con lo que fallaban asientos de otras apps | INSERT por columna |
+| DAT-06 · Cambios sin rastro | Se podía revivir una llave vencida, subir el nivel KYC y firmar la bitácora con otro actor | `expires_at` solo se acorta, `kyc_verified_at` obligatorio desde el nivel 2, eventos `customer.*` y `api_key.expiry_changed`, actor del contexto |
+| DAT-07 · Carrera al registrar | Por lectura: otra conexión podía agregar asientos balanceados a una transacción a medio registrar | `FOR SHARE`; **falta probarlo en D3-06** |
+| DAT-08 · Llave entre modos | Una llave de idempotencia usada en test bloqueaba la misma en live sin que la API viera por qué | `UNIQUE (app_id, mode, key)` |
+| DAT-09 · Documentación | El ejemplo de conexión permitía salir del rol con `RESET ROLE`, y no se decía que la cadena se puede reescribir entera | Secciones 2 y 11.6 |

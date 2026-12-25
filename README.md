@@ -28,7 +28,7 @@ The site is bilingual and both versions show the same sections, cards and button
 - **Spanish** lives under `/es`: `https://mongli-mou.vercel.app/es/rampas`.
 - **For reviewers:** [/en](https://mongli-mou.vercel.app/en) is the English page written for Instawards reviewers (its Spanish counterpart is the Spanish home, `/es`).
 - Page paths keep their Spanish slugs in both languages (`/rampas`, `/evidencia`, `/estado`…). API routes (`/api/v1/...`), `/openapi.json` and `/.well-known/*` are the same in both languages.
-- In the code, every page lives in `src/app/[lang]/` and `next.config.ts` rewrites `/x` to `/en/x`. Helpers: `src/lib/i18n.ts` (`ruta()`, `alternos()`), `src/lib/idioma-servidor.ts` (server components) and `useLang()` (client components). Details in [docs/GUIA-UI.md](docs/GUIA-UI.md).
+- In the code, every page lives in `src/app/[lang]/` and `src/proxy.ts` rewrites `/x` to `/en/x`. Helpers: `src/lib/i18n.ts` (`ruta()`, `alternos()`), `src/lib/idioma-servidor.ts` (server components) and `useLang()` (client components). Details in [docs/GUIA-UI.md](docs/GUIA-UI.md).
 
 ## What works today vs. what is simulated
 

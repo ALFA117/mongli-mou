@@ -653,6 +653,7 @@ const CLAIM_EXAMPLE = {
   claimHash: null,
   claimExplorerUrl: null,
   claimPage: `/reclamar/clm_${CLAIM_HASH}`,
+  claimPageEs: `/es/reclamar/clm_${CLAIM_HASH}`,
   note: "Saldo reclamable real en la testnet de Stellar: 1.0000000 XLM de prueba, sin valor real. El destino lo reclama antes del vencimiento firmando la operación Claim Claimable Balance en testnet (por ejemplo con Stellar Laboratory y Freighter).",
 };
 
@@ -1048,7 +1049,7 @@ export const ENDPOINTS: Endpoint[] = [
       scheme: "Standard Webhooks v1 (HMAC-SHA256)",
       headers: ["webhook-id", "webhook-timestamp", "webhook-signature"],
       toleranceSeconds: 300,
-      eventTypes: ["ramp.order.created", "ramp.order.completed", "verification.completed"],
+      eventTypes: ["ramp.order.created", "ramp.order.completed", "verification.completed", "payment.completed", "claim.created"],
       note: "El secreto se deriva de tu app: es el mismo mientras uses llaves de esta app. Todavía no se puede rotar.",
     },
     tryFields: [],

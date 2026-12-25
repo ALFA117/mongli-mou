@@ -75,6 +75,7 @@ export const MENSAJES_EN: Record<string, string> = {
   invalid_clabe_format: "A CLABE has exactly 18 digits (numbers only).",
   invalid_network: "The network must be testnet or mainnet.",
   invalid_type: "Unknown event type. See the list in the docs.",
+  invalid_path: "The URL has an invalid percent-encoding (%XX).",
   invalid_url: "The URL is not valid or points to a private address.",
   invalid_webhook_url: "webhookUrl is not valid or too long. Use a short public https URL.",
   invalid_mode: "Unknown mode.",

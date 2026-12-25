@@ -1,6 +1,13 @@
 name: Vigilancia del sitio
 
-# Revisa producción cada hora con peticiones GET de solo lectura: no crea nada, no mueve fondos ni usa secretos.
+# Revisa producción con peticiones GET de solo lectura: no crea nada, no mueve fondos ni usa secretos.
+#
+# El cron pide una corrida por hora, pero GitHub no la garantiza: retrasa o descarta corridas programadas cuando tiene
+# mucha carga. Medido del 18 al 25 de diciembre de 2026: 29 corridas en 7 días (una por hora serían 168), una cada
+# 5.8 h en promedio y un hueco de 9.7 h. Una caída puede tardar horas en avisar: esto no es una alarma ni sirve para
+# medir uptime. Las sondas de 5 minutos son la tarea D3-03b del sprint (docs/sprint/PLAN-SPRINT.md) y aún no existen.
+# En un repo público, GitHub además apaga los cron tras 60 días sin actividad.
+#
 # Si algo falla, la ejecución sale en rojo y GitHub avisa por correo a quien tenga activadas las notificaciones
 # de Actions. Se puede correr a mano desde la pestaña Actions (workflow_dispatch).
 on:
@@ -17,7 +24,7 @@ concurrency:
 
 jobs:
   vigilar:
-    name: Producción sana y con tesorería
+    name: Producción sana, con tesorería y patrocinador
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,4 +48,31 @@ jobs:
           print(f"ok={d['ok']} tesorería={xlm:,.0f} XLM caídos={malos or 'ninguno'}")
           if not d["ok"] or malos or xlm < 1000:
               sys.exit(1)
+          PY
+
+      # GET /api/v1/sponsor no expone el saldo, y su «available» solo dice que el patrocinador está configurado.
+      # Por eso el saldo se lee en Horizon con la dirección que publica la API. El patrocinador se recarga solo por
+      # debajo de 1,000 XLM (en el siguiente POST) y deja de enviar cerca de 20 XLM. La respuesta puede venir de la
+      # CDN, con unos minutos de atraso.
+      - name: Patrocinador de comisiones disponible y con saldo (mínimo 1,000 XLM de prueba)
+        run: |
+          curl -sf --max-time 30 https://mongli-mou.vercel.app/api/v1/sponsor -o sponsor.json
+          CUENTA=$(python3 - <<'PY'
+          import json, re, sys
+          d = json.load(open("sponsor.json"))
+          cuenta = str(d.get("sponsor", ""))
+          print(f"available={d.get('available')} red={d.get('network')}", file=sys.stderr)
+          if d.get("available") is not True or d.get("network") != "testnet" or not re.fullmatch(r"G[A-Z2-7]{55}", cuenta):
+              sys.exit("El patrocinador no está disponible en testnet o no publica su cuenta.")
+          print(cuenta)
+          PY
+          )
+          curl -sf --max-time 30 --retry 2 "https://horizon-testnet.stellar.org/accounts/$CUENTA" -o cuenta.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("cuenta.json"))
+          xlm = next((float(b["balance"]) for b in d["balances"] if b["asset_type"] == "native"), 0.0)
+          print(f"patrocinador={xlm:,.0f} XLM")
+          if xlm < 1000:
+              sys.exit("El patrocinador tiene menos de 1,000 XLM de prueba.")
           PY

@@ -878,6 +878,26 @@ describe("concurrencia-5 · una orden vencida no pasa a «completed»", () => {
     await assert.rejects(settleOrder(order, deps), isExpired);
     assert.equal(posts, 1);
   });
+
+  it("DIN-H3 · tx_too_late a 6 s del vencimiento (la red ya no la acepta): 410 y no un 502 «puedes reintentar»", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 - 6_000;
+    const base = h.deps();
+    let posts = 0;
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === `${TESTNET}/transactions` && init?.method === "POST") {
+          posts++;
+          return new Response(JSON.stringify({ extras: { result_codes: { transaction: "tx_too_late" } } }), { status: 400 });
+        }
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    await assert.rejects(settleOrder(order, deps), isExpired);
+    assert.equal(posts, 1);
+  });
 });
 
 describe("concurrencia-5 · «expired» espera a que Horizon pase exp (no a un margen fijo)", () => {
