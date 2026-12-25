@@ -14,8 +14,12 @@
  *   firma como fuente de la transacción no autoriza nada por sí misma.
  * - Todo contrato que autoriza (su __check_auth corre dentro de la tx que pagamos) debe ser una instancia
  *   del WASM de cuenta aceptado: si no, el patrocinador pagaría código arbitrario. Las cuentas G se
- *   permiten: su autorización es una firma ed25519, sin código.
- * - Tras simular, `func` y `auth` deben ser byte por byte los que llegaron.
+ *   permiten: su autorización es una firma ed25519, sin código. Si la instancia aún no existe, 409.
+ * - Tras simular, `func` y `auth` deben ser byte por byte los que llegaron, y el footprint solo puede tocar el
+ *   código de la wallet y del verificador aceptados, los datos de la wallet, del verificador y de los tokens de la
+ *   lista, y entradas clásicas (cuentas, trustlines, nonces de cuentas G). Así una wallet con el WASM aceptado
+ *   pero con políticas, verificadores o delegados ajenos (agregados después) no hace pagar su código.
+ *   También hay topes a los recursos simulados (instrucciones, bytes escritos, entradas del footprint).
  * - Comisión máxima por transacción, límite por wallet al día, por IP a la hora y un tope diario global.
  *
  * Límites en memoria del proceso (como el resto de la beta): con varias instancias cada una cuenta
@@ -45,7 +49,7 @@ import {
 import { PASSKEY_TESTNET, STROOPS_PER_XLM } from "@/lib/passkey/config";
 import { relayRefusal } from "@/lib/passkey/fee-payer";
 import { deriveKey, getServerSecret } from "./apikeys";
-import { ApiError, releaseRateLimit, takeRateLimit } from "./http";
+import { ApiError, peekRateLimit, releaseRateLimit, takeRateLimit } from "./http";
 import { TESTNET_USDC_ISSUER } from "./settlement";
 
 /* ------------------------------------------------------------------ */
@@ -59,6 +63,12 @@ export type SponsorPolicy = {
   accountWasmHashes: string[];
   /** Verificadores (C…) aceptados para los firmantes `External` del constructor de la wallet. */
   verifiers: string[];
+  /** Hashes (hex) del WASM de esos verificadores: el único otro código que puede aparecer en el footprint. */
+  verifierWasmHashes: string[];
+  /** Topes a los recursos de la simulación (las tx reales usan ≤ 5.5 M instrucciones, ≤ 1 KB escrito, ≤ 10 entradas). */
+  maxInstructions: number;
+  maxWriteBytes: number;
+  maxFootprintEntries: number;
   /** Comisión total máxima por transacción, en stroops. */
   maxFeeStroops: bigint;
   /** Debajo de este saldo se recarga la cuenta patrocinadora (en segundo plano). */
@@ -71,6 +81,8 @@ export type SponsorPolicy = {
 };
 
 const DAY_MS = 86_400_000;
+/** WASM del verificador WebAuthn de testnet (instancia CC7EKIHQ…), leído del RPC de testnet. */
+const WEBAUTHN_VERIFIER_WASM = "e63a030d0f1a1481e36059a4837c433083b33e704c1f9625b7314795b6d72b76";
 
 export function defaultSponsorPolicy(): SponsorPolicy {
   const native = Asset.native().contractId(Networks.TESTNET);
@@ -79,6 +91,10 @@ export function defaultSponsorPolicy(): SponsorPolicy {
     tokens: { [native]: "XLM", [usdc]: "USDC" },
     accountWasmHashes: [PASSKEY_TESTNET.accountWasmHash],
     verifiers: [PASSKEY_TESTNET.webauthnVerifierAddress],
+    verifierWasmHashes: [WEBAUTHN_VERIFIER_WASM],
+    maxInstructions: 25_000_000,
+    maxWriteBytes: 16 * 1024,
+    maxFootprintEntries: 40,
     // Las tx reales cuestan ≤ 0.03 XLM: 1 XLM deja holgura sin regalar presupuesto.
     maxFeeStroops: BigInt(1) * STROOPS_PER_XLM,
     refillBelowStroops: BigInt(1_000) * STROOPS_PER_XLM,
@@ -101,12 +117,16 @@ export function describePolicy(policy: SponsorPolicy) {
       },
       {
         kind: "transfer",
-        description: "Call transfer on an allowlisted token contract, from a G account or from a smart account with an accepted WASM hash.",
+        description:
+          "Call transfer on an allowlisted token contract, from a G account or from a smart account with an accepted WASM hash. The simulation may only run the accepted wallet and verifier code (no policies or third-party verifiers).",
         tokens: Object.entries(policy.tokens).map(([contract, symbol]) => ({ symbol, contract })),
       },
     ],
     limits: {
       maxFeeXlm: Number(policy.maxFeeStroops) / Number(STROOPS_PER_XLM),
+      maxInstructions: policy.maxInstructions,
+      maxWriteBytes: policy.maxWriteBytes,
+      maxFootprintEntries: policy.maxFootprintEntries,
       perWalletPerDay: policy.perWalletPerDay,
       perIpPerHour: policy.perIpPerHour,
       globalPerDay: policy.globalPerDay,
@@ -170,9 +190,18 @@ export type SponsoredCall = (
 
 const refused = (msg: string) => new ApiError(403, "sponsor_refused", msg);
 
-/** Dirección de cada autorización (las de cuenta fuente ya las rechaza relayRefusal). */
+/**
+ * Dirección de cada autorización (las de cuenta fuente ya las rechaza relayRefusal), con sus delegados: el
+ * __check_auth de un delegado C también corre dentro de la tx.
+ */
 function authAddresses(auth: xdr.SorobanAuthorizationEntry[]): string[] {
   const out: string[] = [];
+  const addDelegates = (list: xdr.SorobanDelegateSignature[]) => {
+    for (const d of list) {
+      out.push(Address.fromScAddress(d.address).toString());
+      addDelegates(d.nestedDelegates ?? []);
+    }
+  };
   for (const entry of auth) {
     const creds = entry.credentials;
     const address =
@@ -184,6 +213,7 @@ function authAddresses(auth: xdr.SorobanAuthorizationEntry[]): string[] {
             ? creds.addressWithDelegates.addressCredentials.address
             : null;
     if (address) out.push(Address.fromScAddress(address).toString());
+    if (creds.type === "sorobanCredentialsAddressWithDelegates") addDelegates(creds.addressWithDelegates.delegates ?? []);
   }
   return out;
 }
@@ -320,11 +350,15 @@ export type SponsorDeps = {
   pollAttempts?: number;
   /** Tope de cada llamada de red (RPC y Friendbot), en ms. Por omisión, 15 s. */
   timeoutMs?: number;
+  /** Espera máxima en la cola de envío, en ms: si se pasa, 503 rpc_busy sin enviar. Por omisión, 20 s. */
+  queueWaitMs?: number;
   /** Para trabajo que sigue tras responder (la recarga): la ruta pasa `after` de next/server. */
   background?: (task: () => Promise<void>) => void;
 };
 
 const NET_TIMEOUT_MS = 15_000;
+/** Más que esto esperando turno y la función de Vercel llegaría al 504: mejor un 503 con formato. */
+const QUEUE_WAIT_MS = 20_000;
 /** Entre dos intentos de recarga con Friendbot (tiene su propio límite). */
 const REFILL_COOLDOWN_MS = 5 * 60_000;
 
@@ -359,14 +393,17 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Última secuencia que este proceso usó con éxito, por cuenta patrocinadora. */
-const lastSeq = new Map<string, bigint>();
+/**
+ * Secuencia local por cuenta patrocinadora: `used` es la última que se usó (también un envío ambiguo, que pudo
+ * entrar) y `accepted`, la última que el RPC aceptó de seguro (PENDING o DUPLICATE).
+ */
+const seqState = new Map<string, { used: bigint; accepted?: bigint }>();
 let refilling: Promise<boolean> | null = null;
 let lastRefillAt = 0;
 
 /** Solo para las pruebas: olvida la secuencia local y el estado de la recarga. */
 export function resetSponsorStateForTests(): void {
-  lastSeq.clear();
+  seqState.clear();
   refilling = null;
   lastRefillAt = 0;
   queue = Promise.resolve();
@@ -374,6 +411,9 @@ export function resetSponsorStateForTests(): void {
 
 const rpcBusy = (what: string) =>
   new ApiError(503, "rpc_busy", `${what} no respondió a tiempo. Intenta de nuevo en unos segundos.`, { "Retry-After": "10" });
+/** La secuencia de la cuenta patrocinadora está ocupada (otra tx pendiente) o la cola está llena: no se envió nada. */
+const sequenceBusy = (why: string) =>
+  new ApiError(503, "rpc_busy", `${why} No enviamos nada; intenta de nuevo en unos segundos.`, { "Retry-After": "5" });
 
 class NetTimeout extends Error {}
 
@@ -513,15 +553,23 @@ async function createSponsorAccount(deps: SponsorDeps): Promise<AccountState> {
 
 /**
  * Una sola lectura del ledger antes de simular: la cuenta patrocinadora (saldo y secuencia) y la instancia de
- * cada contrato que autoriza. Rechaza (403) si alguno no es el WASM de cuenta aceptado; 503 sponsor_low si el
- * saldo no alcanza el piso; lanza la recarga en segundo plano si bajó del umbral.
+ * cada contrato que autoriza. Rechaza (403) si alguno no es el WASM de cuenta aceptado y responde 409
+ * wallet_not_found si aún no existe; 503 sponsor_low si el saldo no alcanza el piso; lanza la recarga en segundo
+ * plano si bajó del umbral.
  */
 async function preflight(deps: SponsorDeps, call: SponsoredCall): Promise<AccountState> {
   const pub = deps.keypair.publicKey();
   const keys = [accountKey(pub), ...call.authorizers.map(instanceKey)];
   const found = await readEntries(deps, keys);
   for (const c of call.authorizers) {
-    const wasm = instanceWasm(found.get(instanceKey(c).toXDR("base64")));
+    const val = found.get(instanceKey(c).toXDR("base64"));
+    if (!val) {
+      // Despliegue aún pendiente o RPC atrasado: se arregla esperando, a diferencia de otro WASM.
+      throw new ApiError(409, "wallet_not_found", `La wallet ${c} todavía no existe en la testnet (¿su despliegue sigue pendiente?). Intenta de nuevo en unos segundos.`, {
+        "Retry-After": "5",
+      });
+    }
+    const wasm = instanceWasm(val);
     if (!wasm || !deps.policy.accountWasmHashes.includes(wasm)) {
       throw refused(`${c} no es una wallet con passkey (WASM de cuenta aceptado): solo se patrocina lo que autoriza una wallet así o una cuenta G.`);
     }
@@ -534,7 +582,8 @@ async function preflight(deps: SponsorDeps, call: SponsoredCall): Promise<Accoun
 
 /**
  * Patrocina `{ func, auth }`: valida, aplica la política y los límites, revisa las wallets que autorizan,
- * simula, revisa que nada cambió, firma solo como fuente (paga la comisión), envía y espera un poco la confirmación.
+ * simula, revisa que nada cambió y qué código corre, firma solo como fuente (paga la comisión), envía y espera un
+ * poco la confirmación.
  */
 export async function sponsorSubmit(deps: SponsorDeps, req: SponsorRequest): Promise<SponsoredTransaction> {
   const { func, auth } = decodeSponsorRequest(req);
@@ -547,41 +596,55 @@ export async function sponsorSubmit(deps: SponsorDeps, req: SponsorRequest): Pro
       "Retry-After": String(Math.max(1, Math.ceil((global.resetAt - Date.now()) / 1000))),
     });
   }
+  const walletLimit = (resetAt: number) =>
+    new ApiError(429, "sponsor_wallet_limit", `Esta wallet ya usó sus ${deps.policy.perWalletPerDay} transacciones patrocinadas de hoy.`, {
+      "Retry-After": String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))),
+    });
+  const walletKeys = call.limitKeys.map((k) => `sponsor:wallet:${k}`);
   const taken: { key: string; resetAt: number }[] = [];
   // Si se rechaza antes de enviar, el cupo se devuelve: reintentar no debe agotar el límite sin que salga nada.
   const giveBack = () => {
     for (const t of taken) releaseRateLimit(t.key, t.resetAt);
     releaseRateLimit("sponsor:global", global.resetAt);
   };
-  for (const k of call.limitKeys) {
-    const key = `sponsor:wallet:${k}`;
-    const r = takeRateLimit(key, deps.policy.perWalletPerDay, DAY_MS);
-    if (!r.allowed) {
+  // Antes de simular solo se mira (sin crear la cubeta): una petición que no pasa la simulación no deja cubetas vacías.
+  for (const key of walletKeys) {
+    const p = peekRateLimit(key, deps.policy.perWalletPerDay);
+    if (!p.allowed) {
       giveBack();
-      throw new ApiError(
-        429,
-        "sponsor_wallet_limit",
-        `Esta wallet ya usó sus ${deps.policy.perWalletPerDay} transacciones patrocinadas de hoy.`,
-        { "Retry-After": String(Math.max(1, Math.ceil((r.resetAt - Date.now()) / 1000))) },
-      );
+      throw walletLimit(p.resetAt);
     }
-    taken.push({ key, resetAt: r.resetAt });
   }
 
-  let sent: { hash: string; feeStroops: string };
+  let sent: Sent;
   try {
     const account = await preflight(deps, call);
-    const prepared = await simulate(deps, req, func, auth);
-    sent = await exclusive(() => signAndSend(deps, prepared, func, auth, account.seq));
+    const prepared = await simulate(deps, req, func, auth, call);
+    for (const key of walletKeys) {
+      const r = takeRateLimit(key, deps.policy.perWalletPerDay, DAY_MS);
+      taken.push({ key, resetAt: r.resetAt });
+      if (!r.allowed) throw walletLimit(r.resetAt);
+    }
+    const enqueuedAt = Date.now();
+    sent = await exclusive(() => {
+      // Cada turno puede tardar varios topes de red: si ya se esperó demasiado, no se envía.
+      if (Date.now() - enqueuedAt > (deps.queueWaitMs ?? QUEUE_WAIT_MS)) {
+        throw sequenceBusy("Hay demasiadas transacciones patrocinadas en cola.");
+      }
+      return signAndSend(deps, prepared, func, auth, account.seq);
+    });
   } catch (err) {
     giveBack();
     throw err;
   }
 
-  const attempts = deps.pollAttempts ?? 8;
-  const final = await withTimeout(deps, deps.rpc.pollTransaction(sent.hash, { attempts })).catch(() => null);
   const base = { hash: sent.hash, kind: call.kind, wallet: call.wallet, feeStroops: sent.feeStroops, sponsor };
   const extra = call.kind === "transfer" ? { token: call.symbol } : {};
+  // Envío ambiguo (el RPC no respondió a tiempo): pudo entrar. Se responde pending con el hash local para que el
+  // cliente sondee, y el cupo no se devuelve.
+  if (sent.ambiguous) return { ...base, ...extra, status: "pending" };
+  const attempts = deps.pollAttempts ?? 8;
+  const final = await withTimeout(deps, deps.rpc.pollTransaction(sent.hash, { attempts })).catch(() => null);
   if (final?.status === "SUCCESS") return { ...base, ...extra, status: "confirmed", ledger: final.ledger };
   if (final?.status === "FAILED") {
     throw new ApiError(422, "sponsored_tx_failed", `La transacción ${sent.hash} se incluyó en un ledger pero falló.`);
@@ -589,12 +652,13 @@ export async function sponsorSubmit(deps: SponsorDeps, req: SponsorRequest): Pro
   return { ...base, ...extra, status: "pending" };
 }
 
-/** Simula fuera de la cola (no depende de la secuencia) y aplica el tope de comisión. */
+/** Simula fuera de la cola (no depende de la secuencia) y aplica el tope de comisión, de recursos y el footprint. */
 async function simulate(
   deps: SponsorDeps,
   req: SponsorRequest,
   func: xdr.HostFunction,
   auth: xdr.SorobanAuthorizationEntry[],
+  call: SponsoredCall,
 ): Promise<Transaction> {
   const draft = new TransactionBuilder(new Account(deps.keypair.publicKey(), "0"), {
     fee: BASE_FEE,
@@ -615,6 +679,8 @@ async function simulate(
 
   const changed = preparedChange(prepared, req);
   if (changed) throw refused(`No se patrocina: ${changed}.`);
+  const outside = footprintRefusal(prepared, call, deps.policy);
+  if (outside) throw refused(`No se patrocina: ${outside}.`);
   const fee = BigInt(prepared.fee);
   if (fee > deps.policy.maxFeeStroops) {
     throw new ApiError(422, "fee_too_high", `La comisión (${fee} stroops) pasa el tope de ${deps.policy.maxFeeStroops} stroops por transacción.`);
@@ -622,11 +688,69 @@ async function simulate(
   return prepared;
 }
 
+function sorobanDataOf(tx: Transaction): xdr.SorobanTransactionData | null {
+  const env = tx.toEnvelope();
+  const ext = env.type === "envelopeTypeTx" ? env.value.tx.ext : null;
+  return ext && ext.type === "sorobanData" ? ext.sorobanData : null;
+}
+
+/**
+ * Qué toca la simulación fuera de lo permitido (null si nada). Lo que dice el footprint es lo que el host deja
+ * leer y escribir: todo contrato WASM que corre necesita su entrada contractCode, así que si solo están el WASM de
+ * cuenta y el del verificador aceptados, no corre otro código (políticas, verificadores o delegados ajenos).
+ * Los datos solo pueden ser de los tokens de la lista, de los verificadores aceptados, de las wallets que autorizan
+ * (ya revisadas) o de la que se despliega; de una cuenta G solo su nonce. Cuentas y trustlines son clásicas.
+ * Exportada para las pruebas.
+ */
+export function footprintRefusal(prepared: Transaction, call: SponsoredCall, policy: SponsorPolicy): string | null {
+  const data = sorobanDataOf(prepared);
+  // Sin footprint el host no deja leer ni ejecutar ningún contrato.
+  if (!data) return null;
+  const res = data.resources;
+  const keys = [...res.footprint.readOnly, ...res.footprint.readWrite];
+  if (keys.length > policy.maxFootprintEntries) {
+    return `la simulación toca ${keys.length} entradas del ledger (tope: ${policy.maxFootprintEntries})`;
+  }
+  if (Number(res.instructions) > policy.maxInstructions) {
+    return `la simulación usa ${res.instructions} instrucciones (tope: ${policy.maxInstructions})`;
+  }
+  if (Number(res.writeBytes) > policy.maxWriteBytes) {
+    return `la simulación escribe ${res.writeBytes} bytes (tope: ${policy.maxWriteBytes})`;
+  }
+  const code = new Set([...policy.accountWasmHashes, ...policy.verifierWasmHashes]);
+  const owners = new Set([
+    ...Object.keys(policy.tokens),
+    ...policy.verifiers,
+    ...call.authorizers,
+    ...(call.kind === "deploy" ? [call.wallet] : []),
+  ]);
+  for (const key of keys) {
+    if (key.type === "account" || key.type === "trustline") continue;
+    if (key.type === "contractCode") {
+      const wasm = Buffer.from(key.contractCode.hash.toBytes()).toString("hex");
+      if (!code.has(wasm)) return `la simulación corre el código ${wasm.slice(0, 12)}…, que no es la wallet ni el verificador aceptados`;
+      continue;
+    }
+    if (key.type === "contractData") {
+      let owner: string;
+      try {
+        owner = Address.fromScAddress(key.contractData.contract).toString();
+      } catch {
+        return "la simulación toca datos de una dirección que no es cuenta ni contrato";
+      }
+      if (owners.has(owner)) continue;
+      // Nonce de la firma de una cuenta G (fondeo o despliegue): sin código.
+      if (StrKey.isValidEd25519PublicKey(owner) && key.contractData.key.type === "scvLedgerKeyNonce") continue;
+      return `la simulación toca datos de ${owner}, que no es la wallet, el verificador aceptado ni un token de la lista`;
+    }
+    return `la simulación toca una entrada del ledger que no se patrocina (${key.type})`;
+  }
+  return null;
+}
+
 /** Rearma la tx simulada con la secuencia `seq + 1`: misma operación, misma comisión y mismos recursos. */
 function withSequence(prepared: Transaction, func: xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[], pub: string, seq: bigint): Transaction {
-  const env = prepared.toEnvelope();
-  const ext = env.type === "envelopeTypeTx" ? env.value.tx.ext : null;
-  const sorobanData = ext && ext.type === "sorobanData" ? ext.sorobanData : null;
+  const sorobanData = sorobanDataOf(prepared);
   const total = BigInt(prepared.fee);
   const inclusion = sorobanData ? total - BigInt(sorobanData.resourceFee) : total;
   const builder = new TransactionBuilder(new Account(pub, seq.toString()), {
@@ -637,7 +761,14 @@ function withSequence(prepared: Transaction, func: xdr.HostFunction, auth: xdr.S
   return builder.addOperation(Operation.invokeHostFunction({ func, auth })).setTimeout(60).build();
 }
 
-/** Dentro de la cola: elige la secuencia, firma y envía. Ante txBadSeq vuelve a leer la cuenta y reintenta una vez. */
+type Sent = { hash: string; feeStroops: string; ambiguous?: boolean };
+
+const maxBig = (a: bigint, b: bigint | undefined) => (b !== undefined && b > a ? b : a);
+
+/**
+ * Dentro de la cola: elige la secuencia, firma y envía. Ante txBadSeq vuelve a leer la cuenta y reintenta una vez,
+ * con la mayor entre la del ledger y la última que el RPC aceptó (no la de un envío ambiguo, que pudo no entrar).
+ */
 async function signAndSend(
   deps: SponsorDeps,
   prepared: Transaction,
@@ -645,39 +776,48 @@ async function signAndSend(
   auth: xdr.SorobanAuthorizationEntry[],
   networkSeq: bigint,
   retried = false,
-): Promise<{ hash: string; feeStroops: string }> {
+): Promise<Sent> {
   const pub = deps.keypair.publicKey();
-  const local = lastSeq.get(pub);
+  const state = seqState.get(pub);
   // La del RPC no ve nuestras tx pendientes; la local no ve las de otras instancias: se usa la mayor.
-  const seq = local !== undefined && local > networkSeq ? local : networkSeq;
+  const seq = maxBig(networkSeq, state?.used);
   const tx = withSequence(prepared, func, auth, pub, seq);
   tx.sign(deps.keypair);
+  const sequence = BigInt(tx.sequence);
+  const localHash = Buffer.from(tx.hash()).toString("hex");
 
   let res: rpc.Api.SendTransactionResponse;
   try {
     res = await withTimeout(deps, deps.rpc.sendTransaction(tx));
   } catch {
-    // No sabemos si entró: suponemos que sí. Si no, la siguiente recibe txBadSeq y relee la cuenta.
-    lastSeq.set(pub, BigInt(tx.sequence));
-    throw rpcBusy("El envío al RPC de Soroban");
+    // No sabemos si entró: suponemos que sí (la secuencia queda usada y el cliente recibe pending con el hash).
+    // Si no entró, la siguiente recibe txBadSeq y vuelve a la última aceptada.
+    seqState.set(pub, { used: sequence, accepted: state?.accepted });
+    return { hash: localHash, feeStroops: prepared.fee, ambiguous: true };
   }
   if (res.status === "ERROR") {
     // stellar-sdk 17: cada unión XDR expone el nombre de su variante en `type` (p. ej. "txBadSeq").
     const code = res.errorResult?.result.type ?? "";
-    if (code === "txBadSeq" && !retried) {
-      lastSeq.delete(pub);
+    if (code === "txBadSeq") {
       const fresh = await readEntries(deps, [accountKey(pub)]).then((m) => accountState(m.get(accountKey(pub).toXDR("base64"))));
       if (!fresh) throw new ApiError(503, "sponsor_unavailable", "No pudimos leer la cuenta patrocinadora en la testnet. Intenta de nuevo en un minuto.");
+      const accepted = seqState.get(pub)?.accepted;
+      if (retried) {
+        // Dos veces seguidas: la local no sirve. Se queda la del ledger y la siguiente petición empieza de ahí.
+        seqState.set(pub, { used: fresh.seq });
+        throw sequenceBusy("La secuencia de la cuenta patrocinadora cambió mientras enviábamos.");
+      }
+      seqState.set(pub, { used: maxBig(fresh.seq, accepted), accepted });
       return signAndSend(deps, prepared, func, auth, fresh.seq, true);
     }
+    // Otra tx pendiente con la misma secuencia (otra instancia o un envío ambiguo que sí entró): esperar lo arregla.
+    if (code === "txInsufficientFee") throw sequenceBusy("La cuenta patrocinadora tiene otra transacción pendiente.");
     throw new ApiError(502, "sponsored_tx_rejected", `La red rechazó la transacción${code ? ` (${code})` : ""}.`);
   }
-  if (res.status === "TRY_AGAIN_LATER") {
-    throw new ApiError(503, "rpc_busy", "El RPC de Soroban está ocupado. Intenta de nuevo en unos segundos.", { "Retry-After": "5" });
-  }
+  if (res.status === "TRY_AGAIN_LATER") throw sequenceBusy("El RPC de Soroban está ocupado.");
   // PENDING o DUPLICATE: la secuencia quedó usada.
-  lastSeq.set(pub, BigInt(tx.sequence));
-  return { hash: res.hash, feeStroops: prepared.fee };
+  seqState.set(pub, { used: sequence, accepted: sequence });
+  return { hash: res.hash || localHash, feeStroops: prepared.fee };
 }
 
 /** Por qué la transacción preparada ya no es la que llegó (null si es la misma). Exportada para las pruebas. */

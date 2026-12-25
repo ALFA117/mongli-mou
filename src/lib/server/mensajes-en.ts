@@ -11,7 +11,8 @@ export const MENSAJES_EN: Record<string, string> = {
   // Patrocinador de comisiones (/sponsor)
   invalid_sponsor_request: "Send { func, auth }: the host function and 1 to 8 signed authorization entries, as base64 XDR.",
   invalid_xdr: "`func` or `auth` is not valid Soroban XDR.",
-  sponsor_refused: "The sponsor only pays for deploying a passkey wallet or calling transfer on testnet XLM or USDC.",
+  sponsor_refused:
+    "The sponsor only pays for deploying a passkey wallet or calling transfer on testnet XLM or USDC, running only the accepted wallet and verifier code.",
   sponsor_wallet_limit: "This wallet already used its sponsored transactions for today. See Retry-After.",
   sponsor_ip_limit: "Too many sponsored transactions from this connection in the last hour. See Retry-After.",
   sponsor_daily_limit: "The sponsor reached its daily beta cap. Try again tomorrow.",
@@ -21,6 +22,8 @@ export const MENSAJES_EN: Record<string, string> = {
   sponsored_tx_rejected: "The network rejected the sponsored transaction.",
   sponsored_tx_failed: "The sponsored transaction was included in a ledger but failed.",
   rpc_busy: "The Soroban RPC is busy. Try again in a few seconds.",
+  sponsor_low: "The sponsor account is low on test XLM and is refilling. Nothing was sent; try again in a minute.",
+  wallet_not_found: "That smart wallet does not exist on testnet yet (is its deployment still pending?). Retry in a few seconds.",
 
   // Cuerpo y petición
   invalid_json: "The request body is not valid JSON.",
