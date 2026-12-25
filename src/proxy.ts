@@ -68,6 +68,9 @@ async function saldoInexistente(
   }
 }
 
+/** Las rutas de página: el mismo patrón que el primer `matcher` (Next exige que ese sea un texto literal). */
+const PAGINA = /^\/((?!api(?:\/|$)|_next\/|\.well-known\/|opengraph-image|twitter-image|icon|apple-icon|manifest|robots|sitemap|.*\.).*)$/;
+
 /** true si la ruta trae un %XX que no se puede decodificar (%zz, %E0%A4, %ff). Next lanza DecodeError y responde 500. */
 function malCodificada(pathname: string): boolean {
   if (!pathname.includes("%")) return false;
@@ -95,7 +98,7 @@ export function crearProxy(faltante: SaldoFaltante) {
   return async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
     if (malCodificada(pathname)) return rutaInvalida(pathname, request.headers.get("accept-language"));
-    if (/^\/api(?:\/|$)/.test(pathname)) return NextResponse.next();
+    if (!PAGINA.test(pathname)) return NextResponse.next(); // API, archivos y metadatos: solo se revisa la codificación
     // URL interna escrita a mano (/en/rampas): se sirve tal cual; lo que no existe cae en el 404 (fallback).
     // Salvo /en/reclamar/…: también lleva el 404 de saldos inexistentes y el límite por IP (si no, /en/ sería la puerta
     // para consultar Horizon sin límite con ids al azar).
@@ -119,7 +122,7 @@ export const config = {
   // Fuera: la API, lo interno de Next, /.well-known, las imágenes y archivos de metadatos, y cualquier archivo (punto).
   matcher: [
     "/((?!api(?:/|$)|_next/|\\.well-known/|opengraph-image|twitter-image|icon|apple-icon|manifest|robots|sitemap|.*\\.).*)",
-    // De la API solo pasan por aquí las rutas con «%»: son las que pueden venir mal codificadas (400 en vez de 500).
-    "/api/(.*%.*)",
+    // Además, cualquier ruta con «%» (también API y archivos): puede venir mal codificada (400 en vez de 500).
+    "/(.*%.*)",
   ],
 };

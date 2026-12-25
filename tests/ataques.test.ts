@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { NextRequest } from "next/server";
 import { signWebhook, verifyWebhook as sdkVerify } from "../packages/mongli-js/src/webhooks";
@@ -76,12 +77,24 @@ describe("HTT-01 · rutas mal codificadas: 400, no 500", () => {
     assert.match(((await en.json()) as { error: { message: string } }).error.message, /percent-encoding/);
   });
   it("fuera de la API también es 400", async () => {
-    assert.equal((await pide("/rampas/%ff")).status, 400);
+    for (const p of ["/rampas/%ff", "/opengraph-image%ff", "/%ff.txt"]) assert.equal((await pide(p)).status, 400, p);
+  });
+  it("un archivo o metadato con «%» bien codificado pasa sin reescribirse", async () => {
+    for (const p of ["/foto%20uno.png", "/_next/static/chunks/%5Blang%5D.js", "/icon%20x"]) {
+      const res = await pide(p);
+      assert.equal(res.headers.get("x-middleware-next"), "1", p);
+      assert.equal(res.headers.get("x-middleware-rewrite"), null, p);
+    }
   });
   it("una ruta de la API bien codificada pasa sin reescribirse", async () => {
     const res = await pide("/api/v1/verify%20x");
     assert.equal(res.headers.get("x-middleware-next"), "1");
     assert.equal(res.headers.get("x-middleware-rewrite"), null);
+  });
+  it("PAGINA es el mismo patrón que el primer matcher", async () => {
+    const fuente = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
+    const pagina = /const PAGINA = \/(.+)\/;/.exec(fuente)?.[1];
+    assert.equal(pagina, `^${config.matcher[0]}$`.replaceAll("/", "\\/"));
   });
   it("el Proxy solo atiende la API si la ruta lleva «%»", () => {
     const patrones = config.matcher.map((m) => new RegExp(`^${m}$`));
