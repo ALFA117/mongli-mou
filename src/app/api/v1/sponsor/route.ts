@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { ApiError, clientIp, corsPreflight, handle, methodNotAllowed, readJsonObject, takeRateLimit } from "@/lib/server/http";
 import { defaultSponsorDeps, describePolicy, defaultSponsorPolicy, parseSponsorBody, sponsorKeypair, sponsorSubmit } from "@/lib/server/sponsor";
 
@@ -6,7 +7,9 @@ import { defaultSponsorDeps, describePolicy, defaultSponsorPolicy, parseSponsorB
  *
  * POST { func, auth }: el mismo protocolo que el relayer de OpenZeppelin, así que smart-account-kit lo usa con
  *   `relayerUrl: "https://mongli-mou.vercel.app/api/v1/sponsor"`. Solo patrocina desplegar una wallet con passkey
- *   (WASM de cuenta aceptado) y `transfer` de XLM o USDC de testnet; nada firmado por la cuenta patrocinadora.
+ *   (WASM de cuenta aceptado, sin políticas) y `transfer` de XLM o USDC de testnet desde una cuenta G o desde una
+ *   wallet con ese WASM; nada firmado por la cuenta patrocinadora. 503 sponsor_low si su saldo está bajo el piso,
+ *   503 rpc_busy si el RPC de Soroban no responde a tiempo.
  *   200 { success: true, hash, status: "confirmed" | "pending", ledger?, kind, wallet, token?, feeStroops, sponsor }.
  * GET: la dirección de la cuenta patrocinadora, qué patrocina y sus límites.
  */
@@ -21,7 +24,8 @@ export const POST = handle(
     const keypair = sponsorKeypair();
     if (!keypair) throw new ApiError(503, "sponsor_unavailable", "El patrocinador no está configurado en este servidor.");
     const req = parseSponsorBody(await readJsonObject(request));
-    const tx = await sponsorSubmit(defaultSponsorDeps(keypair), req);
+    // La recarga del patrocinador (Friendbot + merge) sigue tras responder: `after` mantiene viva la función.
+    const tx = await sponsorSubmit({ ...defaultSponsorDeps(keypair), background: (task) => after(task) }, req);
     return { success: true, network: "testnet", ...tx };
   },
   { cors: true, relayer: true },
