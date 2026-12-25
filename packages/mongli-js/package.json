@@ -1,5 +1,5 @@
 {
-  "name": "@mongli/sdk",
+  "name": "@mongli-mou/sdk",
   "version": "0.2.0",
   "private": false,
   "description": "SDK oficial de TypeScript para la API de Mongli.mou (testnet de Stellar): verificación, cotizaciones, rampa MXN, pagos, saldos reclamables, webhooks firmados y wallets con passkey con comisiones patrocinadas.",

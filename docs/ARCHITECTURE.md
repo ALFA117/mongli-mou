@@ -182,7 +182,7 @@ sequenceDiagram
   R-->>B: transaction hash (linked to stellar.expert)
 ```
 
-- Since Dec 24, 2026 the demo and `@mongli/sdk/passkey` send `{ func, auth }` to the fee sponsor (`/api/v1/sponsor`), which pays the deploy and payment fees. The diagram above shows the fallback the demo uses when the sponsor is unavailable: a fee-payer G account in browser memory.
+- Since Dec 24, 2026 the demo and `@mongli-mou/sdk/passkey` send `{ func, auth }` to the fee sponsor (`/api/v1/sponsor`), which pays the deploy and payment fees. The diagram above shows the fallback the demo uses when the sponsor is unavailable: a fee-payer G account in browser memory.
 - The passkey private key never leaves the device or its passkey manager; the app stores only public data in `localStorage`.
 - The fee-payer secret lives only in memory and disappears on reload. It cannot move wallet funds: only the passkey signs for the smart account.
 - Reconnecting from another browser uses the public Mercury indexer on testnet; if the indexer cannot confirm how the wallet was created, the kit refuses to connect it.

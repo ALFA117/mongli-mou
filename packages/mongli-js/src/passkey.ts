@@ -1,5 +1,5 @@
 /**
- * @mongli/sdk/passkey — wallets con passkey en la testnet de Stellar, con las comisiones pagadas por
+ * @mongli-mou/sdk/passkey — wallets con passkey en la testnet de Stellar, con las comisiones pagadas por
  * el patrocinador de Mongli.mou.
  *
  * Es una capa delgada sobre smart-account-kit (OpenZeppelin, cuentas inteligentes v0.8): configura la
@@ -8,13 +8,13 @@
  * solo de dos cosas (desplegar la wallet y `transfer` de XLM o USDC de testnet), con límites por wallet.
  *
  * Requiere `smart-account-kit` `>=0.11.1 <0.12.0` y `@stellar/stellar-sdk@^17` (dependencias
- * opcionales: solo hacen falta si importas este módulo; `@mongli/sdk` a secas no las usa). Corre en el navegador (WebAuthn).
+ * opcionales: solo hacen falta si importas este módulo; `@mongli-mou/sdk` a secas no las usa). Corre en el navegador (WebAuthn).
  *
  * Siempre necesita quien pague la comisión (un relayer): el de Mongli.mou, otra URL con el mismo protocolo o tu propio
  * objeto `relayer`. Con este kit la wallet no paga sus propias comisiones.
  *
  * ```ts
- * import { createMongliPasskeyKit, createPasskeyWallet, payXlm } from "@mongli/sdk/passkey";
+ * import { createMongliPasskeyKit, createPasskeyWallet, payXlm } from "@mongli-mou/sdk/passkey";
  * const kit = createMongliPasskeyKit({ appName: "Mi app (testnet)" });
  * const wallet = await createPasskeyWallet(kit, "ana@example.com"); // pide la passkey y despliega
  * await fundTestnetWallet(kit);                                       // XLM de prueba (Friendbot)
@@ -270,7 +270,7 @@ async function sendToUrl(url: string, func: string, auth: string[], mongliSponso
     res = await fetch(url, {
       method: "POST",
       // El RelayerClient del kit también se identifica con estas cabeceras; el patrocinador las deja pasar en CORS.
-      headers: { "Content-Type": "application/json", "X-Client-Name": "@mongli/sdk", "X-Client-Version": SDK_VERSION },
+      headers: { "Content-Type": "application/json", "X-Client-Name": "@mongli-mou/sdk", "X-Client-Version": SDK_VERSION },
       body: JSON.stringify({ func, auth }),
       signal: controller.signal,
     });

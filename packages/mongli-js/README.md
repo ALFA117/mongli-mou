@@ -1,4 +1,4 @@
-# @mongli/sdk
+# @mongli-mou/sdk
 
 SDK oficial de TypeScript para la API de [Mongli.mou](https://mongli-mou.vercel.app/desarrolladores).
 Verifica datos mexicanos (correo, CLABE, RFC, CURP), cotiza pesos contra USDC y XLM, crea órdenes de
@@ -28,11 +28,11 @@ El paquete todavía no está en npm. Compílalo y empaquétalo desde el reposito
 git clone https://github.com/ALFA117/mongli-mou mongli-mou && cd mongli-mou
 pnpm install
 pnpm exec tsc -p packages/mongli-js/tsconfig.json   # genera packages/mongli-js/dist
-cd packages/mongli-js && pnpm pack                  # genera mongli-sdk-0.2.0.tgz
+cd packages/mongli-js && pnpm pack                  # genera mongli-mou-sdk-0.2.0.tgz
 
 # En tu proyecto
-pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-sdk-0.2.0.tgz
-# o con npm: npm install /ruta/a/…/mongli-sdk-0.2.0.tgz
+pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-0.2.0.tgz
+# o con npm: npm install /ruta/a/…/mongli-mou-sdk-0.2.0.tgz
 ```
 
 ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el quickstart con curl de
@@ -53,7 +53,7 @@ MONGLI_SECRET_KEY=sk_test_...
 También puedes crearlas desde código (5 pares por hora por IP). La `sk_test` no se vuelve a mostrar:
 
 ```ts
-import { Mongli } from "@mongli/sdk";
+import { Mongli } from "@mongli-mou/sdk";
 
 const { secretKey, publishableKey, expiresAt } = await new Mongli().keys.create();
 ```
@@ -72,7 +72,7 @@ curl "https://friendbot.stellar.org/?addr=TU_CUENTA_G"
 ### 4. Tu primera orden de rampa (5 min)
 
 ```ts
-import { Mongli, MongliError } from "@mongli/sdk";
+import { Mongli, MongliError } from "@mongli-mou/sdk";
 
 // Sin apiKey, el SDK lee MONGLI_SECRET_KEY del entorno.
 const mongli = new Mongli();
@@ -121,7 +121,7 @@ const { secret } = await mongli.webhooks.secret();
 Recibe y verifica los eventos. Ejemplo con un route handler de Next.js (`app/webhooks/mongli/route.ts`):
 
 ```ts
-import { verifyWebhook, WebhookVerificationError } from "@mongli/sdk";
+import { verifyWebhook, WebhookVerificationError } from "@mongli-mou/sdk";
 
 export async function POST(request: Request) {
   const cuerpo = await request.text(); // CRUDO: re-serializar el JSON rompe la firma
@@ -147,7 +147,7 @@ console.log(prueba.delivered, prueba.attempts);
 Para probar tu receptor sin red, firma tú mismo un evento con el mismo algoritmo:
 
 ```ts
-import { signWebhook } from "@mongli/sdk";
+import { signWebhook } from "@mongli-mou/sdk";
 
 const cuerpo = JSON.stringify({ type: "ramp.order.created", timestamp: new Date().toISOString(), data: {} });
 const ts = Math.floor(Date.now() / 1000);
@@ -214,7 +214,7 @@ await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
 - Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. En la rampa, `ramp.orders.create({ …, webhookUrl })` manda tu `sk_test` y al liquidar llega `ramp.order.completed`, con la misma forma que el ejemplo de `webhooks.test()` (`simulated: false`, `simulatedDeposit: true` y el hash real).
 - Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
 
-### Wallets con passkey y comisiones patrocinadas (`@mongli/sdk/passkey`)
+### Wallets con passkey y comisiones patrocinadas (`@mongli-mou/sdk/passkey`)
 
 Wallets de cuenta inteligente en la testnet de Stellar que se controlan con una passkey (Face ID, huella o
 la llave del sistema), sin frase de recuperación. La comisión de red la paga el patrocinador de Mongli.mou
@@ -237,7 +237,7 @@ import {
   connectPasskeyWallet,
   fundTestnetWallet,
   payXlm,
-} from "@mongli/sdk/passkey";
+} from "@mongli-mou/sdk/passkey";
 
 const kit = createMongliPasskeyKit({ appName: "Mi app (testnet)" });
 
@@ -335,7 +335,7 @@ Cada reintento firma una autorización nueva con la passkey, así que la red ace
 `unconfirmed`, consulta el hash y reintenta solo si la transacción no existe:
 
 ```ts
-import { PasskeyWalletError, payXlm } from "@mongli/sdk/passkey";
+import { PasskeyWalletError, payXlm } from "@mongli-mou/sdk/passkey";
 
 try {
   await payXlm(kit, "GDESTINO…", "2.5");

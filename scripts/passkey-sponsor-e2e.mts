@@ -1,6 +1,6 @@
 /**
  * Punta a punta en la testnet de Stellar: wallet con passkey + comisiones patrocinadas, usando
- * `@mongli/sdk/passkey` (packages/mongli-js/src/passkey.ts) y el patrocinador de Mongli.mou.
+ * `@mongli-mou/sdk/passkey` (packages/mongli-js/src/passkey.ts) y el patrocinador de Mongli.mou.
  *
  * La passkey es un AUTENTICADOR WEBAUTHN DE SOFTWARE: una llave P-256 en memoria que responde
  * startRegistration/startAuthentication como lo haría el navegador (authenticatorData con UP y UV,

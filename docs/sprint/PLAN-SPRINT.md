@@ -154,7 +154,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 - **D1-15** · /evidencia: sección «Órdenes del sandbox de Etherfuse» — Diego, 2 h
 - **D3-08** · Conciliación de cada orden del sprint contra Horizon, con el SQL publicado — Edgar, 5 h
 - **D2-04** · App de ejemplo en Next.js — Edgar, 8 h
-- **D2-07** · Release con etiqueta de @mongli/sdk y publicación en npm — Edgar, 3 h
+- **D2-07** · Release con etiqueta de @mongli-mou/sdk y publicación en npm — Edgar, 3 h
 - **D2-10** · CI del SDK: paquete empacado y app de ejemplo — Edgar, 1.5 h
 
 ### S4 · 25 ene – 2 feb
@@ -197,7 +197,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 | D1-09 | Webhook entrante de Etherfuse (JCS + HMAC-SHA256) · se puede adelantar | Diego | 2 | 6 | Pruebas: vectores de RFC 8785; firma inválida da 401; un secreto decodificado con base64 estándar da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia). | D1-05, D1-07, P-06 |
 | D1-10 | Sondeo de respaldo de órdenes abiertas · se puede adelantar | Diego | 2 | 1 | Prueba: una orden sin webhook pasa a completed con el sondeo; cron_runs registra cada corrida. | D1-07, D3-03a |
 | D1-11 | Prueba de carrera de Idempotency-Key en Postgres real | Diego | 2 | 1 | El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, key) la prueba falla. | D1-06, D3-06 |
-| D1-12 | Eventos ramp.order.* con reintentos guardados · se puede adelantar | Diego | 3 | 6 | Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia. | D1-07, D3-03a |
+| D1-12 | Eventos ramp.order.* con reintentos guardados · se puede adelantar | Diego | 3 | 6 | Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia. | D1-07, D3-03a |
 | D1-13 | Entregas como claimable balance en /reclamar · se puede adelantar | Diego | 3 | 3 | Una orden a una wallet sin trustline de CETES termina en completed por el reclamo y se ve en /reclamar; las pruebas del proxy pasan. | D1-08 |
 | D1-14 | Widget «Etherfuse sandbox · testnet» y trustline de CETES · se puede adelantar | Diego | 3 | 2 | verify_live.sh comprueba la etiqueta en /es/rampas y /en; capturas en es y en; las pruebas de i18n pasan. | D1-03, D1-06 |
 | D1-15 | /evidencia: sección «Órdenes del sandbox de Etherfuse» · se puede adelantar | Diego | 3 | 2 | La página lista al menos 1 orden en la semana 3; el conteo coincide con el SQL publicado; verify_live.sh comprueba la sección. | D1-08 |
@@ -207,7 +207,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 | D1-19 | Endurecimiento y revisión de seguridad de D1 · se puede adelantar | Diego | 4 | 2 | Pruebas de seguridad en verde; revisión aprobada por Edgar; 0 hallazgos altos abiertos. | D1-06, D1-09, D1-12, P-04 |
 | D1-20 | Video de demo de 2 minutos · se puede adelantar | Diego | 4 | 2 | Duración de 2:15 o menos; revisado cuadro por cuadro sin secretos; enlace en el README y en el reporte. | D1-16, D1-17 |
 
-## D2 · Passkey y patrocinador en @mongli/sdk (35 h)
+## D2 · Passkey y patrocinador en @mongli-mou/sdk (35 h)
 
 | ID | Tarea | Quién | Semana | Horas | Cómo se comprueba | Depende de |
 |---|---|---|---|---|---|---|
@@ -217,7 +217,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 | D2-04 | App de ejemplo en Next.js · se puede adelantar | Edgar | 3 | 8 | `pnpm --dir examples/next-passkey install && pnpm --dir examples/next-passkey build` en verde en la CI; en local, crear una wallet y pagar 1 XLM deja dos transacciones con fee_account igual a la cuenta patrocinadora. | D2-07 |
 | D2-05 | Prueba de los 15 minutos con una persona de fuera | Edgar | 4 | 2 | D2-evidencia.md registra 15 min o menos con la fecha y el hash del pago; si no se logró, lo dice con el tiempo real. | D2-04, D2-07 |
 | D2-06 | Conteo de wallets y transacciones patrocinadas en /evidencia · se puede adelantar | Edgar | 2 | 4.5 | Pruebas con Horizon simulado (despliegue, transfer, transacción ajena, otro WASM, antes del sprint); /evidencia muestra «Wallets del sprint: N (equipo X · pilotos Y)» y «Transacciones patrocinadas: M», y cada número coincide con un conteo manual en stellar.expert de la cuenta patrocinadora. |  |
-| D2-07 | Release con etiqueta de @mongli/sdk y publicación en npm · se puede adelantar | Edgar | 3 | 3 | `npm view @mongli/sdk version` da 0.2.0 (o mayor) con la marca de provenance en npmjs.com; el release existe en GitHub con sus notas; `npm i @mongli/sdk smart-account-kit@0.11.1` en una carpeta vacía importa `@mongli/sdk/passkey` sin errores. |  |
+| D2-07 | Release con etiqueta de @mongli-mou/sdk y publicación en npm · se puede adelantar | Edgar | 3 | 3 | `npm view @mongli-mou/sdk version` da 0.2.0 (o mayor) con la marca de provenance en npmjs.com; el release existe en GitHub con sus notas; `npm i @mongli-mou/sdk smart-account-kit@0.11.1` en una carpeta vacía importa `@mongli-mou/sdk/passkey` sin errores. | t-npm (crear la organización `mongli-mou` en npm con 2FA) |
 | D2-08 | 30 wallets y 30 transacciones patrocinadas en el sprint (5 o más de pilotos) | Los dos | 4 | 3 | Al 2 de febrero /evidencia muestra 30 wallets o más y 30 transacciones patrocinadas o más con fecha dentro del sprint, de ellas 5 wallets o más de pilotos, y cada una se puede abrir en stellar.expert. | D2-06, D2-04 |
 | D2-09 | Docs del módulo de passkey y del patrocinador · se puede adelantar | Edgar | 4 | 2 | La página en vivo en /es y /en; tests/docs-en.test.ts en verde; cada error documentado existe en sponsor.ts. | D2-02, D2-07 |
 | D2-10 | CI del SDK: paquete empacado y app de ejemplo · se puede adelantar | Edgar | 3 | 1.5 | Corrida en verde de la CI que muestra los pasos pack, install y build del ejemplo; si se rompe un export de passkey, la CI falla. | D2-04, D3-06 |
@@ -279,7 +279,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 | Un reinicio de la testnet de Stellar borra la historia y los enlaces de stellar.expert de la evidencia | Copia del JSON de Horizon en recon_items (D3-08) y copia diaria del conteo de D2 (D2-06); el reporte de cierre lista todos los hashes con su fecha. |
 | La reconexión desde otro dispositivo depende del indexador de terceros (Mercury) y del rpId del dominio | Probar en producción (rpId mongli-mou.vercel.app) en dos días distintos (D2-01); documentar la dependencia; plan B: guardar en la base la relación credentialId → dirección C. |
 | Inflar los conteos con wallets creadas por script, o publicar datos de pilotos sin permiso | Las wallets de script se reportan aparte (D2-06, D2-08); wallets.json solo con alias y consentimiento; si una meta no se alcanza, el reporte lo dice. |
-| Los pilotos y las personas de fuera no llegan a tiempo | Buscarlos desde ya (t-pilotos); agendar las 5 sesiones en las semanas 3 y 4 con reserva; la misma sesión sirve para las wallets de pilotos (D2), la sesión documentada (D3) y la prueba de los 15 minutos. |
+| Los pilotos y las personas de fuera no llegan a tiempo | Buscarlos desde ya (P-07); agendar las 5 sesiones en las semanas 3 y 4 con reserva; la misma sesión sirve para las wallets de pilotos (D2), la sesión documentada (D3) y la prueba de los 15 minutos. |
 | Pasarse de las 35 h de D3 y de D2 (Edgar quedaría en unas 66 h y Diego en 55 h más los pilotos) | Adelantar lo marcado can_start_now (no se cobra, pero quita riesgo); recortar primero lo opcional (Action de respaldo de las sondas, cron diario de Vercel). |
 
 ## Decisiones que faltan (Edgar y Diego)

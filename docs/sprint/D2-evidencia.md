@@ -16,7 +16,7 @@ es dónde vive la llave privada. Falta repetirlo con una passkey biométrica rea
 
 ## Producción (24-dic-2026)
 
-### SDK `@mongli/sdk/passkey` (`scripts/passkey-sponsor-e2e.mts`)
+### SDK `@mongli-mou/sdk/passkey` (`scripts/passkey-sponsor-e2e.mts`)
 
 | Paso | Transacción | Paga la comisión |
 |---|---|---|
@@ -57,6 +57,6 @@ transacciones de arriba se hicieron el 24-dic con la política de ese día (tope
 ## Pendiente de D2
 
 - Repetir con Face ID o huella reales y con personas fuera del equipo.
-- Publicar `@mongli/sdk` 0.2.0 en npm (organización `@mongli` con 2FA).
+- Publicar `@mongli-mou/sdk` 0.2.0 en npm (organización `mongli-mou` con 2FA).
 - Si el SOW aprobado es el de 20 órdenes: app de ejemplo en Next.js, 30 wallets y 30 transacciones patrocinadas
   (5 de pilotos), y límites guardados en base de datos.

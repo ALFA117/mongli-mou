@@ -198,7 +198,7 @@ export const ROADMAP: FaseRuta[] = [
       items: [
         "Instaward aprobado el 14 dic 2026: US$5,000 en XLM para un sprint de 30 días",
         "D1 · Rampa MXN con el sandbox de Etherfuse v2 a través de la API de Mongli.mou (20 o más órdenes con hash)",
-        "D2 · Módulo de passkey y patrocinador de comisiones en @mongli/sdk (ya adelantado), app de ejemplo y 30 wallets",
+        "D2 · Módulo de passkey y patrocinador de comisiones en @mongli-mou/sdk (ya adelantado), app de ejemplo y 30 wallets",
         "D3 · Órdenes guardadas en Postgres, conciliación contra Horizon, uptime en /estado y 5 pilotos",
       ],
     },
@@ -209,7 +209,7 @@ export const ROADMAP: FaseRuta[] = [
       items: [
         "Instaward approved on Dec 14, 2026: US$5,000 in XLM for a 30-day sprint",
         "D1 · Etherfuse v2 sandbox on-ramp through the Mongli.mou API (20+ orders with hashes)",
-        "D2 · Passkey + fee-sponsor module for @mongli/sdk (built early), example app and 30 wallets",
+        "D2 · Passkey + fee-sponsor module for @mongli-mou/sdk (built early), example app and 30 wallets",
         "D3 · Orders persisted in Postgres, reconciliation against Horizon, uptime on /estado and 5 pilots",
       ],
     },

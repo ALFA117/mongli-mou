@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "sprint": {
     "start": "2027-01-04",
     "end": "2027-02-02"
@@ -338,12 +338,12 @@
       "status": "done",
       "done": "2026-12-24",
       "es": {
-        "title": "Módulo de passkey en @mongli/sdk",
-        "detail": "@mongli/sdk/passkey: crear, conectar, fondear y pagar con passkey. Adelantado antes del sprint."
+        "title": "Módulo de passkey en @mongli-mou/sdk",
+        "detail": "@mongli-mou/sdk/passkey: crear, conectar, fondear y pagar con passkey. Adelantado antes del sprint."
       },
       "en": {
-        "title": "Passkey module in @mongli/sdk",
-        "detail": "@mongli/sdk/passkey: create, connect, fund and pay with a passkey. Built before the sprint."
+        "title": "Passkey module in @mongli-mou/sdk",
+        "detail": "@mongli-mou/sdk/passkey: create, connect, fund and pay with a passkey. Built before the sprint."
       },
       "links": [
         {
@@ -534,6 +534,21 @@
       "en": {
         "title": "Recruit 2 external developers and 5 pilots",
         "detail": "The developers will do the quickstart in week 4. Ask for written permission to publish their order ID in the closing report. Names don't go in the repo.\n\nHow to verify: At least 2 developers and 5 pilots scheduled before 30-Jan; consent stored outside the repo."
+      }
+    },
+    {
+      "id": "t-npm",
+      "group": "prep",
+      "owner": "diego",
+      "status": "todo",
+      "now": true,
+      "es": {
+        "title": "Crear la organización mongli-mou en npm con 2FA",
+        "detail": "El SDK se va a publicar como @mongli-mou/sdk, porque el scope @mongli ya tiene otro dueño. En npmjs.com, con una cuenta personal: activar 2FA, crear la organización gratuita mongli-mou e invitar al otro. No se publica nada todavía ni se guarda ningún token en el repo.\n\nCómo se comprueba: `npm org ls mongli-mou` muestra a los dos.\n\nLa necesita: D2-07"
+      },
+      "en": {
+        "title": "Create the mongli-mou organization on npm with 2FA",
+        "detail": "The SDK will be published as @mongli-mou/sdk, because the @mongli scope already has another owner. On npmjs.com, with a personal account: turn on 2FA, create the free mongli-mou organization and invite the other member. Nothing gets published yet and no token is stored in the repo.\n\nHow to verify: `npm org ls mongli-mou` lists both members.\n\nNeeded by: D2-07"
       }
     },
     {
@@ -745,11 +760,11 @@
       "plan": "D1-12",
       "es": {
         "title": "Eventos ramp.order.* con reintentos guardados",
-        "detail": "Tipos: ramp.order.created, .funded, .claimable, .completed, .failed y .refunded (agregarlos a EVENT_TYPES y al SDK). Cada transición inserta la entrega en la misma transacción. El primer intento sale con after(). El worker toma las entregas pendientes con FOR UPDATE SKIP LOCKED y un lease de 60 s (así una entrega atorada en delivering vuelve sola), backoff de 30 s·2^n con tope de 12 h y máximo 20 intentos antes de dead. Revisa SSRF en cada intento (resolvePublic) y firma con Standard Webhooks.\n\nCómo se comprueba: Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia.\n\nDepende de: D1-07, D3-03a"
+        "detail": "Tipos: ramp.order.created, .funded, .claimable, .completed, .failed y .refunded (agregarlos a EVENT_TYPES y al SDK). Cada transición inserta la entrega en la misma transacción. El primer intento sale con after(). El worker toma las entregas pendientes con FOR UPDATE SKIP LOCKED y un lease de 60 s (así una entrega atorada en delivering vuelve sola), backoff de 30 s·2^n con tope de 12 h y máximo 20 intentos antes de dead. Revisa SSRF en cada intento (resolvePublic) y firma con Standard Webhooks.\n\nCómo se comprueba: Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia.\n\nDepende de: D1-07, D3-03a"
       },
       "en": {
         "title": "ramp.order.* events with persisted retries",
-        "detail": "Types: ramp.order.created, .funded, .claimable, .completed, .failed and .refunded (add them to EVENT_TYPES and the SDK). Each transition inserts the delivery in the same transaction. The first attempt goes out with after(). The worker picks up pending deliveries with FOR UPDATE SKIP LOCKED and a 60 s lease (so a delivery stuck in delivering comes back on its own), backoff of 30 s·2^n capped at 12 h and at most 20 attempts before dead. Checks SSRF on every attempt (resolvePublic) and signs with Standard Webhooks.\n\nHow to verify: Tests: a receiver that fails twice with 500 and then returns 200 ends in succeeded with attempts=3; a down receiver ends in dead; another instance resumes from the database; @mongli/sdk verifyWebhook validates a real event. An order's delivery log is included in the evidence.\n\nDepends on: D1-07, D3-03a"
+        "detail": "Types: ramp.order.created, .funded, .claimable, .completed, .failed and .refunded (add them to EVENT_TYPES and the SDK). Each transition inserts the delivery in the same transaction. The first attempt goes out with after(). The worker picks up pending deliveries with FOR UPDATE SKIP LOCKED and a 60 s lease (so a delivery stuck in delivering comes back on its own), backoff of 30 s·2^n capped at 12 h and at most 20 attempts before dead. Checks SSRF on every attempt (resolvePublic) and signs with Standard Webhooks.\n\nHow to verify: Tests: a receiver that fails twice with 500 and then returns 200 ends in succeeded with attempts=3; a down receiver ends in dead; another instance resumes from the database; @mongli-mou/sdk verifyWebhook validates a real event. An order's delivery log is included in the evidence.\n\nDepends on: D1-07, D3-03a"
       }
     },
     {
@@ -835,11 +850,11 @@
       "plan": "D1-17",
       "es": {
         "title": "Quickstart y ejemplo de webhook",
-        "detail": "Pasos: sacar sk_test → crear la orden con Idempotency-Key → simular el depósito → recibir y verificar el webhook con @mongli/sdk/webhooks → ver el hash. El ejemplo es un solo archivo para Node 22. El borrador se puede escribir antes; los comandos finales se fijan cuando D1-06 funcione.\n\nCómo se comprueba: quickstart.test.ts corre los snippets contra mocks; alguien del equipo lo completa desde cero en una máquina limpia en 15 min o menos (tiempo anotado).\n\nDepende de: D1-06, D1-09, D1-12"
+        "detail": "Pasos: sacar sk_test → crear la orden con Idempotency-Key → simular el depósito → recibir y verificar el webhook con @mongli-mou/sdk → ver el hash. El ejemplo es un solo archivo para Node 22. El borrador se puede escribir antes; los comandos finales se fijan cuando D1-06 funcione.\n\nCómo se comprueba: quickstart.test.ts corre los snippets contra mocks; alguien del equipo lo completa desde cero en una máquina limpia en 15 min o menos (tiempo anotado).\n\nDepende de: D1-06, D1-09, D1-12"
       },
       "en": {
         "title": "Quickstart and webhook example",
-        "detail": "Steps: get sk_test → create the order with Idempotency-Key → simulate the deposit → receive and verify the webhook with @mongli/sdk/webhooks → see the hash. The example is a single file for Node 22. The draft can be written earlier; the final commands are pinned once D1-06 works.\n\nHow to verify: quickstart.test.ts runs the snippets against mocks; someone on the team completes it from scratch on a clean machine in 15 min or less (time recorded).\n\nDepends on: D1-06, D1-09, D1-12"
+        "detail": "Steps: get sk_test → create the order with Idempotency-Key → simulate the deposit → receive and verify the webhook with @mongli-mou/sdk → see the hash. The example is a single file for Node 22. The draft can be written earlier; the final commands are pinned once D1-06 works.\n\nHow to verify: quickstart.test.ts runs the snippets against mocks; someone on the team completes it from scratch on a clean machine in 15 min or less (time recorded).\n\nDepends on: D1-06, D1-09, D1-12"
       }
     },
     {
@@ -1104,11 +1119,11 @@
       "plan": "D3-10",
       "es": {
         "title": "Revisión de fugas en la infraestructura (base, secretos, conexiones)",
-        "detail": "(1) Security Advisor y Performance Advisor de Supabase; (2) la prueba de D3-02 que confirma que ninguna tabla queda abierta a anon; (3) carga corta con autocannon de 50 conexiones contra un despliegue de preview en /api/v1/status/history mientras se vigila pg_stat_activity; (4) gitleaks sobre todo el historial, como paso de la CI; (5) `pnpm audit --prod`; (6) encender en GitHub las alertas de Dependabot, el escaneo de secretos y el reporte privado (tarea t-github); (7) confirmar que no existe SUPABASE_SERVICE_ROLE_KEY en Vercel.\n\nCómo se comprueba: Documento con cada punto en OK o con su arreglo enlazado; paso de gitleaks en verde en la CI; las conexiones activas durante la carga quedan bajo el límite del pooler gratuito.\n\nDepende de: D3-05, D3-06"
+        "detail": "(1) Security Advisor y Performance Advisor de Supabase; (2) la prueba de D3-02 que confirma que ninguna tabla queda abierta a anon; (3) carga corta con autocannon de 50 conexiones contra un despliegue de preview en /api/v1/status/history mientras se vigila pg_stat_activity; (4) gitleaks sobre todo el historial, como paso de la CI; (5) `pnpm audit --prod`; (6) encender en GitHub las alertas de Dependabot, el escaneo de secretos y el reporte privado (ya encendidos el 24-dic); (7) confirmar que no existe SUPABASE_SERVICE_ROLE_KEY en Vercel.\n\nCómo se comprueba: Documento con cada punto en OK o con su arreglo enlazado; paso de gitleaks en verde en la CI; las conexiones activas durante la carga quedan bajo el límite del pooler gratuito.\n\nDepende de: D3-05, D3-06"
       },
       "en": {
         "title": "Infrastructure leak review (database, secrets, connections)",
-        "detail": "(1) Supabase Security Advisor and Performance Advisor; (2) the D3-02 test confirming no table is left open to anon; (3) a short autocannon load of 50 connections against a preview deployment on /api/v1/status/history while watching pg_stat_activity; (4) gitleaks over the full history, as a CI step; (5) `pnpm audit --prod`; (6) turn on Dependabot alerts, secret scanning and private reporting on GitHub (task t-github); (7) confirm SUPABASE_SERVICE_ROLE_KEY doesn't exist in Vercel.\n\nHow to verify: Document with each item OK or with its fix linked; gitleaks step green in CI; active connections during the load stay under the free pooler limit.\n\nDepends on: D3-05, D3-06"
+        "detail": "(1) Supabase Security Advisor and Performance Advisor; (2) the D3-02 test confirming no table is left open to anon; (3) a short autocannon load of 50 connections against a preview deployment on /api/v1/status/history while watching pg_stat_activity; (4) gitleaks over the full history, as a CI step; (5) `pnpm audit --prod`; (6) turn on Dependabot alerts, secret scanning and private reporting on GitHub (already on since Dec 24); (7) confirm SUPABASE_SERVICE_ROLE_KEY doesn't exist in Vercel.\n\nHow to verify: Document with each item OK or with its fix linked; gitleaks step green in CI; active connections during the load stay under the free pooler limit.\n\nDepends on: D3-05, D3-06"
       }
     },
     {
@@ -1194,11 +1209,11 @@
       "plan": "D2-04",
       "es": {
         "title": "App de ejemplo en Next.js",
-        "detail": "Antes de escribir, leer node_modules/next/dist/docs (Next 16.5, como pide AGENTS.md). Un componente de cliente con createMongliPasskeyKit({ appName, baseUrl: process.env.NEXT_PUBLIC_MONGLI_API_BASE }), cuatro botones con sus estados de carga y error, y enlace a stellar.expert por cada hash. Sin secretos (el patrocinador es público). .env.example con una sola variable. El README dice requisitos, 4 comandos y cómo comprobar en stellar.expert, con la aclaración de que todo es testnet. Depende de @mongli/sdk publicado; mientras tanto, un enlace file: al paquete.\n\nCómo se comprueba: `pnpm --dir examples/next-passkey install && pnpm --dir examples/next-passkey build` en verde en la CI; en local, crear una wallet y pagar 1 XLM deja dos transacciones con fee_account igual a la cuenta patrocinadora.\n\nDepende de: D2-07"
+        "detail": "Antes de escribir, leer node_modules/next/dist/docs (Next 16.5, como pide AGENTS.md). Un componente de cliente con createMongliPasskeyKit({ appName, baseUrl: process.env.NEXT_PUBLIC_MONGLI_API_BASE }), cuatro botones con sus estados de carga y error, y enlace a stellar.expert por cada hash. Sin secretos (el patrocinador es público). .env.example con una sola variable. El README dice requisitos, 4 comandos y cómo comprobar en stellar.expert, con la aclaración de que todo es testnet. Depende de @mongli-mou/sdk publicado; mientras tanto, un enlace file: al paquete.\n\nCómo se comprueba: `pnpm --dir examples/next-passkey install && pnpm --dir examples/next-passkey build` en verde en la CI; en local, crear una wallet y pagar 1 XLM deja dos transacciones con fee_account igual a la cuenta patrocinadora.\n\nDepende de: D2-07"
       },
       "en": {
         "title": "Next.js example app",
-        "detail": "Before writing, read node_modules/next/dist/docs (Next 16.5, as AGENTS.md requires). A client component with createMongliPasskeyKit({ appName, baseUrl: process.env.NEXT_PUBLIC_MONGLI_API_BASE }), four buttons with their loading and error states, and a link to stellar.expert for each hash. No secrets (the sponsor is public). .env.example with a single variable. The README covers requirements, 4 commands and how to verify on stellar.expert, noting that everything is testnet. Depends on @mongli/sdk being published; meanwhile, a file: link to the package.\n\nHow to verify: `pnpm --dir examples/next-passkey install && pnpm --dir examples/next-passkey build` green in CI; locally, creating a wallet and paying 1 XLM leaves two transactions with fee_account equal to the sponsor account.\n\nDepends on: D2-07"
+        "detail": "Before writing, read node_modules/next/dist/docs (Next 16.5, as AGENTS.md requires). A client component with createMongliPasskeyKit({ appName, baseUrl: process.env.NEXT_PUBLIC_MONGLI_API_BASE }), four buttons with their loading and error states, and a link to stellar.expert for each hash. No secrets (the sponsor is public). .env.example with a single variable. The README covers requirements, 4 commands and how to verify on stellar.expert, noting that everything is testnet. Depends on @mongli-mou/sdk being published; meanwhile, a file: link to the package.\n\nHow to verify: `pnpm --dir examples/next-passkey install && pnpm --dir examples/next-passkey build` green in CI; locally, creating a wallet and paying 1 XLM leaves two transactions with fee_account equal to the sponsor account.\n\nDepends on: D2-07"
       }
     },
     {
@@ -1247,12 +1262,12 @@
       "now": true,
       "plan": "D2-07",
       "es": {
-        "title": "Release con etiqueta de @mongli/sdk y publicación en npm",
-        "detail": "Prerrequisito: la organización @mongli en npm con 2FA (tarea t-npm, Diego). .github/workflows/release-sdk.yml se dispara con las etiquetas `sdk-v*`: compila packages/mongli-js, corre las pruebas y hace `npm publish --provenance --access public` con trusted publishing (OIDC), sin token guardado en el repo. Poner la fecha en CHANGELOG.md. La etiqueta y la publicación las aprueba una persona del equipo.\n\nCómo se comprueba: `npm view @mongli/sdk version` da 0.2.0 (o mayor) con la marca de provenance en npmjs.com; el release existe en GitHub con sus notas; `npm i @mongli/sdk smart-account-kit@0.11.1` en una carpeta vacía importa `@mongli/sdk/passkey` sin errores."
+        "title": "Release con etiqueta de @mongli-mou/sdk y publicación en npm",
+        "detail": "Prerrequisito: la organización mongli-mou en npm con 2FA (tarea t-npm, Diego). .github/workflows/release-sdk.yml se dispara con las etiquetas `sdk-v*`: compila packages/mongli-js, corre las pruebas y hace `npm publish --provenance --access public` con trusted publishing (OIDC), sin token guardado en el repo. Poner la fecha en CHANGELOG.md. La etiqueta y la publicación las aprueba una persona del equipo.\n\nCómo se comprueba: `npm view @mongli-mou/sdk version` da 0.2.0 (o mayor) con la marca de provenance en npmjs.com; el release existe en GitHub con sus notas; `npm i @mongli-mou/sdk smart-account-kit@0.11.1` en una carpeta vacía importa `@mongli-mou/sdk/passkey` sin errores."
       },
       "en": {
-        "title": "Tagged @mongli/sdk release and npm publish",
-        "detail": "Prerequisite: the @mongli organization on npm with 2FA (task t-npm, Diego). .github/workflows/release-sdk.yml is triggered by `sdk-v*` tags: builds packages/mongli-js, runs the tests and does `npm publish --provenance --access public` with trusted publishing (OIDC), with no token stored in the repo. Put the date in CHANGELOG.md. The tag and the publish are approved by a team member.\n\nHow to verify: `npm view @mongli/sdk version` gives 0.2.0 (or higher) with the provenance badge on npmjs.com; the release exists on GitHub with its notes; `npm i @mongli/sdk smart-account-kit@0.11.1` in an empty folder imports `@mongli/sdk/passkey` without errors."
+        "title": "Tagged @mongli-mou/sdk release and npm publish",
+        "detail": "Prerequisite: the mongli-mou organization on npm with 2FA (task t-npm, Diego). .github/workflows/release-sdk.yml is triggered by `sdk-v*` tags: builds packages/mongli-js, runs the tests and does `npm publish --provenance --access public` with trusted publishing (OIDC), with no token stored in the repo. Put the date in CHANGELOG.md. The tag and the publish are approved by a team member.\n\nHow to verify: `npm view @mongli-mou/sdk version` gives 0.2.0 (or higher) with the provenance badge on npmjs.com; the release exists on GitHub with its notes; `npm i @mongli-mou/sdk smart-account-kit@0.11.1` in an empty folder imports `@mongli-mou/sdk/passkey` without errors."
       }
     },
     {

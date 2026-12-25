@@ -74,7 +74,7 @@ export const CHANGELOG: Entrada[] = [
     id: "sdk",
     date: { en: "Dec 5, 2026", es: "5 dic 2026" },
     tag: { en: "SDK", es: "SDK" },
-    t: { en: "TypeScript SDK @mongli/sdk 0.1.0", es: "SDK de TypeScript @mongli/sdk 0.1.0" },
+    t: { en: "TypeScript SDK @mongli-mou/sdk 0.1.0", es: "SDK de TypeScript @mongli-mou/sdk 0.1.0" },
     d: {
       en: "A typed client for the whole API, with automatic Idempotency-Key, retries only when they are safe and webhook verification. It lives in the repo (packages/mongli-js); it is not published on npm yet.",
       es: "Cliente tipado de toda la API, con Idempotency-Key automática, reintentos solo cuando son seguros y verificación de webhooks. Está en el repo (packages/mongli-js); todavía no se publica en npm.",

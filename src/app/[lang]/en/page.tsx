@@ -97,7 +97,7 @@ const LIVE: Live[] = [
   },
   {
     href: "/desarrolladores/sdk",
-    title: "TypeScript SDK (@mongli/sdk 0.1.0)",
+    title: "TypeScript SDK (@mongli-mou/sdk 0.2.0)",
     tag: "Testnet",
     short: "Typed, zero-dependency client for the whole API, Apache-2.0. Not published on npm yet.",
     body: `A typed, zero-dependency client for the API: verification, quotes, the test ramp, payments and claims with automatic Idempotency-Key, and Standard Webhooks verification. Apache-2.0, in packages/mongli-js. Not published on npm yet${REPO_URL ? ": install it from the repository or call the REST API with curl." : "; until the repository link is public, call the REST API with curl (quickstart below)."}`,
@@ -199,7 +199,7 @@ const START: Start[] = [
   { href: "#quickstart", title: "Quickstart", body: "Six curl steps, about 10 minutes.", icon: Activity },
   { href: "/evidencia", title: "On-chain evidence", body: "Every testnet settlement, live from Horizon.", icon: Receipt },
   { href: "/estado", title: "Live status", body: "Horizon, RPC, Friendbot, FX and our testnet account.", icon: Network },
-  { href: "/desarrolladores/sdk", title: "TypeScript SDK", body: "@mongli/sdk 0.1.0 (not on npm yet).", icon: Package },
+  { href: "/desarrolladores/sdk", title: "TypeScript SDK", body: "@mongli-mou/sdk 0.2.0 (not on npm yet).", icon: Package },
   { href: "/openapi.json", title: "OpenAPI 3.1", body: "Machine-readable API reference.", icon: FileJson, file: true },
   ...(REPO_URL ? [{ href: REPO_URL, title: "Source code", body: "Apache-2.0 repository on GitHub.", icon: FolderGit2, external: true as const }] : []),
 ];
@@ -508,7 +508,7 @@ export default async function ReviewersPage() {
               <Detalle resumen="Sprint details" className="mt-1">
                 Connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through this API completes with a
                 provider-delivered testnet transaction hash on <span className="font-mono">/evidencia</span>; extend{" "}
-                <span className="font-mono">@mongli/sdk</span> with a browser passkey and fee-sponsor module; and reconcile every
+                <span className="font-mono">@mongli-mou/sdk</span> with a browser passkey and fee-sponsor module; and reconcile every
                 sprint order against its on-chain delivery hash. Approved on December 14, 2026; the scope, milestones and budget are in
                 docs/instawards/APPROVED-SCOPE.md in the repo.
               </Detalle>

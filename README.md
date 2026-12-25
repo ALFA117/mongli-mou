@@ -18,7 +18,7 @@
 2. **[/en#quickstart](https://mongli-mou.vercel.app/en#quickstart)**: six copy-and-paste curl steps (test keys → funded testnet account → quote → ramp order settled on testnet with a simulated SPEI → payment and claimable balance). About 10 minutes, testnet only. Tried it? Leave [quickstart feedback](https://github.com/ALFA117/mongli-mou/issues/new?template=quickstart_feedback.yml) (no secrets).
 3. **[/evidencia](https://mongli-mou.vercel.app/evidencia)**: every ramp settlement, payment and claimable balance sent by our testnet account, read live from Horizon, each linked to stellar.expert. JSON: [`/api/v1/ramp/evidence`](https://mongli-mou.vercel.app/api/v1/ramp/evidence).
 4. **[/estado](https://mongli-mou.vercel.app/estado)**: live status of Horizon, Stellar RPC, Friendbot and the FX sources.
-5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli/sdk` 0.2.0, not on npm yet) and the OpenAPI 3.1 file.
+5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli-mou/sdk` 0.2.0, not on npm yet) and the OpenAPI 3.1 file.
 
 ## Languages
 
@@ -108,7 +108,7 @@ bash docs/instawards/build/verify_live.sh                                 # read
 | `src/app/[lang]/` | Pages (App Router), one tree for both languages (`en` default, `es` under `/es`): home, `/rampas`, `/wallets`, `/consola`, `/desarrolladores` (+ `/sdk`), `/estado`, `/recorrido`, `/precios`, `/seguridad`, `/comparativa`, `/hoja-de-ruta`, `/marca`, `/en`, `/evidencia`, `/reclamar/{id}`. Outside `[lang]`: `src/app/.well-known/stellar.toml`, `sitemap.ts`, `manifest.ts` |
 | `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}`, `sponsor` (testnet fee sponsor for passkey wallets), plus a catch-all `[[...slug]]` that answers JSON 404 (or 501 for planned beta endpoints) |
 | `src/lib/server/` | Server code: HTTP wrapper and rate limits (`http.ts`), validators, FX and quotes, Stellar helpers, stateless keys (`apikeys.ts`), webhooks (`webhooks.ts`), SSRF guard (`ssrf.ts`), test-ramp orders (`orders.ts`), testnet settlement (`settlement.ts`), payments and claimable balances (`payments.ts`, `idempotency.ts`, `movement-route.ts`), cache |
-| `packages/mongli-js/` | TypeScript SDK `@mongli/sdk` 0.2.0 (Apache-2.0, zero dependencies; `@mongli/sdk/passkey` needs the optional peers `smart-account-kit` and `@stellar/stellar-sdk`; not published on npm) |
+| `packages/mongli-js/` | TypeScript SDK `@mongli-mou/sdk` 0.2.0 (Apache-2.0, zero dependencies; `@mongli-mou/sdk/passkey` needs the optional peers `smart-account-kit` and `@stellar/stellar-sdk`; not published on npm) |
 | `src/lib/passkey/` | Passkey wallet demo: smart-account-kit config, fee-payer test account |
 | `src/components/` | UI: layout, sections, ramp widget, live demos, developer docs, brand assets |
 | `public/openapi.json` | OpenAPI 3.1, generated with `pnpm exec tsx src/components/devdocs/generate-openapi.ts` |
@@ -124,7 +124,7 @@ Planned work, mostly not built yet. The pieces already built (the test ramp, pay
 
 1. **Instaward, approved on Dec 14, 2026 (USD 5,000 in XLM, 30-day sprint on testnet, Jan 4 – Feb 2, 2027):**
    - **D1:** replace the simulated deposit in `POST /api/v1/ramp/orders` with Etherfuse API v2 sandbox orders (persisted, mandatory `Idempotency-Key`, verified webhooks, outbound events); at least 20 completed sandbox orders on `/evidencia` and 2 external developers completing one from the quickstart.
-   - **D2:** passkey and fee-sponsor module for `@mongli/sdk`, example Next.js app and a tagged release; at least 30 sponsored passkey wallets (5 by pilot users) and 30 sponsored transactions. The module and the testnet sponsor were built early, on Dec 24, 2026 ([evidence](docs/sprint/D2-evidencia.md)); the targets count from the sprint start.
+   - **D2:** passkey and fee-sponsor module for `@mongli-mou/sdk`, example Next.js app and a tagged release; at least 30 sponsored passkey wallets (5 by pilot users) and 30 sponsored transactions. The module and the testnet sponsor were built early, on Dec 24, 2026 ([evidence](docs/sprint/D2-evidencia.md)); the targets count from the sprint start.
    - **D3:** the existing Postgres schema on Supabase, ledger postings with a zero-sum check, reconciliation of every sprint order against Horizon, persistent API keys, uptime history on `/estado` and 5 pilot sessions.
    - Out of scope: mainnet and real money, real SPEI, withdrawals through Etherfuse, production KYC. Approved scope: [docs/instawards/APPROVED-SCOPE.md](docs/instawards/APPROVED-SCOPE.md).
 2. **Next (SCF Build Award):** tiered KYC, daily three-way reconciliation, STRIDE threat model and monitoring plan, Stellar Wallets Kit.

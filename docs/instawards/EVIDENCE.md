@@ -17,7 +17,7 @@ All URLs answered HTTP 200 at the time above, except where noted.
 | Claim page | `https://mongli-mou.vercel.app/reclamar/clm_<tx hash>` | **Real**: reads the claimable balance from Horizon testnet |
 | Passkey smart wallets | https://mongli-mou.vercel.app/wallets | **Real on testnet**: OpenZeppelin `stellar-accounts` smart account via `smart-account-kit` 0.11. Fees are paid by a temporary testnet account created in the browser |
 | Developer console | https://mongli-mou.vercel.app/consola | **Real** stateless `sk_test_`/`pk_test_` keys (HMAC-signed, 30-day expiry); the console's test delivery sends a signed **sample** event marked `simulated: true`. Real signed events (`payment.completed`, `claim.created`, `ramp.order.completed` with `simulated: false` and the real hash) are sent when a `webhookUrl` is passed to payments, claims or test ramp orders |
-| API docs and SDK guide | https://mongli-mou.vercel.app/desarrolladores · https://mongli-mou.vercel.app/desarrolladores/sdk | Real calls to the public API. `@mongli/sdk` 0.1.0 is in the repo (`packages/mongli-js`), **not on npm** |
+| API docs and SDK guide | https://mongli-mou.vercel.app/desarrolladores · https://mongli-mou.vercel.app/desarrolladores/sdk | Real calls to the public API. `@mongli-mou/sdk` 0.2.0 is in the repo (`packages/mongli-js`), **not on npm** |
 | OpenAPI | https://mongli-mou.vercel.app/openapi.json | OpenAPI 3.1.0 |
 | SEP-1 | https://mongli-mou.vercel.app/.well-known/stellar.toml | Declares testnet and the settlement account `GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K` |
 | Status | https://mongli-mou.vercel.app/estado · `GET /api/v1/status` | **Real** live checks of Horizon mainnet/testnet, Stellar RPC testnet, Friendbot and two FX sources |
@@ -117,7 +117,7 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 |---|---|---|
 | Unit and API tests (validators, quotes, HTTP layer, keys, webhooks, test on-ramp, settlement, payments, claims, SDK) | `tests/*.test.ts` | `pnpm exec tsx --test tests/*.test.ts` → **331/331 pass** on December 6, 2026 and **346/346 pass** on December 7, 2026 (stated as "330+" elsewhere) |
 | Database schema: double-entry ledger (deferred zero-sum trigger, immutable entries), idempotency keys, `ramp_orders` state machine, hash-chained audit log, RLS, least-privilege `mongli_api` role | `supabase/migrations/`, `docs/BASE-DE-DATOS.md` | `node scripts/test-db.mjs` → **40/40 pass** (Postgres in memory via PGlite). **Not deployed**: the live API is stateless |
-| TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0) | `packages/mongli-js` | In the repo; **not published on npm** |
+| TypeScript SDK `@mongli-mou/sdk` 0.2.0 (Apache-2.0) | `packages/mongli-js` | In the repo; **not published on npm** |
 | Passkey wallet code | `src/lib/passkey/*`, `src/components/live/PasskeyWallet.tsx` | Runs on testnet from `/wallets` |
 | License and CI | `LICENSE` (Apache-2.0), `.github/workflows/ci.yml` | Public at https://github.com/ALFA117/mongli-mou; the CI workflow passed on `main` (run 47925041191, December 7, 2026) |
 | Architecture | `docs/ARCHITECTURE.md`, `docs/PLAN.md` | Docs |
@@ -128,7 +128,7 @@ The six steps on https://mongli-mou.vercel.app/en#quickstart were run exactly as
 - No database in production: orders live in a signed token, nothing is persisted, test keys cannot be revoked before they expire.
 - No server-side fee sponsor: passkey wallet fees come from a throwaway browser account.
 - Outbound webhooks have no persisted retries: each event gets up to 3 attempts in about 15 seconds inside the request. The only ramp event is `ramp.order.completed` from our own test settlement; Etherfuse-driven `ramp.order.*` events with persisted retries are part of Deliverable 1.
-- `@mongli/sdk` is not on npm.
+- `@mongli-mou/sdk` is not on npm.
 - No users or pilot sessions yet; no chapter contributions yet.
 - No mainnet transactions and no custom Soroban contracts.
 - Video walkthrough: to be filled by the team.

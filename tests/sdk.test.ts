@@ -89,7 +89,7 @@ const PAYMENT = {
 describe("SDK · configuración", () => {
   it("la versión coincide en package.json, el código y la documentación", () => {
     const pkg = JSON.parse(readFileSync(new URL("../packages/mongli-js/package.json", import.meta.url), "utf8"));
-    assert.equal(pkg.name, "@mongli/sdk");
+    assert.equal(pkg.name, "@mongli-mou/sdk");
     assert.equal(pkg.license, "Apache-2.0");
     assert.deepEqual(pkg.dependencies ?? {}, {}, "sin dependencias de runtime");
     assert.equal(SDK_VERSION, pkg.version);
