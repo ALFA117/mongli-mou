@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ExternalLink, KeyRound, Scale, RefreshCcw } from "lucide-react";
 import { Section, SectionHead } from "./Section";
 import { Reveal, StaggerGroup, StaggerItem } from "@/components/ui/Reveal";
-import { Skeleton } from "@/components/ui/primitives";
+import { HUESO, Revelar } from "@/components/micro/Revelar";
 import { Detalle } from "@/components/compacto/Detalle";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
 import type { Lang } from "@/lib/i18n";
@@ -224,6 +224,43 @@ const S_TEXTOS = {
   },
 } satisfies Record<Lang, unknown>;
 
+/* La misma tarjeta sirve de esqueleto (`hueso`): textos de relleno tapados, con las medidas del dato real. */
+function RedTarjeta({
+  nombre,
+  edad,
+  datos,
+  x,
+  hueso = false,
+}: {
+  nombre: string;
+  edad: string;
+  datos: [string, string, string];
+  x: { protocolo: string; comision: string };
+  hueso?: boolean;
+}) {
+  const h = hueso ? HUESO : "";
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="font-medium text-ink">{nombre}</p>
+        <p className="text-xs text-subtle">
+          <span className={h}>{edad}</span>
+        </p>
+      </div>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+        {["Ledger", x.protocolo, x.comision].map((t, i) => (
+          <div key={t}>
+            <dt className="text-xs text-subtle">{t}</dt>
+            <dd className="tabular font-mono text-ink">
+              <span className={h}>{datos[i]}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export function WhyStellar() {
   const { data, failed } = useNetwork("stellar");
   const lang = useLang();
@@ -274,33 +311,30 @@ export function WhyStellar() {
               </span>
             </div>
             <div className="mt-4 grid gap-2.5" aria-live="polite">
-              {rows.map(([name, n]) => (
-                <div key={name} className="rounded-xl bg-surface-2 px-4 py-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="font-medium text-ink">{name}</p>
-                    {n?.ok ? <p className="text-xs text-subtle">{ago(n.closedAt, lang)}</p> : null}
-                  </div>
-                  {!data && !failed ? (
-                    <Skeleton className="mt-3 h-6 w-2/3" />
-                  ) : n?.ok ? (
-                    <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
-                      <div>
-                        <dt className="text-xs text-subtle">Ledger</dt>
-                        <dd className="tabular font-mono text-ink">#{n.ledger?.toLocaleString(LOCALE[lang])}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-subtle">{x.protocolo}</dt>
-                        <dd className="tabular font-mono text-ink">v{n.protocol}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-subtle">{x.comision}</dt>
-                        <dd className="tabular font-mono text-ink">{n.baseFeeStroops} st</dd>
-                      </div>
-                    </dl>
+              {rows.map(([name, n], i) => (
+                <Revelar
+                  key={name}
+                  cargando={!data && !failed}
+                  directo={!n?.ok}
+                  retraso={i * 0.08}
+                  fondo="bg-surface-2"
+                  className="rounded-xl bg-surface-2"
+                  esqueleto={<RedTarjeta nombre={name} edad="00 s" datos={["#00,000,000", "v00", "000 st"]} x={x} hueso />}
+                >
+                  {n?.ok ? (
+                    <RedTarjeta
+                      nombre={name}
+                      edad={ago(n.closedAt, lang)}
+                      datos={[`#${n.ledger?.toLocaleString(LOCALE[lang])}`, `v${n.protocol}`, `${n.baseFeeStroops} st`]}
+                      x={x}
+                    />
                   ) : (
-                    <p className="mt-2 text-sm text-muted">{x.sinHorizon}</p>
+                    <div className="px-4 py-3">
+                      <p className="font-medium text-ink">{name}</p>
+                      <p className="mt-2 text-sm text-muted">{x.sinHorizon}</p>
+                    </div>
                   )}
-                </div>
+                </Revelar>
               ))}
             </div>
             <p className="mt-4 text-xs text-subtle">

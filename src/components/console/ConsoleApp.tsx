@@ -7,6 +7,8 @@
    Nada de esto mueve dinero: son llaves y eventos de prueba. */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { InterruptorElastico } from "@/components/micro/InterruptorElastico";
+import { OlvidarLlave } from "./OlvidarLlave";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Check,
@@ -14,7 +16,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  LogOut,
+ 
   RotateCcw,
   Send,
   TriangleAlert,
@@ -76,8 +78,8 @@ const TX = {
     publicaHint: "Esta sí puede ir en el navegador.",
     devSecret: "Este servidor está en desarrollo y firma con un secreto de desarrollo público: estas llaves solo sirven aquí.",
     recordar: "Recordar la llave en este navegador",
-    recordarHint: "Se guarda en localStorage de este equipo. Desmárcalo en equipos compartidos.",
-    olvidar: "Olvidar llave",
+    recordarHint: "Se guarda en localStorage de este equipo. Apágalo en equipos compartidos.",
+    olvidada: "Llave olvidada",
     verificaH: "Verifica la firma en tu servidor",
     verifica: [
       "Firmamos con ",
@@ -167,8 +169,8 @@ const TX = {
     publicaHint: "This one is safe to use in the browser.",
     devSecret: "This server is in development and signs with a public development secret: these keys only work here.",
     recordar: "Remember the key in this browser",
-    recordarHint: "Stored in this device's localStorage. Uncheck it on shared devices.",
-    olvidar: "Forget key",
+    recordarHint: "Stored in this device's localStorage. Turn it off on shared devices.",
+    olvidada: "Key forgotten",
     verificaH: "Verify the signature on your server",
     verifica: [
       "We sign with ",
@@ -408,6 +410,7 @@ export function ConsoleApp() {
   const [pasted, setPasted] = useState("");
   const [pasteErr, setPasteErr] = useState<string | undefined>();
   const keyPanelRef = useRef<HTMLDivElement>(null);
+  const crearRef = useRef<HTMLButtonElement>(null);
 
   const loadMe = useCallback(async (k: string) => {
     setMe({ state: "loading" });
@@ -482,14 +485,32 @@ export function ConsoleApp() {
     }
   };
 
+  /* Al mantener el botón, la llave se borra del navegador en ese momento; el panel se queda 0.7 s con «Llave olvidada». */
+  const olvidando = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (olvidando.current) clearTimeout(olvidando.current);
+    },
+    [],
+  );
+  const olvidarAlMantener = () => {
+    persist(null, false);
+    olvidando.current = setTimeout(forget, 700);
+  };
+
   const forget = () => {
     persist(null, false);
+    if (olvidando.current) clearTimeout(olvidando.current);
+    olvidando.current = null;
     setKey(null);
     setCreated(null);
     setShowOnce(false);
     setRemember(false);
     setMe({ state: "idle" });
     setSecret({ state: "idle" });
+    toast({ tone: "info", title: tx.olvidada });
+    /* El panel desaparece con el foco adentro: se lo pasamos al botón que toma su lugar. */
+    requestAnimationFrame(() => crearRef.current?.focus());
   };
 
   const onPaste = (e: React.FormEvent) => {
@@ -508,6 +529,7 @@ export function ConsoleApp() {
   };
 
   const toggleRemember = (on: boolean) => {
+    if (olvidando.current) return; // ya se olvidó: no volver a guardarla
     setRemember(on);
     persist(key, on);
   };
@@ -536,7 +558,7 @@ export function ConsoleApp() {
             </p>
           </div>
           {!key && (
-            <Button onClick={create} disabled={creating} className="w-full shrink-0 sm:w-auto">
+            <Button ref={crearRef} onClick={create} disabled={creating} className="w-full shrink-0 sm:w-auto">
               {creating ? <BananaSpinner className="size-5" /> : <KeyRound className="size-4" aria-hidden />}
               {creating ? tx.creando : tx.crear}
             </Button>
@@ -600,21 +622,18 @@ export function ConsoleApp() {
               )}
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(e) => toggleRemember(e.target.checked)}
-                    className="size-5 shrink-0 cursor-pointer accent-[var(--banana)]"
-                  />
-                  <span>
-                    {tx.recordar}
-                    <span className="block text-xs text-subtle">{tx.recordarHint}</span>
-                  </span>
-                </label>
-                <Button variant="ghost" onClick={forget} className="self-start sm:self-auto">
-                  <LogOut className="size-4" aria-hidden /> {tx.olvidar}
-                </Button>
+                <div className="flex min-h-11 items-center gap-3 text-sm text-ink">
+                  <InterruptorElastico id="recordar-llave" checked={remember} onCheckedChange={toggleRemember} describedBy="recordar-llave-nota" />
+                  <div>
+                    <label htmlFor="recordar-llave" className="cursor-pointer">
+                      {tx.recordar}
+                    </label>
+                    <p id="recordar-llave-nota" className="text-xs text-subtle">
+                      {tx.recordarHint}
+                    </p>
+                  </div>
+                </div>
+                <OlvidarLlave alMantener={olvidarAlMantener} alConfirmar={forget} />
               </div>
             </div>
           )}

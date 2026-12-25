@@ -25,6 +25,13 @@ Marca: un **mono** de vinil (pelaje cacao, cara crema, sudadera verde selva) y *
   - `EnEstaPagina`: índice fijo de pastillas bajo la barra que marca la sección en la que vas. Recibe `items` (`{ id, label }`); cada sección necesita `id` y `scroll-mt`. El prop `en` ya no hace falta (el idioma sale de la página).
   - `Detalle`: texto largo plegado en un `<details>`; el resumen por omisión ya sale en el idioma de la página («Show details» / «Ver detalles»). Nunca escondas ahí avisos de «simulado», «testnet» ni límites de dinero.
   - `Pestanas`: pestañas accesibles (flechas, Inicio/Fin); todos los paneles quedan en el HTML y un `#ancla` abre la pestaña que lo contiene. `etiqueta` (nombre accesible) y los `label` se pasan ya traducidos.
+- `src/components/micro/` (movimiento fino; una sola vez por pantalla y nunca junto a montos si retrasa o confunde):
+  - `Pildora`: marca que se desliza en pestañas y selectores (dos bordes con resortes distintos). Ya la usan `Pestanas`, Depositar/Retirar y USDC/XLM.
+  - `Revelar`: esqueleto que destapa el contenido real sin saltos. El esqueleto debe medir lo mismo que el contenido (`HUESO`). Los errores van con `directo`.
+  - `InterruptorElastico`: solo para ajustes que se aplican al instante. Si hay que «Guardar», usa una casilla.
+  - `MantenerParaConfirmar`: 1.5 s para acciones que no se deshacen. Siempre con otra ruta al lado (diálogo), como en `OlvidarLlave`.
+  - `EnlaceMagnetico`: solo el botón principal del inicio, solo con mouse. Nunca en acciones con dinero.
+  - Todas respetan el movimiento reducido, también si se cambia con la página abierta (`useMovimientoReducido`).
 
 ## Idiomas (inglés por omisión, español en `/es`)
 - **Inglés es el idioma por omisión y va sin prefijo** (`/rampas`); **español va en `/es`** (`/es/rampas`). Por dentro todo vive en `src/app/[lang]/`; `src/proxy.ts` reescribe `/x` → `/en/x`. La página para revisores es `/en` (por dentro `src/app/[lang]/en`).
