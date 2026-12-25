@@ -6,3 +6,6 @@ allowBuilds:
 # pnpm 12 ya no lee el campo "pnpm" de package.json: los overrides van aquí.
 overrides:
   axios: '>=1.22.0'
+  # GHSA-rfgr-cjwv-66j6 (semver < 7.8.6, vía @stellar/freighter-api 6.0.2). npm marca ese paquete como obsoleto a favor de
+  # @stellar/varial-sdk (Freighter ahora se llama Varial): al migrar, quitar esta línea. Pendiente en docs/ARCHITECTURE.md.
+  '@stellar/freighter-api>semver': '>=7.8.6'
