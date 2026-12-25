@@ -56,6 +56,23 @@ describe("Proxy de idiomas", () => {
     const res = await roto(new NextRequest(new URL(`/reclamar/${id}`, "https://mongli-mou.vercel.app")));
     assert.equal(new URL(res.headers.get("x-middleware-rewrite")!).pathname, `/en/reclamar/${id}`);
   });
+  it("si la IP pasó su cupo de consultas, 429 con Retry-After sin reescribir", async () => {
+    const vistos: string[] = [];
+    const limitado = crearProxy(async (_id, request) => {
+      vistos.push(request.url);
+      return "limitado";
+    });
+    const id = "clm_" + "d".repeat(64);
+    for (const [path, texto] of [[`/reclamar/${id}`, /Too many/], [`/es/reclamar/${id}`, /Demasiadas/]] as const) {
+      const res = await limitado(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get("retry-after"), "60");
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.equal(res.headers.get("x-middleware-rewrite"), null);
+      assert.match(await res.text(), texto);
+    }
+    assert.equal(vistos.length, 2, "el verificador recibe la petición (para leer la IP)");
+  });
   it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
     consultados.length = 0;
     for (const p of ["/", "/rampas", "/es/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/" + EXISTE, "/reclamar/no-encontrado"])

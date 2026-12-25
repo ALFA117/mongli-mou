@@ -6,8 +6,9 @@ import { ArrowUpRight, CircleCheck, CircleDashed, Clock, TriangleAlert, Undo2 } 
 import { PageShell } from "@/components/layout/PageShell";
 import { Rutas } from "@/components/compacto/Rutas";
 import { ApiError } from "@/lib/server/http";
-import { CLAIM_ID_RE, getClaimState, readMovement, type ClaimState, type ClaimStatus, type Movement } from "@/lib/server/payments";
-import { explorerAccount, getHotAccount } from "@/lib/server/settlement";
+import { CLAIM_ID_RE, type ClaimState, type ClaimStatus, type Movement } from "@/lib/server/payments";
+import { leerSaldo } from "@/lib/server/reclamar-saldo";
+import { explorerAccount } from "@/lib/server/settlement";
 import { Detalle } from "@/components/compacto/Detalle";
 import { idioma } from "@/lib/idioma-servidor";
 import { ruta, type Lang } from "@/lib/i18n";
@@ -158,10 +159,10 @@ type Loaded = { ok: true; m: Movement; state: ClaimState; hot: string } | { ok: 
 
 async function load(id: string, lang: Lang): Promise<Loaded> {
   try {
-    const hot = await getHotAccount();
-    const m = await readMovement(id.slice(4), hot);
-    if (!m || m.kind !== "claim") return null;
-    return { ok: true, m, state: await getClaimState(m, hot), hot: hot.publicKey };
+    // Memoria corta compartida por todas las visitas (src/lib/server/reclamar-saldo.ts): no consulta Horizon cada vez.
+    const saldo = await leerSaldo(id);
+    if (!saldo) return null;
+    return { ok: true, ...saldo };
   } catch (err) {
     // Los mensajes de la API están en español: en inglés se muestra el aviso general.
     return { ok: false, message: err instanceof ApiError && lang === "es" ? err.message : TX[lang].horizon };

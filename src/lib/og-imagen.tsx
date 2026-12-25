@@ -5,11 +5,19 @@ import { MARK_DATA_URI } from "@/lib/brand-mark";
 import { OG_TEXTOS, OG_TAMANO, type VarianteOg } from "@/lib/site";
 
 /* Tarjeta para redes (1200×630) en sus tres versiones: inglés (/opengraph-image), español (/opengraph-image-es)
-   y la de revisores de /en (/opengraph-image-revisores). Los textos y el alt están en OG_TEXTOS (src/lib/site.ts). */
-export async function tarjetaOg(variante: VarianteOg) {
+   y la de revisores de /en (/opengraph-image-revisores). Los textos y el alt están en OG_TEXTOS (src/lib/site.ts).
+
+   Estática: el PNG del mono se lee UNA vez al cargar el módulo (no depende de la petición). Leerlo dentro de la
+   función era «datos sin caché» para Cache Components: las rutas salían dinámicas (ƒ) y cada GET volvía a generar
+   ~318 KB. Así se prerenderizan en el build y las sirve la CDN, como apple-icon (ver «Using Node.js runtime with
+   local assets» en node_modules/next/dist/docs/app/api-reference/file-conventions/metadata/opengraph-image.md). */
+const MONO_URI = `data:image/png;base64,${await readFile(join(process.cwd(), "public/brand/og-mono.png"), "base64")}`;
+
+/* Respaldo si alguna se sirviera dinámica: la CDN la guarda (por defecto ImageResponse manda max-age=0). */
+const CACHE_OG = process.env.NODE_ENV === "production" ? { "Cache-Control": "public, max-age=3600, s-maxage=31536000, stale-while-revalidate=86400" } : undefined;
+
+export function tarjetaOg(variante: VarianteOg) {
   const x = OG_TEXTOS[variante];
-  const mono = await readFile(join(process.cwd(), "public/brand/og-mono.png"));
-  const monoUri = `data:image/png;base64,${mono.toString("base64")}`;
   return new ImageResponse(
     (
       <div
@@ -45,13 +53,13 @@ export async function tarjetaOg(variante: VarianteOg) {
           </div>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse (satori) solo entiende <img> */}
-        <img src={monoUri} width={370} height={470} alt="" style={{ position: "absolute", right: 56, bottom: 40 }} />
+        <img src={MONO_URI} width={370} height={470} alt="" style={{ position: "absolute", right: 56, bottom: 40 }} />
         {/* Marca de agua: contacto del equipo. */}
         <div style={{ display: "flex", position: "absolute", left: 72, bottom: 22, fontSize: 18, color: "#8e9483" }}>
           mongli-mou.vercel.app · Telegram @alfa_edg · @Onii_Diego
         </div>
       </div>
     ),
-    OG_TAMANO,
+    { ...OG_TAMANO, headers: CACHE_OG },
   );
 }
