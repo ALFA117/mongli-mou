@@ -3,6 +3,7 @@ import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed
 import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
 import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
+import { noteRampSettleError, shouldAnnounceRamp } from "@/lib/server/ramp-unannounced";
 import { findSettlement, getHotAccount, isSettling, settleOrder, type HotAccount, type Settlement } from "@/lib/server/settlement";
 import { orderView, rampCompletedData, requireOrder, requireServerSecret } from "../../../_shared";
 
@@ -28,12 +29,14 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const hot = await getHotAccount();
 
     // Si ya se liquidó (otro clic, otra pestaña, otra instancia), devolvemos ese pago sin gastar límites.
+    // Si un intento anterior en esta instancia quedó ambiguo (503), el webhook sale ahora, una sola vez.
     const already = await findSettlement(order, hot);
     if (already) {
-      return orderView(order, "completed", hot, already, null, {
+      const view = orderView(order, "completed", hot, already, null, {
         spei: { simulated: true },
         reused: true,
       });
+      return withWebhook(view, order, already, hot, secret, shouldAnnounceRamp(id, true));
     }
     if (expired) {
       throw new ApiError(410, "order_expired", "La orden venció (25 minutos) sin depósito simulado. Crea una nueva.");
@@ -42,7 +45,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     // Un clic repetido mientras el envío sigue en curso se une a ese envío y no gasta límite.
     if (isSettling(id)) {
       const joined = await settleOrder(order);
-      return orderView(order, "completed", hot, joined.settlement, joined.plan, { spei: { simulated: true }, reused: true });
+      const view = orderView(order, "completed", hot, joined.settlement, joined.plan, { spei: { simulated: true }, reused: true });
+      return withWebhook(view, order, joined.settlement, hot, secret, shouldAnnounceRamp(id, true));
     }
 
     const ip = clientIp(req);
@@ -70,18 +74,29 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       // El tope global (429) y «no se pudo contar» (503) se revisan ANTES de firmar: no salió nada, así que el
       // intento no gasta el cupo por IP (igual que en /payments y /claims).
       if (err instanceof ApiError && (err.code === "global_limit_unavailable" || err.code === "settlement_limited")) releaseRateLimit(ipKey, perIp.resetAt);
+      // Envío ambiguo: el pago pudo entrar. El reintento que lo encuentre manda el webhook (si no, se perdería).
+      noteRampSettleError(id, err, Boolean(order.webhookUrl && order.app));
       throw err;
     }
     const view = orderView(order, "completed", hot, result.settlement, result.plan, {
       spei: { simulated: true, receivedAt: speiAt },
       reused: result.reused,
     });
-    // Webhook real al liquidar por primera vez (una orden ya liquidada no lo reenvía).
-    if (!result.reused && order.webhookUrl && order.app) {
-      return { ...view, webhook: await rampWebhook(order, result.settlement, hot, secret) };
-    }
-    return view;
+    // Webhook real al liquidar por primera vez (una orden ya liquidada no lo reenvía, salvo que su envío quedara ambiguo).
+    return withWebhook(view, order, result.settlement, hot, secret, shouldAnnounceRamp(id, result.reused));
   })(request);
+}
+
+async function withWebhook<T extends object>(
+  view: T,
+  order: OrderPayload,
+  settlement: Settlement,
+  hot: HotAccount,
+  serverSecret: string,
+  announce: boolean,
+): Promise<T | (T & { webhook: Record<string, unknown> })> {
+  if (!announce || !order.webhookUrl || !order.app) return view;
+  return { ...view, webhook: await rampWebhook(order, settlement, hot, serverSecret) };
 }
 
 async function rampWebhook(order: OrderPayload, settlement: Settlement, hot: HotAccount, serverSecret: string): Promise<Record<string, unknown>> {

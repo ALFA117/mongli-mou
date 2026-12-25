@@ -842,7 +842,8 @@ export function resetSettlementState(): void {
 }
 
 function buildTx(hot: HotAccount, sequence: string, order: OrderPayload, plan: SettlementPlan, nowMs: number) {
-  const maxTime = Math.floor(nowMs / 1000) + TX_WINDOW_SEC;
+  // Nunca después del vencimiento de la orden: así ningún pago puede entrar a la red pasado `exp` y «expired» es final.
+  const maxTime = Math.min(Math.floor(nowMs / 1000) + TX_WINDOW_SEC, order.exp);
   const builder = new TransactionBuilder(new Account(hot.publicKey, sequence), {
     fee: BASE_FEE_STROOPS,
     networkPassphrase: TESTNET_PASSPHRASE,
@@ -958,6 +959,8 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
     }
 
     const nowMs = deps.now();
+    // La cola `serial` o los pasos anteriores pudieron tardar: una orden vencida ya no se firma.
+    if (Math.floor(nowMs / 1000) >= order.exp) throw orderExpired();
     const { xdr, hash, maxTime } = buildTx(hot, fresh.sequence, order, plan, nowMs);
     const result = await submitTx(deps, hot.horizon, xdr);
     if (result.kind !== "rejected") noteSend("ramp", hash, nowMs);
@@ -1001,6 +1004,8 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
     }
 
     // 6) Rechazo definitivo: la transacción NO entró, así que reintentar con el mismo memo es seguro.
+    // tx_too_late: el ledger cerró después de maxTime, que nunca pasa de `exp`; si ya venció, es la orden la que venció.
+    if (result.tx === "tx_too_late" && Math.floor(deps.now() / 1000) >= order.exp) throw orderExpired();
     const ops = result.ops;
     if (ops[1] === "op_already_exists") {
       // La cuenta marcador de esta orden ya existe: otra instancia (o un envío ambiguo anterior) ya la pagó.
@@ -1039,6 +1044,10 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
   throw new ApiError(502, "settlement_failed", "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces.");
 }
 
+function orderExpired(): ApiError {
+  return new ApiError(410, "order_expired", "La orden venció (25 minutos) sin depósito simulado. Crea una nueva.");
+}
+
 /**
  * Liquida una orden en testnet (idempotente con la cuenta marcador). Dos clics seguidos comparten el mismo envío.
  */
@@ -1063,10 +1072,18 @@ export function settleOrder(
 /** Mismos nombres que ramp_orders.status (supabase/migrations/0001_mongli_core.sql). */
 export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
 
+/**
+ * Margen después de `exp` antes de responder «expired». Ninguna transacción de la orden puede entrar a un ledger
+ * que cierre después de `exp` (buildTx), pero una que entró justo antes puede tardar en aparecer en Horizon, y en
+ * otra instancia no hay forma de saber que hubo un envío (no hay store compartido hasta D3). Con este margen, el
+ * mismo que se acepta como atraso de la historia, «expired» no cambia después a «completed».
+ */
+export const EXPIRED_AFTER_MS = HISTORY_MAX_LAG_MS;
+
 export function deriveOrderStatus(order: Pick<OrderPayload, "exp">, settlement: Settlement | null, settling: boolean, nowMs: number): OrderStatus {
   if (settlement) return "completed";
   if (settling) return "sending";
-  if (Math.floor(nowMs / 1000) >= order.exp) return "expired";
+  if (nowMs >= order.exp * 1000 + EXPIRED_AFTER_MS) return "expired";
   return "awaiting_deposit";
 }
 

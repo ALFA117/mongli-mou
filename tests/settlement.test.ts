@@ -8,6 +8,13 @@ import { clearCache } from "../src/lib/server/cache";
 import { classifyTx } from "../src/lib/server/evidence";
 import { ApiError } from "../src/lib/server/http";
 import {
+  markRampUnannounced,
+  noteRampSettleError,
+  resetRampUnannounced,
+  shouldAnnounceRamp,
+  takeRampUnannounced,
+} from "../src/lib/server/ramp-unannounced";
+import {
   createOrder,
   encodeOrderToken,
   orderIdFromMemo,
@@ -20,6 +27,7 @@ import {
 } from "../src/lib/server/orders";
 import {
   deriveOrderStatus,
+  EXPIRED_AFTER_MS,
   findSettlement,
   getEvidence,
   getHotAccount,
@@ -746,8 +754,116 @@ describe("Estado derivado", () => {
     const { order } = newOrder();
     assert.equal(deriveOrderStatus(order, null, false, T0), "awaiting_deposit");
     assert.equal(deriveOrderStatus(order, null, true, T0), "sending");
-    assert.equal(deriveOrderStatus(order, null, false, T0 + ORDER_TTL_MS), "expired");
+    // «expired» espera EXPIRED_AFTER_MS después de exp: un pago que entró justo antes todavía puede aparecer.
+    assert.equal(deriveOrderStatus(order, null, false, T0 + ORDER_TTL_MS), "awaiting_deposit");
+    assert.equal(deriveOrderStatus(order, null, false, T0 + ORDER_TTL_MS + EXPIRED_AFTER_MS - 1), "awaiting_deposit");
+    assert.equal(deriveOrderStatus(order, null, false, T0 + ORDER_TTL_MS + EXPIRED_AFTER_MS), "expired");
     const s = { orderId: order.id, memo: "", hash: "e".repeat(64), ledger: 1, createdAt: "", to: DEST, asset: "XLM" as const, amount: "1", sourceAmountXlm: null, explorerUrl: "" };
     assert.equal(deriveOrderStatus(order, s, false, T0 + ORDER_TTL_MS), "completed");
+  });
+});
+
+describe("concurrencia-5 · una orden vencida no pasa a «completed»", () => {
+  const isExpired = (e: unknown) => e instanceof ApiError && e.status === 410 && e.code === "order_expired";
+
+  it("la transacción nunca vale después de exp: maxTime se recorta al vencimiento", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 - 10_000; // faltan 10 s (la ventana normal es de 30 s)
+    await settleOrder(order, h.deps());
+    assert.equal(h.submits.length, 1);
+    assert.equal(Number(h.submits[0].timeBounds?.maxTime), order.exp);
+  });
+
+  it("con tiempo de sobra la ventana sigue siendo de 30 s", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    await settleOrder(order, h.deps());
+    assert.equal(Number(h.submits[0].timeBounds?.maxTime), Math.floor(T0 / 1000) + 30);
+  });
+
+  it("si vence mientras espera su turno, no firma nada y responde 410 order_expired", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000;
+    await assert.rejects(settleOrder(order, h.deps()), isExpired);
+    assert.equal(h.submits.length, 0);
+    assert.equal(deriveOrderStatus(order, await findSettlement(order, hotOf(), h.deps()), false, h.now + EXPIRED_AFTER_MS), "expired");
+  });
+
+  it("una vencida que ya se había pagado sigue respondiendo su liquidación (completed)", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const first = await settleOrder(order, h.deps());
+    h.now = order.exp * 1000 + 60_000;
+    resetSettlementState();
+    const again = await settleOrder(order, h.deps());
+    assert.equal(again.reused, true);
+    assert.equal(again.settlement.hash, first.settlement.hash);
+  });
+
+  it("tx_too_late con la orden ya vencida: 410 order_expired, sin reintentar", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    h.now = order.exp * 1000 - 2_000;
+    const base = h.deps();
+    let posts = 0;
+    const deps: SettlementDeps = {
+      ...base,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === `${TESTNET}/transactions` && init?.method === "POST") {
+          posts++;
+          h.now = order.exp * 1000 + 3_000; // el ledger cerró después del vencimiento
+          return new Response(JSON.stringify({ extras: { result_codes: { transaction: "tx_too_late" } } }), { status: 400 });
+        }
+        return base.fetch(input, init);
+      }) as typeof fetch,
+    };
+    await assert.rejects(settleOrder(order, deps), isExpired);
+    assert.equal(posts, 1);
+  });
+});
+
+describe("concurrencia-6 · ramp.order.completed no se pierde tras un envío ambiguo", () => {
+  beforeEach(() => resetRampUnannounced());
+  const pending = new ApiError(503, "settlement_pending", "Enviamos el pago pero Horizon todavía no lo confirma.");
+
+  it("503 settlement_pending y luego el reintento la encuentra (reused): el webhook sale una sola vez", () => {
+    noteRampSettleError("onr_test_a", pending, true);
+    assert.equal(shouldAnnounceRamp("onr_test_a", true), true, "primer reintento: anuncia");
+    assert.equal(shouldAnnounceRamp("onr_test_a", true), false, "los siguientes no reenvían");
+  });
+
+  it("sin envío ambiguo, una orden ya liquidada no reenvía; la primera liquidación siempre anuncia", () => {
+    assert.equal(shouldAnnounceRamp("onr_test_b", true), false);
+    assert.equal(shouldAnnounceRamp("onr_test_b", false), true);
+  });
+
+  it("la primera liquidación consume la marca (no se anuncia dos veces)", () => {
+    noteRampSettleError("onr_test_c", pending, true);
+    assert.equal(shouldAnnounceRamp("onr_test_c", false), true);
+    assert.equal(shouldAnnounceRamp("onr_test_c", true), false);
+  });
+
+  it("solo marca errores en los que el pago pudo salir, y solo si la orden tiene webhook", () => {
+    noteRampSettleError("onr_test_d", new ApiError(502, "settlement_failed", "no entró"), true);
+    noteRampSettleError("onr_test_e", new ApiError(429, "settlement_limited", "tope"), true);
+    noteRampSettleError("onr_test_f", pending, false);
+    noteRampSettleError("onr_test_g", new Error("otra cosa"), true);
+    for (const id of ["onr_test_d", "onr_test_e", "onr_test_f", "onr_test_g"]) assert.equal(shouldAnnounceRamp(id, true), false, id);
+  });
+
+  it("tope de memoria: descarta las más viejas", () => {
+    for (let i = 0; i <= 1_000; i++) markRampUnannounced(`onr_test_${i}`);
+    assert.equal(takeRampUnannounced("onr_test_0"), false);
+    assert.equal(takeRampUnannounced("onr_test_1000"), true);
+  });
+
+  it("la ruta usa estas reglas en las tres respuestas que devuelven una liquidación", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const src = await readFile(new URL("../src/app/api/v1/ramp/orders/[id]/simulate-deposit/route.ts", import.meta.url), "utf8");
+    assert.equal(src.match(/shouldAnnounceRamp\(id, true\)/g)?.length, 2, "ya liquidada y clic que se une al envío");
+    assert.match(src, /shouldAnnounceRamp\(id, result\.reused\)/);
+    assert.match(src, /noteRampSettleError\(id, err,/);
   });
 });
