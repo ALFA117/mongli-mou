@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckCircle2, CircleAlert, Droplets, RefreshCw, TriangleAlert, Wallet } from "lucide-react";
+import { CheckCircle2, CircleAlert, Droplets, HandCoins, RefreshCw, TriangleAlert, Wallet } from "lucide-react";
 import { Button, Card, ErrorState, Skeleton } from "@/components/ui/primitives";
 import { BananaSpinner } from "@/components/brand/BananaLoader";
 import { IconBanana, IconCode, IconLedger, IconNetwork } from "@/components/brand/icons";
@@ -36,6 +36,7 @@ const TX = {
     noEstado: "No pudimos leer el estado de la infraestructura.",
     todosOk: "Todos los componentes responden.",
     conProblemas: (n: number, total: number, nombres: string) => `${n} de ${total} componentes con problemas: ${nombres}.`,
+    conAvisos: (n: number, nombres: string) => `Los servicios funcionan, con ${n} aviso${n === 1 ? "" : "s"}: ${nombres}.`,
     noComponentes: "No pudimos leer los componentes.",
     noRedes: "No pudimos leer las redes de Stellar.",
     componentes: "Componentes",
@@ -52,6 +53,7 @@ const TX = {
     actualizar: "Actualizar ahora",
     todosOkT: "Todos los componentes responden",
     conProblemasT: (n: number, total: number) => `${n} de ${total} componente${total === 1 ? "" : "s"} con problemas`,
+    conAvisosT: (n: number) => `Los servicios funcionan, con ${n} aviso${n === 1 ? "" : "s"}`,
     revision: (hace: string) => `Revisión real hecha por nuestro servidor ${hace}.`,
     noComponentesT: "No pudimos leer el estado de los componentes",
     detalle: "Detalle del estado",
@@ -64,8 +66,12 @@ const TX = {
     queEs: "Qué es esta cuenta",
     queEsTexto:
       "Cuenta de testnet que paga la rampa de prueba, los pagos y los saldos reclamables. Si un envío la dejaría debajo de su piso y Friendbot no la recarga, responde 503 treasury_low sin enviar nada.",
+    minimo: ["XLM de prueba, sin valor. Saldo sano: 1,000 XLM o más; con menos de 21 XLM ya no patrocina (", ")."],
+    queEsPatrocinador:
+      "Cuenta de testnet que paga las comisiones de las wallets con passkey: quien prueba una wallet no necesita XLM. Si baja de 1,000 XLM, intenta recargarse con Friendbot en el siguiente envío patrocinado.",
     operando: "Operando",
     conFallasT: "Con fallas",
+    avisoT: "Con aviso",
     latencia: "Latencia: ",
     enVivo: "En vivo",
     sinRespuesta: "Sin respuesta",
@@ -94,6 +100,7 @@ const TX = {
     noEstado: "We couldn't read the infrastructure status.",
     todosOk: "All components are responding.",
     conProblemas: (n: number, total: number, nombres: string) => `${n} of ${total} components with issues: ${nombres}.`,
+    conAvisos: (n: number, nombres: string) => `Services are working, with ${n} warning${n === 1 ? "" : "s"}: ${nombres}.`,
     noComponentes: "We couldn't read the components.",
     noRedes: "We couldn't read the Stellar networks.",
     componentes: "Components",
@@ -110,6 +117,7 @@ const TX = {
     actualizar: "Refresh now",
     todosOkT: "All components are responding",
     conProblemasT: (n: number, total: number) => `${n} of ${total} component${total === 1 ? "" : "s"} with issues`,
+    conAvisosT: (n: number) => `Services are working, with ${n} warning${n === 1 ? "" : "s"}`,
     revision: (hace: string) => `Real check run by our server ${hace}.`,
     noComponentesT: "We couldn't read the component status",
     detalle: "Status details",
@@ -122,8 +130,12 @@ const TX = {
     queEs: "What this account is",
     queEsTexto:
       "Testnet account that pays for the test ramp, payments and claimable balances. If a transfer would leave it below its floor and Friendbot doesn't top it up, it responds 503 treasury_low without sending anything.",
+    minimo: ["Test XLM, no real value. Healthy balance: 1,000 XLM or more; below 21 XLM it no longer sponsors (", ")."],
+    queEsPatrocinador:
+      "Testnet account that pays the fees of passkey wallets, so whoever tries a wallet needs no XLM. If it drops below 1,000 XLM, it tries to top itself up with Friendbot on the next sponsored transaction.",
     operando: "Operational",
     conFallasT: "Failing",
+    avisoT: "Warning",
     latencia: "Latency: ",
     enVivo: "Live",
     sinRespuesta: "No response",
@@ -150,6 +162,7 @@ const NOMBRES: Record<Lang, Record<string, string>> = {
     fx_primary: "Exchange rate (open.er-api.com)",
     fx_fallback: "Backup exchange rate (Frankfurter)",
     treasury: "Testnet treasury (hot account)",
+    sponsor: "Fee sponsor (testnet)",
   },
 };
 
@@ -178,10 +191,27 @@ const DETALLE_EN: [RegExp, (...m: string[]) => string][] = [
     /^\(?debajo del piso de (\d+) XLM: los envíos responden treasury_low\)?$/,
     (_, n) => `below the ${n} XLM floor: transfers respond treasury_low`,
   ],
+  [/^Patrocinador no configurado en este servidor$/, () => "Sponsor not configured on this server"],
+  [
+    /^La cuenta no existe en testnet \(se crea con Friendbot en el siguiente envío\)$/,
+    () => "The account doesn't exist on testnet (it's created with Friendbot on the next transaction)",
+  ],
+  [/^Horizon no devolvió un saldo válido$/, () => "Horizon didn't return a valid balance"],
+  [
+    /^menos de ([\d,]+) XLM: sigue pagando e intenta recargarse en el siguiente envío$/,
+    (_, n) => `below ${n} XLM: still paying; it tries to top up on the next transaction`,
+  ],
+  [/^menos de (\d+) XLM: los envíos responden sponsor_low$/, (_, n) => `below ${n} XLM: transactions respond sponsor_low`],
+  [/^Horizon de testnet no respondió\. Intenta de nuevo en unos segundos\.$/, () => "Testnet Horizon didn't respond. Try again in a few seconds."],
+  [
+    /^Horizon de testnet respondió HTTP (\d+)\. Intenta de nuevo en unos segundos\.$/,
+    (_, n) => `Testnet Horizon responded HTTP ${n}. Try again in a few seconds.`,
+  ],
+  [/^Horizon de testnet devolvió una respuesta que no es JSON\.$/, () => "Testnet Horizon returned a response that isn't JSON."],
   [/^Horizon (mainnet|testnet): (.+)$/, (_, net, rest) => `Horizon ${net}: ${detalle("en", rest)}`],
 ];
 
-function detalle(lang: Lang, d: string): string {
+export function detalle(lang: Lang, d: string): string {
   if (lang === "es") return d;
   for (const [re, f] of DETALLE_EN) {
     const m = re.exec(d);
@@ -190,7 +220,7 @@ function detalle(lang: Lang, d: string): string {
   return d;
 }
 
-/* latencyMs puede faltar: el componente «treasury» (saldo de la cuenta caliente) no mide latencia. */
+/* latencyMs puede faltar: los componentes de saldo («treasury» y «sponsor») no la muestran. */
 type Component = { id: string; name: string; ok: boolean; latencyMs?: number | null; detail: string };
 type StatusRes = { ok: boolean; checkedAt: string; components: Component[] };
 type NetOk = {
@@ -253,6 +283,7 @@ function ComponentIcon({ id, className }: { id: string; className?: string }) {
   const k = id.toLowerCase();
   // Sin mascota junto a saldos: la tesorería lleva un ícono neutro.
   if (k === "treasury") return <Wallet className={className} aria-hidden />;
+  if (k === "sponsor") return <HandCoins className={className} aria-hidden />;
   // Friendbot reparte XLM de prueba: ícono neutro, sin mascota (queda junto a la tarjeta de saldo).
   if (k.includes("friendbot")) return <Droplets className={className} aria-hidden />;
   if (k.includes("rpc") || k.includes("soroban")) return <IconCode className={className} />;
@@ -261,8 +292,8 @@ function ComponentIcon({ id, className }: { id: string; className?: string }) {
   return <IconNetwork className={className} />;
 }
 
-function latencyTone(ms: number | null, ok: boolean, tx: Tx) {
-  if (!ok) return { text: "text-danger", bar: "bg-danger", label: tx.caido };
+function latencyTone(ms: number | null, ok: boolean, tx: Tx, aviso: boolean) {
+  if (!ok) return aviso ? { text: "text-banana-fg", bar: "bg-banana", label: tx.caido } : { text: "text-danger", bar: "bg-danger", label: tx.caido };
   if (ms === null) return { text: "text-muted", bar: "bg-line-strong", label: tx.sinMedir };
   if (ms < 500) return { text: "text-leaf-fg", bar: "bg-leaf", label: tx.rapido };
   if (ms < 1500) return { text: "text-banana-fg", bar: "bg-banana", label: tx.lento };
@@ -344,6 +375,9 @@ export function StatusBoard() {
   const comps = status?.data?.components ?? [];
   const down = comps.filter((c) => !c.ok);
   const allOk = status?.data?.ok === true && down.length === 0;
+  // La API dice ok aunque un componente falle cuando el servicio sigue en pie (una fuente de cambio de respaldo o el
+  // patrocinador con saldo bajo): eso es un aviso en amarillo, no una caída en rojo.
+  const soloAvisos = status?.data?.ok === true && down.length > 0;
 
   // Resumen para lectores de pantalla: solo cambia (y se anuncia) cuando cambia el estado, no cada segundo.
   const summary = first
@@ -354,7 +388,9 @@ export function StatusBoard() {
           status.data
             ? allOk
               ? tx.todosOk
-              : tx.conProblemas(down.length, comps.length, down.map((c) => nombre(lang, c)).join(", "))
+              : soloAvisos
+                ? tx.conAvisos(down.length, down.map((c) => nombre(lang, c)).join(", "))
+                : tx.conProblemas(down.length, comps.length, down.map((c) => nombre(lang, c)).join(", "))
             : tx.noComponentes,
           network.data ? "" : tx.noRedes,
         ]
@@ -382,7 +418,7 @@ export function StatusBoard() {
                 transition={{ duration: 0.25, delay: i * 0.04 }}
                 className="min-w-0"
               >
-                <ComponentCard c={c} />
+                <ComponentCard c={c} aviso={soloAvisos} />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -471,22 +507,22 @@ export function StatusBoard() {
           {/* Resumen general */}
           {status.data ? (
             <motion.div
-              key={allOk ? "ok" : "warn"}
+              key={allOk ? "ok" : soloAvisos ? "aviso" : "warn"}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25 }}
               className={`flex items-center gap-3 rounded-2xl border p-4 sm:p-5 ${
-                allOk ? "border-leaf/40 bg-leaf-soft" : "border-danger/40 bg-danger-soft"
+                allOk ? "border-leaf/40 bg-leaf-soft" : soloAvisos ? "border-banana/40 bg-banana-soft" : "border-danger/40 bg-danger-soft"
               }`}
             >
               {allOk ? (
                 <CheckCircle2 className="size-6 shrink-0 text-leaf-fg" aria-hidden />
               ) : (
-                <CircleAlert className="size-6 shrink-0 text-danger" aria-hidden />
+                <CircleAlert className={`size-6 shrink-0 ${soloAvisos ? "text-banana-fg" : "text-danger"}`} aria-hidden />
               )}
               <div className="min-w-0">
                 <p className="font-semibold text-ink">
-                  {allOk ? tx.todosOkT : tx.conProblemasT(down.length, comps.length)}
+                  {allOk ? tx.todosOkT : soloAvisos ? tx.conAvisosT(down.length) : tx.conProblemasT(down.length, comps.length)}
                 </p>
                 <p className="text-sm text-muted">{tx.revision(ago(status.data.checkedAt, now, tx))}</p>
               </div>
@@ -503,7 +539,7 @@ export function StatusBoard() {
               tabs={[
                 {
                   id: "t-componentes",
-                  label: <TabLabel text={tx.componentes} n={comps.length} bad={down.length > 0} />,
+                  label: <TabLabel text={tx.componentes} n={comps.length} bad={down.length > 0 && !soloAvisos} />,
                   contenido: componentsSection,
                 },
                 { id: "t-redes", label: <TabLabel text={tx.redes} n={2} bad={netBad} />, contenido: networkSection },
@@ -537,9 +573,15 @@ function TabLabel({ text, n, bad }: { text: string; n: number; bad: boolean }) {
 
 const nombre = (lang: Lang, c: Component) => NOMBRES[lang][c.id] ?? c.name;
 
-function TreasuryCard({ c }: { c: Component }) {
+/* Saldo de una cuenta de testnet: la tesorería (treasury) o el patrocinador de comisiones (sponsor).
+   `aviso`: el servicio sigue en pie, así que un saldo bajo va en amarillo y no en rojo. */
+function BalanceCard({ c, aviso }: { c: Component; aviso: boolean }) {
   const lang = useLang();
   const tx = TX[lang];
+  const patrocinador = c.id === "sponsor";
+  // Límites: TREASURY_FLOOR_XLM en settlement.ts (300); SPONSOR_MIN_XLM y SPONSOR_STOP_XLM en status.ts (1,000 y 21).
+  const limite = patrocinador ? tx.minimo : tx.piso;
+  const mal = aviso ? "text-banana-fg" : "text-danger";
   // detail llega como «12,345 XLM» o «120 XLM (debajo del piso…)», o un mensaje si no se pudo leer.
   const m = /^[\d,.]+ XLM/.exec(c.detail);
   const amount = m ? m[0] : "—";
@@ -557,37 +599,38 @@ function TreasuryCard({ c }: { c: Component }) {
         </span>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-            c.ok ? "bg-leaf-soft text-leaf-fg" : "bg-danger-soft text-danger"
+            c.ok ? "bg-leaf-soft text-leaf-fg" : aviso ? "bg-banana-soft text-banana-fg" : "bg-danger-soft text-danger"
           }`}
         >
-          <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : "bg-danger"}`} aria-hidden />
+          <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : aviso ? "bg-banana" : "bg-danger"}`} aria-hidden />
           {label}
         </span>
       </div>
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="text-subtle">{tx.saldoPrueba}</span>
-        <span className={`text-right font-mono font-semibold tabular-nums ${c.ok ? "text-ink" : "text-danger"}`}>{amount}</span>
+        <span className={`text-right font-mono font-semibold tabular-nums ${c.ok ? "text-ink" : mal}`}>{amount}</span>
       </div>
-      {extra && <p className="break-words text-sm text-danger">{extra}</p>}
-      {/* Piso: TREASURY_FLOOR_XLM en src/lib/server/settlement.ts (300). Siempre a la vista: es un límite de envío. */}
+      {extra && <p className={`break-words text-sm ${mal}`}>{extra}</p>}
+      {/* El límite va siempre a la vista: debajo de él no se envía. */}
       <p className="text-sm text-muted">
-        {tx.piso[0]}
-        <code className="font-mono text-[13px]">503 treasury_low</code>
-        {tx.piso[1]}
+        {limite[0]}
+        <code className="font-mono text-[13px]">503 {patrocinador ? "sponsor_low" : "treasury_low"}</code>
+        {limite[1]}
       </p>
       <Detalle resumen={tx.queEs} className="-my-1.5">
-        {tx.queEsTexto}
+        {patrocinador ? tx.queEsPatrocinador : tx.queEsTexto}
       </Detalle>
     </Card>
   );
 }
 
-function ComponentCard({ c }: { c: Component }) {
+/* Una fuente que no responde va en amarillo (`aviso`) si el servicio sigue en pie, igual que en el resumen. */
+export function ComponentCard({ c, aviso }: { c: Component; aviso: boolean }) {
   const lang = useLang();
   const tx = TX[lang];
-  if (c.id === "treasury") return <TreasuryCard c={c} />;
+  if (c.id === "treasury" || c.id === "sponsor") return <BalanceCard c={c} aviso={aviso} />;
   const ms = typeof c.latencyMs === "number" ? c.latencyMs : null;
-  const tone = latencyTone(ms, c.ok, tx);
+  const tone = latencyTone(ms, c.ok, tx, aviso);
   const pct = ms === null ? 0 : Math.min(100, Math.max(4, (ms / 2000) * 100));
   return (
     <Card className="flex h-full flex-col gap-2 p-3.5 sm:p-4">
@@ -600,11 +643,11 @@ function ComponentCard({ c }: { c: Component }) {
         </span>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-            c.ok ? "bg-leaf-soft text-leaf-fg" : "bg-danger-soft text-danger"
+            c.ok ? "bg-leaf-soft text-leaf-fg" : aviso ? "bg-banana-soft text-banana-fg" : "bg-danger-soft text-danger"
           }`}
         >
-          <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : "bg-danger"}`} aria-hidden />
-          {c.ok ? tx.operando : tx.conFallasT}
+          <span className={`size-1.5 rounded-full ${c.ok ? "bg-leaf" : aviso ? "bg-banana" : "bg-danger"}`} aria-hidden />
+          {c.ok ? tx.operando : aviso ? tx.avisoT : tx.conFallasT}
         </span>
       </div>
       {/* Detalle a la izquierda y latencia a la derecha, en una sola línea cuando cabe. */}
@@ -723,7 +766,7 @@ function BoardSkeleton() {
       <div>
         <Skeleton className="mb-3 h-3 w-28" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 7 }).map((_, i) => (
+          {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="space-y-3 rounded-2xl border border-line bg-surface/75 p-4">
               <div className="flex items-center justify-between">
                 <Skeleton className="h-9 w-40" />

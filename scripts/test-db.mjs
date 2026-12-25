@@ -197,7 +197,7 @@ test('La migración crea las tablas del núcleo', async () => {
   for (const t of [
     'apps', 'api_keys', 'customers', 'kyc_level_limits', 'ledger_accounts', 'ledger_transactions', 'ledger_entries',
     'idempotency_keys', 'ramp_orders', 'ramp_order_events', 'verifications', 'webhook_endpoints',
-    'webhook_deliveries', 'audit_log', 'status_transitions',
+    'webhook_deliveries', 'audit_log', 'status_transitions', 'uptime_probes',
   ]) {
     assert.ok(names.has(t), `falta la tabla ${t}`);
   }
@@ -1567,6 +1567,264 @@ test('DAT-08: la misma llave de idempotencia sirve en test y en live, y se sigue
       assert.deepEqual(Buffer.from(seen.rows[0].request_hash), sha(mode));
     }
   });
+});
+
+// ---------------------------------------------------------------------
+// 0002: historial de sondas (D3-03a)
+// ---------------------------------------------------------------------
+
+const DESTINOS = ['/api/v1/status', '/api/v1/sponsor', '/es'];
+
+// Los permisos que pg_net da de verdad desde la 0.12.0 (sql/pg_net--0.11.0--0.12.0.sql en su repositorio).
+const PG_NET_GRANTS = `
+    grant usage on schema net to PUBLIC;
+    grant all on all sequences in schema net to PUBLIC;
+    grant all on all tables in schema net to PUBLIC;`;
+
+test('0002: anon y authenticated no tocan el historial; la API solo lee y no ve el detalle técnico', async () => {
+  await q(`insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now() - interval '1 hour', 200, true)`);
+  for (const role of ['anon', 'authenticated']) {
+    await asRole(role, async () => {
+      for (const sql of [
+        `select * from uptime_probes`,
+        `select * from uptime_daily`,
+        `insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now(), 200, true)`,
+        `delete from uptime_probes`,
+        `select nextval('uptime_probes_id_seq')`,
+      ]) {
+        await expectError(() => q(sql), 'permission denied', `(${role}: ${sql}) `);
+      }
+    });
+  }
+  await asRole('mongli_api', async () => {
+    await ctx(null, null); // no depende de ninguna app
+    assert.equal((await q(`select target, checked_at, http_status, ok, latency_ms from uptime_probes`)).rows.length, 1);
+    assert.ok((await q(`select * from uptime_daily`)).rows.length >= 3);
+    for (const sql of [
+      `select detail from uptime_probes`,
+      `insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now(), 200, true)`,
+      `update uptime_probes set ok = true`,
+      `delete from uptime_probes`,
+      `truncate uptime_probes`,
+    ]) {
+      await expectError(() => q(sql), 'permission denied', `(mongli_api: ${sql}) `);
+    }
+  });
+  const rls = await one(`select relrowsecurity from pg_class where oid = 'public.uptime_probes'::regclass`);
+  assert.equal(rls.relrowsecurity, true);
+  await q(`delete from uptime_probes`);
+});
+
+test('0002: nada cuenta como arriba sin una respuesta 2xx, y un turno no se guarda dos veces', async () => {
+  const add = (target, status, ok, at = 'now()') =>
+    q(`insert into uptime_probes (target, checked_at, http_status, ok) values ($1, ${at}, $2, $3)`, [target, status, ok]);
+  for (const status of [null, 500, 304]) await expectError(() => add('/es', status, true), 'uptime_probes_ok_needs_response');
+  await expectError(() => add('/otra', 200, true), 'uptime_probes_target_known');
+  await expectError(() => add('/es', 42, false), 'uptime_probes_http_status_range');
+  await add('/es', null, false, `timestamptz '2027-01-05 12:00:00+00'`); // caída sin respuesta: sí se guarda
+  await expectError(() => add('/es', 200, true, `timestamptz '2027-01-05 12:00:00+00'`), 'uptime_probes_once');
+  await q(`delete from uptime_probes`);
+});
+
+test('0002: uptime_daily cuenta lo que falta como sin dato, también días y destinos sin ninguna fila', async () => {
+  assert.deepEqual((await q(`select * from uptime_daily`)).rows, [], 'sin mediciones no hay días');
+
+  // Hace 3 días (hora de CDMX): /status completo con una caída; /sponsor con un hueco de 10 turnos; /es sin nada.
+  const inicio = `(date_trunc('day', now() at time zone 'America/Mexico_City') - interval '3 days') at time zone 'America/Mexico_City'`;
+  const serie = (target, desde) =>
+    q(
+      `insert into uptime_probes (target, checked_at, http_status, ok)
+       select $1, ${inicio} + n * interval '5 minutes' + interval '3 seconds', case when n = 100 then 503 else 200 end, n <> 100
+       from generate_series($2::int, 287) n`,
+      [target, desde],
+    );
+  await serie('/api/v1/status', 0);
+  await serie('/api/v1/sponsor', 10);
+  // Segunda medición en el turno 5, fallida: el turno pasa a caída y no suma otra corrida.
+  await q(
+    `insert into uptime_probes (target, checked_at, http_status, ok) values ('/api/v1/status', ${inicio} + interval '25 minutes 40 seconds', null, false)`,
+  );
+
+  const dia = async (hace, target) => {
+    const r = await one(
+      `select expected, runs, up, down, missing, uptime_pct::float8 as pct from uptime_daily
+       where target = $1 and day = (now() at time zone 'America/Mexico_City')::date - $2::int`,
+      [target, hace],
+    );
+    return r;
+  };
+  assert.deepEqual(await dia(3, '/api/v1/status'), { expected: 288, runs: 288, up: 286, down: 2, missing: 0, pct: 99.3 });
+  assert.deepEqual(await dia(3, '/api/v1/sponsor'), { expected: 288, runs: 278, up: 277, down: 1, missing: 10, pct: 96.18 });
+  const vacio = { expected: 288, runs: 0, up: 0, down: 0, missing: 288, pct: 0 };
+  assert.deepEqual(await dia(3, '/es'), vacio);
+  for (const t of DESTINOS) assert.deepEqual(await dia(2, t), vacio, 'un día sin corridas sale como sin dato');
+
+  // Hoy: solo se esperan los turnos cerrados, y el que sigue abierto no cuenta todavía.
+  await q(`insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now(), 200, true)`);
+  const { rows } = await q(`select * from uptime_daily`);
+  assert.equal(rows.length, 4 * 3, 'cuatro días por tres destinos, sin saltos');
+  assert.ok(rows.every((r) => r.missing >= 0 && r.runs === r.up + r.down && r.runs + r.missing === r.expected && r.expected <= 288));
+  assert.equal((await dia(0, '/es')).up, 0);
+  await q(`delete from uptime_probes`);
+});
+
+test('jobs/cron.sql: con pg_cron y pg_net simulados, mide, no inventa resultados y se puede repetir', async () => {
+  const sql = readFileSync(path.join(root, 'supabase', 'jobs', 'cron.sql'), 'utf8');
+  const extension = /^create extension .*;$/gim;
+  assert.equal(sql.match(extension)?.length, 2, 'pg_cron y pg_net se crean aquí');
+  assert.match(sql, /^create extension if not exists pg_net with schema extensions;$/m, 'pg_net no se registra en public');
+  for (const f of S.migrations) {
+    assert.doesNotMatch(readFileSync(path.join(migrationsDir, f), 'utf8'), extension, `${f} no debe crear extensiones`);
+  }
+  // Sustitutos con las mismas firmas y columnas que las extensiones reales. No salen a la red ni corren por reloj.
+  await db.exec(`
+    create schema cron;
+    create table cron.job (jobid bigint generated always as identity, jobname text unique, schedule text, command text, active boolean default true);
+    create table cron.job_run_details (jobid bigint, status text, end_time timestamptz);
+    create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as
+      'insert into cron.job (jobname, schedule, command) values ($1, $2, $3)
+       on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid';
+    create schema net;
+    create table net.http_request_queue (id bigint generated always as identity, url text, params jsonb, headers jsonb, timeout_milliseconds int);
+    create table net._http_response (id bigint, status_code int, content_type text, headers jsonb, content text, timed_out bool, error_msg text, created timestamptz not null default now());
+    create function net.http_get(url text, params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 5000) returns bigint
+      language sql as 'insert into net.http_request_queue (url, params, headers, timeout_milliseconds) values ($1, $2, $3, $4) returning id';
+    ${PG_NET_GRANTS}
+  `);
+  const aplicable = sql.replace(extension, '');
+  await db.exec(aplicable);
+  await db.exec(aplicable);
+  const jobs = (await q(`select jobname, schedule, command from cron.job order by jobid`)).rows;
+  assert.deepEqual(jobs.map((j) => [j.jobname, j.schedule]), [
+    ['mongli-uptime-enviar', '*/5 * * * *'],
+    ['mongli-uptime-recoger', '2-59/5 * * * *'],
+    ['mongli-uptime-limpiar', '10 9 * * *'],
+  ]);
+  const [enviar, recoger, limpiar] = jobs.map((j) => () => q(j.command));
+
+  // Una vuelta: envía y contesta cada destino con la respuesta que se indique (undefined = pg_net no dejó registro).
+  const vuelta = async (respuestas) => {
+    await q(`truncate net.http_request_queue`);
+    await q(`delete from uptime_probes`);
+    await enviar();
+    const cola = (await q(`select * from net.http_request_queue order by id`)).rows;
+    assert.deepEqual(cola.map((c) => c.url), DESTINOS.map((d) => `https://mongli-mou.vercel.app${d}`));
+    assert.ok(cola.every((c) => c.timeout_milliseconds === 20_000 && /^\d+$/.test(c.params.sonda)));
+    for (const [i, r] of respuestas.entries()) {
+      if (!r) continue;
+      await q(
+        `insert into net._http_response (id, status_code, content, headers, timed_out, error_msg) values ($1, $2, $3, $4, $5, $6)`,
+        [cola[i].id, r.status ?? null, r.body ?? null, JSON.stringify(r.headers ?? {}), r.timedOut ?? false, r.error ?? null],
+      );
+    }
+    await recoger();
+    const { rows } = await q(`select target, http_status, ok, latency_ms, detail from uptime_probes`);
+    return Object.fromEntries(rows.map((r) => [r.target, r]));
+  };
+
+  const sano = await vuelta([
+    { status: 200, body: '{"ok":true,"components":[{"id":"sponsor","ok":true}]}', headers: { 'x-vercel-cache': 'MISS' } },
+    { status: 200, body: '{"available":true}' },
+    { status: 200, body: '<!doctype html>' },
+  ]);
+  for (const d of DESTINOS) assert.equal(sano[d].ok, true, d);
+  assert.deepEqual(sano['/api/v1/status'].detail, { cache: 'MISS' });
+  assert.equal(sano['/es'].latency_ms, null, 'pg_net no mide el tiempo: no se inventa');
+  await recoger();
+  assert.equal((await one(`select count(*)::int n from uptime_probes`)).n, 3, 'recoger dos veces no duplica');
+
+  const mal = await vuelta([
+    { status: 200, body: '{"ok":false,"components":[{"id":"horizon_testnet","ok":false},{"id":"treasury","ok":true}]}' },
+    { status: 503, body: '{"error":{"code":"not_configured"}}' },
+    { timedOut: true, error: 'Timeout of 20000 ms reached' },
+  ]);
+  for (const d of DESTINOS) assert.equal(mal[d].ok, false, d);
+  assert.deepEqual(mal['/api/v1/status'].detail, { failing: '["horizon_testnet"]' });
+  assert.deepEqual(mal['/api/v1/sponsor'].detail, { code: 'not_configured' });
+  assert.equal(mal['/es'].http_status, null);
+  assert.equal(mal['/es'].detail.timed_out, true);
+
+  // Cuerpo que no es JSON (caída, sin atorar a los demás) y una petición de la que pg_net no dejó registro (sin dato).
+  const raro = await vuelta([{ status: 200, body: '<html>error' }, undefined, { status: 200, body: 'x' }]);
+  assert.equal(raro['/api/v1/status'].ok, false);
+  assert.equal(raro['/api/v1/sponsor'], undefined, 'sin registro no hay fila');
+  assert.equal(raro['/es'].ok, true);
+  assert.equal((await one(`select count(*)::int n from mongli_jobs.uptime_requests`)).n, 1);
+
+  // Limpieza: fuera lo de más de 60 días y la espera de más de un día.
+  await q(`update mongli_jobs.uptime_requests set requested_at = now() - interval '2 days'`);
+  await q(`insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now() - interval '62 days', 200, true), ('/es', now() - interval '59 days', 200, true)`);
+  await limpiar();
+  assert.equal((await one(`select count(*)::int n from mongli_jobs.uptime_requests`)).n, 0);
+  assert.equal((await one(`select count(*)::int n from uptime_probes where checked_at < now() - interval '1 day'`)).n, 1);
+
+  for (const role of ['anon', 'authenticated', 'mongli_api']) {
+    await asRole(role, async () => {
+      await expectError(() => q(`select mongli_jobs.uptime_send()`), 'permission denied', `(${role}) `);
+      await expectError(() => q(`select * from mongli_jobs.uptime_requests`), 'permission denied', `(${role}) `);
+      await expectError(() => q(`select * from mongli_jobs.net_access()`), 'permission denied', `(${role}) `);
+    });
+  }
+});
+
+test('jobs/cron.sql: el hueco de permisos de pg_net existe, el revoke solo lo cierra el dueño y la comprobación lo dice', async () => {
+  // Usa la base como la dejó la prueba anterior: cron.sql aplicado por el dueño de las tablas de net.
+  const todo = async () => (await q(`select rol, tabla, lee, escribe, resultado from mongli_jobs.net_access()`)).rows;
+  const acceso = async () => (await todo()).filter((f) => !f.tabla.endsWith('_seq'));
+  const secuencias = async () => (await todo()).filter((f) => f.tabla.endsWith('_seq'));
+  const TABLAS = ['net._http_response', 'net.http_request_queue'];
+  const filas = (lee, escribe, resultado) => TABLAS.map((tabla) => ({ rol: 'mongli_api', tabla, lee, escribe, resultado }));
+  const CERRADO = filas(false, false, 'Cerrado: no puede leer ni escribir');
+  const HUECO = filas(true, true, 'HUECO: todavía puede leer y escribir');
+  assert.deepEqual(await acceso(), CERRADO, 'corrido por el dueño, el revoke sí cierra las tablas');
+  await asRole('mongli_api', async () => {
+    for (const t of TABLAS) await expectError(() => q(`select * from ${t}`), 'permission denied', `(${t}) `);
+  });
+
+  // En Supabase las tablas son de supabase_admin y el archivo lo corre postgres, que no es su dueño.
+  const sql = readFileSync(path.join(root, 'supabase', 'jobs', 'cron.sql'), 'utf8');
+  const intento = sql.match(/^do \$\$\nbegin\n {2}revoke all on all tables in schema net [^]*?^\$\$;$/m)?.[0];
+  assert.ok(intento, 'cron.sql intenta quitar los permisos de PUBLIC');
+  await db.exec(PG_NET_GRANTS);
+  await db.exec(`create role postgres_sin_ser_dueno nologin`);
+  await asRole('postgres_sin_ser_dueno', () => db.exec(intento)); // no falla…
+  assert.deepEqual(await acceso(), HUECO, '…pero tampoco cierra nada, y la comprobación lo dice');
+
+  // Lo que se puede hacer con el hueco: falsificar «arriba» y mandar peticiones a otra dirección.
+  await q(`truncate net.http_request_queue, net._http_response, mongli_jobs.uptime_requests`);
+  await q(`delete from uptime_probes`);
+  await q(`select mongli_jobs.uptime_send()`);
+  await asRole('mongli_api', async () => {
+    await expectError(
+      () => q(`insert into uptime_probes (target, checked_at, http_status, ok) values ('/es', now(), 200, true)`),
+      'permission denied',
+      '(directo) ',
+    );
+    await q(`insert into net._http_response (id, status_code, content) select id, 200, '{"ok":true,"available":true}' from net.http_request_queue`);
+    await q(`insert into net.http_request_queue (url) values ('https://example.com/')`);
+  });
+  await q(`select mongli_jobs.uptime_collect()`);
+  assert.equal((await one(`select count(*)::int n from uptime_probes where ok`)).n, 3, 'tres «arriba» sin ninguna respuesta real');
+
+  // La comprobación distingue solo leer y solo escribir, e incluye el rol de login de la API cuando exista.
+  await db.exec(`revoke insert, update, delete, truncate on all tables in schema net from public`);
+  assert.deepEqual(await acceso(), filas(true, false, 'HUECO: todavía puede leer'));
+  await db.exec(`revoke all on all tables in schema net from public; grant insert on all tables in schema net to public`);
+  assert.deepEqual(await acceso(), filas(false, true, 'HUECO: todavía puede escribir'));
+  await db.exec(`create role mongli_api_login login inherit in role mongli_api`);
+  assert.deepEqual([...new Set((await acceso()).map((f) => f.rol))], ['mongli_api', 'mongli_api_login']);
+  await db.exec(`drop role mongli_api_login; revoke all on all tables in schema net from public`);
+  assert.deepEqual(await acceso(), CERRADO);
+
+  // Con las tablas cerradas todavía quedan las secuencias: con setval la siguiente ronda reutiliza ids viejos.
+  assert.ok((await secuencias()).length > 0, 'la comprobación incluye las secuencias de net');
+  assert.ok((await secuencias()).every((f) => f.lee && f.escribe && f.resultado.startsWith('HUECO')), 'y dice que siguen abiertas');
+  const SETVAL = `select setval('net.http_request_queue_id_seq', 1, false)`;
+  await asRole('mongli_api', () => q(SETVAL)); // el hueco es real
+  await db.exec(intento); // corrido por el dueño, el mismo bloque también las cierra
+  assert.ok((await secuencias()).every((f) => f.resultado.startsWith('Cerrado')));
+  await asRole('mongli_api', () => expectError(() => q(SETVAL), 'permission denied', '(setval) '));
+  await q(`delete from uptime_probes`);
 });
 
 // ---------------------------------------------------------------------

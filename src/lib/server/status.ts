@@ -1,3 +1,4 @@
+import { STROOPS_PER_XLM } from "@/lib/passkey/config";
 import { cached } from "./cache";
 import { probeFxFallback, probeFxPrimary } from "./fx";
 import { upstreamMessage, UpstreamError } from "./http";
@@ -7,8 +8,10 @@ import {
   readSettlementConfig,
   TREASURY_FLOOR_XLM,
   xlmBalance,
+  TESTNET_HORIZON,
   type SettlementDeps,
 } from "./settlement";
+import { defaultSponsorPolicy, sponsorKeypair } from "./sponsor";
 import { getLedgerSnapshot, probeFriendbot, probeRpcTestnet, type NetworkSnapshot, type Probe } from "./stellar";
 
 export type StatusComponent = { id: string; name: string; ok: boolean; latencyMs: number | null; detail: string };
@@ -63,8 +66,45 @@ export async function probeTreasury(deps: SettlementDeps = defaultSettlementDeps
   }
 }
 
+/** `canPay`: ¿alcanza para patrocinar ahora mismo? null = no se sabe (Horizon falló) o se arregla solo (Friendbot la crea). */
+export type SponsorProbe = Probe & { canPay: boolean | null };
+
+const toXlm = (stroops: bigint) => Number(stroops) / Number(STROOPS_PER_XLM);
+/** Saldo sano del patrocinador (1,000 XLM): el mismo umbral en el que sponsor.ts se recarga y que revisa vigilancia.yml. */
+export const SPONSOR_MIN_XLM = toXlm(defaultSponsorPolicy().refillBelowStroops);
+/** Debajo de esto sponsor.ts responde 503 sponsor_low: el piso más la comisión máxima de una transacción. */
+export const SPONSOR_STOP_XLM = toXlm(defaultSponsorPolicy().floorStroops + defaultSponsorPolicy().maxFeeStroops);
+
+/**
+ * Saldo XLM de la cuenta patrocinadora (la que paga las comisiones de POST /api/v1/sponsor), leído de Horizon testnet.
+ * ok=true solo con SPONSOR_MIN_XLM o más. Nunca lanza: si Horizon falla o falta configuración, responde ok=false.
+ * El detalle lleva solo el saldo, que ya es público en la red; la dirección la publica GET /api/v1/sponsor.
+ * No firma, no recarga ni llama a Friendbot.
+ */
+export async function probeSponsor(deps: SettlementDeps = defaultSettlementDeps): Promise<SponsorProbe> {
+  const started = deps.now();
+  try {
+    const keypair = sponsorKeypair(deps.env);
+    if (!keypair) return { ok: false, latencyMs: null, canPay: false, detail: "Patrocinador no configurado en este servidor" };
+    const acc = await loadAccount(deps, TESTNET_HORIZON, keypair.publicKey());
+    const latencyMs = deps.now() - started;
+    if (!acc) {
+      return { ok: false, latencyMs, canPay: null, detail: "La cuenta no existe en testnet (se crea con Friendbot en el siguiente envío)" };
+    }
+    const xlm = xlmBalance(acc);
+    if (!Number.isFinite(xlm)) return { ok: false, latencyMs, canPay: null, detail: "Horizon no devolvió un saldo válido" };
+    const amount = `${Math.floor(xlm).toLocaleString("en-US")} XLM`;
+    if (xlm >= SPONSOR_MIN_XLM) return { ok: true, latencyMs, canPay: true, detail: amount };
+    return xlm >= SPONSOR_STOP_XLM
+      ? { ok: false, latencyMs, canPay: true, detail: `${amount} (menos de ${SPONSOR_MIN_XLM.toLocaleString("en-US")} XLM: sigue pagando e intenta recargarse en el siguiente envío)` }
+      : { ok: false, latencyMs, canPay: false, detail: `${amount} (menos de ${SPONSOR_STOP_XLM} XLM: los envíos responden sponsor_low)` };
+  } catch (err) {
+    return { ok: false, latencyMs: deps.now() - started, canPay: null, detail: upstreamMessage(err) };
+  }
+}
+
 async function loadStatus(): Promise<StatusReport> {
-  const [mainnet, testnet, rpc, friendbot, fxPrimary, fxFallback, treasury] = await Promise.all([
+  const [mainnet, testnet, rpc, friendbot, fxPrimary, fxFallback, treasury, sponsorProbe] = await Promise.all([
     getLedgerSnapshot("mainnet").then(fromLedger),
     getLedgerSnapshot("testnet").then(fromLedger),
     probeRpcTestnet(),
@@ -72,7 +112,9 @@ async function loadStatus(): Promise<StatusReport> {
     probeFx(probeFxPrimary),
     probeFx(probeFxFallback),
     probeTreasury(),
+    probeSponsor(),
   ]);
+  const { canPay: sponsorCanPay, ...sponsor } = sponsorProbe;
 
   const components: StatusComponent[] = [
     { id: "horizon_mainnet", name: "Horizon mainnet", ...mainnet },
@@ -82,11 +124,15 @@ async function loadStatus(): Promise<StatusReport> {
     { id: "fx_primary", name: "Tipo de cambio (open.er-api.com)", ...fxPrimary },
     { id: "fx_fallback", name: "Tipo de cambio de respaldo (Frankfurter)", ...fxFallback },
     { id: "treasury", name: "Testnet treasury (hot account)", ...treasury },
+    { id: "sponsor", name: "Patrocinador de comisiones (testnet)", ...sponsor },
   ];
 
   // El tipo de cambio cuenta como sano si al menos una fuente responde.
   const fxOk = fxPrimary.ok || fxFallback.ok;
-  const ok = components.filter((c) => !c.id.startsWith("fx_")).every((c) => c.ok) && fxOk;
+  // El patrocinador solo tumba el estado general si de verdad ya no puede pagar. Con saldo bajo sigue pagando, y si su
+  // saldo no se pudo leer, la falla de Horizon ya se ve en horizon_testnet: en ambos casos queda como aviso.
+  const core = components.filter((c) => !c.id.startsWith("fx_") && c.id !== "sponsor");
+  const ok = core.every((c) => c.ok) && fxOk && sponsorCanPay !== false;
   return { ok, checkedAt: new Date().toISOString(), components };
 }
 
