@@ -253,6 +253,7 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 ```
 
 - `kit` es un `SmartAccountKit` normal: todo lo demás del kit (firmantes, políticas, `kit.transfer`) sigue disponible.
+  Esas llamadas directas no pasan por la clasificación de errores del SDK (ver «Operaciones en paralelo» abajo).
 - **Qué patrocina y qué no:** solo desplegar la wallet (con el WASM de cuenta aceptado) y `transfer` de XLM o USDC
   de testnet. Nunca firma nada a nombre de la cuenta patrocinadora. Comisión máxima de 5 XLM de prueba por
   transacción, 20 transacciones patrocinadas por wallet al día y 30 por conexión a la hora.
@@ -260,9 +261,15 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 - **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
   servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin. El SDK lee el código y el motivo del
   error en las mismas ubicaciones que el kit (`code`, `errorCode`, `data.code`, `data.message`…) y, para dar el `code`
-  correcto, supone este contrato: si tu relayer ya envió la transacción, responde con su `hash` aunque sea un error;
-  un 4xx (o un `200` con `success: false`) **sin** hash significa «no se envió nada». Un 5xx sin hash, un `408` o una
-  respuesta que no se entiende cuentan como «no se sabe» (`timeout`). No respondas un 4xx sin hash si ya la enviaste.
+  correcto, supone este contrato: si tu relayer ya envió la transacción, responde con su `hash` aunque sea un error
+  (se busca en `hash`, `details.hash`, `data.hash` y `data.details.hash`; se acepta el prefijo `0x`); un 4xx (o un
+  `200` con `success: false`) **sin** hash significa «no se envió nada». Un 5xx sin hash, un `408`, una respuesta que
+  no se entiende o un campo `hash` que no es un hash de 64 hexadecimales cuentan como «no se sabe» (`timeout`). Un
+  código `WAIT_TIMEOUT` o `TIMEOUT` (como el `WAIT_TIMEOUT` del plugin Channels de OpenZeppelin, «It may still
+  submit»), con el estado HTTP que sea, también: con hash da `unconfirmed` y sin hash `timeout`, nunca `failed`. Los
+  códigos `sponsor_unavailable`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo significan «no se envió»
+  (`failed`) con el patrocinador de Mongli.mou (el de omisión o `${baseUrl}/sponsor`); con otra URL, un 5xx sin hash
+  es `timeout`. No respondas un 4xx sin hash si ya la enviaste.
 - **Tu propio relayer, sin servidor:** `createMongliPasskeyKit({ appName, relayer })` acepta un objeto con
   `send(func, auth)` que arma la transacción, paga la comisión y la envía (no se combina con `sponsorUrl`). No cambia
   las direcciones de las wallets. Devuelve `{ success: true, hash }`; si la enviaste pero no se confirmó o falló,
@@ -288,7 +295,7 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 
 | `code` | Qué pasó | Qué hacer |
 |---|---|---|
-| `failed` | No salió: el relayer la rechazó antes de enviarla (4xx, `503 sponsor_unavailable`, `429` de límite…), falló la simulación o, si trae `hash`, entró y la red la rechazó. No se movieron fondos. | Puedes reintentar. |
+| `failed` | No salió: el relayer la rechazó antes de enviarla (4xx, `503 sponsor_unavailable` del patrocinador de Mongli.mou, `429` de límite…), falló la simulación o, si trae `hash`, entró y la red la rechazó. No se movieron fondos. | Puedes reintentar. |
 | `cancelled` | La persona canceló el aviso de la passkey (o venció). No se firmó ni se envió nada. | Deja que lo intente otra vez; no muestres «revisa la wallet». |
 | `unconfirmed` | Se envió (trae `hash`) pero no se confirmó a tiempo. **Todavía puede entrar.** | Consulta el hash antes de reintentar. |
 | `timeout` | No se sabe si salió y no hay hash: el relayer no respondió, se cayó la conexión o dio un 5xx ambiguo (por ejemplo, un `504`). | Revisa el saldo o el historial de la wallet antes de reintentar. |
@@ -305,7 +312,12 @@ pasan antes de enviar (configuración, estado de la wallet, credencial, WebAuthn
   un `payXlm` sin `await` mientras otro sigue esperando la confirmación), el SDK no puede saber de cuál es cada envío
   del relayer y no usa lo que anotó: con el hash del propio kit da `unconfirmed` (o `failed` si entró y falló), y sin
   hash da `timeout` aunque alguna no haya salido. La clasificación es conservadora; si quieres el código exacto, no
-  lances la siguiente operación hasta que termine la anterior.
+  lances la siguiente operación hasta que termine la anterior. Lo mismo vale para las llamadas directas al kit
+  (`kit.transfer`, `kit.sendAndPoll`, `kit.signers`…) o a `kit.relayer` mientras corre una operación del SDK: el SDK
+  no las ve como operaciones y su envío puede quedar anotado como si fuera de la operación del SDK. Si el error del
+  kit prueba que la operación del SDK no llegó a enviar (cancelación de la passkey, validación, simulación…), da
+  `cancelled` o `failed` sin mirar lo anotado; en los demás casos podría tomar el hash de la llamada directa. No
+  mezcles llamadas directas con `payXlm`, `payToken` o `createPasskeyWallet` en curso sobre el mismo kit.
 - **`fundTestnetWallet`:** el kit lo manda por RPC desde una cuenta temporal, sin el relayer, y reporta igual un fallo
   de Friendbot que uno del RPC después de enviar. Por eso ahí un fallo sin hash da `timeout`: vuelve a leer el saldo
   antes de pedir más (son XLM de prueba).

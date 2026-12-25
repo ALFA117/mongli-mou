@@ -141,10 +141,16 @@ describe("SDK: @mongli/sdk/passkey", () => {
     }
 
     /** Kit real cuyo `transfer` hace lo que hace el del kit después de firmar: sendAndPoll, con el catch de signAndSubmit. */
-    async function kitThatSends(opts: { poll?: () => Promise<unknown>; relayer?: unknown } = {}) {
+    async function kitThatSends(opts: { poll?: () => Promise<unknown>; relayer?: unknown; sponsorUrl?: string; baseUrl?: string } = {}) {
       const p = await load();
       const { wrapError, SmartAccountErrorCode } = await import("smart-account-kit");
-      const kit = p.createMongliPasskeyKit({ appName: "A", storage: await memory(), ...(opts.relayer ? { relayer: opts.relayer as never } : {}) });
+      const kit = p.createMongliPasskeyKit({
+        appName: "A",
+        storage: await memory(),
+        ...(opts.relayer ? { relayer: opts.relayer as never } : {}),
+        ...(opts.sponsorUrl ? { sponsorUrl: opts.sponsorUrl } : {}),
+        ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}),
+      });
       const k = kit as unknown as Kit;
       const tx = await transferTx();
       k.rpc.pollTransaction = opts.poll ?? (async () => ({ status: "SUCCESS", ledger: 1 }));
@@ -567,6 +573,106 @@ describe("SDK: @mongli/sdk/passkey", () => {
         () => codeOf(p, p.payXlm(kit, "GA…", "2.5")),
       );
       assert.deepEqual([conHash.code, conHash.hash], ["unconfirmed", HASH]);
+    });
+
+    describe("auditoría ronda 3 del SDK", () => {
+      it("(major) WAIT_TIMEOUT del plugin Channels de OpenZeppelin: con details.hash da unconfirmed con el hash, con 200, 400 o 504", async () => {
+        for (const status of [200, 400, 504]) {
+          const { p, kit } = await kitThatSends({ sponsorUrl: "https://relayer.ejemplo/channels" });
+          const body = {
+            success: false,
+            error: "Transaction wait timeout. It may still submit.",
+            data: { code: "WAIT_TIMEOUT", details: { id: "tx-1", hash: HASH } },
+          };
+          const r = await withFetch(async () => json(status, body), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")));
+          assert.deepEqual([r.code, r.hash], ["unconfirmed", HASH], `HTTP ${status}`);
+        }
+      });
+
+      it("(major) WAIT_TIMEOUT o TIMEOUT sin hash, con cualquier estado: timeout (todavía puede entrar), nunca failed", async () => {
+        const cases = [
+          json(200, { success: false, error: "WAIT_TIMEOUT", data: { code: "WAIT_TIMEOUT" } }),
+          json(400, { success: false, error: "Transaction wait timeout. It may still submit.", data: { code: "WAIT_TIMEOUT" } }),
+          json(422, { success: false, errorCode: "TIMEOUT" }),
+        ];
+        for (const res of cases) {
+          const { p, kit } = await kitThatSends({ sponsorUrl: "https://relayer.ejemplo/channels" });
+          const r = await withFetch(async () => res.clone(), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")));
+          assert.deepEqual([r.code, r.hash], ["timeout", undefined], await res.clone().text());
+        }
+      });
+
+      it("(minor) un hash con 0x se normaliza; un campo hash que no se puede validar cuenta como «no se sabe»", async () => {
+        const { p, kit } = await kitThatSends({ sponsorUrl: "https://relayer.ejemplo/x" });
+        const con0x = await withFetch(async () => json(422, { success: false, error: "falló", hash: `0x${HASH}` }), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")));
+        assert.deepEqual([con0x.code, con0x.hash], ["unconfirmed", HASH]);
+        const raro = await withFetch(async () => json(422, { success: false, error: "falló", hash: "tx-123" }), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")));
+        assert.deepEqual([raro.code, raro.hash], ["timeout", undefined]);
+
+        // Relayer propio: igual.
+        let reply: unknown = { success: false, error: "submitted, confirm timeout", hash: `0x${HASH}` };
+        const own = await kitThatSends({ relayer: { send: async () => reply } });
+        const a = await codeOf(own.p, own.p.payXlm(own.kit, "GA…", "2.5"));
+        assert.deepEqual([a.code, a.hash], ["unconfirmed", HASH]);
+        reply = { success: false, error: "submitted, confirm timeout", hash: "pendiente" };
+        const b = await codeOf(own.p, own.p.payXlm(own.kit, "GA…", "2.5"));
+        assert.deepEqual([b.code, b.hash], ["timeout", undefined]);
+        reply = { success: false, error: "wait", errorCode: "WAIT_TIMEOUT" };
+        assert.equal((await codeOf(own.p, own.p.payXlm(own.kit, "GA…", "2.5"))).code, "timeout");
+      });
+
+      it("(minor) los códigos de «no se envió» del patrocinador solo valen con la URL de Mongli.mou", async () => {
+        const rpcBusy = () => sponsorError(503, "rpc_busy", "ocupado");
+        const ajeno = await kitThatSends({ sponsorUrl: "https://relayer.ejemplo/x" });
+        assert.equal((await withFetch(async () => rpcBusy(), () => codeOf(ajeno.p, ajeno.p.payXlm(ajeno.kit, "GA…", "2.5")))).code, "timeout");
+        const p = await load();
+        const mismo = await kitThatSends({ sponsorUrl: `${p.DEFAULT_SPONSOR_URL}/` });
+        assert.equal((await withFetch(async () => rpcBusy(), () => codeOf(mismo.p, mismo.p.payXlm(mismo.kit, "GA…", "2.5")))).code, "failed");
+        const local = await kitThatSends({ baseUrl: "http://localhost:3000/api/v1" });
+        assert.equal((await withFetch(async () => rpcBusy(), () => codeOf(local.p, local.p.payXlm(local.kit, "GA…", "2.5")))).code, "failed");
+      });
+
+      it("(minor) un envío directo al kit cruzado con un payXlm que falla antes de enviar o se cancela: el payXlm no toma ese hash", async () => {
+        const HASH_F = "fe".repeat(32);
+        const { ValidationError, wrapError, SmartAccountErrorCode } = await import("smart-account-kit");
+        const finales: Array<[() => unknown, string]> = [
+          [() => ({ success: false, error: new ValidationError("Cannot transfer to self") }), "failed"],
+          [
+            () => ({
+              success: false,
+              error: wrapError(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"), SmartAccountErrorCode.TRANSACTION_SIGNING_FAILED),
+            }),
+            "cancelled",
+          ],
+        ];
+        for (const [final, code] of finales) {
+          const { p, kit, transfers } = await kitCruzado();
+          const k = kit as unknown as Kit;
+          const gate = deferred();
+          transfers.set("GA_A", async () => {
+            await gate.promise;
+            return final();
+          });
+          const tx = await transferTx();
+          const f = fetchEnOrden([() => json(200, { success: true, hash: HASH_F, status: "confirmed" })]);
+          const a = await withFetch(f.impl, async () => {
+            const pagoA = codeOf(p, p.payXlm(kit, "GA_A", "1"));
+            // El integrador usa el kit directo mientras tanto (no pasa por run()).
+            await k.sendAndPoll(tx);
+            gate.resolve();
+            return pagoA;
+          });
+          assert.deepEqual([a.code, a.hash], [code, undefined]);
+        }
+      });
+
+      it("(minor) un hash del kit gana sobre un AbortError en la cadena: unconfirmed, nunca cancelled", async () => {
+        const p = await load();
+        const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+        const fakeKit = { transfer: async () => ({ success: false, hash: HASH, error: Object.assign(new Error("confirmación"), { cause: aborted }) }) } as never;
+        const r = await codeOf(p, p.payXlm(fakeKit, "GA…", "2.5"));
+        assert.deepEqual([r.code, r.hash], ["unconfirmed", HASH]);
+      });
     });
 
     it("fundTestnetWallet va por RPC sin el relayer: un fallo de envío sin hash da timeout; la simulación, failed; con hash, unconfirmed", async () => {

@@ -55,6 +55,19 @@ compatibilidad; lo anotamos siempre aquí.
   relayer: con el hash del kit da `unconfirmed` (o `failed` si entró y falló) y sin hash da `timeout`. Antes una podía
   quedarse con el envío de la otra (un pago que sí salió daba `failed`, o `unconfirmed` con el hash de otro pago).
   Cuando hay hash del kit, se prefiere al del relayer.
+- Relayer por URL (`sponsorUrl`): el hash también se lee en `details.hash` y `data.details.hash` (acepta `0x`), y un
+  código `WAIT_TIMEOUT` o `TIMEOUT` (el `WAIT_TIMEOUT` del plugin Channels de OpenZeppelin dice «It may still
+  submit») cuenta como «puede haber salido» con cualquier estado HTTP: con hash da `unconfirmed` y sin hash `timeout`.
+  Antes un `WAIT_TIMEOUT` en un 200 o un 4xx daba `failed` («puedes reintentar»). Un campo `hash` que no se puede
+  validar (en la URL o en el relayer propio) da `timeout` en vez de `failed`.
+- **Puede cambiar el código:** `sponsor_unavailable`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo dan
+  `failed` con el patrocinador de Mongli.mou (el de omisión o `${baseUrl}/sponsor`); con otra `sponsorUrl`, un 5xx
+  sin hash da `timeout`.
+- Sin hash del kit, si su error prueba que la operación no llegó a enviar (cancelación de la passkey o un código de
+  antes de enviar), sale `cancelled` o `failed` sin mirar lo que anotó el relayer: una llamada directa al kit
+  (`kit.transfer`, `kit.sendAndPoll`) cruzada con un `payXlm` que fallaba antes de enviar ya no le pasa su hash como
+  `unconfirmed`. Y un hash del kit gana sobre una cancelación en la cadena de causas: nunca sale `cancelled` con una
+  transacción enviada.
 - Con un kit que no creó `createMongliPasskeyKit`, solo da `failed` sin hash una lista explícita de códigos del kit de
   antes de enviar (configuración, estado de la wallet, credencial, WebAuthn, simulación, firmantes y validación). El
   `3004 CREDENTIAL_DEPLOYMENT_FAILED`, con el que el kit envuelve un relayer caído al desplegar, ahora da `timeout`.

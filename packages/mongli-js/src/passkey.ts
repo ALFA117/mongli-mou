@@ -60,8 +60,12 @@ export type MongliPasskeyOptions = {
    * No hay modo sin patrocinio: una cuenta inteligente C… no puede pagar su comisión, así que `null` se rechaza.
    *
    * Contrato que el SDK supone para clasificar los errores: si el relayer ya envió la transacción, responde con su
-   * `hash` (aunque sea un error); un 4xx (o un 200 con `success: false`) sin `hash` significa «no se envió nada». Un
-   * 5xx sin hash, un 408 o una respuesta que no se entiende cuentan como «no se sabe» (`timeout`).
+   * `hash` (aunque sea un error; también se lee en `data.details.hash`, como el `WAIT_TIMEOUT` del plugin Channels de
+   * OpenZeppelin); un 4xx (o un 200 con `success: false`) sin `hash` significa «no se envió nada». Un 5xx sin hash, un
+   * 408, un código `WAIT_TIMEOUT` o `TIMEOUT` (con cualquier estado), un campo `hash` que no es un hash de 64
+   * hexadecimales o una respuesta que no se entiende cuentan como «no se sabe» (`timeout`). Solo con el patrocinador
+   * de Mongli.mou (el de omisión o `${baseUrl}/sponsor`), un 5xx con `sponsor_unavailable`, `rpc_busy` o
+   * `sponsored_tx_rejected` significa «no se envió» (`failed`).
    */
   sponsorUrl?: string;
   /**
@@ -108,13 +112,40 @@ type Anotacion = { count: number; envio?: Envio; overlapped: boolean };
 const TX_HASH = /^[0-9a-f]{64}$/i;
 /** Lo que espera el kit antes de abortar una llamada al relayer (el mismo valor que su RelayerClient). */
 const RELAYER_TIMEOUT_MS = 360_000;
-/** Códigos 5xx del patrocinador de Mongli.mou que se dan antes de enviar la transacción (o la red la rechazó). */
+/**
+ * Códigos 5xx del patrocinador de Mongli.mou que se dan antes de enviar la transacción (o la red la rechazó). Solo
+ * valen con su URL: un relayer ajeno puede usar el mismo nombre con otro sentido.
+ */
 const SPONSOR_NOT_SENT_CODES = new Set(["sponsor_unavailable", "rpc_busy", "sponsored_tx_rejected"]);
+/** Códigos con los que el relayer avisa que la transacción todavía puede entrar (por ejemplo, WAIT_TIMEOUT de OpenZeppelin). */
+const STILL_MAY_SUBMIT_CODES = new Set(["WAIT_TIMEOUT", "TIMEOUT"]);
 /** Envíos recientes que guarda el relayer (bastan para las operaciones en curso de un kit). */
 const MAX_ENVIOS = 64;
 
-const hashOf = (v: unknown): string | undefined => (typeof v === "string" && TX_HASH.test(v.trim()) ? v.trim() : undefined);
+/** Hash de 64 hexadecimales (acepta el prefijo 0x). */
+const hashOf = (v: unknown): string | undefined => {
+  if (typeof v !== "string") return undefined;
+  const h = v.trim().replace(/^0x/i, "");
+  return TX_HASH.test(h) ? h : undefined;
+};
 const asObject = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" ? (v as Record<string, unknown>) : null);
+
+/**
+ * Busca el hash en las ubicaciones conocidas: `hash`, `details.hash`, `data.hash` y `data.details.hash` (el WAIT_TIMEOUT
+ * del plugin Channels de OpenZeppelin lo trae ahí). `reported` es true si alguno de esos campos trae algo, aunque no se
+ * pueda validar como hash: el relayer avisó que envió, así que no cuenta como «no se envió».
+ */
+function findHash(body: Record<string, unknown> | null): { hash?: string; reported: boolean } {
+  const data = asObject(body?.data);
+  const spots = [body?.hash, asObject(body?.details)?.hash, data?.hash, asObject(data?.details)?.hash];
+  let reported = false;
+  for (const v of spots) {
+    const h = hashOf(v);
+    if (h) return { hash: h, reported: true };
+    if (v !== undefined && v !== null && v !== "") reported = true;
+  }
+  return { reported };
+}
 
 /**
  * Relayer del kit que además anota qué pasó con cada envío. El kit solo le pasa al código el texto del error del
@@ -227,8 +258,11 @@ function extractErrorMessage(body: Record<string, unknown> | null, status: numbe
   );
 }
 
-/** POST `{ func, auth }` a una URL de relayer, conservando el estado HTTP y el código del cuerpo. */
-async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ response: RelayerResponse; envio: Envio }> {
+/**
+ * POST `{ func, auth }` a una URL de relayer, conservando el estado HTTP y el código del cuerpo. `mongliSponsor`: la URL
+ * es la del patrocinador de Mongli.mou (solo ahí valen SPONSOR_NOT_SENT_CODES).
+ */
+async function sendToUrl(url: string, func: string, auth: string[], mongliSponsor: boolean): Promise<{ response: RelayerResponse; envio: Envio }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RELAYER_TIMEOUT_MS);
   let res: Response;
@@ -255,7 +289,7 @@ async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ r
   const body = asObject(await res.json().catch(() => null));
   clearTimeout(timer);
   const data = asObject(body?.data) ?? body;
-  const hash = hashOf(data?.hash);
+  const { hash, reported } = findHash(body);
   if (res.ok && body?.success === true) {
     // Aceptada; sin hash el kit falla, pero el relayer dice que la envió.
     return {
@@ -271,13 +305,16 @@ async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ r
     details: data ?? undefined,
     hash,
   };
-  if (hash) return { response, envio: { sent: "unknown", hash } };
+  // Con hash (o un campo hash que no se entiende), o con un código de «todavía puede entrar» (WAIT_TIMEOUT de
+  // OpenZeppelin, con el estado que sea): pudo salir.
+  if (hash || reported || (code && STILL_MAY_SUBMIT_CODES.has(code.toUpperCase()))) return { response, envio: { sent: "unknown", hash } };
   // Sin hash: un 4xx, o un 200 con `success: false` explícito (como `POOL_CAPACITY` del relayer de OpenZeppelin), es un
   // rechazo antes de enviar. Un 2xx que no se entiende, un 408 o un 5xx es ambiguo (por ejemplo, un 504 de la
-  // plataforma mientras el patrocinador esperaba la confirmación), salvo los códigos del patrocinador de antes de enviar.
+  // plataforma mientras el patrocinador esperaba la confirmación), salvo los códigos de antes de enviar del
+  // patrocinador de Mongli.mou (solo con su URL).
   const ambiguous = res.ok
     ? body?.success !== false
-    : res.status === 408 || (res.status >= 500 && !(code && SPONSOR_NOT_SENT_CODES.has(code)));
+    : res.status === 408 || (res.status >= 500 && !(mongliSponsor && code && SPONSOR_NOT_SENT_CODES.has(code)));
   return { response, envio: { sent: ambiguous ? "unknown" : "no" } };
 }
 
@@ -285,7 +322,7 @@ async function sendToUrl(url: string, func: string, auth: string[]): Promise<{ r
 async function sendToCustom(relayer: MongliRelayer, func: string, auth: string[]): Promise<{ response: RelayerResponse; envio: Envio }> {
   const raw: unknown = await relayer.send(func, auth);
   const obj = asObject(raw);
-  const hash = hashOf(obj?.hash);
+  const { hash, reported } = findHash(obj);
   if (!obj || typeof obj.success !== "boolean") {
     // No es `{ success: boolean, … }` (por ejemplo, un send que olvidó el return): no sabemos si se envió.
     return {
@@ -295,7 +332,8 @@ async function sendToCustom(relayer: MongliRelayer, func: string, auth: string[]
   }
   const response = obj as unknown as RelayerResponse;
   if (response.success) return { response, envio: { sent: hash ? "yes" : "unknown", hash } };
-  if (hash || response.errorCode === "TIMEOUT") return { response, envio: { sent: "unknown", hash } };
+  const code = typeof response.errorCode === "string" ? response.errorCode.toUpperCase() : "";
+  if (hash || reported || STILL_MAY_SUBMIT_CODES.has(code)) return { response, envio: { sent: "unknown", hash } };
   return { response, envio: { sent: "no" } };
 }
 
@@ -317,6 +355,9 @@ export function createMongliPasskeyKit(options: MongliPasskeyOptions): SmartAcco
     );
   }
   const sponsorUrl = typeof custom === "string" ? custom.trim() : options.baseUrl ? sponsorUrlFrom(options.baseUrl) : DEFAULT_SPONSOR_URL;
+  // ¿Es el patrocinador de Mongli.mou? (el de omisión o `${baseUrl}/sponsor`, aunque llegue como sponsorUrl).
+  const sinBarra = (u: string) => u.replace(/\/+$/, "");
+  const mongliSponsor = [DEFAULT_SPONSOR_URL, ...(options.baseUrl ? [sponsorUrlFrom(options.baseUrl)] : [])].some((u) => sinBarra(u) === sinBarra(sponsorUrl));
   const t = MONGLI_PASSKEY_TESTNET;
   const kit = new SmartAccountKit({
     rpcUrl: t.rpcUrl,
@@ -332,7 +373,7 @@ export function createMongliPasskeyKit(options: MongliPasskeyOptions): SmartAcco
   });
   const relayer = ownRelayer
     ? new RecordingRelayer("custom://relayer", (func, auth) => sendToCustom(ownRelayer as MongliRelayer, func, auth))
-    : new RecordingRelayer(sponsorUrl, (func, auth) => sendToUrl(sponsorUrl.replace(/\/+$/, ""), func, auth));
+    : new RecordingRelayer(sponsorUrl, (func, auth) => sendToUrl(sinBarra(sponsorUrl), func, auth, mongliSponsor));
   // El kit no tiene opción para un relayer propio (solo relayerUrl), pero lee su campo público `relayer` en cada envío
   // (smart-account-kit 0.11.x; la demo /wallets hace lo mismo en src/lib/passkey/kit.ts). Queda de solo lectura: la
   // clasificación de errores depende de este relayer (para otro relayer, usa las opciones sponsorUrl o relayer).
@@ -433,16 +474,20 @@ function classify(r: TxResult, nota: Anotacion | undefined): { code: PasskeyWall
   const err = r.error;
   const fiable = nota !== undefined && !nota.overlapped && nota.count <= 1;
   const envio = fiable ? nota.envio : undefined;
-  // El hash del kit es de esta operación; el del relayer, solo si la anotación es fiable.
-  const hash = r.hash ?? envio?.hash;
+  // El hash del kit es de esta operación (se envió): nunca puede ser una cancelación ni un «no salió».
+  if (r.hash) return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash: r.hash };
+  // Sin hash del kit, si su error prueba que esta operación no llegó a enviar (la firma va primero; los códigos de
+  // KIT_BEFORE_SENDING_CODES solo se dan antes de enviar), lo que anotó el relayer es de otra llamada que no pasó por
+  // run(), por ejemplo un kit.transfer directo del integrador: no se toma como de esta operación.
+  if (passkeyCancelled(err)) return { code: "cancelled" };
+  if (beforeSending(err)) return { code: "failed" };
+  // El hash del relayer, solo si la anotación es fiable.
+  const hash = envio?.hash;
   if (envio?.sent === "yes") return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash };
   if (envio?.sent === "unknown") return { code: hash ? (failedOnChain(err) ? "failed" : "unconfirmed") : "timeout", hash };
-  // El relayer no la envió (o no se sabe a quién era el envío): la firma va primero, así que una cancelación no salió.
-  if (passkeyCancelled(err)) return { code: "cancelled" };
-  if (r.hash) return { code: failedOnChain(err) ? "failed" : "unconfirmed", hash: r.hash };
   // Anotación fiable: el relayer dijo que no la envió (o no se llamó).
   if (fiable) return { code: "failed" };
-  return { code: beforeSending(err) ? "failed" : "timeout" };
+  return { code: "timeout" };
 }
 
 /**
