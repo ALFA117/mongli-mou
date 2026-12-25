@@ -76,9 +76,19 @@
       "en": "BAF confirms the 20-order SOW; payment scheduled for January"
     },
     {
+      "date": "2027-01-03",
+      "es": "Meta interna: migración 0002 y jobs de las sondas aprobados por los dos",
+      "en": "Internal target: migration 0002 and probe jobs approved by both"
+    },
+    {
       "date": "2027-01-04",
       "es": "Empieza el sprint y BAF regresa de vacaciones",
       "en": "Sprint starts and BAF is back from holiday"
+    },
+    {
+      "date": "2027-01-10",
+      "es": "Meta interna, semana 1: primera cotización del sandbox y 8 wallets",
+      "en": "Internal target, week 1: first sandbox quote and 8 wallets"
     },
     {
       "date": "2027-01-17",
@@ -86,9 +96,39 @@
       "en": "Etherfuse shuts down its v1 API (everything is on v2)"
     },
     {
+      "date": "2027-01-17",
+      "es": "Meta interna, semana 2: 1 orden completada y conciliada, y 16 wallets",
+      "en": "Internal target, week 2: 1 completed and reconciled order, and 16 wallets"
+    },
+    {
+      "date": "2027-01-18",
+      "es": "Último día para tener las sondas corriendo y juntar 14 días completos al 1 de febrero",
+      "en": "Last day to have the probes running and reach 14 full days by February 1"
+    },
+    {
+      "date": "2027-01-24",
+      "es": "Meta interna, semana 3: 10 órdenes, 24 wallets y 2 pilotos",
+      "en": "Internal target, week 3: 10 orders, 24 wallets and 2 pilots"
+    },
+    {
+      "date": "2027-01-29",
+      "es": "Meta interna: última orden y último piloto (20 órdenes, 30 wallets, 5 sesiones)",
+      "en": "Internal target: last order and last pilot (20 orders, 30 wallets, 5 sessions)"
+    },
+    {
+      "date": "2027-01-31",
+      "es": "Meta interna: corte de cifras y borrador del reporte",
+      "en": "Internal target: figures cut and report draft"
+    },
+    {
+      "date": "2027-02-01",
+      "es": "Meta interna: revisión del reporte por los dos",
+      "en": "Internal target: report review by both"
+    },
+    {
       "date": "2027-02-02",
-      "es": "Termina el sprint: metas medidas y reporte de cierre",
-      "en": "Sprint ends: targets measured and closing report"
+      "es": "Termina el sprint: conciliación final y reporte de cierre publicado",
+      "en": "Sprint ends: final reconciliation and closing report published"
     }
   ],
   "metrics": [
@@ -247,14 +287,13 @@
       "group": "tramites",
       "owner": "edgar",
       "status": "waiting",
-      "week": 1,
       "es": {
         "title": "Confirmar la transacción de prueba de la SDF",
-        "detail": "Llega un correo (revisar spam). Se contesta y se manda captura al grupo de Telegram. El pago quedó programado para enero."
+        "detail": "Llega un correo (revisar spam). Se contesta y se manda captura al grupo de Telegram. BAF dijo que el pago está programado para enero; no hay un día confirmado."
       },
       "en": {
         "title": "Confirm the SDF test transaction",
-        "detail": "An email arrives (check spam). Reply to it and post a screenshot in the Telegram group. Payment is scheduled for January."
+        "detail": "An email arrives (check spam). Reply and post a screenshot in the Telegram group. BAF said the payment is scheduled for January; there is no confirmed day."
       }
     },
     {
@@ -262,14 +301,13 @@
       "group": "tramites",
       "owner": "edgar",
       "status": "waiting",
-      "week": 1,
       "es": {
         "title": "Recibir el pago y avisar en el grupo",
-        "detail": "Una sola transferencia. No mover ni vaciar la wallet antes."
+        "detail": "Una sola transferencia, sin día confirmado. Anotar la fecha en que llega: de ella salen los dos checkpoints. No mover ni vaciar la wallet antes."
       },
       "en": {
         "title": "Receive the payment and tell the group",
-        "detail": "One single transfer. Do not move or empty the wallet before."
+        "detail": "A single transfer, with no confirmed day. Write down the date it arrives: both checkpoints are counted from it. Do not move or empty the wallet before."
       }
     },
     {
@@ -277,14 +315,13 @@
       "group": "tramites",
       "owner": "equipo",
       "status": "todo",
-      "week": 2,
       "es": {
         "title": "Checkpoint 1 con BAF",
-        "detail": "Dos semanas después de recibir los fondos. Llevar las primeras órdenes del sandbox con hash."
+        "detail": "Dos semanas después de recibir los fondos: fecha de pago + 14 días. El día está por confirmar con BAF y no depende de la semana del sprint. Llevar las órdenes del sandbox con hash que haya ese día y pedir respuesta por escrito a lo que esté por confirmar (regla de conciliación, D3-08)."
       },
       "en": {
         "title": "Checkpoint 1 with BAF",
-        "detail": "Two weeks after the funds arrive. Bring the first sandbox orders with hashes."
+        "detail": "Two weeks after the funds arrive: payment date + 14 days. The day is to be confirmed with BAF and does not depend on the sprint week. Bring the sandbox orders with hashes available that day and ask for a written answer on anything still to be confirmed (reconciliation rule, D3-08)."
       }
     },
     {
@@ -292,14 +329,13 @@
       "group": "tramites",
       "owner": "equipo",
       "status": "todo",
-      "week": 4,
       "es": {
         "title": "Checkpoint 2 con BAF",
-        "detail": "Cuatro semanas después de recibir los fondos. Los tres entregables con su evidencia."
+        "detail": "Cuatro semanas después de recibir los fondos: fecha de pago + 28 días. El día está por confirmar con BAF. Si el pago llega después del 5 de enero, cae después del cierre del sprint (2 de febrero): producción, sondas y /evidencia siguen encendidas hasta ese día. Llevar los tres entregables con su evidencia."
       },
       "en": {
         "title": "Checkpoint 2 with BAF",
-        "detail": "Four weeks after the funds arrive. All three deliverables with their evidence."
+        "detail": "Four weeks after the funds arrive: payment date + 28 days. The day is to be confirmed with BAF. If the payment arrives after January 5, it falls after the sprint closes (February 2): production, probes and /evidencia stay on until that day. Bring all three deliverables with their evidence."
       }
     },
     {
@@ -444,11 +480,11 @@
       "plan": "P-02",
       "es": {
         "title": "Reescribir D1-decisiones.md para el SOW de 20 órdenes",
-        "detail": "Cambian: la decisión 3 (estado en Supabase: ramp_orders es la fuente, Etherfuse confirma), la 8 (webhook orderUpdated obligatorio desde la semana 2) y la 9 (20 órdenes). Nuevas: (11) Idempotency-Key obligatorio con la tabla idempotency_keys; (12) las órdenes etherfuse_sandbox piden Bearer sk_test (el widget propio usa una app interna en el servidor); (13) provider 'etherfuse_sandbox', solo en modo test; (14) mapeo app→apps y cliente de prueba→customers con nivel KYC 1 o 2; (15) scheduler: pg_cron+pg_net o GitHub Actions, porque el cron de Vercel Hobby es diario; (16) secreto del webhook saliente derivado (whsec actual) o en Supabase Vault; (17) claimable = sending + delivery_kind; (18) topes: 3 órdenes pendientes por app y 20 globales, y cancelar en Etherfuse las vencidas.\n\nCómo se comprueba: PR fusionado con la aprobación de los dos; t-decisiones en estado done en tareas.json; cada decisión dice qué archivo y qué prueba la implementa."
+        "detail": "Cambian: la decisión 3 (estado en Supabase: ramp_orders es la fuente, Etherfuse confirma), la 8 (webhook orderUpdated obligatorio desde la semana 2) y la 9 (20 órdenes). Nuevas: (11) Idempotency-Key obligatorio con la tabla idempotency_keys; (12) las órdenes etherfuse_sandbox piden Bearer sk_test (el widget propio usa una app interna en el servidor); (13) provider 'etherfuse_sandbox', solo en modo test; (14) mapeo app→apps y cliente de prueba→customers con nivel KYC 1 o 2; (15) scheduler: pg_cron+pg_net o GitHub Actions, porque el cron de Vercel Hobby es diario; (16) secreto del webhook saliente derivado (whsec actual) o en Supabase Vault; (17) claimable = sending + delivery_kind; (18) topes: 3 órdenes pendientes por app y 20 globales, y cancelar en Etherfuse las vencidas; (19) persona de prueba de KYC, que el SOW sí pide: propuesta, crearla una vez en D1-02; si no se va a usar, pedir a BAF que lo acepte por escrito; (20) regla de conciliación de D3-08, como propuesta por confirmar con BAF.\n\nCómo se comprueba: PR fusionado con la aprobación de los dos; p-p-02 en estado done en tareas.json; cada decisión dice qué archivo y qué prueba la implementa."
       },
       "en": {
         "title": "Rewrite D1-decisiones.md for the 20-order SOW",
-        "detail": "Changed: decision 3 (state in Supabase: ramp_orders is the source, Etherfuse confirms), 8 (orderUpdated webhook mandatory from week 2) and 9 (20 orders). New: (11) mandatory Idempotency-Key with the idempotency_keys table; (12) etherfuse_sandbox orders require Bearer sk_test (our own widget uses an internal app on the server); (13) provider 'etherfuse_sandbox', test mode only; (14) mapping app→apps and test customer→customers with KYC level 1 or 2; (15) scheduler: pg_cron+pg_net or GitHub Actions, because the Vercel Hobby cron is daily; (16) outgoing webhook secret derived (current whsec) or in Supabase Vault; (17) claimable = sending + delivery_kind; (18) caps: 3 pending orders per app and 20 global, and cancel expired ones in Etherfuse.\n\nHow to verify: PR merged with approval from both; t-decisiones marked done in tareas.json; each decision states which file and which test implements it."
+        "detail": "Changed: decision 3 (state in Supabase: ramp_orders is the source, Etherfuse confirms), 8 (orderUpdated webhook mandatory from week 2) and 9 (20 orders). New: (11) mandatory Idempotency-Key with the idempotency_keys table; (12) etherfuse_sandbox orders require Bearer sk_test (our own widget uses an internal app on the server); (13) provider 'etherfuse_sandbox', test mode only; (14) mapping app→apps and test customer→customers with KYC level 1 or 2; (15) scheduler: pg_cron+pg_net or GitHub Actions, because the Vercel Hobby cron is daily; (16) outgoing webhook secret derived (current whsec) or in Supabase Vault; (17) claimable = sending + delivery_kind; (18) caps: 3 pending orders per app and 20 global, and cancel expired ones in Etherfuse; (19) KYC test persona, which the SOW does ask for: proposal, create it once in D1-02; if it will not be used, ask BAF to accept that in writing; (20) the D3-08 reconciliation rule, as a proposal to confirm with BAF.\n\nHow to verify: PR merged with approval from both; p-p-02 marked done in tareas.json; each decision states which file and which test implements it."
       }
     },
     {
@@ -512,11 +548,11 @@
       "plan": "P-06",
       "es": {
         "title": "Fixtures y tipos de Etherfuse v2 sacados de la documentación pública",
-        "detail": "Escritos a mano a partir de openapi-v2.json (2.0.0), sin copiar código de terceros: me, supported_assets, payment_account (banco y wallet), quote, orden en created/funded/sourcingLiquidity/claimable/completed/failed/refunded/canceled, orderUpdated con eventId, y errores problem+json (409 pending-order-same-amount, 409 payment-account-unavailable, 400 sandbox-limit-exceeded).\n\nCómo se comprueba: tsc --noEmit pasa; cada fixture cita la operación del OpenAPI; ningún fixture usa rutas /ramp/ de v1."
+        "detail": "Escritos a mano a partir de openapi-v2.json (2.0.0), sin copiar código de terceros: me, supported_assets, payment_account (banco y wallet), quote, orden en created/funded/sourcingLiquidity/claimable/completed/failed/refunded/canceled, orderUpdated con eventId, la persona de prueba de KYC (organización cliente, verificación, cuestionario y kyc/simulate), y errores problem+json (409 pending-order-same-amount, 409 payment-account-unavailable, 400 sandbox-limit-exceeded).\n\nCómo se comprueba: tsc --noEmit pasa; cada fixture cita la operación del OpenAPI; ningún fixture usa rutas /ramp/ de v1."
       },
       "en": {
         "title": "Etherfuse v2 fixtures and types taken from the public documentation",
-        "detail": "Handwritten from openapi-v2.json (2.0.0), without copying third-party code: me, supported_assets, payment_account (bank and wallet), quote, order in created/funded/sourcingLiquidity/claimable/completed/failed/refunded/canceled, orderUpdated with eventId, and problem+json errors (409 pending-order-same-amount, 409 payment-account-unavailable, 400 sandbox-limit-exceeded).\n\nHow to verify: tsc --noEmit passes; each fixture cites its OpenAPI operation; no fixture uses v1 /ramp/ routes."
+        "detail": "Handwritten from openapi-v2.json (2.0.0), without copying third-party code: me, supported_assets, payment_account (bank and wallet), quote, order in created/funded/sourcingLiquidity/claimable/completed/failed/refunded/canceled, orderUpdated with eventId, the KYC test persona (customer organization, verification, questionnaire and kyc/simulate), and problem+json errors (409 pending-order-same-amount, 409 payment-account-unavailable, 400 sandbox-limit-exceeded).\n\nHow to verify: tsc --noEmit passes; each fixture cites its OpenAPI operation; no fixture uses v1 /ramp/ routes."
       }
     },
     {
@@ -529,11 +565,11 @@
       "plan": "P-07",
       "es": {
         "title": "Conseguir 2 desarrolladores externos y 5 pilotos",
-        "detail": "Los desarrolladores harán el quickstart en la semana 4. Pedir permiso por escrito para publicar su ID de orden en el reporte de cierre. Los nombres no van en el repo.\n\nCómo se comprueba: Al menos 2 desarrolladores y 5 pilotos con fecha antes del 30-ene; consentimiento guardado fuera del repo."
+        "detail": "Buscar 7 personas y 2 de reserva. Los pilotos empiezan en la semana 3; los desarrolladores harán el quickstart en la semana 4. Pedir permiso por escrito con docs/pilotos/CONSENTIMIENTO.md antes de publicar su ID de orden o su dirección C. Los nombres no van en el repo.\n\nCómo se comprueba: Al menos 2 desarrolladores y 5 pilotos con fecha a más tardar el 29-ene; consentimiento guardado fuera del repo."
       },
       "en": {
         "title": "Recruit 2 external developers and 5 pilots",
-        "detail": "The developers will do the quickstart in week 4. Ask for written permission to publish their order ID in the closing report. Names don't go in the repo.\n\nHow to verify: At least 2 developers and 5 pilots scheduled before 30-Jan; consent stored outside the repo."
+        "detail": "Find 7 people plus 2 in reserve. Pilots start in week 3; the developers will do the quickstart in week 4. Ask for written permission with docs/pilotos/CONSENTIMIENTO.md before publishing their order ID or C address. Names don't go in the repo.\n\nHow to verify: At least 2 developers and 5 pilots scheduled no later than 29-Jan; consent stored outside the repo."
       }
     },
     {
@@ -562,11 +598,11 @@
       "plan": "D1-01",
       "es": {
         "title": "Cliente de Etherfuse v2 bloqueado al sandbox",
-        "detail": "La base fija es https://api.sand.etherfuse.com; otro host da 503 not_configured, igual que la regla de testnet. ETHERFUSE_API_KEY tiene que empezar con api_sand_. Timeout de 8 s; reintento solo en los GET; Idempotency-Key en POST payment_account. Los errores problem+json se convierten en EtherfuseError {status, type}. La llave nunca sale en logs ni en respuestas. Métodos: me, supportedAssets, createPaymentAccount, listPaymentAccounts, quote, createOrder({quoteId, memo}), getOrder, cancelOrder, fiatReceived, prepareClaim y createWebhookSubscription. Solo rutas v2.\n\nCómo se comprueba: Pruebas con fixtures para cada método y error, para el rechazo de api.etherfuse.com (producción) y para la llave redactada en los mensajes; una prueba revisa que el archivo no contenga '/ramp/'; la CI en verde.\n\nDepende de: P-06"
+        "detail": "La base fija es https://api.sand.etherfuse.com; otro host da 503 not_configured, igual que la regla de testnet. ETHERFUSE_API_KEY tiene que empezar con api_sand_. Timeout de 8 s; reintento solo en los GET; Idempotency-Key en POST payment_account. Los errores problem+json se convierten en EtherfuseError {status, type}. La llave nunca sale en logs ni en respuestas. Métodos: me, supportedAssets, createPaymentAccount, listPaymentAccounts, quote, createOrder({quoteId, memo}), getOrder, cancelOrder, fiatReceived, prepareClaim y createWebhookSubscription. Para la persona de prueba de KYC (D1-02): createOrganization, submitVerification, submitQuestionnaire, simulateKyc y getKyc. Solo rutas v2.\n\nCómo se comprueba: Pruebas con fixtures para cada método y error, para el rechazo de api.etherfuse.com (producción) y para la llave redactada en los mensajes; una prueba revisa que el archivo no contenga '/ramp/'; la CI en verde.\n\nDepende de: P-06"
       },
       "en": {
         "title": "Etherfuse v2 client locked to the sandbox",
-        "detail": "The base URL is fixed to https://api.sand.etherfuse.com; any other host returns 503 not_configured, same as the testnet rule. ETHERFUSE_API_KEY must start with api_sand_. 8 s timeout; retries only on GETs; Idempotency-Key on POST payment_account. problem+json errors are converted to EtherfuseError {status, type}. The key never appears in logs or responses. Methods: me, supportedAssets, createPaymentAccount, listPaymentAccounts, quote, createOrder({quoteId, memo}), getOrder, cancelOrder, fiatReceived, prepareClaim and createWebhookSubscription. v2 routes only.\n\nHow to verify: Fixture tests for each method and error, for rejecting api.etherfuse.com (production) and for the key being redacted in messages; a test checks that the file doesn't contain '/ramp/'; CI green.\n\nDepends on: P-06"
+        "detail": "The base URL is fixed to https://api.sand.etherfuse.com; any other host returns 503 not_configured, same as the testnet rule. ETHERFUSE_API_KEY must start with api_sand_. 8 s timeout; retries only on GETs; Idempotency-Key on POST payment_account. problem+json errors are converted to EtherfuseError {status, type}. The key never appears in logs or responses. Methods: me, supportedAssets, createPaymentAccount, listPaymentAccounts, quote, createOrder({quoteId, memo}), getOrder, cancelOrder, fiatReceived, prepareClaim and createWebhookSubscription. For the KYC test persona (D1-02): createOrganization, submitVerification, submitQuestionnaire, simulateKyc and getKyc. v2 routes only.\n\nHow to verify: Fixture tests for each method and error, for rejecting api.etherfuse.com (production) and for the key being redacted in messages; a test checks that the file doesn't contain '/ramp/'; CI green.\n\nDepends on: P-06"
       }
     },
     {
@@ -580,11 +616,11 @@
       "plan": "D1-02",
       "es": {
         "title": "Script de configuración del sandbox (CLABE y wallet de prueba)",
-        "detail": "Pide GET /me y supported_assets. Genera una CLABE de 18 dígitos con dígito verificador válido (RFC de prueba XAXX010101000) y la registra con kind bank; registra la wallet de demo con kind wallet. Usa Idempotency-Key fijo, así que volver a correrlo da los mismos IDs; si hay 409 payment-account-unavailable, genera otra CLABE. Solo imprime IDs que no son secretos. El código se puede escribir ya; para correrlo hace falta P-01.\n\nCómo se comprueba: Dos corridas seguidas dan los mismos IDs de cuentas de pago; los IDs quedan anotados en D1-decisiones.md; ningún secreto en la salida.\n\nDepende de: D1-01, P-01"
+        "detail": "Pide GET /me y supported_assets. Genera una CLABE de 18 dígitos con dígito verificador válido (RFC de prueba XAXX010101000) y la registra con kind bank; registra la wallet de demo con kind wallet. Usa Idempotency-Key fijo, así que volver a correrlo da los mismos IDs; si hay 409 payment-account-unavailable, genera otra CLABE. Persona de prueba de KYC del SOW (propuesta; se decide en P-02): crear una vez una organización cliente personal, mandar sus datos de prueba y el cuestionario, esperar a que GET kyc los muestre y llamar a kyc/simulate. Las órdenes siguen bajo nuestra organización. Solo imprime IDs que no son secretos. El código se puede escribir ya; para correrlo hace falta P-01.\n\nCómo se comprueba: Dos corridas seguidas dan los mismos IDs de cuentas de pago; los IDs quedan anotados en D1-decisiones.md; ningún secreto en la salida; docs/sprint/D1-evidencia.md tiene el ID de la persona de prueba, la fecha y el resultado de GET kyc, o la respuesta escrita de BAF si se decide no usarla.\n\nDepende de: D1-01, P-01"
       },
       "en": {
         "title": "Sandbox setup script (test CLABE and wallet)",
-        "detail": "Calls GET /me and supported_assets. Generates an 18-digit CLABE with a valid check digit (test RFC XAXX010101000) and registers it with kind bank; registers the demo wallet with kind wallet. Uses a fixed Idempotency-Key, so rerunning it yields the same IDs; on 409 payment-account-unavailable, it generates another CLABE. Only prints non-secret IDs. The code can be written now; running it requires P-01.\n\nHow to verify: Two consecutive runs give the same payment account IDs; the IDs are recorded in D1-decisiones.md; no secrets in the output.\n\nDepends on: D1-01, P-01"
+        "detail": "Calls GET /me and supported_assets. Generates an 18-digit CLABE with a valid check digit (test RFC XAXX010101000) and registers it with kind bank; registers the demo wallet with kind wallet. Uses a fixed Idempotency-Key, so rerunning it yields the same IDs; on 409 payment-account-unavailable, it generates another CLABE. KYC test persona from the SOW (proposal; decided in P-02): create a personal customer organization once, submit its test data and the questionnaire, wait until GET kyc shows them and call kyc/simulate. Orders stay under our own organization. Only prints non-secret IDs. The code can be written now; running it requires P-01.\n\nHow to verify: Two consecutive runs give the same payment account IDs; the IDs are recorded in D1-decisiones.md; no secrets in the output; docs/sprint/D1-evidencia.md has the test persona ID, the date and the GET kyc result, or BAF’s written answer if we decide not to use it.\n\nDepends on: D1-01, P-01"
       }
     },
     {
@@ -633,12 +669,12 @@
       "now": true,
       "plan": "D1-05",
       "es": {
-        "title": "Migración 0002 para Etherfuse",
-        "detail": "Cambios: crypto_asset acepta 'CETES' y se agrega crypto_asset_issuer, obligatorio si no es XLM. provider suma 'etherfuse_sandbox', que entra en ramp_orders_sandbox_only_test. Columnas nuevas: provider_quote_id, delivery_kind ('direct'|'claimable_balance'), claimable_balance_id, provider_fee_account y last_synced_at. Escala 7 para CETES en ledger_accounts. Tabla inbound_webhooks con UNIQUE(provider, external_event_id), payload jsonb, signature_valid, processed_at y result. webhook_endpoints con secret_kind ('derived'|'vault'), así que vault_secret_id solo es obligatorio con vault. Grants y RLS para mongli_api; anon y authenticated sin acceso.\n\nCómo se comprueba: `node scripts/test-db.mjs` pasa con al menos 6 pruebas nuevas: CETES sin emisor falla; etherfuse_sandbox en live falla; un eventId duplicado da 23505; anon no lee inbound_webhooks; una orden completada sin hash falla; las 17 transiciones siguen iguales."
+        "title": "Migración 0004 para Etherfuse",
+        "detail": "Archivo 0004_etherfuse.sql, el único que toca crypto_asset. Cambios: crypto_asset acepta 'CETES' y se agrega crypto_asset_issuer, obligatorio si no es XLM. provider suma 'etherfuse_sandbox', que entra en ramp_orders_sandbox_only_test. Columnas nuevas: provider_quote_id, delivery_kind ('direct'|'claimable_balance'), claimable_balance_id, provider_fee_account y last_synced_at. Escala 7 para CETES en ledger_accounts. Tabla inbound_webhooks con UNIQUE(provider, external_event_id), payload jsonb, signature_valid, processed_at y result. webhook_endpoints con secret_kind ('derived'|'vault'), así que vault_secret_id solo es obligatorio con vault. Función mongli_open_orders(límite), SECURITY DEFINER con search_path fijo, para el sondeo de D1-10 (usa last_synced_at, por eso va aquí). Grants y RLS para mongli_api; anon y authenticated sin acceso.\n\nCómo se comprueba: `node scripts/test-db.mjs` pasa con al menos 7 pruebas nuevas: CETES sin emisor falla y con emisor pasa; mongli_open_orders devuelve órdenes de dos apps y anon no la ejecuta; etherfuse_sandbox en live falla; un eventId duplicado da 23505; anon no lee inbound_webhooks; una orden completada sin hash falla; las 17 transiciones siguen iguales.\n\nDepende de: D3-02 (se aplica después de 0003)"
       },
       "en": {
-        "title": "Migration 0002 for Etherfuse",
-        "detail": "Changes: crypto_asset accepts 'CETES' and crypto_asset_issuer is added, required unless XLM. provider adds 'etherfuse_sandbox', which falls under ramp_orders_sandbox_only_test. New columns: provider_quote_id, delivery_kind ('direct'|'claimable_balance'), claimable_balance_id, provider_fee_account and last_synced_at. Scale 7 for CETES in ledger_accounts. inbound_webhooks table with UNIQUE(provider, external_event_id), payload jsonb, signature_valid, processed_at and result. webhook_endpoints with secret_kind ('derived'|'vault'), so vault_secret_id is only required with vault. Grants and RLS for mongli_api; anon and authenticated have no access.\n\nHow to verify: `node scripts/test-db.mjs` passes with at least 6 new tests: CETES without issuer fails; etherfuse_sandbox in live fails; a duplicate eventId gives 23505; anon can't read inbound_webhooks; a completed order without a hash fails; the 17 transitions remain unchanged."
+        "title": "Migration 0004 for Etherfuse",
+        "detail": "File 0004_etherfuse.sql, the only one that touches crypto_asset. Changes: crypto_asset accepts 'CETES' and crypto_asset_issuer is added, required unless XLM. provider adds 'etherfuse_sandbox', which falls under ramp_orders_sandbox_only_test. New columns: provider_quote_id, delivery_kind ('direct'|'claimable_balance'), claimable_balance_id, provider_fee_account and last_synced_at. Scale 7 for CETES in ledger_accounts. inbound_webhooks table with UNIQUE(provider, external_event_id), payload jsonb, signature_valid, processed_at and result. webhook_endpoints with secret_kind ('derived'|'vault'), so vault_secret_id is only required with vault. Function mongli_open_orders(limit), SECURITY DEFINER with a fixed search_path, for the D1-10 polling (it uses last_synced_at, so it goes here). Grants and RLS for mongli_api; anon and authenticated have no access.\n\nHow to verify: `node scripts/test-db.mjs` passes with at least 7 new tests: CETES without issuer fails and with issuer passes; mongli_open_orders returns orders from two apps and anon cannot run it; etherfuse_sandbox in live fails; a duplicate eventId gives 23505; anon can't read inbound_webhooks; a completed order without a hash fails; the 17 transitions remain unchanged.\n\nDepends on: D3-02 (applied after 0003)"
       }
     },
     {
@@ -652,11 +688,11 @@
       "plan": "D1-06",
       "es": {
         "title": "POST /api/v1/ramp/orders guardado en la base con Idempotency-Key obligatorio",
-        "detail": "Pide Bearer sk_test (D3-04) e Idempotency-Key. En la misma transacción inserta idempotency_keys con request_hash (sha256 del cuerpo canonizado) y locked_at. Misma llave y mismo cuerpo: devuelve la respuesta guardada con 200 + Idempotent-Replayed: true. Mismo cuerpo distinto: 422 idempotency_key_reused. Petición todavía en curso: 409 request_in_progress. Flujo: validar 100–500 MXN, CETES y una G que exista; si la G no tiene trustline, delivery_kind=claimable_balance. Luego registrar la wallet si hace falta, cotizar, createOrder({quoteId, memo: id}) y guardar quote_created→awaiting_deposit con provider_ref, deposit_clabe y referencia de fundingInstructions. Si llega 409 pending-order-same-amount: cancelar nuestras vencidas con ese monto, reintentar una vez y, si sigue, 409 amount_in_use. Topes contados en la base: 3 pendientes por app y 20 globales. Un 5xx de Etherfuse libera el candado y no guarda respuesta. El camino self_test queda solo con provider explícito.\n\nCómo se comprueba: Pruebas con Etherfuse simulado y PGlite: la misma llave dos veces da el mismo id y una sola llamada a createOrder; otro cuerpo da 422; sin llave da 400 missing_idempotency_key; con 4 pendientes da 429. En producción, el mismo curl repetido devuelve el mismo id (queda en D1-evidencia.md).\n\nDepende de: D1-01, D1-05, D3-05, D3-09"
+        "detail": "Pide Bearer sk_test (D3-09) e Idempotency-Key. En la misma transacción inserta idempotency_keys con request_hash (sha256 del cuerpo canonizado) y locked_at. Misma llave y mismo cuerpo: devuelve la respuesta guardada con 200 + Idempotent-Replayed: true. Misma llave con otro cuerpo: 422 idempotency_key_reused. Petición todavía en curso: 409 request_in_progress. Flujo: validar 100–500 MXN, CETES y una G que exista; si la G no tiene trustline, delivery_kind=claimable_balance. Luego registrar la wallet si hace falta, cotizar, createOrder({quoteId, memo: id}) y guardar quote_created→awaiting_deposit con provider_ref, deposit_clabe y referencia de fundingInstructions. Si llega 409 pending-order-same-amount: cancelar nuestras vencidas con ese monto, reintentar una vez y, si sigue, 409 amount_in_use. Topes contados en la base: 3 pendientes por app y 20 globales; el global sale de mongli_pending_orders_count(), porque con RLS la API solo ve las órdenes de su app. Un 5xx de Etherfuse libera el candado y no guarda respuesta. El camino self_test queda solo con provider explícito.\n\nCómo se comprueba: Pruebas con Etherfuse simulado y PGlite: la misma llave dos veces da el mismo id y una sola llamada a createOrder; otro cuerpo da 422; sin llave da 400 missing_idempotency_key; con 4 pendientes da 429. En producción, el mismo curl repetido devuelve el mismo id (queda en D1-evidencia.md).\n\nDepende de: D1-01, D1-05, D3-02, D3-05, D3-09"
       },
       "en": {
         "title": "POST /api/v1/ramp/orders stored in the database with mandatory Idempotency-Key",
-        "detail": "Requires Bearer sk_test (D3-04) and Idempotency-Key. In the same transaction it inserts idempotency_keys with request_hash (sha256 of the canonicalized body) and locked_at. Same key and same body: returns the stored response with 200 + Idempotent-Replayed: true. Same key, different body: 422 idempotency_key_reused. Request still in progress: 409 request_in_progress. Flow: validate 100–500 MXN, CETES and an existing G; if the G has no trustline, delivery_kind=claimable_balance. Then register the wallet if needed, quote, createOrder({quoteId, memo: id}) and store quote_created→awaiting_deposit with provider_ref, deposit_clabe and the fundingInstructions reference. On 409 pending-order-same-amount: cancel our expired orders with that amount, retry once and, if it persists, 409 amount_in_use. Caps counted in the database: 3 pending per app and 20 global. An Etherfuse 5xx releases the lock and stores no response. The self_test path remains only with an explicit provider.\n\nHow to verify: Tests with mocked Etherfuse and PGlite: the same key twice gives the same id and a single createOrder call; a different body gives 422; no key gives 400 missing_idempotency_key; with 4 pending gives 429. In production, the same curl repeated returns the same id (recorded in D1-evidencia.md).\n\nDepends on: D1-01, D1-05, D3-05, D3-09"
+        "detail": "Requires Bearer sk_test (D3-09) and Idempotency-Key. In the same transaction it inserts idempotency_keys with request_hash (sha256 of the canonicalized body) and locked_at. Same key and same body: returns the stored response with 200 + Idempotent-Replayed: true. Same key, different body: 422 idempotency_key_reused. Request still in progress: 409 request_in_progress. Flow: validate 100–500 MXN, CETES and an existing G; if the G has no trustline, delivery_kind=claimable_balance. Then register the wallet if needed, quote, createOrder({quoteId, memo: id}) and store quote_created→awaiting_deposit with provider_ref, deposit_clabe and the fundingInstructions reference. On 409 pending-order-same-amount: cancel our expired orders with that amount, retry once and, if it persists, 409 amount_in_use. Caps counted in the database: 3 pending per app and 20 global; the global count comes from mongli_pending_orders_count(), because under RLS the API only sees its own app’s orders. An Etherfuse 5xx releases the lock and stores no response. The self_test path remains only with an explicit provider.\n\nHow to verify: Tests with mocked Etherfuse and PGlite: the same key twice gives the same id and a single createOrder call; a different body gives 422; no key gives 400 missing_idempotency_key; with 4 pending gives 429. In production, the same curl repeated returns the same id (recorded in D1-evidencia.md).\n\nDepends on: D1-01, D1-05, D3-02, D3-05, D3-09"
       }
     },
     {
@@ -706,11 +742,11 @@
       "plan": "D1-09",
       "es": {
         "title": "Webhook entrante de Etherfuse (JCS + HMAC-SHA256)",
-        "detail": "Lee el cuerpo crudo (tope de 64 KB), lo canoniza con RFC 8785 (llaves en orden UTF-16, números como en ES) y calcula el HMAC con el secreto decodificado como base64 URL-safe de 32 bytes. Compara X-Signature sha256=<hex> con timingSafeEqual; si no coincide, 401 invalid_signature sin escribir en la base. Si pasa: INSERT en inbound_webhooks ON CONFLICT DO NOTHING (un duplicado responde 200 sin reprocesar). Confirma con getOrder, nunca con el estado del payload, y aplica D1-07. Límite de peticiones por IP. ETHERFUSE_WEBHOOK_SECRET solo en Vercel.\n\nCómo se comprueba: Pruebas: vectores de RFC 8785; firma inválida da 401; un secreto decodificado con base64 estándar da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia).\n\nDepende de: D1-05, D1-07, P-06"
+        "detail": "Lee el cuerpo crudo (tope de 64 KB), lo canoniza con RFC 8785 (llaves en orden UTF-16, números como en ES) y calcula el HMAC con el secreto decodificado como base64 URL-safe de 32 bytes. Compara X-Signature sha256=<hex> con timingSafeEqual; si no coincide, 401 invalid_signature sin escribir en la base. Si pasa: INSERT en inbound_webhooks ON CONFLICT DO NOTHING (un duplicado responde 200 sin reprocesar). La orden y su app se encuentran con mongli_order_by_provider_ref (D3-02), porque el webhook llega sin app. Confirma con getOrder, nunca con el estado del payload, y aplica D1-07. Límite de peticiones por IP. ETHERFUSE_WEBHOOK_SECRET solo en Vercel.\n\nCómo se comprueba: Pruebas: vectores de RFC 8785; firma inválida da 401; un secreto decodificado con base64 estándar da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia).\n\nDepende de: D1-05, D1-07, D3-02, P-06"
       },
       "en": {
         "title": "Incoming Etherfuse webhook (JCS + HMAC-SHA256)",
-        "detail": "Reads the raw body (64 KB cap), canonicalizes it with RFC 8785 (keys in UTF-16 order, numbers as in ES) and computes the HMAC with the secret decoded as 32-byte URL-safe base64. Compares X-Signature sha256=<hex> with timingSafeEqual; if it doesn't match, 401 invalid_signature without writing to the database. If it passes: INSERT into inbound_webhooks ON CONFLICT DO NOTHING (a duplicate returns 200 without reprocessing). Confirms with getOrder, never with the payload's state, and applies D1-07. Per-IP rate limit. ETHERFUSE_WEBHOOK_SECRET only in Vercel.\n\nHow to verify: Tests: RFC 8785 vectors; invalid signature gives 401; a secret decoded with standard base64 gives 401; the same eventId is processed only once; a payload saying completed when GET says funded doesn't complete the order. In production, a curl with an invalid signature returns 401 (evidence).\n\nDepends on: D1-05, D1-07, P-06"
+        "detail": "Reads the raw body (64 KB cap), canonicalizes it with RFC 8785 (keys in UTF-16 order, numbers as in ES) and computes the HMAC with the secret decoded as 32-byte URL-safe base64. Compares X-Signature sha256=<hex> with timingSafeEqual; if it doesn't match, 401 invalid_signature without writing to the database. If it passes: INSERT into inbound_webhooks ON CONFLICT DO NOTHING (a duplicate returns 200 without reprocessing). The order and its app are found with mongli_order_by_provider_ref (D3-02), because the webhook arrives without an app. Confirms with getOrder, never with the payload's state, and applies D1-07. Per-IP rate limit. ETHERFUSE_WEBHOOK_SECRET only in Vercel.\n\nHow to verify: Tests: RFC 8785 vectors; invalid signature gives 401; a secret decoded with standard base64 gives 401; the same eventId is processed only once; a payload saying completed when GET says funded doesn't complete the order. In production, a curl with an invalid signature returns 401 (evidence).\n\nDepends on: D1-05, D1-07, D3-02, P-06"
       }
     },
     {
@@ -724,11 +760,11 @@
       "plan": "D1-10",
       "es": {
         "title": "Sondeo de respaldo de órdenes abiertas",
-        "detail": "Etherfuse no reenvía los webhooks que abandona. Cada pocos minutos se hace getOrder a las órdenes no terminales con last_synced_at de más de 1 min, con tope de órdenes por corrida para no gastar el límite de peticiones del sandbox.\n\nCómo se comprueba: Prueba: una orden sin webhook pasa a completed con el sondeo; cron_runs registra cada corrida.\n\nDepende de: D1-07, D3-03a"
+        "detail": "Etherfuse no reenvía los webhooks que abandona. Cada pocos minutos se toman las órdenes no terminales de todas las apps con mongli_open_orders (D1-05) y se hace getOrder a las que tienen last_synced_at de más de 1 min, con tope de órdenes por corrida para no gastar el límite de peticiones del sandbox.\n\nCómo se comprueba: Prueba: una orden sin webhook pasa a completed con el sondeo; la tabla cron_runs (D3-02) registra cada corrida.\n\nDepende de: D1-05, D1-07, D3-02, D3-03a"
       },
       "en": {
         "title": "Fallback polling of open orders",
-        "detail": "Etherfuse doesn't resend webhooks it gives up on. Every few minutes, getOrder is called on non-terminal orders with last_synced_at older than 1 min, with a cap on orders per run so as not to burn the sandbox rate limit.\n\nHow to verify: Test: an order without a webhook moves to completed via polling; cron_runs records each run.\n\nDepends on: D1-07, D3-03a"
+        "detail": "Etherfuse doesn't resend webhooks it gives up on. Every few minutes, non-terminal orders from every app are read with mongli_open_orders (D1-05) and getOrder is called on those with last_synced_at older than 1 min, with a cap on orders per run so as not to burn the sandbox rate limit.\n\nHow to verify: Test: an order without a webhook moves to completed via polling; the cron_runs table (D3-02) records each run.\n\nDepends on: D1-05, D1-07, D3-02, D3-03a"
       }
     },
     {
@@ -760,11 +796,11 @@
       "plan": "D1-12",
       "es": {
         "title": "Eventos ramp.order.* con reintentos guardados",
-        "detail": "Tipos: ramp.order.created, .funded, .claimable, .completed, .failed y .refunded (agregarlos a EVENT_TYPES y al SDK). Cada transición inserta la entrega en la misma transacción. El primer intento sale con after(). El worker toma las entregas pendientes con FOR UPDATE SKIP LOCKED y un lease de 60 s (así una entrega atorada en delivering vuelve sola), backoff de 30 s·2^n con tope de 12 h y máximo 20 intentos antes de dead. Revisa SSRF en cada intento (resolvePublic) y firma con Standard Webhooks.\n\nCómo se comprueba: Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia.\n\nDepende de: D1-07, D3-03a"
+        "detail": "Tipos: ramp.order.created, .funded, .claimable, .completed, .failed y .refunded (agregarlos a EVENT_TYPES y al SDK). Cada transición inserta la entrega en la misma transacción. El primer intento sale con after(). El worker entra con el rol mongli_worker (D3-02), nunca con service_role, y toma las entregas pendientes con FOR UPDATE SKIP LOCKED y un lease de 60 s (así una entrega atorada en delivering vuelve sola), backoff de 30 s·2^n con tope de 12 h y máximo 20 intentos antes de dead. Revisa SSRF en cada intento (resolvePublic) y firma con Standard Webhooks.\n\nCómo se comprueba: Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia.\n\nDepende de: D1-07, D3-02, D3-03a"
       },
       "en": {
         "title": "ramp.order.* events with persisted retries",
-        "detail": "Types: ramp.order.created, .funded, .claimable, .completed, .failed and .refunded (add them to EVENT_TYPES and the SDK). Each transition inserts the delivery in the same transaction. The first attempt goes out with after(). The worker picks up pending deliveries with FOR UPDATE SKIP LOCKED and a 60 s lease (so a delivery stuck in delivering comes back on its own), backoff of 30 s·2^n capped at 12 h and at most 20 attempts before dead. Checks SSRF on every attempt (resolvePublic) and signs with Standard Webhooks.\n\nHow to verify: Tests: a receiver that fails twice with 500 and then returns 200 ends in succeeded with attempts=3; a down receiver ends in dead; another instance resumes from the database; @mongli-mou/sdk verifyWebhook validates a real event. An order's delivery log is included in the evidence.\n\nDepends on: D1-07, D3-03a"
+        "detail": "Types: ramp.order.created, .funded, .claimable, .completed, .failed and .refunded (add them to EVENT_TYPES and the SDK). Each transition inserts the delivery in the same transaction. The first attempt goes out with after(). The worker connects with the mongli_worker role (D3-02), never service_role, and picks up pending deliveries with FOR UPDATE SKIP LOCKED and a 60 s lease (so a delivery stuck in delivering comes back on its own), backoff of 30 s·2^n capped at 12 h and at most 20 attempts before dead. Checks SSRF on every attempt (resolvePublic) and signs with Standard Webhooks.\n\nHow to verify: Tests: a receiver that fails twice with 500 and then returns 200 ends in succeeded with attempts=3; a down receiver ends in dead; another instance resumes from the database; @mongli-mou/sdk verifyWebhook validates a real event. An order's delivery log is included in the evidence.\n\nDepends on: D1-07, D3-02, D3-03a"
       }
     },
     {
@@ -814,11 +850,11 @@
       "plan": "D1-15",
       "es": {
         "title": "/evidencia: sección «Órdenes del sandbox de Etherfuse»",
-        "detail": "Lee de la base. Por orden: ID de Etherfuse, monto MXN, CETES:G…, enlace del hash a stellar.expert y una marca de si el fee bump lo firmó la cuenta de fondeo de Etherfuse. Se cuenta aparte de las liquidaciones self_test.\n\nCómo se comprueba: La página lista al menos 1 orden en la semana 3; el conteo coincide con el SQL publicado; verify_live.sh comprueba la sección.\n\nDepende de: D1-08"
+        "detail": "Lee de la base con el rol mongli_worker (D3-02), porque junta órdenes de varias apps. Por orden: ID de Etherfuse, monto MXN, CETES:G…, enlace del hash a stellar.expert y una marca de si el fee bump lo firmó la cuenta de fondeo de Etherfuse. Se cuenta aparte de las liquidaciones self_test.\n\nCómo se comprueba: La página lista al menos 1 orden en la semana 3; el conteo coincide con el SQL publicado; verify_live.sh comprueba la sección.\n\nDepende de: D1-08, D3-02"
       },
       "en": {
         "title": "/evidencia: “Etherfuse sandbox orders” section",
-        "detail": "Reads from the database. Per order: Etherfuse ID, MXN amount, CETES:G…, hash link to stellar.expert and a flag for whether the fee bump was signed by Etherfuse's funding account. Counted separately from self_test settlements.\n\nHow to verify: The page lists at least 1 order in week 3; the count matches the published SQL; verify_live.sh checks the section.\n\nDepends on: D1-08"
+        "detail": "Reads from the database with the mongli_worker role (D3-02), because it gathers orders from several apps. Per order: Etherfuse ID, MXN amount, CETES:G…, hash link to stellar.expert and a flag for whether the fee bump was signed by Etherfuse's funding account. Counted separately from self_test settlements.\n\nHow to verify: The page lists at least 1 order in week 3; the count matches the published SQL; verify_live.sh checks the section.\n\nDepends on: D1-08, D3-02"
       }
     },
     {
@@ -832,11 +868,11 @@
       "plan": "D1-16",
       "es": {
         "title": "Corrida de las 20 o más órdenes del sandbox",
-        "detail": "Crea órdenes contra la API de producción con la sk_test del equipo, un Idempotency-Key por orden y montos distintos de 100 a 500 MXN (para no chocar con pending-order-same-amount). Simula el fiat y espera completed, a un ritmo de 1 orden cada 10 s o más. Se reparte en 2 días o más, porque el tope KYC de nivel 1 en la base es de 5,000 MXN diarios; la otra opción es un cliente de prueba de nivel 2.\n\nCómo se comprueba: Al menos 20 filas completadas en /evidencia, cada hash abre en stellar.expert testnet; conciliación 100 % y 0 sin pareja (D3-07); el CSV coincide con la página.\n\nDepende de: D1-08, D1-09, D1-15, D3-08"
+        "detail": "Crea órdenes contra la API de producción con la sk_test del equipo, un Idempotency-Key por orden y montos distintos de 100 a 500 MXN (para no chocar con pending-order-same-amount). Simula el fiat y espera completed, a un ritmo de 1 orden cada 10 s o más. Cuota acumulada (meta interna): 1 orden completada al 17-ene, 10 al 24-ene y 20 a más tardar el 29-ene, que es la última orden del sprint. Se reparte en 2 días o más, porque el tope KYC de nivel 1 en la base es de 5,000 MXN diarios; la otra opción es un cliente de prueba de nivel 2.\n\nCómo se comprueba: Al menos 20 filas completadas en /evidencia, cada hash abre en stellar.expert testnet; conciliación 100 % de las completadas y 0 sin pareja (D3-08); el CSV coincide con la página.\n\nDepende de: D1-08, D1-09 para empezar; D1-15, D3-08 para cerrar"
       },
       "en": {
         "title": "Run of 20 or more sandbox orders",
-        "detail": "Creates orders against the production API with the team's sk_test, one Idempotency-Key per order and distinct amounts from 100 to 500 MXN (to avoid pending-order-same-amount). Simulates the fiat and waits for completed, at a pace of 1 order every 10 s or slower. Spread over 2 or more days, because the KYC level 1 cap in the database is 5,000 MXN per day; the alternative is a level 2 test customer.\n\nHow to verify: At least 20 completed rows in /evidencia, each hash opens on stellar.expert testnet; 100 % reconciliation and 0 unmatched (D3-07); the CSV matches the page.\n\nDepends on: D1-08, D1-09, D1-15, D3-08"
+        "detail": "Creates orders against the production API with the team's sk_test, one Idempotency-Key per order and distinct amounts from 100 to 500 MXN (to avoid pending-order-same-amount). Simulates the fiat and waits for completed, at a pace of 1 order every 10 s or slower. Cumulative quota (internal target): 1 completed order by Jan 17, 10 by Jan 24 and 20 no later than Jan 29, which is the last order of the sprint. Spread over 2 or more days, because the KYC level 1 cap in the database is 5,000 MXN per day; the alternative is a level 2 test customer.\n\nHow to verify: At least 20 completed rows in /evidencia, each hash opens on stellar.expert testnet; 100 % of completed orders reconciled and 0 unmatched (D3-08); the CSV matches the page.\n\nDepends on: D1-08, D1-09 to start; D1-15, D3-08 to finish"
       }
     },
     {
@@ -868,11 +904,11 @@
       "plan": "D1-18",
       "es": {
         "title": "Sesiones con 2 desarrolladores externos",
-        "detail": "Cada uno usa su propia sk_test. Se anota su ID de orden con permiso por escrito. Lo que reporten se abre como issues.\n\nCómo se comprueba: 2 IDs de orden completadas en /evidencia y en el reporte (con consentimiento); issues de feedback abiertos.\n\nDepende de: D1-17, P-07"
+        "detail": "A más tardar el 29 de enero. Cada uno usa su propia sk_test. Se anota su ID de orden con permiso por escrito (docs/pilotos/CONSENTIMIENTO.md). Lo que reporten se abre como issues.\n\nCómo se comprueba: 2 IDs de orden completadas en /evidencia y en el reporte (con consentimiento); issues de feedback abiertos.\n\nDepende de: D1-17, P-07"
       },
       "en": {
         "title": "Sessions with 2 external developers",
-        "detail": "Each one uses their own sk_test. Their order ID is recorded with written permission. What they report is opened as issues.\n\nHow to verify: 2 completed order IDs in /evidencia and in the report (with consent); feedback issues opened.\n\nDepends on: D1-17, P-07"
+        "detail": "No later than January 29. Each one uses their own sk_test. Their order ID is recorded with written permission (docs/pilotos/CONSENTIMIENTO.md). What they report is opened as issues.\n\nHow to verify: 2 completed order IDs in /evidencia and in the report (with consent); feedback issues opened.\n\nDepends on: D1-17, P-07"
       }
     },
     {
@@ -922,11 +958,11 @@
       "plan": "C-01",
       "es": {
         "title": "Reporte de cierre, /evidencia completa y formulario de BAF",
-        "detail": "Cada ID de orden, hash y métrica: órdenes, desarrolladores, wallets (equipo y pilotos aparte), transacciones patrocinadas, conciliación, días de uptime y pilotos. Lo que no se logró se dice. Las horas se cargan a D2 y D3. Una persona del equipo llena el formulario. La plantilla y el script se pueden hacer antes.\n\nCómo se comprueba: Cada cifra del reporte se reproduce con el script; verify_live.sh pasa en producción; formulario enviado por una persona del equipo antes del 2-feb.\n\nDepende de: D1-16, D1-18, D1-20, D3-08, D3-04"
+        "detail": "Cada ID de orden, hash y métrica: órdenes, desarrolladores, wallets (equipo y pilotos aparte), transacciones patrocinadas, conciliación, días de uptime y pilotos. Lo que no se logró se dice. Fechas internas: 29-ene última orden y último piloto; 31-ene corte de cifras y borrador en docs/sprint/CIERRE.md; 1-feb revisión de los dos; 2-feb conciliación final y reporte publicado. El formulario se llena cuando BAF lo abra, después de las cuatro semanas; la fecha está por confirmar. Una persona del equipo llena el formulario. La plantilla ya está; el script de métricas (scripts/metricas-cierre.mjs) está por escribir.\n\nCómo se comprueba: Cada cifra del reporte se reproduce con el script o con el SQL o enlace que cita; verify_live.sh pasa en producción; reporte publicado el 2-feb; formulario enviado por una persona del equipo cuando BAF lo abra.\n\nDepende de: D1-16, D1-18, D1-20, D2-05, D2-08, D3-04, D3-08, D3-11"
       },
       "en": {
         "title": "Closing report, complete /evidencia and BAF form",
-        "detail": "Every order ID, hash and metric: orders, developers, wallets (team and pilots separately), sponsored transactions, reconciliation, uptime days and pilots. Whatever wasn't achieved is stated. Hours are charged to D2 and D3. A team member fills out the form. The template and script can be done earlier.\n\nHow to verify: Every figure in the report is reproduced by the script; verify_live.sh passes in production; form submitted by a team member before 2-Feb.\n\nDepends on: D1-16, D1-18, D1-20, D3-08, D3-04"
+        "detail": "Every order ID, hash and metric: orders, developers, wallets (team and pilots separately), sponsored transactions, reconciliation, uptime days and pilots. Whatever wasn't achieved is stated. Internal dates: Jan 29 last order and last pilot; Jan 31 figures cut and draft in docs/sprint/CIERRE.md; Feb 1 review by both; Feb 2 final reconciliation and report published. The form is filled out when BAF opens it, after the four weeks; the date is to be confirmed. A team member fills out the form. The template exists; the metrics script (scripts/metricas-cierre.mjs) is still to be written.\n\nHow to verify: Every figure in the report is reproduced by the script or by the SQL or link it cites; verify_live.sh passes in production; report published on Feb 2; form submitted by a team member when BAF opens it.\n\nDepends on: D1-16, D1-18, D1-20, D2-05, D2-08, D3-04, D3-08, D3-11"
       }
     },
     {
@@ -940,11 +976,11 @@
       "plan": "D3-01",
       "es": {
         "title": "Proyecto de Supabase con el esquema 0001 aplicado (día 1)",
-        "detail": "Lo hace una persona del equipo: crear el proyecto, `supabase link --project-ref <ref>` y `supabase db push`. Guardar la contraseña de la base y el ref solo en un gestor de contraseñas y en Vercel, nunca en el repo ni en un chat. No copiar la llave service_role a Vercel. Correr el Security Advisor del panel. Anotar en docs/BASE-DE-DATOS.md §2 la fecha y la versión de Postgres, sin el ref si se prefiere.\n\nCómo se comprueba: `supabase migration list` muestra 0001 aplicada en remoto; captura del Security Advisor sin errores; `select rolname, rolbypassrls, rolcanlogin from pg_roles where rolname='mongli_api'` da (f, f)."
+        "detail": "Lo hace una persona del equipo: crear el proyecto, `supabase link --project-ref <ref>` y `supabase db push`. Guardar la contraseña de la base y el ref solo en un gestor de contraseñas y en Vercel, nunca en el repo ni en un chat. No copiar la llave service_role a Vercel. Correr el Security Advisor del panel. Anotar en docs/BASE-DE-DATOS.md §2 la fecha y la versión de Postgres, sin el ref si se prefiere.\n\nCómo se comprueba: `supabase migration list` muestra 0001 aplicada en remoto (y 0002 cuando se encienden las sondas, D3-03b); captura del Security Advisor sin errores; `select rolname, rolbypassrls, rolcanlogin from pg_roles where rolname='mongli_api'` da (f, f)."
       },
       "en": {
         "title": "Supabase project with schema 0001 applied (day 1)",
-        "detail": "Done by a team member: create the project, `supabase link --project-ref <ref>` and `supabase db push`. Store the database password and the ref only in a password manager and in Vercel, never in the repo or a chat. Don't copy the service_role key to Vercel. Run the dashboard's Security Advisor. Record in docs/BASE-DE-DATOS.md §2 the date and the Postgres version, without the ref if preferred.\n\nHow to verify: `supabase migration list` shows 0001 applied remotely; screenshot of the Security Advisor with no errors; `select rolname, rolbypassrls, rolcanlogin from pg_roles where rolname='mongli_api'` gives (f, f)."
+        "detail": "Done by a team member: create the project, `supabase link --project-ref <ref>` and `supabase db push`. Store the database password and the ref only in a password manager and in Vercel, never in the repo or a chat. Don't copy the service_role key to Vercel. Run the dashboard's Security Advisor. Record in docs/BASE-DE-DATOS.md §2 the date and the Postgres version, without the ref if preferred.\n\nHow to verify: `supabase migration list` shows 0001 applied remotely (and 0002 once the probes are turned on, D3-03b); screenshot of the Security Advisor with no errors; `select rolname, rolbypassrls, rolcanlogin from pg_roles where rolname='mongli_api'` gives (f, f)."
       }
     },
     {
@@ -957,12 +993,12 @@
       "now": true,
       "plan": "D3-02",
       "es": {
-        "title": "Migración 0002: rol de login, tablas de uptime, conciliación, uso del patrocinador y CETES",
-        "detail": "0002: `create role mongli_api_login login noinherit`? No: `login inherit in role mongli_api`, sin contraseña en el archivo (la pone una persona con ALTER ROLE en el SQL Editor). Tablas uptime_probes(id, target, checked_at, http_status, ok, latency_ms, detail jsonb) sin app_id, la vista uptime_daily, recon_runs/recon_items, sponsor_usage(bucket, window_start, count) y sponsor_policy (una sola fila). Cambiar `ramp_orders.crypto_asset` para aceptar CETES con su emisor (código más emisor, escala 7 para cualquier activo de Stellar), acordado con Diego antes de la semana 2. Repetir las revocaciones a PUBLIC, anon y authenticated. En scripts/test-db.mjs, una prueba que recorra information_schema.role_table_grants y falle si anon o authenticated tienen permiso sobre cualquier tabla o vista de public. 0003: crear las extensiones pg_cron y pg_net y guardar el secreto del job de conciliación en Vault.\n\nCómo se comprueba: `node scripts/test-db.mjs` en verde con las pruebas nuevas (que anon no tenga ningún permiso, que mongli_api_login herede mongli_api y no tenga BYPASSRLS, y que una orden con CETES:G… sea válida); `supabase db push` aplica 0002 y 0003 sin errores."
+        "title": "Migración 0003: rol de login, rol del worker, funciones entre apps, conciliación y uso del patrocinador",
+        "detail": "Archivo 0003_operacion.sql. No toca crypto_asset (eso es de D1-05) ni crea extensiones (eso va en supabase/jobs/cron.sql, D3-03a). Rol mongli_api_login con login inherit in role mongli_api, sin contraseña en el archivo (la pone una persona con ALTER ROLE en el SQL Editor). Tablas cron_runs, recon_runs, recon_items, sponsor_usage(bucket, window_start, count) y sponsor_policy (una sola fila). Con los permisos de 0001 la API solo ve su propia app y no puede insertar en apps, así que hacen falta funciones SECURITY DEFINER estrechas, con search_path fijo y EXECUTE solo para su rol: mongli_auth_key(hash), que devuelve app, modo, scopes y estado; mongli_issue_key(…), que crea la app y su llave; mongli_order_by_provider_ref(provider, ref); y mongli_pending_orders_count(). Para conciliación, evidencia y reintentos, un rol mongli_worker con políticas propias de solo lo necesario y su propia conexión, distinta de la de la API. Nunca service_role. Repetir las revocaciones a PUBLIC, anon y authenticated, y una prueba que falle si anon o authenticated tienen permiso sobre cualquier tabla o vista de public.\n\nCómo se comprueba: `node scripts/test-db.mjs` en verde con una prueba por función y por rol: mongli_api_login hereda mongli_api y no tiene BYPASSRLS; mongli_worker no puede escribir fuera de sus tablas; anon no ejecuta ninguna función; la API sigue sin leer órdenes de otra app. `supabase db push` aplica 0003 sin errores.\n\nDepende de: D3-03a (0002 va antes)"
       },
       "en": {
-        "title": "Migration 0002: login role, uptime tables, reconciliation, sponsor usage and CETES",
-        "detail": "0002: `create role mongli_api_login login noinherit`? No: `login inherit in role mongli_api`, with no password in the file (a person sets it with ALTER ROLE in the SQL Editor). Tables uptime_probes(id, target, checked_at, http_status, ok, latency_ms, detail jsonb) without app_id, the uptime_daily view, recon_runs/recon_items, sponsor_usage(bucket, window_start, count) and sponsor_policy (a single row). Change `ramp_orders.crypto_asset` to accept CETES with its issuer (code plus issuer, scale 7 for any Stellar asset), agreed with Diego before week 2. Repeat the revocations from PUBLIC, anon and authenticated. In scripts/test-db.mjs, a test that walks information_schema.role_table_grants and fails if anon or authenticated have any privilege on any table or view in public. 0003: create the pg_cron and pg_net extensions and store the reconciliation job's secret in Vault.\n\nHow to verify: `node scripts/test-db.mjs` green with the new tests (anon has no privileges, mongli_api_login inherits mongli_api and has no BYPASSRLS, and an order with CETES:G… is valid); `supabase db push` applies 0002 and 0003 without errors."
+        "title": "Migration 0003: login role, worker role, cross-app functions, reconciliation and sponsor usage",
+        "detail": "File 0003_operacion.sql. It does not touch crypto_asset (that is D1-05) or create extensions (those go in supabase/jobs/cron.sql, D3-03a). Role mongli_api_login with login inherit in role mongli_api, with no password in the file (a person sets it with ALTER ROLE in the SQL Editor). Tables cron_runs, recon_runs, recon_items, sponsor_usage(bucket, window_start, count) and sponsor_policy (a single row). With the 0001 permissions the API only sees its own app and cannot insert into apps, so narrow SECURITY DEFINER functions are needed, with a fixed search_path and EXECUTE only for their role: mongli_auth_key(hash), which returns app, mode, scopes and status; mongli_issue_key(…), which creates the app and its key; mongli_order_by_provider_ref(provider, ref); and mongli_pending_orders_count(). For reconciliation, evidence and retries, a mongli_worker role with its own policies limited to what it needs and its own connection, separate from the API’s. Never service_role. Repeat the revocations from PUBLIC, anon and authenticated, plus a test that fails if anon or authenticated have any privilege on any table or view in public.\n\nHow to verify: `node scripts/test-db.mjs` green with one test per function and per role: mongli_api_login inherits mongli_api and has no BYPASSRLS; mongli_worker cannot write outside its tables; anon cannot run any function; the API still cannot read another app’s orders. `supabase db push` applies 0003 without errors.\n\nDepends on: D3-03a (0002 goes first)"
       }
     },
     {
@@ -974,12 +1010,12 @@
       "now": true,
       "plan": "D3-03a",
       "es": {
-        "title": "Escribir las sondas de 5 minutos y la sonda del saldo del patrocinador",
-        "detail": "Job A, `*/5 * * * *`: net.http_get con timeout de 20 s a https://mongli-mou.vercel.app/api/v1/status, /api/v1/sponsor y /es (la portada); guarda el request_id. Job B, desfasado: lee net._http_response (pg_net la conserva unas 6 h) y escribe uptime_probes con http_status, ok (el campo `ok` del JSON cuando aplica) y el tiempo de respuesta. Si una petición no responde, queda como caída; si el job no corrió, queda como «sin dato», nunca como arriba. Retención de 60 días. En src/lib/server/status.ts, agregar probeSponsor (saldo XLM de la cuenta patrocinadora, ok si tiene 1,000 XLM o más) y en vigilancia.yml revisar ese mínimo.\n\nCómo se comprueba: Prueba unitaria de probeSponsor con Horizon simulado (ok, bajo el piso y error); el SQL de los jobs revisado en un PR; GET /api/v1/status incluye el componente `sponsor`.\n\nDepende de: D3-02"
+        "title": "Escribir las sondas de 5 minutos, su tabla (0002) y la sonda del saldo del patrocinador",
+        "detail": "Archivo 0002_uptime.sql: solo la tabla uptime_probes(id, target, checked_at, http_status, ok, latency_ms, detail jsonb), sin app_id, y la vista uptime_daily. Va separada de 0003 para no esperar a la semana 1. Los jobs van en supabase/jobs/cron.sql, fuera de migrations y aplicado a mano en Supabase: ahí se crean pg_cron y pg_net, que PGlite no tiene y harían fallar la CI. Job A, `*/5 * * * *`: net.http_get con timeout de 20 s a https://mongli-mou.vercel.app/api/v1/status, /api/v1/sponsor y /es (la portada); guarda el request_id. Job B, desfasado: lee net._http_response (pg_net la conserva unas 6 h) y escribe uptime_probes con http_status, ok (el campo `ok` del JSON cuando aplica) y el tiempo de respuesta. Si una petición no responde, queda como caída; si el job no corrió, queda como «sin dato», nunca como arriba. Retención de 60 días. Ojo: GET /api/v1/sponsor se guarda 5 min en la CDN y su `available` solo dice que el patrocinador está configurado, no que tenga saldo. En src/lib/server/status.ts, agregar probeSponsor (saldo XLM de la cuenta patrocinadora, ok si tiene 1,000 XLM o más); vigilancia.yml ya revisa ese mínimo leyendo Horizon.\n\nCómo se comprueba: Prueba unitaria de probeSponsor con Horizon simulado (ok, bajo el piso y error); `node scripts/test-db.mjs` en verde con 0002; el SQL de los jobs y 0002 en un PR aprobado por los dos a más tardar el 3 de enero; GET /api/v1/status incluye el componente `sponsor`."
       },
       "en": {
-        "title": "Write the 5-minute probes and the sponsor balance probe",
-        "detail": "Job A, `*/5 * * * *`: net.http_get with a 20 s timeout to https://mongli-mou.vercel.app/api/v1/status, /api/v1/sponsor and /es (the home page); stores the request_id. Job B, offset: reads net._http_response (pg_net keeps it for about 6 h) and writes uptime_probes with http_status, ok (the JSON `ok` field when applicable) and the response time. If a request doesn't respond, it counts as down; if the job didn't run, it counts as “no data”, never as up. 60-day retention. In src/lib/server/status.ts, add probeSponsor (XLM balance of the sponsor account, ok if it has 1,000 XLM or more) and check that minimum in vigilancia.yml.\n\nHow to verify: Unit test of probeSponsor with mocked Horizon (ok, below the floor and error); the jobs' SQL reviewed in a PR; GET /api/v1/status includes the `sponsor` component.\n\nDepends on: D3-02"
+        "title": "Write the 5-minute probes, their table (0002) and the sponsor balance probe",
+        "detail": "File 0002_uptime.sql: only the uptime_probes(id, target, checked_at, http_status, ok, latency_ms, detail jsonb) table, without app_id, and the uptime_daily view. It is separate from 0003 so it does not wait for week 1. The jobs go in supabase/jobs/cron.sql, outside migrations and applied by hand in Supabase: that is where pg_cron and pg_net are created, which PGlite lacks and which would break CI. Job A, `*/5 * * * *`: net.http_get with a 20 s timeout to https://mongli-mou.vercel.app/api/v1/status, /api/v1/sponsor and /es (the home page); stores the request_id. Job B, offset: reads net._http_response (pg_net keeps it for about 6 h) and writes uptime_probes with http_status, ok (the JSON `ok` field when applicable) and the response time. If a request doesn't respond, it counts as down; if the job didn't run, it counts as “no data”, never as up. 60-day retention. Note: GET /api/v1/sponsor is cached for 5 min on the CDN and its `available` only says the sponsor is configured, not that it has a balance. In src/lib/server/status.ts, add probeSponsor (XLM balance of the sponsor account, ok if it has 1,000 XLM or more); vigilancia.yml already checks that minimum by reading Horizon.\n\nHow to verify: Unit test of probeSponsor with mocked Horizon (ok, below the floor and error); `node scripts/test-db.mjs` green with 0002; the jobs’ SQL and 0002 in a PR approved by both no later than January 3; GET /api/v1/status includes the `sponsor` component."
       }
     },
     {
@@ -993,11 +1029,11 @@
       "plan": "D3-03b",
       "es": {
         "title": "CAMINO CRÍTICO: encender las sondas el 4 de enero",
-        "detail": "Aplicar 0003 en el proyecto de D3-01 y comprobar que los dos jobs corren (cron.job_run_details). Anotar en docs/sprint/D3-uptime.md la hora exacta de arranque, que es la que vale para los 14 días. Opcional y sin depender de él: una Action de respaldo cada 5 min, de solo lectura. Si arranca después del 19 de enero, ya no se llega a los 14 días.\n\nCómo se comprueba: El 4 de enero antes de las 23:59, `select count(*), min(checked_at) from uptime_probes` da 150 filas o más. El 18 de enero, `select count(distinct date_trunc('day', checked_at)) from uptime_probes` da 14 o más y cada día tiene al menos el 95 % de las 288 corridas esperadas por destino.\n\nDepende de: D3-01, D3-03a"
+        "detail": "Aplicar 0002_uptime.sql y supabase/jobs/cron.sql en el proyecto de D3-01 y comprobar que los dos jobs corren (cron.job_run_details). Anotar en docs/sprint/D3-uptime.md la hora exacta de arranque, que es la que vale para los 14 días. Opcional y sin depender de él: una Action de respaldo cada 5 min, de solo lectura. Para juntar 14 días completos al 1 de febrero, tienen que estar corriendo a más tardar el 18 de enero. Siguen encendidas hasta el checkpoint 2.\n\nCómo se comprueba: El 4 de enero queda registrada la primera corrida de los 3 destinos y no hay huecos en la primera hora (12 corridas por destino). Con 14 días completos, contados desde el día siguiente al arranque, cada día tiene al menos el 95 % de las 288 corridas esperadas por destino.\n\nDepende de: D3-01, D3-03a"
       },
       "en": {
         "title": "CRITICAL PATH: turn on the probes on January 4",
-        "detail": "Apply 0003 to the D3-01 project and check that both jobs run (cron.job_run_details). Record in docs/sprint/D3-uptime.md the exact start time, which is the one that counts for the 14 days. Optional and not depended on: a read-only backup Action every 5 min. If it starts after January 19, the 14 days can no longer be reached.\n\nHow to verify: On January 4 before 23:59, `select count(*), min(checked_at) from uptime_probes` gives 150 rows or more. On January 18, `select count(distinct date_trunc('day', checked_at)) from uptime_probes` gives 14 or more and each day has at least 95 % of the 288 expected runs per target.\n\nDepends on: D3-01, D3-03a"
+        "detail": "Apply 0002_uptime.sql and supabase/jobs/cron.sql to the D3-01 project and check that both jobs run (cron.job_run_details). Record in docs/sprint/D3-uptime.md the exact start time, which is the one that counts for the 14 days. Optional and not depended on: a read-only backup Action every 5 min. To have 14 full days by February 1, they must be running no later than January 18. They stay on until checkpoint 2.\n\nHow to verify: On January 4 the first run of all 3 targets is recorded and there are no gaps in the first hour (12 runs per target). Once there are 14 full days, counted from the day after the start, each day has at least 95 % of the 288 expected runs per target.\n\nDepends on: D3-01, D3-03a"
       }
     },
     {
@@ -1029,11 +1065,11 @@
       "plan": "D3-05",
       "es": {
         "title": "Conexión de mínimo privilegio desde Vercel y revisión de permisos",
-        "detail": "postgres.js contra el pooler de Supavisor en modo transacción (puerto 6543), con prepare:false, max:1 e idle_timeout:20. `withAppContext(appId, mode, actor, fn)` abre BEGIN, hace set_config(…, true) de app.current_app_id, current_mode y actor, corre fn y hace COMMIT. Solo usa DATABASE_URL con mongli_api_login, guardada en Vercel, y en .env.example va sin valor. El script de revisión solo lee como mongli_api_login: `select from auth.users` debe fallar con 42501, `set role postgres` también, rolbypassrls debe ser false, la app A no debe ver filas de la app B y `select count(*) from pg_stat_activity` debe quedar bajo el límite del pooler.\n\nCómo se comprueba: `node scripts/check-db-privileges.mjs` con DATABASE_URL de mongli_api_login imprime todas las comprobaciones en OK; `grep -r service_role src/` no da nada; prueba de que withAppContext usa set_config local (el valor no sobrevive a la transacción).\n\nDepende de: D3-02"
+        "detail": "postgres.js contra el pooler de Supavisor en modo transacción (puerto 6543), con prepare:false, max:1 e idle_timeout:20. `withAppContext(appId, mode, actor, fn)` abre BEGIN, hace set_config(…, true) de app.current_app_id, current_mode y actor, corre fn y hace COMMIT. Solo usa DATABASE_URL con mongli_api_login, guardada en Vercel, y en .env.example va sin valor. El script de revisión solo lee como mongli_api_login: `select from auth.users` debe fallar con 42501, `set role postgres` también, rolbypassrls debe ser false, la app A no debe ver filas de la app B `select count(*) from pg_stat_activity` debe quedar bajo el límite del pooler, y solo puede ejecutar las funciones de la lista de D3-02 y D1-05. El rol mongli_worker usa otra cadena de conexión.\n\nCómo se comprueba: `node scripts/check-db-privileges.mjs` con DATABASE_URL de mongli_api_login imprime todas las comprobaciones en OK; `grep -r service_role src/` no da nada; prueba de que withAppContext usa set_config local (el valor no sobrevive a la transacción).\n\nDepende de: D3-02"
       },
       "en": {
         "title": "Least-privilege connection from Vercel and permissions review",
-        "detail": "postgres.js against the Supavisor pooler in transaction mode (port 6543), with prepare:false, max:1 and idle_timeout:20. `withAppContext(appId, mode, actor, fn)` opens BEGIN, does set_config(…, true) for app.current_app_id, current_mode and actor, runs fn and does COMMIT. It only uses DATABASE_URL with mongli_api_login, stored in Vercel, and in .env.example it has no value. The review script only reads as mongli_api_login: `select from auth.users` must fail with 42501, `set role postgres` too, rolbypassrls must be false, app A must not see app B's rows and `select count(*) from pg_stat_activity` must stay under the pooler limit.\n\nHow to verify: `node scripts/check-db-privileges.mjs` with mongli_api_login's DATABASE_URL prints every check as OK; `grep -r service_role src/` returns nothing; test that withAppContext uses local set_config (the value doesn't survive the transaction).\n\nDepends on: D3-02"
+        "detail": "postgres.js against the Supavisor pooler in transaction mode (port 6543), with prepare:false, max:1 and idle_timeout:20. `withAppContext(appId, mode, actor, fn)` opens BEGIN, does set_config(…, true) for app.current_app_id, current_mode and actor, runs fn and does COMMIT. It only uses DATABASE_URL with mongli_api_login, stored in Vercel, and in .env.example it has no value. The review script only reads as mongli_api_login: `select from auth.users` must fail with 42501, `set role postgres` too, rolbypassrls must be false, app A must not see app B's rows `select count(*) from pg_stat_activity` must stay under the pooler limit, and it may only run the functions listed in D3-02 and D1-05. The mongli_worker role uses a separate connection string.\n\nHow to verify: `node scripts/check-db-privileges.mjs` with mongli_api_login's DATABASE_URL prints every check as OK; `grep -r service_role src/` returns nothing; test that withAppContext uses local set_config (the value doesn't survive the transaction).\n\nDepends on: D3-02"
       }
     },
     {
@@ -1073,21 +1109,39 @@
       }
     },
     {
+      "id": "p-d3-08a",
+      "group": "d3",
+      "owner": "edgar",
+      "status": "todo",
+      "week": 2,
+      "hours": 1.5,
+      "now": true,
+      "plan": "D3-08a",
+      "es": {
+        "title": "Conciliar una orden por su hash (versión mínima)",
+        "detail": "El SOW pide en la semana 2 que la primera orden completada quede conciliada; la conciliación completa (D3-08) es de la semana 3. Un comando de solo lectura, scripts/conciliar-orden.mjs, recibe el ID de una orden, lee su fila con el rol mongli_worker, consulta en Horizon la transacción de su hash y compara destino, activo, emisor y monto. Imprime «conciliada» o la diferencia. No guarda nada ni corre solo; la revisión se reutiliza en D3-08.\n\nCómo se comprueba: Pruebas con Horizon simulado para una orden que coincide y otra con distinto monto; la salida con la primera orden completada queda en docs/sprint/D1-evidencia.md.\n\nDepende de: D1-08, D3-02, D3-05"
+      },
+      "en": {
+        "title": "Reconcile one order by its hash (minimal version)",
+        "detail": "The SOW asks for the first completed order to be reconciled in week 2; the full reconciliation (D3-08) is in week 3. A read-only command, scripts/conciliar-orden.mjs, takes an order ID, reads its row with the mongli_worker role, looks up the transaction for its hash on Horizon and compares destination, asset, issuer and amount. It prints “reconciled” or the difference. It stores nothing and does not run on its own; the check is reused in D3-08.\n\nHow to verify: Tests with mocked Horizon for a matching order and one with a different amount; the output for the first completed order is recorded in docs/sprint/D1-evidencia.md.\n\nDepends on: D1-08, D3-02, D3-05"
+      }
+    },
+    {
       "id": "p-d3-08",
       "group": "d3",
       "owner": "edgar",
       "status": "todo",
       "week": 3,
-      "hours": 5,
+      "hours": 3.5,
       "now": true,
       "plan": "D3-08",
       "es": {
         "title": "Conciliación de cada orden del sprint contra Horizon, con el SQL publicado",
-        "detail": "Para cada ramp_orders con provider etherfuse_sandbox, modo test y creada dentro del sprint: GET de Horizon a /transactions/{hash} y sus operaciones. Cuenta como conciliada si: successful=true, el destino es el de la orden, el activo es CETES con el emisor del catálogo, el monto es igual a crypto_amount, la fecha es posterior a la orden y el fee bump lo firmó la cuenta de fondeo de Etherfuse (anotada con la primera orden). Si no, el estado es mismatch, missing_hash o not_found. Se guarda una copia del JSON de Horizon en recon_items por si se reinicia la testnet. Disparadores: pg_cron más pg_net cada hora hacia GET /api/v1/internal/recon con Bearer CRON_SECRET (desde Vault) y el cron diario de Vercel como respaldo. /evidencia muestra conciliadas y sin pareja con enlace al SQL.\n\nCómo se comprueba: Pruebas con Horizon simulado para cada tipo de error (otro monto, otro emisor, hash inexistente, sin hash, fee bump ajeno); la ruta sin el Bearer correcto responde 401; la última corrida, del 2 de febrero, da 100 % conciliadas y 0 sin pareja sobre todas las órdenes del sprint, visible en /evidencia y por `psql -f supabase/sql/conciliacion.sql`.\n\nDepende de: D3-02, D3-05, D3-07"
+        "detail": "Mira las ramp_orders con provider etherfuse_sandbox y modo test creadas en el sprint. Regla propuesta, por confirmar con BAF por escrito a más tardar en el checkpoint 1: el 100 % se mide sobre las órdenes completadas; las vencidas, fallidas, devueltas y las que sigan abiertas se publican aparte, con su número y sus IDs. Entrega directa: GET de Horizon a /transactions/{hash} y sus operaciones; está conciliada si successful=true, el destino es el de la orden, el activo es CETES con el emisor del catálogo, el monto es igual a crypto_amount, la fecha es posterior a la orden y el fee bump lo firmó la cuenta de fondeo de Etherfuse (anotada con la primera orden). Entrega por claimable balance: se concilia por el claimable_balance_id y sus dos transacciones, la que lo creó (mismas revisiones, con Etherfuse como quien entrega) y la del reclamo, que firma el cliente y no lleva el fee bump de Etherfuse. Si no, el estado es mismatch, missing_hash o not_found, y una orden completada en cualquiera de los tres cuenta como sin pareja. Se guarda una copia del JSON de Horizon en recon_items por si se reinicia la testnet. Corre con el rol mongli_worker. Disparadores: pg_cron más pg_net cada hora hacia GET /api/v1/internal/recon con Bearer CRON_SECRET (desde Vault; el job va en supabase/jobs/cron.sql) y el cron diario de Vercel como respaldo. /evidencia muestra conciliadas, sin pareja y las que quedan fuera del denominador, con enlace al SQL.\n\nCómo se comprueba: Pruebas con Horizon simulado para cada tipo de error (otro monto, otro emisor, hash inexistente, sin hash, fee bump ajeno), para una entrega por claimable balance ya reclamada y para una orden vencida, que no baja el porcentaje pero sí aparece en su lista; la ruta sin el Bearer correcto responde 401; la última corrida, del 2 de febrero, da 100 % de las completadas conciliadas y 0 sin pareja, visible en /evidencia y por `psql -f supabase/sql/conciliacion.sql`.\n\nDepende de: D3-02, D3-05, D3-07, D3-08a"
       },
       "en": {
         "title": "Reconciliation of every sprint order against Horizon, with the published SQL",
-        "detail": "For each ramp_orders row with provider etherfuse_sandbox, test mode and created within the sprint: Horizon GET of /transactions/{hash} and its operations. It counts as reconciled if: successful=true, the destination is the order's, the asset is CETES with the catalog issuer, the amount equals crypto_amount, the date is after the order and the fee bump was signed by Etherfuse's funding account (recorded with the first order). Otherwise, the status is mismatch, missing_hash or not_found. A copy of the Horizon JSON is stored in recon_items in case the testnet is reset. Triggers: pg_cron plus pg_net every hour to GET /api/v1/internal/recon with Bearer CRON_SECRET (from Vault) and the daily Vercel cron as backup. /evidencia shows reconciled and unmatched with a link to the SQL.\n\nHow to verify: Tests with mocked Horizon for each error type (different amount, different issuer, nonexistent hash, no hash, foreign fee bump); the route without the correct Bearer returns 401; the last run, on February 2, gives 100 % reconciled and 0 unmatched across all sprint orders, visible in /evidencia and via `psql -f supabase/sql/conciliacion.sql`.\n\nDepends on: D3-02, D3-05, D3-07"
+        "detail": "Looks at the ramp_orders rows with provider etherfuse_sandbox and test mode created within the sprint. Proposed rule, to be confirmed with BAF in writing no later than checkpoint 1: the 100 % is measured over completed orders; expired, failed, refunded and still-open orders are published separately, with their number and IDs. Direct delivery: Horizon GET of /transactions/{hash} and its operations; it is reconciled if successful=true, the destination is the order's, the asset is CETES with the catalog issuer, the amount equals crypto_amount, the date is after the order and the fee bump was signed by Etherfuse's funding account (recorded with the first order). Claimable-balance delivery: it is reconciled by claimable_balance_id and its two transactions, the one that created it (same checks, with Etherfuse as the sender) and the claim, which the customer signs and which does not carry Etherfuse's fee bump. Otherwise, the status is mismatch, missing_hash or not_found, and a completed order in any of the three counts as unmatched. A copy of the Horizon JSON is stored in recon_items in case the testnet is reset. It runs with the mongli_worker role. Triggers: pg_cron plus pg_net every hour to GET /api/v1/internal/recon with Bearer CRON_SECRET (from Vault; the job goes in supabase/jobs/cron.sql) and the daily Vercel cron as backup. /evidencia shows reconciled, unmatched and the orders left out of the denominator, with a link to the SQL.\n\nHow to verify: Tests with mocked Horizon for each error type (different amount, different issuer, nonexistent hash, no hash, foreign fee bump), for a claimed claimable-balance delivery and for an expired order, which does not lower the percentage but does appear in its list; the route without the correct Bearer returns 401; the last run, on February 2, gives 100 % of completed orders reconciled and 0 unmatched, visible in /evidencia and via `psql -f supabase/sql/conciliacion.sql`.\n\nDepends on: D3-02, D3-05, D3-07, D3-08a"
       }
     },
     {
@@ -1095,17 +1149,17 @@
       "group": "d3",
       "owner": "edgar",
       "status": "todo",
-      "week": 2,
+      "week": 1,
       "hours": 4,
       "now": true,
       "plan": "D3-09",
       "es": {
         "title": "Llaves de API de prueba persistentes y revocables",
-        "detail": "POST crea una fila en apps y otra en api_keys (solo el prefijo y el sha256) y devuelve la llave una sola vez. GET lista las llaves de la app (prefijo, scopes, creada, último uso). DELETE /api/v1/keys/{prefijo} la revoca, de forma definitiva y con su evento en audit_log. En http.ts, la autenticación busca la llave en la base con una caché de 30 s como máximo, así que una llave revocada deja de servir en 30 s o menos. El límite de 5 llaves por hora y por IP pasa a la base. Las llaves sk_test_ sin estado se aceptan hasta que venzan, con el encabezado Deprecation, y después se rechazan (decisión pendiente). El SDK agrega keys.list y keys.revoke.\n\nCómo se comprueba: Prueba: crear la llave, usarla (200), revocarla y volver a usarla da 401 api_key_revoked en 30 s o menos; en api_keys no aparece la llave en claro (solo su hash de 32 bytes); revocar dos veces da 409; la llave sobrevive a un nuevo despliegue de Vercel.\n\nDepende de: D3-05"
+        "detail": "El SOW las pone en la semana 1. POST crea una fila en apps y otra en api_keys (solo el prefijo y el sha256) con mongli_issue_key y devuelve la llave una sola vez. GET lista las llaves de la app (prefijo, scopes, creada, último uso). DELETE /api/v1/keys/{prefijo} la revoca, de forma definitiva y con su evento en audit_log. En http.ts, la autenticación busca la llave con mongli_auth_key(hash) y una caché de 30 s como máximo, así que una llave revocada deja de servir en 30 s o menos. El límite de 5 llaves por hora y por IP pasa a la base. Las llaves sk_test_ sin estado se aceptan hasta que venzan, con el encabezado Deprecation, y después se rechazan (decisión pendiente). El SDK agrega keys.list y keys.revoke.\n\nCómo se comprueba: Prueba: crear la llave, usarla (200), revocarla y volver a usarla da 401 api_key_revoked en 30 s o menos; en api_keys no aparece la llave en claro (solo su hash de 32 bytes); revocar dos veces da 409; la llave sobrevive a un nuevo despliegue de Vercel.\n\nDepende de: D3-02, D3-05"
       },
       "en": {
         "title": "Persistent, revocable test API keys",
-        "detail": "POST creates a row in apps and another in api_keys (only the prefix and the sha256) and returns the key only once. GET lists the app's keys (prefix, scopes, created, last used). DELETE /api/v1/keys/{prefijo} revokes it, permanently and with its event in audit_log. In http.ts, authentication looks up the key in the database with a cache of at most 30 s, so a revoked key stops working within 30 s. The limit of 5 keys per hour per IP moves to the database. Stateless sk_test_ keys are accepted until they expire, with the Deprecation header, and rejected afterward (decision pending). The SDK adds keys.list and keys.revoke.\n\nHow to verify: Test: create the key, use it (200), revoke it, and using it again gives 401 api_key_revoked within 30 s; api_keys doesn't contain the key in plaintext (only its 32-byte hash); revoking twice gives 409; the key survives a new Vercel deployment.\n\nDepends on: D3-05"
+        "detail": "The SOW puts them in week 1. POST creates a row in apps and another in api_keys (only the prefix and the sha256) with mongli_issue_key and returns the key only once. GET lists the app's keys (prefix, scopes, created, last used). DELETE /api/v1/keys/{prefijo} revokes it, permanently and with its event in audit_log. In http.ts, authentication looks up the key with mongli_auth_key(hash) and a cache of at most 30 s, so a revoked key stops working within 30 s. The limit of 5 keys per hour per IP moves to the database. Stateless sk_test_ keys are accepted until they expire, with the Deprecation header, and rejected afterward (decision pending). The SDK adds keys.list and keys.revoke.\n\nHow to verify: Test: create the key, use it (200), revoke it, and using it again gives 401 api_key_revoked within 30 s; api_keys doesn't contain the key in plaintext (only its 32-byte hash); revoking twice gives 409; the key survives a new Vercel deployment.\n\nDepends on: D3-02, D3-05"
       }
     },
     {
@@ -1113,17 +1167,17 @@
       "group": "d3",
       "owner": "edgar",
       "status": "todo",
-      "week": 1,
+      "week": 2,
       "hours": 1.5,
       "now": true,
       "plan": "D3-10",
       "es": {
         "title": "Revisión de fugas en la infraestructura (base, secretos, conexiones)",
-        "detail": "(1) Security Advisor y Performance Advisor de Supabase; (2) la prueba de D3-02 que confirma que ninguna tabla queda abierta a anon; (3) carga corta con autocannon de 50 conexiones contra un despliegue de preview en /api/v1/status/history mientras se vigila pg_stat_activity; (4) gitleaks sobre todo el historial, como paso de la CI; (5) `pnpm audit --prod`; (6) encender en GitHub las alertas de Dependabot, el escaneo de secretos y el reporte privado (ya encendidos el 24-dic); (7) confirmar que no existe SUPABASE_SERVICE_ROLE_KEY en Vercel.\n\nCómo se comprueba: Documento con cada punto en OK o con su arreglo enlazado; paso de gitleaks en verde en la CI; las conexiones activas durante la carga quedan bajo el límite del pooler gratuito.\n\nDepende de: D3-05, D3-06"
+        "detail": "(1) Security Advisor y Performance Advisor de Supabase; (2) la prueba de D3-02 que confirma que ninguna tabla queda abierta a anon; (3) carga corta con autocannon de 50 conexiones contra un despliegue de preview en /api/v1/status/history mientras se vigila pg_stat_activity; (4) gitleaks sobre todo el historial, como paso de la CI; (5) `pnpm audit --prod`; (6) encender en GitHub las alertas de Dependabot, el escaneo de secretos y el reporte privado (ya encendidos el 24-dic); (7) confirmar que no existe SUPABASE_SERVICE_ROLE_KEY en Vercel.\n\nCómo se comprueba: Documento con cada punto en OK o con su arreglo enlazado; paso de gitleaks en verde en la CI; las conexiones activas durante la carga quedan bajo el límite del pooler gratuito.\n\nDepende de: D3-04, D3-05, D3-06"
       },
       "en": {
         "title": "Infrastructure leak review (database, secrets, connections)",
-        "detail": "(1) Supabase Security Advisor and Performance Advisor; (2) the D3-02 test confirming no table is left open to anon; (3) a short autocannon load of 50 connections against a preview deployment on /api/v1/status/history while watching pg_stat_activity; (4) gitleaks over the full history, as a CI step; (5) `pnpm audit --prod`; (6) turn on Dependabot alerts, secret scanning and private reporting on GitHub (already on since Dec 24); (7) confirm SUPABASE_SERVICE_ROLE_KEY doesn't exist in Vercel.\n\nHow to verify: Document with each item OK or with its fix linked; gitleaks step green in CI; active connections during the load stay under the free pooler limit.\n\nDepends on: D3-05, D3-06"
+        "detail": "(1) Supabase Security Advisor and Performance Advisor; (2) the D3-02 test confirming no table is left open to anon; (3) a short autocannon load of 50 connections against a preview deployment on /api/v1/status/history while watching pg_stat_activity; (4) gitleaks over the full history, as a CI step; (5) `pnpm audit --prod`; (6) turn on Dependabot alerts, secret scanning and private reporting on GitHub (already on since Dec 24); (7) confirm SUPABASE_SERVICE_ROLE_KEY doesn't exist in Vercel.\n\nHow to verify: Document with each item OK or with its fix linked; gitleaks step green in CI; active connections during the load stay under the free pooler limit.\n\nDepends on: D3-04, D3-05, D3-06"
       }
     },
     {
@@ -1131,17 +1185,17 @@
       "group": "d3",
       "owner": "equipo",
       "status": "todo",
-      "week": 4,
-      "hours": 3,
+      "week": 3,
+      "hours": 5,
       "now": true,
       "plan": "D3-11",
       "es": {
         "title": "5 sesiones de piloto documentadas",
-        "detail": "Guion de 30 a 45 min: crear una wallet con passkey en la app de ejemplo, hacer un pago patrocinado, crear y revocar una llave de API y, si D1 ya está lista, una orden del sandbox. Con permiso, anotar la dirección C de cada piloto en wallets.json (alias, fecha, sin nombre) para contarla aparte en /evidencia. El resumen incluye el perfil (desarrollador o negocio pequeño), lo que hizo, sus hashes y las fricciones. Si no se llega a 5, el reporte lo dice.\n\nCómo se comprueba: RESUMEN.md con 5 sesiones fechadas entre el 4 de enero y el 2 de febrero; cada wallet de wallets.json existe en stellar.expert y fue desplegada por el patrocinador.\n\nDepende de: D2-04"
+        "detail": "Meta interna: 2 sesiones al 24-ene y 5 a más tardar el 29-ene. Se usan docs/pilotos/GUION.md, FICHA.md y RESUMEN.md, con el permiso de CONSENTIMIENTO.md firmado fuera del repo. Sesión de 30 a 45 min: crear una wallet con passkey en /wallets (o en la app de ejemplo cuando exista), hacer un pago patrocinado, crear y revocar una llave de API y, si D1 ya está lista, una orden del sandbox. Con permiso, anotar la dirección C de cada piloto en wallets.json (alias, fecha, sin nombre) para contarla aparte en /evidencia. El resumen incluye el perfil (desarrollador o negocio pequeño), lo que hizo, sus hashes y las fricciones. Si no se llega a 5, el reporte lo dice.\n\nCómo se comprueba: RESUMEN.md con 5 sesiones fechadas entre el 4 de enero y el 2 de febrero; cada wallet de wallets.json existe en stellar.expert y fue desplegada por el patrocinador.\n\nDepende de: P-07, D3-09; D2-04 solo para las sesiones con la app de ejemplo"
       },
       "en": {
         "title": "5 documented pilot sessions",
-        "detail": "30 to 45 min script: create a passkey wallet in the example app, make a sponsored payment, create and revoke an API key and, if D1 is ready, a sandbox order. With permission, record each pilot's C address in wallets.json (alias, date, no name) to count it separately in /evidencia. The summary includes the profile (developer or small business), what they did, their hashes and the friction points. If 5 isn't reached, the report says so.\n\nHow to verify: RESUMEN.md with 5 sessions dated between January 4 and February 2; every wallet in wallets.json exists on stellar.expert and was deployed by the sponsor.\n\nDepends on: D2-04"
+        "detail": "Internal target: 2 sessions by Jan 24 and 5 no later than Jan 29. Use docs/pilotos/GUION.md, FICHA.md and RESUMEN.md, with the CONSENTIMIENTO.md permission signed outside the repo. 30 to 45 min session: create a passkey wallet in /wallets (or in the example app once it exists), make a sponsored payment, create and revoke an API key and, if D1 is ready, a sandbox order. With permission, record each pilot's C address in wallets.json (alias, date, no name) to count it separately in /evidencia. The summary includes the profile (developer or small business), what they did, their hashes and the friction points. If 5 isn't reached, the report says so.\n\nHow to verify: RESUMEN.md with 5 sessions dated between January 4 and February 2; every wallet in wallets.json exists on stellar.expert and was deployed by the sponsor.\n\nDepends on: P-07, D3-09; D2-04 only for sessions with the example app"
       }
     },
     {
@@ -1281,11 +1335,11 @@
       "plan": "D2-08",
       "es": {
         "title": "30 wallets y 30 transacciones patrocinadas en el sprint (5 o más de pilotos)",
-        "detail": "Desde el 4 de enero: wallets del equipo creadas en navegadores y dispositivos reales con /wallets y la app de ejemplo, más los pilotos en sus sesiones (D3-11). Si se usa scripts/passkey-sponsor-e2e.mts, esas wallets se reportan aparte como «script», para no inflar la cuenta. Actualizar las métricas de tareas.json cada semana.\n\nCómo se comprueba: Al 2 de febrero /evidencia muestra 30 wallets o más y 30 transacciones patrocinadas o más con fecha dentro del sprint, de ellas 5 wallets o más de pilotos, y cada una se puede abrir en stellar.expert.\n\nDepende de: D2-06, D2-04"
+        "detail": "Cuota acumulada de wallets y de transacciones (meta interna): 8 al 10-ene, 16 al 17-ene, 24 al 24-ene y 30 al 29-ene. Se puede empezar el 4 de enero, porque /wallets ya está en producción. Desde el 4 de enero: wallets del equipo creadas en navegadores y dispositivos reales con /wallets y la app de ejemplo, más los pilotos en sus sesiones (D3-11). Si se usa scripts/passkey-sponsor-e2e.mts, esas wallets se reportan aparte como «script», para no inflar la cuenta. Actualizar las métricas de tareas.json cada semana.\n\nCómo se comprueba: Al 2 de febrero /evidencia muestra 30 wallets o más y 30 transacciones patrocinadas o más con fecha dentro del sprint, de ellas 5 wallets o más de pilotos, y cada una se puede abrir en stellar.expert.\n\nDepende de: D2-06 para el conteo en /evidencia; D2-04 solo para las hechas con la app de ejemplo"
       },
       "en": {
         "title": "30 wallets and 30 sponsored transactions in the sprint (5 or more from pilots)",
-        "detail": "From January 4: team wallets created on real browsers and devices with /wallets and the example app, plus pilots in their sessions (D3-11). If scripts/passkey-sponsor-e2e.mts is used, those wallets are reported separately as “script”, so as not to inflate the count. Update the tareas.json metrics every week.\n\nHow to verify: By February 2, /evidencia shows 30 or more wallets and 30 or more sponsored transactions dated within the sprint, including 5 or more pilot wallets, and each one can be opened on stellar.expert.\n\nDepends on: D2-06, D2-04"
+        "detail": "Cumulative quota for wallets and transactions (internal target): 8 by Jan 10, 16 by Jan 17, 24 by Jan 24 and 30 by Jan 29. It can start on January 4, because /wallets is already in production. From January 4: team wallets created on real browsers and devices with /wallets and the example app, plus pilots in their sessions (D3-11). If scripts/passkey-sponsor-e2e.mts is used, those wallets are reported separately as “script”, so as not to inflate the count. Update the tareas.json metrics every week.\n\nHow to verify: By February 2, /evidencia shows 30 or more wallets and 30 or more sponsored transactions dated within the sprint, including 5 or more pilot wallets, and each one can be opened on stellar.expert.\n\nDepends on: D2-06 for the count on /evidencia; D2-04 only for those made with the example app"
       }
     },
     {

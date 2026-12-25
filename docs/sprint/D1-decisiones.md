@@ -5,7 +5,7 @@
 > Fuentes leídas el 17-dic-2026: `docs.etherfuse.com` (test-environment, guides/countries/mexico, guides/chains/stellar, guides/testing-onramps, idempotency, webhooks, guides/verifying-webhooks, migration-guide) y la especificación `https://api.etherfuse.com/openapi-v2.json` (versión 2.0.0, 57 operaciones). La del sandbox es idéntica.
 > Las decisiones están **propuestas**: Edgar y Diego las aprueban o las cambian antes del día 1 del sprint.
 >
-> **Aviso del 24-dic-2026:** el SOW aprobado resultó ser la versión de 20 órdenes ([APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md)), no la de 10. Cambian al menos tres decisiones: la **3** (ahora las órdenes **sí** se guardan en Supabase), la **8** (los webhooks entrantes verificados son **obligatorios**, no «si hay tiempo») y la **9** (la meta es **20** órdenes, no 10). Además nuestra API exige `Idempotency-Key` aunque Etherfuse use el `quoteId`.
+> **Aviso del 24-dic-2026:** el SOW aprobado resultó ser la versión de 20 órdenes ([APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md)), no la de 10. Cambian al menos cuatro decisiones: la **3** (ahora las órdenes **sí** se guardan en Supabase), la **8** (los webhooks entrantes verificados son **obligatorios**, no «si hay tiempo») la **9** (la meta es **20** órdenes, no 10) y la **2** en lo que toca al KYC: el SOW nombra la **persona de prueba de KYC del sandbox** dentro de D1. Propuesta: crearla una vez en D1-02 y dejar la evidencia en [D1-evidencia.md](D1-evidencia.md); las órdenes siguen bajo nuestra organización. Si no se va a crear, hay que pedir a BAF que lo acepte por escrito. Se decide en P-02. Además nuestra API exige `Idempotency-Key` aunque Etherfuse use el `quoteId`.
 
 ## 1. Lo que cambió desde el 7 de diciembre
 
@@ -15,7 +15,7 @@
 | Origen de la cotización | Implícito | La cotización va **de una cuenta de pago a otra**: hay que **registrar una CLABE** (origen) y la **wallet G** (destino) con `POST .../payment_account` | Dos registros antes de la primera orden |
 | Organización | Una organización cliente por usuario (con KYC) | Se puede cotizar y ordenar **bajo nuestra propia organización** (`GET /me`), con cuentas de pago nuestras. Sin comisión de socio | Para el sprint **no hace falta KYC de clientes** |
 | CLABE de prueba | — | Cualquier CLABE de 18 dígitos con dígito verificador válido (la doc trae el algoritmo). RFC de prueba del titular: `XAXX010101000`. Si otra organización ya tiene esa CLABE: `409 payment-account-unavailable`, se genera otra | Generar una CLABE al configurar |
-| Persona de prueba (solo si hubiera clientes) | Sin datos | `CARLOS` / `RAMIREZ LOPEZ`, RFC `HEGL900101AB6`; hay `POST .../kyc/simulate` | No la usamos en el sprint |
+| Persona de prueba (solo si hubiera clientes) | Sin datos | `CARLOS` / `RAMIREZ LOPEZ`, RFC `HEGL900101AB6`; hay `POST .../kyc/simulate`, que antes pide mandar los datos y el cuestionario del cliente | El SOW la incluye en D1. Propuesta: crearla una vez en D1-02 (se decide en P-02) |
 | **Una orden en espera por monto** | No lo sabíamos | Si en la misma CLABE ya hay una orden esperando **el mismo monto**: `409 pending-order-same-amount` | Hay que manejarlo (decisión 6) |
 | Idempotencia | Pensábamos usar `Idempotency-Key` | Las órdenes son idempotentes **por `quoteId`** (el `id` de la orden **es** el `quoteId`). `Idempotency-Key` solo aplica al registrar cuentas de pago | Guardar el `quoteId` en el token de la orden |
 | Cotización | Dura 2 min | Igual: 2 min | Cotizar y ordenar en la misma petición |
@@ -36,7 +36,7 @@
 4. **Hash en una orden `claimable`:** el `deliveryTransactionId` final es el del **reclamo**. Para tener el hash de Etherfuse hay que crear la trustline antes, o buscar la transacción que creó el balance.
 5. **Tope:** 500 MXN por cotización. Confirmado.
 6. **Una G por cliente:** si registramos todas las wallets bajo **nuestra** organización, no hay choque entre clientes. Solo falla si otra organización de Etherfuse ya registró esa G (`409`).
-7. **KYC:** no hace falta en el sprint (decisión 2).
+7. **KYC:** no hace falta para crear las órdenes (decisión 2). La persona de prueba que pide el SOW se crea aparte, una vez (propuesta, D1-02).
 8. **Límites de tasa:** la doc no los publica. Se miden con cuidado: pocas órdenes por minuto.
 9. **Pagos tardíos sobre una orden cancelada:** no está documentado. Un depósito por el monto equivocado se devuelve (`returnedDeposits`) y la orden sigue esperando.
 10. **Comisiones:** la cotización trae `feeBps`, `feeAmount`, `fees[]` y las tasas antes y después de comisión. **Se muestra la de Etherfuse** en las órdenes del sandbox (decisión 5).

@@ -8,7 +8,7 @@ Mongli.mou is a single Next.js 16.5 application deployed on Vercel. It serves th
 
 | Component | Status | Where | Notes |
 |:--|:--|:--|:--|
-| Web app (App Router, Cache Components, Turbopack) | Exists, deployed | `src/app/*`, `src/components/*` | Bilingual pages under one root layout, `src/app/[lang]/layout.tsx` (`<html lang="en">` or `"es-MX"`): English is the default with no prefix (`next.config.ts` rewrites `/x` → `/en/x`), Spanish lives under `/es`, and `/en` (internally `src/app/[lang]/en`) is the page for reviewers; unmatched URLs use `src/app/global-not-found.tsx` |
+| Web app (App Router, Cache Components, Turbopack) | Exists, deployed | `src/app/*`, `src/components/*` | Bilingual pages under one root layout, `src/app/[lang]/layout.tsx` (`<html lang="en">` or `"es-MX"`): English is the default with no prefix (`src/proxy.ts` rewrites `/x` → `/en/x`), Spanish lives under `/es`, and `/en` (internally `src/app/[lang]/en`) is the page for reviewers; unmatched URLs use `src/app/global-not-found.tsx` |
 | Public API `/api/v1` | Exists, deployed | `src/app/api/v1/**/route.ts` | Route handlers wrapped by `handle()` |
 | HTTP layer | Exists | `src/lib/server/http.ts`, `mensajes-en.ts` | Single error shape `{error:{code,message}}` (message in Spanish, or English with `Accept-Language: en`), rate limits, body limit, `fetch` with timeout, cache headers, default `Retry-After` on every 503, open CORS for `/verify/*`, `/quote` and `/sponsor` |
 | Validators | Exists, tested | `src/lib/server/validators/*` | CLABE (weights 3-7-1 and bank catalog), RFC and CURP (format, real date, check digit), email (syntax, MX lookup, disposable and role mailboxes, typo suggestions), Stellar (StrKey checksum for G/M/C, secret-seed detection) |
