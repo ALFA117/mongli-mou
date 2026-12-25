@@ -1,8 +1,10 @@
 # Mongli.mou: política de divulgación responsable (RFC 9116).
-# Beta en testnet de Stellar. Todavía no hay correo del equipo para reportes:
-# el contacto es la sección de divulgación del sitio.
+# Beta en testnet de Stellar. Reporta en privado con el reporte privado de vulnerabilidades de GitHub
+# (primer Contact). No abras un issue público. Todavía no hay correo del equipo para reportes.
+Contact: https://github.com/ALFA117/mongli-mou/security/advisories/new
 Contact: https://mongli-mou.vercel.app/seguridad#divulgacion
 Expires: 2027-11-30T00:00:00.000Z
 Preferred-Languages: es, en
 Canonical: https://mongli-mou.vercel.app/.well-known/security.txt
+Policy: https://github.com/ALFA117/mongli-mou/blob/main/SECURITY.md
 Policy: https://mongli-mou.vercel.app/seguridad#divulgacion

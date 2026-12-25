@@ -1,10 +1,11 @@
 # Casos de uso de Mongli.mou
 
 > Auditoría del 17-dic-2026, hecha como jefe de producto. Todo en testnet.
-> Cada caso tiene una prueba automática en [`scripts/casos-de-uso.mjs`](../scripts/casos-de-uso.mjs). El script corre contra producción, o contra otro sitio con `BASE=…`. Mueve fondos **de prueba**: una orden de rampa, un pago de 1 XLM y un claim de 1 XLM.
+> Cada caso tiene una prueba automática en [`scripts/casos-de-uso.mjs`](../scripts/casos-de-uso.mjs). Mueve fondos **de prueba**: una orden de rampa, un pago de 1 XLM y un claim de 1 XLM. Por omisión corre contra el servidor local (`http://localhost:3017`, `pnpm dev -p 3017`); otro puerto local con `BASE=http://localhost:3000`. Un servidor remoto, producción incluida, solo se pide de forma explícita con `MONGLI_BASE_URL` (una variable `BASE` que apunte a un host remoto se rechaza). La auditoría del 17-dic se corrió contra producción.
 >
 > ```bash
-> node scripts/casos-de-uso.mjs
+> node scripts/casos-de-uso.mjs                                                  # servidor local
+> MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/casos-de-uso.mjs   # producción
 > ```
 >
 > **Ojo:** `POST /api/v1/keys` permite 5 llaves por hora por IP. Si corres el script más de 5 veces en una hora, el caso 1 sale con 429 y los que necesitan llave (10, 11 y 12) fallan detrás de él. Eso es el límite funcionando, no un error.

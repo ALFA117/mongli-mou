@@ -120,7 +120,7 @@ curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
 
 const RAMP_CONFIRM: Record<Lang, string> = {
   es: `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
-const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable"]);
+const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function liquidar(id: string, token: string) {
@@ -139,11 +139,12 @@ export async function liquidar(id: string, token: string) {
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
     if (res.ok && data.status === "expired") throw new Error("La orden venció sin pago");
     if (!res.ok && !REINTENTABLES.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
-    if (res.ok && data.status === "awaiting_deposit") {
-      res = await simular(); // nada salió: volver a simular es seguro (idempotente con la cuenta marcador)
+    if (res.ok && data.status === "awaiting_deposit" && data.depositAccepted !== false) {
+      res = await simular(); // nada salió y sigue vigente: volver a simular es seguro (idempotente con la cuenta marcador)
       continue;
     }
-    // 503 o «sending»: espera lo que pida Retry-After, nunca menos que la pausa creciente
+    // 503, 429 lookups_limited, «sending» o vencida sin confirmar (depositAccepted: false):
+    // espera lo que pida Retry-After, nunca menos que la pausa creciente, y vuelve a consultar
     const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
     await espera(Math.max(retryAfter, pausa));
     pausa = Math.min(pausa * 2, 30_000);
@@ -152,7 +153,7 @@ export async function liquidar(id: string, token: string) {
   throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
 }`,
   en: `// Simulate the SPEI and wait for the testnet confirmation without paying twice.
-const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable"]);
+const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function settle(id: string, token: string) {
@@ -171,11 +172,12 @@ export async function settle(id: string, token: string) {
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
     if (res.ok && data.status === "expired") throw new Error("The order expired without a payment");
     if (!res.ok && !RETRYABLE.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
-    if (res.ok && data.status === "awaiting_deposit") {
-      res = await simulate(); // nothing went out: simulating again is safe (idempotent through the marker account)
+    if (res.ok && data.status === "awaiting_deposit" && data.depositAccepted !== false) {
+      res = await simulate(); // nothing went out and it's still open: simulating again is safe (idempotent through the marker account)
       continue;
     }
-    // 503 or "sending": wait as long as Retry-After asks, never less than the growing pause
+    // 503, 429 lookups_limited, "sending" or expired but not confirmed yet (depositAccepted: false):
+    // wait as long as Retry-After asks, never less than the growing pause, and look it up again
     const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
     await wait(Math.max(retryAfter, pause));
     pause = Math.min(pause * 2, 30_000);
@@ -728,10 +730,13 @@ export function DocsBody({ lang }: { lang: Lang }) {
                 {en ? (
                   <>
                     <p>
-                      <strong>CORS:</strong> <code>/verify/*</code> and <code>/quote</code> answer pages on other domains
-                      (<code>Access-Control-Allow-Origin: *</code>, no credentials). The preflight only allows{" "}
-                      <code>Content-Type</code>, so from another site those calls go without a key and count per IP. Routes that use{" "}
-                      <code>sk_test</code> have no CORS.
+                      <strong>CORS:</strong> <code>/verify/*</code>, <code>/quote</code> and <code>/sponsor</code> answer pages on
+                      other domains (<code>Access-Control-Allow-Origin: *</code>, no credentials: the browser sends no cookies). The
+                      preflight allows <code>Content-Type</code> and <code>X-Mongli-Client</code> (the SDK always sends it), plus{" "}
+                      <code>Authorization</code> on <code>/verify/*</code> and <code>/quote</code> (from a browser, only your{" "}
+                      <code>pk_test</code>; never your <code>sk_test</code>) and <code>X-Client-Name</code> /{" "}
+                      <code>X-Client-Version</code> on <code>/sponsor</code>. <code>X-RateLimit-*</code> and <code>Retry-After</code>{" "}
+                      are exposed to your code. Routes that use <code>sk_test</code> have no CORS.
                     </p>
                     <p>They cannot be revoked because there is no database to record them in.</p>
                     <p>
@@ -749,10 +754,13 @@ export function DocsBody({ lang }: { lang: Lang }) {
                 ) : (
                   <>
                     <p>
-                      <strong>CORS:</strong> <code>/verify/*</code> y <code>/quote</code> responden a páginas de otro dominio
-                      (<code>Access-Control-Allow-Origin: *</code>, sin credenciales). El preflight solo admite{" "}
-                      <code>Content-Type</code>, así que desde otro sitio esas llamadas van sin llave y cuentan por IP. Las rutas que
-                      usan <code>sk_test</code> no tienen CORS.
+                      <strong>CORS:</strong> <code>/verify/*</code>, <code>/quote</code> y <code>/sponsor</code> responden a páginas
+                      de otro dominio (<code>Access-Control-Allow-Origin: *</code>, sin credenciales: el navegador no manda cookies). El
+                      preflight admite <code>Content-Type</code> y <code>X-Mongli-Client</code> (el SDK lo manda siempre), además de{" "}
+                      <code>Authorization</code> en <code>/verify/*</code> y <code>/quote</code> (desde un navegador, solo tu{" "}
+                      <code>pk_test</code>; nunca tu <code>sk_test</code>) y <code>X-Client-Name</code> /{" "}
+                      <code>X-Client-Version</code> en <code>/sponsor</code>. Tu código puede leer <code>X-RateLimit-*</code> y{" "}
+                      <code>Retry-After</code>. Las rutas que usan <code>sk_test</code> no tienen CORS.
                     </p>
                     <p>No se pueden revocar porque no hay base de datos donde anotarlas.</p>
                     <p>
@@ -955,7 +963,9 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     </li>
                     <li>
                       <code>GET /ramp/orders/{"{id}"}?token=…</code> derives the status from Horizon: <code>awaiting_deposit</code>,{" "}
-                      <code>sending</code>, <code>completed</code> or <code>expired</code>.
+                      <code>sending</code>, <code>completed</code> or <code>expired</code>. <code>expired</code> is final: right after
+                      the 25 minutes the order stays in <code>awaiting_deposit</code> with <code>depositAccepted: false</code> until
+                      Horizon confirms that no payment is on its way.
                     </li>
                   </ol>
                 </>
@@ -980,7 +990,9 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     </li>
                     <li>
                       <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
-                      <code>sending</code>, <code>completed</code> o <code>expired</code>.
+                      <code>sending</code>, <code>completed</code> o <code>expired</code>. <code>expired</code> es definitivo: justo
+                      después de los 25 minutos la orden sigue en <code>awaiting_deposit</code> con <code>depositAccepted: false</code>{" "}
+                      hasta que Horizon confirma que no hay un pago en camino.
                     </li>
                   </ol>
                 </>
@@ -993,9 +1005,10 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       as the database will.
                     </p>
                     <p>
-                      <strong>Idempotency without a database:</strong> before paying we look on Horizon for a payment from our account
-                      with the order&apos;s memo. If it already exists, we return that hash. Retrying after an error or a network drop
-                      is safe.
+                      <strong>Idempotency without a database:</strong> each settlement also creates a 1 test XLM marker account that
+                      only our server can derive from the order id. Before paying we look it up on Horizon; if it exists, we return that
+                      payment&apos;s hash, and if two sends race, the network rejects the second one. Retrying after an error or a
+                      network drop is safe.
                     </p>
                     <p>
                       <strong>If the network is slow:</strong> <code>503 settlement_pending</code> (the payment may have gone out and
@@ -1003,7 +1016,10 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       it was already paid) carry <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> carries{" "}
                       <code>Retry-After: 60</code> and sent nothing. They are not payment failures: wait as long as the header asks,
                       check <code>GET /ramp/orders/{"{id}"}</code> with a growing wait and, if it is still{" "}
-                      <code>awaiting_deposit</code>, simulate again. The widget on{" "}
+                      <code>awaiting_deposit</code> with <code>depositAccepted: true</code>, simulate again (with{" "}
+                      <code>depositAccepted: false</code> the order expired: keep checking until <code>completed</code> or{" "}
+                      <code>expired</code>). Status lookups that reach Horizon are capped at 30 per minute per IP (
+                      <code>429 lookups_limited</code>, with <code>Retry-After</code>). The widget on{" "}
                       <Link href={r("/rampas")} className={LINK_TINTA}>
                         /rampas
                       </Link>{" "}
@@ -1028,15 +1044,20 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       que la base.
                     </p>
                     <p>
-                      <strong>Idempotencia sin base:</strong> antes de pagar buscamos en Horizon un pago de nuestra cuenta con el memo de la
-                      orden. Si ya existe, devolvemos ese hash. Reintentar después de un error o de un corte de red es seguro.
+                      <strong>Idempotencia sin base:</strong> cada liquidación crea también una cuenta marcador de 1 XLM de prueba que solo
+                      nuestro servidor puede calcular a partir del id de la orden. Antes de pagar la buscamos en Horizon; si existe,
+                      devolvemos el hash de ese pago, y si dos envíos compiten, la red rechaza el segundo. Reintentar después de un error o
+                      de un corte de red es seguro.
                     </p>
                     <p>
                       <strong>Si la red tarda:</strong> <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
                       <code>503 horizon_lagging</code> (Horizon va atrasado y no podemos descartar que ya se haya pagado) traen{" "}
                       <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> trae <code>Retry-After: 60</code> y no envió
                       nada. No son fallas del pago: espera lo que pide el encabezado, consulta <code>GET /ramp/orders/{"{id}"}</code> con espera
-                      creciente y, si sigue en <code>awaiting_deposit</code>, vuelve a simular. El widget de{" "}
+                      creciente y, si sigue en <code>awaiting_deposit</code> con <code>depositAccepted: true</code>, vuelve a simular (con{" "}
+                      <code>depositAccepted: false</code> la orden ya venció: sigue consultando hasta ver <code>completed</code> o{" "}
+                      <code>expired</code>). Las consultas de estado que llegan a Horizon tienen un tope de 30 por minuto por IP (
+                      <code>429 lookups_limited</code>, con <code>Retry-After</code>). El widget de{" "}
                       <Link href={r("/rampas")} className={LINK_TINTA}>
                         /rampas
                       </Link>{" "}
@@ -1388,14 +1409,24 @@ export function DocsBody({ lang }: { lang: Lang }) {
                 {en ? (
                   <>
                     <p>
-                      The 429 uses the usual error format. Every response carries <code>X-RateLimit-Limit</code>,{" "}
+                      The 429 uses the usual error format. Responses that are not cached carry <code>X-RateLimit-Limit</code>,{" "}
                       <code>X-RateLimit-Remaining</code> and <code>X-RateLimit-Reset</code> (Unix epoch) so you know how much you have
-                      left.
+                      left; errors and 429s always do. Responses the CDN caches (<code>/network</code>, <code>/status</code>,{" "}
+                      <code>/evidence</code>, <code>/ramp/evidence</code>, <code>/quote</code> without a key and{" "}
+                      <code>GET /sponsor</code>) do not, because the CDN would repeat them to other clients.
                     </p>
                     <p>
                       Network reads have a short cache to go easy on Horizon: <code>/network</code> 10 s, <code>/quote</code> 15 s and{" "}
                       <code>/status</code> 20 s. Every call to an external service is cut off after <strong>6 s</strong> and reported as
-                      an error (<code>503</code>) instead of hanging.
+                      an error (<code>503</code>) instead of hanging. Every <code>503</code> carries <code>Retry-After</code>, except{" "}
+                      <code>not_configured</code> and <code>mainnet_account_rejected</code> (server configuration: waiting does not fix
+                      them).
+                    </p>
+                    <p>
+                      Status lookups that reach Horizon (<code>GET /ramp/orders/{"{id}"}</code>, <code>/payments/{"{id}"}</code>,{" "}
+                      <code>/claims/{"{id}"}</code> and the lookups inside <code>simulate-deposit</code>, <code>POST /payments</code> and{" "}
+                      <code>/claims</code>) have their own cap: <strong>30 per minute per IP</strong> (<code>429 lookups_limited</code>).
+                      Answers served from the cache do not count.
                     </p>
                     <p>
                       Responses made with a key carry <code>X-Mongli-App</code> and <code>Cache-Control: private, no-store</code>. The
@@ -1405,13 +1436,24 @@ export function DocsBody({ lang }: { lang: Lang }) {
                 ) : (
                   <>
                     <p>
-                      El 429 usa el formato de error de siempre. Cada respuesta trae <code>X-RateLimit-Limit</code>,{" "}
-                      <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix) para que sepas cuánto te queda.
+                      El 429 usa el formato de error de siempre. Las respuestas que no se guardan en caché traen{" "}
+                      <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code> y <code>X-RateLimit-Reset</code> (época Unix)
+                      para que sepas cuánto te queda; los errores y los 429 siempre los traen. Las que guarda la CDN (
+                      <code>/network</code>, <code>/status</code>, <code>/evidence</code>, <code>/ramp/evidence</code>,{" "}
+                      <code>/quote</code> sin llave y <code>GET /sponsor</code>) no, porque la CDN se los repetiría a otros clientes.
                     </p>
                     <p>
                       Las lecturas de red tienen caché corta para cuidar a Horizon: <code>/network</code> 10 s, <code>/quote</code>{" "}
                       15 s y <code>/status</code> 20 s. Cada consulta a un servicio externo se corta a los <strong>6 s</strong> y se
-                      informa como error (<code>503</code>) en lugar de quedarse colgada.
+                      informa como error (<code>503</code>) en lugar de quedarse colgada. Todo <code>503</code> trae{" "}
+                      <code>Retry-After</code>, salvo <code>not_configured</code> y <code>mainnet_account_rejected</code> (configuración
+                      del servidor: esperar no los arregla).
+                    </p>
+                    <p>
+                      Las consultas de estado que llegan a Horizon (<code>GET /ramp/orders/{"{id}"}</code>,{" "}
+                      <code>/payments/{"{id}"}</code>, <code>/claims/{"{id}"}</code> y las búsquedas dentro de{" "}
+                      <code>simulate-deposit</code>, <code>POST /payments</code> y <code>/claims</code>) tienen su propio tope:{" "}
+                      <strong>30 por minuto por IP</strong> (<code>429 lookups_limited</code>). Lo que sale de la caché no cuenta.
                     </p>
                     <p>
                       Las respuestas con llave llevan <code>X-Mongli-App</code> y <code>Cache-Control: private, no-store</code>. Los

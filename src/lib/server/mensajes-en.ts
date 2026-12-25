@@ -57,6 +57,7 @@ export const MENSAJES_EN: Record<string, string> = {
   treasury_low: "The Mongli.mou testnet account is running low. Try a smaller amount or try again later.",
 
   // Montos, activos y cotizaciones
+  missing_asset: "The asset field is missing: \"XLM\" or \"USDC\" (test assets).",
   missing_amount: "The amount parameter is missing.",
   invalid_amount: "The amount is not valid. Use a positive number, for example 500.",
   amount_too_low: "The amount is below the minimum.",
@@ -66,7 +67,8 @@ export const MENSAJES_EN: Record<string, string> = {
   invalid_source_asset: "The source asset must be MXN, USDC or XLM.",
   invalid_pair: "That currency pair is not supported. Deposits: MXN → USDC or XLM. Withdrawals: USDC or XLM → MXN.",
   fx_unavailable: "We could not get the exchange rate. Try again in a few seconds.",
-  dex_unavailable: "We could not read the XLM/USDC price from Horizon. Try again in a few seconds.",
+  dex_unavailable:
+    "We could not get a recent XLM/USDC price from Horizon mainnet (it failed, or this server used up its mainnet lookups). See Retry-After.",
   no_liquidity: "The Stellar DEX has no route for that amount right now. Try a smaller amount.",
 
   // Validación
@@ -78,17 +80,30 @@ export const MENSAJES_EN: Record<string, string> = {
   invalid_mode: "Unknown mode.",
   invalid_secret: "The whsec_ secret is not valid.",
   invalid_signature: "The webhook signature does not match.",
+  url_scheme: "Webhooks only go to https:// URLs.",
+  url_port: "Webhooks only go to port 443 (remove the :port from the URL).",
+  url_credentials: "The URL cannot carry a user name or password (user:pass@host).",
+  url_numeric_host: "Write the IP in the usual a.b.c.d form or, better, use a domain name.",
+  url_host_encoded: "The URL host cannot be percent-encoded.",
+  url_internal_host: "Use a full public domain name: that host points to an internal network.",
+  url_blocked_ip: "We do not send to that address: it is private, reserved or otherwise blocked.",
+  dns_failed: "We could not find that domain in DNS.",
+  dns_timeout: "The DNS lookup for that domain did not answer in time.",
   invalid_timestamp: "The webhook timestamp is too old or in the future.",
 
   // Destinos
+  missing_destination: "The destination field is missing (a G… account on Stellar testnet).",
+  mainnet_not_supported: "Mongli.mou only moves test money on Stellar testnet: mainnet is not available.",
   invalid_destination: "The destination is not a valid Stellar address for this operation.",
   unsupported_destination: "Only G… accounts are supported for now (C… contracts and M… accounts come later).",
   destination_not_found: "The destination account does not exist on testnet. Fund it with Friendbot and try again.",
-  mainnet_account_rejected: "That account only exists on mainnet. This beta works on testnet only.",
+  mainnet_account_rejected:
+    "The settlement account configured on this server exists on mainnet, so it is not used. This beta only uses testnet-only keys.",
   no_trustline: "The destination account has no authorized trustline to Circle's test USDC.",
   trustline_full: "The destination's USDC trustline has no room for that amount.",
 
   // Órdenes de la rampa
+  missing_token: "The token field is missing (the order token, ord_…).",
   missing_order_token: "The order token is missing. Send it in the X-Order-Token header (or as token in the body or ?token=).",
   invalid_order_token: "The token does not match this order. Use the token you got when you created it.",
   order_not_found: "There is no order with that id (it looks like onr_test_…).",
@@ -103,6 +118,9 @@ export const MENSAJES_EN: Record<string, string> = {
   idempotency_mismatch: "That Idempotency-Key was already used with a different body. Use a new key for a different payment.",
   idempotency_in_progress: "Another request with this Idempotency-Key is still running. Wait and retry with the same key.",
   idempotency_lookup_incomplete: "We could not check that Idempotency-Key on Horizon testnet. Retry in a few seconds with the same key.",
+  memo_not_supported:
+    "We do not accept a memo yet: the transaction memo holds the idempotency tag (there is no database). It comes in the next phase.",
+  use_claims_endpoint: "To send a claimable balance use POST /api/v1/claims.",
   invalid_expires_in_days: "expiresInDays must be a whole number from 1 to 30.",
   payment_pending: "The payment was sent and Horizon has not confirmed it yet. Retry with the same Idempotency-Key: it will not pay twice.",
   payment_failed: "We could not complete the testnet payment. Retry with the same Idempotency-Key: it will not pay twice.",

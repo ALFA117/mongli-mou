@@ -18,7 +18,7 @@
 2. **[/en#quickstart](https://mongli-mou.vercel.app/en#quickstart)**: six copy-and-paste curl steps (test keys → funded testnet account → quote → ramp order settled on testnet with a simulated SPEI → payment and claimable balance). About 10 minutes, testnet only. Tried it? Leave [quickstart feedback](https://github.com/ALFA117/mongli-mou/issues/new?template=quickstart_feedback.yml) (no secrets).
 3. **[/evidencia](https://mongli-mou.vercel.app/evidencia)**: every ramp settlement, payment and claimable balance sent by our testnet account, read live from Horizon, each linked to stellar.expert. JSON: [`/api/v1/ramp/evidence`](https://mongli-mou.vercel.app/api/v1/ramp/evidence).
 4. **[/estado](https://mongli-mou.vercel.app/estado)**: live status of Horizon, Stellar RPC, Friendbot and the FX sources.
-5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli/sdk` 0.1.0, not on npm yet) and the OpenAPI 3.1 file.
+5. **[/desarrolladores/sdk](https://mongli-mou.vercel.app/desarrolladores/sdk)** and **[/openapi.json](https://mongli-mou.vercel.app/openapi.json)**: the TypeScript SDK (`@mongli/sdk` 0.2.0, not on npm yet) and the OpenAPI 3.1 file.
 
 ## Languages
 
@@ -32,7 +32,7 @@ The site is bilingual and both versions show the same sections, cards and button
 
 ## What works today vs. what is simulated
 
-Checked against `https://mongli-mou.vercel.app` on 2026-12-17: `bash docs/instawards/build/verify_live.sh` (28/28) and `node scripts/casos-de-uso.mjs`, which runs the 20 use cases in [docs/CASOS-DE-USO.md](docs/CASOS-DE-USO.md) (20/20).
+Checked against `https://mongli-mou.vercel.app` on 2026-12-17: `bash docs/instawards/build/verify_live.sh` (28/28, read-only GETs) and the script that runs the 20 use cases in [docs/CASOS-DE-USO.md](docs/CASOS-DE-USO.md) (20/20). That script and the other smoke scripts that send POSTs (and move test funds) now default to a local server (`http://localhost:3017`); to run them against production you have to ask for it explicitly: `MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/casos-de-uso.mjs`.
 
 | Area | Status | Try it | What is real |
 |:--|:--|:--|:--|
@@ -41,7 +41,7 @@ Checked against `https://mongli-mou.vercel.app` on 2026-12-17: `bash docs/instaw
 | Off-ramp quote USDC/XLM → MXN | **Live, read-only** | [/rampas#retirar](https://mongli-mou.vercel.app/rampas#retirar) | `GET /api/v1/quote?from=USDC&amount=25&to=MXN`, with the payout CLABE validated by the API |
 | Network and status | **Live** | [/estado](https://mongli-mou.vercel.app/estado) | `GET /api/v1/network` and `GET /api/v1/status`: real latency of Horizon mainnet/testnet, Stellar RPC testnet, Friendbot and both FX sources |
 | Browser testnet wallet | **Testnet** | [/estado#testnet](https://mongli-mou.vercel.app/estado#testnet) | Keypair generated in the browser, funded with Friendbot, payment signed client-side. Keys never reach our server |
-| Passkey wallets | **Testnet** | [/wallets](https://mongli-mou.vercel.app/wallets) | WebAuthn passkey → OpenZeppelin smart account on Soroban via `smart-account-kit` 0.11.0, funded with test XLM, payments signed with the passkey. Fees are paid by a test G account created in the browser (no relayer yet) |
+| Passkey wallets | **Testnet** | [/wallets](https://mongli-mou.vercel.app/wallets) | WebAuthn passkey → OpenZeppelin smart account on Soroban via `smart-account-kit` 0.11.0, funded with test XLM, payments signed with the passkey. Fees are paid by the Mongli.mou testnet fee sponsor (`/api/v1/sponsor`); if it is unavailable, by a test G account created in the browser |
 | Test API keys and signed webhooks | **Testnet** | [/consola](https://mongli-mou.vercel.app/consola) | `POST /api/v1/keys` issues stateless `sk_test_`/`pk_test_` keys (HMAC-signed, 30-day expiry); `GET /api/v1/me`; `GET /api/v1/webhooks/secret`; `POST /api/v1/webhooks/test` delivers a **sample** event with [Standard Webhooks](https://www.standardwebhooks.com/) signatures, up to 3 attempts and SSRF protection |
 | Test on-ramp with real testnet settlement | **Testnet** | [/rampas](https://mongli-mou.vercel.app/rampas) · [/evidencia](https://mongli-mou.vercel.app/evidencia) | `POST /api/v1/ramp/orders` creates a deposit order from a real quote, signed into a token (no database). The SPEI is simulated: `POST /api/v1/ramp/orders/{id}/simulate-deposit` marks it as received, and the server then sends a **real Stellar testnet payment** from its own account (test USDC if the wallet has a trustline and the testnet DEX has liquidity, otherwise test XLM; capped at 25 USDC or 50 XLM per order) with memo `mongli:<order id>`, idempotent by memo. `GET /api/v1/ramp/evidence` and `/evidencia` list those payments live from Horizon, each linked to stellar.expert (`/evidencia` also lists the API payments and claimable balances) |
 | Testnet payments and claimable balances | **Testnet** | [/desarrolladores#pagos-testnet-guia](https://mongli-mou.vercel.app/desarrolladores#pagos-testnet-guia) | `POST /api/v1/payments` sends **real test XLM or USDC on Stellar testnet** from the same account to a `G…` address (creating it with ≥ 1 XLM); `POST /api/v1/claims` creates a claimable balance the recipient can claim within N days (public status page at `/reclamar/{id}`). Both require `sk_test` and `Idempotency-Key`, are capped at 10 XLM / 10 USDC per movement and need no database: the id is the transaction hash and the idempotency key travels as an HMAC tag in the hash memo plus a 1 XLM marker account created in the same transaction (one `GET` to look it up, no time window, and the network rejects a second send with the same key). Optional `webhookUrl` gets a signed `payment.completed` / `claim.created` event. Mainnet, `C…` and `M…` destinations are rejected |
@@ -49,6 +49,8 @@ Checked against `https://mongli-mou.vercel.app` on 2026-12-17: `bash docs/instaw
 | Guided tour | **Live** | [/recorrido](https://mongli-mou.vercel.app/recorrido) | Scroll-driven walkthrough of the product |
 
 If the testnet account that pays drops below its floor of 300 test XLM and Friendbot cannot refill it, ramp settlements, payments and claims answer `503 treasury_low` and send nothing.
+
+Browser access: `/verify/*`, `/quote` and `/sponsor` have open CORS without credentials, so any site can call them (with no key or with a `pk_test`); routes that need `sk_test` have no CORS and are meant to be called from your server. Error messages come in Spanish by default and in English with `Accept-Language: en`; the `code` never changes.
 
 **Simulated (and labelled “Simulado” in the UI):**
 
@@ -86,6 +88,15 @@ node scripts/test-db.mjs                                 # 40 database tests (PG
 pnpm build                                               # production build
 ```
 
+Smoke tests against a running server (testnet only; they send POSTs and move test funds, so by default they hit a local `pnpm dev -p 3017`; a remote server, production included, only with an explicit `MONGLI_BASE_URL`):
+
+```bash
+node scripts/casos-de-uso.mjs                                             # the 20 use cases, local server
+MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/casos-de-uso.mjs   # the same against production
+MONGLI_BASE_URL=https://mongli-mou.vercel.app pnpm exec tsx scripts/passkey-sponsor-e2e.mts 3   # sponsored passkey wallet
+bash docs/instawards/build/verify_live.sh                                 # read-only GETs against production
+```
+
 - `tests/` covers validators (CLABE, RFC, CURP, email, Stellar), quotes and the HTTP wrapper (errors, rate limits, body limits), test keys, webhook signing (including the Standard Webhooks test vector), SSRF checks, the off-ramp, the test on-ramp (signed order tokens, settlement plans, memo idempotency and fail-closed checks against a mocked Horizon), testnet payments and claimable balances (Idempotency-Key replay and 422, caps, marker-account lookup immune to incoming spam, races between instances, limits checked before any network call, missing destination or trustline, mainnet rejection, the treasury floor) and the TypeScript SDK (`tests/sdk.test.ts`, with a mocked `fetch`).
 - `scripts/test-db.mjs` applies every migration to PGlite and checks the database invariants: balanced double-entry postings, legal status transitions only, idempotency, KYC limits, an append-only audit log and least-privilege roles.
 - The same steps are set up to run in GitHub Actions on every pull request and every push to `main` ([.github/workflows/ci.yml](.github/workflows/ci.yml)), with read-only permissions and no secrets.
@@ -95,9 +106,9 @@ pnpm build                                               # production build
 | Path | What it holds |
 |:--|:--|
 | `src/app/[lang]/` | Pages (App Router), one tree for both languages (`en` default, `es` under `/es`): home, `/rampas`, `/wallets`, `/consola`, `/desarrolladores` (+ `/sdk`), `/estado`, `/recorrido`, `/precios`, `/seguridad`, `/comparativa`, `/hoja-de-ruta`, `/marca`, `/en`, `/evidencia`, `/reclamar/{id}`. Outside `[lang]`: `src/app/.well-known/stellar.toml`, `sitemap.ts`, `manifest.ts` |
-| `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}`, plus a catch-all `[[...slug]]` that answers JSON 404 (or 501 for planned beta endpoints) |
+| `src/app/api/v1/` | Public API route handlers: `verify/*`, `quote`, `network`, `status`, `keys`, `me`, `webhooks/{secret,test}`, `ramp/orders`, `ramp/orders/{id}`, `ramp/orders/{id}/simulate-deposit`, `ramp/evidence`, `evidence`, `payments`, `payments/{id}`, `claims`, `claims/{id}`, `sponsor` (testnet fee sponsor for passkey wallets), plus a catch-all `[[...slug]]` that answers JSON 404 (or 501 for planned beta endpoints) |
 | `src/lib/server/` | Server code: HTTP wrapper and rate limits (`http.ts`), validators, FX and quotes, Stellar helpers, stateless keys (`apikeys.ts`), webhooks (`webhooks.ts`), SSRF guard (`ssrf.ts`), test-ramp orders (`orders.ts`), testnet settlement (`settlement.ts`), payments and claimable balances (`payments.ts`, `idempotency.ts`, `movement-route.ts`), cache |
-| `packages/mongli-js/` | TypeScript SDK `@mongli/sdk` 0.1.0 (Apache-2.0, zero dependencies, not published on npm) |
+| `packages/mongli-js/` | TypeScript SDK `@mongli/sdk` 0.2.0 (Apache-2.0, zero dependencies; `@mongli/sdk/passkey` needs the optional peers `smart-account-kit` and `@stellar/stellar-sdk`; not published on npm) |
 | `src/lib/passkey/` | Passkey wallet demo: smart-account-kit config, fee-payer test account |
 | `src/components/` | UI: layout, sections, ramp widget, live demos, developer docs, brand assets |
 | `public/openapi.json` | OpenAPI 3.1, generated with `pnpm exec tsx src/components/devdocs/generate-openapi.ts` |

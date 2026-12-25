@@ -275,7 +275,8 @@ export default async function SdkPage() {
                       and only identifies your app.
                     </p>
                     <p>
-                      If the SDK detects a browser and gets an <code>sk_</code>, it throws <code>secret_key_in_browser</code>.{" "}
+                      If the SDK detects a web page, a Web Worker, React Native or Expo, or an Electron window and gets an{" "}
+                      <code>sk_</code>, it throws <code>secret_key_in_browser</code>.{" "}
                       <code>*_live_</code> keys do not exist: the SDK rejects them.
                     </p>
                   </>
@@ -290,7 +291,8 @@ export default async function SdkPage() {
                       solo identifica tu app.
                     </p>
                     <p>
-                      Si el SDK detecta un navegador y recibe una <code>sk_</code>, lanza <code>secret_key_in_browser</code>. Las llaves{" "}
+                      Si el SDK detecta una página web, un Web Worker, React Native o Expo, o una ventana de Electron y recibe una{" "}
+                      <code>sk_</code>, lanza <code>secret_key_in_browser</code>. Las llaves{" "}
                       <code>*_live_</code> no existen: el SDK las rechaza.
                     </p>
                   </>
@@ -478,6 +480,15 @@ export default async function SdkPage() {
                         Mongli.mou sponsor is unavailable, <code>createMongliPasskeyKit</code> accepts <code>sponsorUrl</code> (your own
                         relayer) or <code>relayer</code> (an object with <code>send</code>); <code>kit.relayer</code> is read-only.
                       </p>
+                      <p>
+                        With your own relayer, the SDK can only tell <code>failed</code> from <code>timeout</code> if the relayer
+                        returns the <code>hash</code> whenever it sent the transaction (even in an error); a <code>4xx</code> or{" "}
+                        <code>{"{ success: false }"}</code> without a hash means nothing was sent, and anything else without a hash
+                        counts as <code>timeout</code>. Two operations at once on the same kit (or direct kit calls in between) get a
+                        conservative code: wait for one to finish before starting the next. In <code>fundTestnetWallet</code> a failure
+                        without a hash is <code>timeout</code>, because the kit reports a Friendbot failure the same way as an RPC failure
+                        after sending: read the balance again before asking for more. Details in the SDK README.
+                      </p>
                     </>
                   ) : (
                     <>
@@ -511,6 +522,15 @@ export default async function SdkPage() {
                         antes de reintentar) o <code>invalid_amount</code>. Si el patrocinador de Mongli.mou no está disponible,{" "}
                         <code>createMongliPasskeyKit</code> acepta <code>sponsorUrl</code> (tu relayer) o <code>relayer</code> (un
                         objeto con <code>send</code>); <code>kit.relayer</code> es de solo lectura.
+                      </p>
+                      <p>
+                        Con un relayer propio, el SDK solo distingue <code>failed</code> de <code>timeout</code> si el relayer devuelve
+                        el <code>hash</code> siempre que envió la transacción (aunque sea en un error); un <code>4xx</code> o{" "}
+                        <code>{"{ success: false }"}</code> sin hash significa que no se envió nada, y lo demás sin hash cuenta como{" "}
+                        <code>timeout</code>. Dos operaciones a la vez sobre el mismo kit (o llamadas directas al kit en medio) reciben
+                        un código conservador: espera a que termine una antes de lanzar la siguiente. En <code>fundTestnetWallet</code>{" "}
+                        un fallo sin hash es <code>timeout</code>, porque el kit reporta igual un fallo de Friendbot que uno del RPC
+                        después de enviar: vuelve a leer el saldo antes de pedir más. Detalles en el README del SDK.
                       </p>
                     </>
                   )}

@@ -3,7 +3,8 @@
    «beta» = endpoint planeado en el plan maestro (docs/PLAN.md §5); todavía no responde.
    Idiomas: ENDPOINTS, GROUPS y ERROR_CODES están en español; el inglés vive al final del archivo en mapas paralelos
    (mismos ids, mismo orden de notas) y se elige con endpoints(lang), groups(lang) y errorCodes(lang). Lo que devuelve
-   la API (respuestas de ejemplo y mensajes de error) no se traduce: es el texto real del servidor. */
+   la API (respuestas de ejemplo y mensajes de error) no se traduce aquí: es el texto real del servidor, en español (con
+   Accept-Language: en la API manda los mensajes de error en inglés, de src/lib/server/mensajes-en.ts). */
 
 import { SITE } from "@/lib/site";
 import type { Lang } from "@/lib/i18n";
@@ -215,6 +216,13 @@ export const RAMP_ERRORS = {
     message: "Ya hiciste 6 liquidaciones de prueba en la última hora desde esta conexión. Intenta en 41 min.",
     retryAfter: "variable",
   },
+  // Consultas de estado que llegan a Horizon (http.ts, takeStatusLookup): 30 por minuto por IP (150 en desarrollo).
+  lookups_limited: {
+    http: 429,
+    code: "lookups_limited",
+    message: "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s.",
+    retryAfter: "variable",
+  },
   settlement_failed: {
     http: 502,
     code: "settlement_failed",
@@ -224,6 +232,13 @@ export const RAMP_ERRORS = {
     http: 503,
     code: "settlement_pending",
     message: "Enviamos el pago pero Horizon de testnet todavía no lo confirma. Consulta el estado en un minuto: no se pagará dos veces.",
+    retryAfter: 30,
+  },
+  // Orden vencida con un envío ambiguo en esta instancia: hasta que Horizon pase de `exp` no se responde 410.
+  settlement_pending_previous: {
+    http: 503,
+    code: "settlement_pending",
+    message: "El envío anterior de esta orden todavía no se confirma en Horizon de testnet. Consulta el estado en un minuto: no se pagará dos veces.",
     retryAfter: 30,
   },
   horizon_lagging: {
@@ -246,11 +261,24 @@ export const RAMP_ERRORS = {
       "No pudimos confirmar en Horizon de testnet cuántos envíos hubo en la última hora (Horizon no respondió), así que no enviamos nada. Intenta en un minuto.",
     retryAfter: 30,
   },
-  horizon_unavailable: { http: 503, code: "horizon_unavailable", message: "Horizon de testnet no respondió. Intenta de nuevo en unos segundos." },
+  horizon_unavailable: {
+    http: 503,
+    code: "horizon_unavailable",
+    message: "Horizon de testnet no respondió. Intenta de nuevo en unos segundos.",
+    retryAfter: 30,
+  },
+  // Horizon respondió 503 o TRY_AGAIN_LATER tres veces seguidas al enviar (2 reintentos con 2 s): no salió nada.
+  horizon_busy: {
+    http: 503,
+    code: "horizon_unavailable",
+    message: "Horizon de testnet está ocupado y no aceptó el envío. Intenta en unos segundos: no se pagará dos veces.",
+    retryAfter: 10,
+  },
   hot_account_empty: {
     http: 503,
     code: "hot_account_empty",
     message: "La cuenta de testnet de Mongli.mou no existe todavía y Friendbot no respondió. Intenta en un minuto.",
+    retryAfter: 60,
   },
   treasury_low: {
     http: 503,
@@ -259,8 +287,20 @@ export const RAMP_ERRORS = {
       "La cuenta de testnet de Mongli.mou está debajo de su piso de 300 XLM de prueba y Friendbot no la recargó. No enviamos nada; intenta en unos minutos.",
     retryAfter: 300,
   },
-  fx_unavailable: { http: 503, code: "fx_unavailable", message: "No pudimos obtener el tipo de cambio: Sin respuesta en 6 s." },
-  dex_unavailable: { http: 503, code: "dex_unavailable", message: "No pudimos consultar el precio XLM/USDC en Horizon: Sin respuesta en 6 s." },
+  fx_unavailable: { http: 503, code: "fx_unavailable", message: "No pudimos obtener el tipo de cambio: Sin respuesta en 6 s.", retryAfter: 30 },
+  dex_unavailable: {
+    http: 503,
+    code: "dex_unavailable",
+    message: "No pudimos consultar el precio XLM/USDC en Horizon: Sin respuesta en 6 s.",
+    retryAfter: 10,
+  },
+  // Tope de consultas a Horizon mainnet de esta instancia (30 por minuto) sin un precio reciente guardado.
+  dex_budget: {
+    http: 503,
+    code: "dex_unavailable",
+    message: "Llegamos al tope de consultas a Horizon mainnet de este servidor y no hay un precio XLM/USDC reciente. Intenta en 4 s.",
+    retryAfter: "variable",
+  },
   not_configured_keys: {
     http: 503,
     code: "not_configured",
@@ -277,6 +317,7 @@ export const RAMP_ERRORS = {
     http: 503,
     code: "friendbot_unavailable",
     message: "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto.",
+    retryAfter: 60,
   },
   mainnet_account_rejected: {
     http: 503,
@@ -477,6 +518,14 @@ export const PAYMENT_ERRORS = {
     message: "El saldo ya no está en Horizon de testnet pero todavía no vemos quién lo reclamó. Intenta en unos segundos.",
     retryAfter: 10,
   },
+  lookups_limited: RAMP_ERRORS.lookups_limited,
+  horizon_busy: {
+    http: 503,
+    code: "horizon_unavailable",
+    message:
+      "Horizon de testnet está ocupado y no aceptó el envío. Reintenta con la misma Idempotency-Key en unos segundos: no se pagará dos veces.",
+    retryAfter: 10,
+  },
   global_limit_unavailable: RAMP_ERRORS.global_limit_unavailable,
   horizon_unavailable: RAMP_ERRORS.horizon_unavailable,
   hot_account_empty: RAMP_ERRORS.hot_account_empty,
@@ -535,6 +584,7 @@ const POST_MOVEMENT_ERRORS: ErrorSpec[] = [
   E.rate_limited,
   E.payment_limited,
   E.attempts_limited,
+  E.lookups_limited,
   E.payment_failed,
   E.payment_pending,
   E.horizon_lagging,
@@ -542,6 +592,7 @@ const POST_MOVEMENT_ERRORS: ErrorSpec[] = [
   E.movements_busy,
   E.global_limit_unavailable,
   E.horizon_unavailable,
+  E.horizon_busy,
   E.hot_account_empty,
   E.treasury_low,
   E.not_configured_keys,
@@ -622,6 +673,7 @@ export const ENDPOINTS: Endpoint[] = [
     response: {
       ok: false,
       email: "ana@outlok.com",
+      emailAscii: "ana@outlok.com",
       checks: { syntax: true, mx: false, disposable: false, role: false },
       mx: [],
       suggestion: "ana@outlook.com",
@@ -631,6 +683,7 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     notes: [
       "ok es true solo si la sintaxis es válida, el dominio tiene MX y no es desechable. role (hola@, ventas@, soporte@…) es informativo y no cambia ok.",
+      "emailAscii es el mismo correo con el dominio en punycode, la forma que entienden DNS y SMTP: ana@ñandú.mx da ana@xn--and-6ma2c.mx. Si el correo ya es ASCII, es igual a email; si la sintaxis no es válida, viene en null. Un dominio en punycode que no decodifica (a@xn--a.com) da syntax:false.",
     ],
   },
   {
@@ -732,7 +785,8 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     notes: [
       "ok es true si la dirección es válida y no se comprobó que falte en la red: una dirección válida que no existe da ok:false con exists:false.",
-      "exists es null cuando no se pudo saber: la red no respondió en 6 s o es un contrato C en mainnet (no hay RPC público de mainnet).",
+      "exists es null cuando no se pudo saber: la red no respondió en 6 s, es un contrato C en mainnet (no hay RPC público de mainnet) o este servidor llegó a su tope de consultas a Horizon mainnet (30 por minuto por instancia, y 10 de ellas para /verify/stellar).",
+      "La respuesta se guarda por red y dirección en la memoria de cada instancia: 60 s si existe y 10 s si no existe (así una cuenta recién fondeada aparece pronto). Un exists:null no se guarda.",
     ],
   },
 
@@ -885,7 +939,11 @@ export const ENDPOINTS: Endpoint[] = [
       "En retiro con USDC, dex.xlmPerUsdc y dex.usdcOut vienen en null: no hace falta el libro de órdenes.",
       "Combinaciones inválidas: from=MXN con to=MXN y from=USDC con to=XLM dan invalid_pair; to=MXN sin from da invalid_asset. El par se revisa antes que el monto.",
       "Parámetros que /quote no usa (por ejemplo direction o asset) no se ignoran en silencio: la respuesta trae warnings[] con un aviso por cada uno.",
-      "CORS abierto sin credenciales (Access-Control-Allow-Origin: *): puedes cotizar desde el navegador de cualquier sitio, sin llave. El preflight solo permite Content-Type, así que ninguna llave viaja por CORS. Lo mismo aplica a /verify/*.",
+      "CORS abierto sin credenciales (Access-Control-Allow-Origin: *, sin cookies): puedes cotizar desde el navegador de cualquier sitio, sin llave. El preflight deja pasar Content-Type, X-Mongli-Client y Authorization (para una pk_test; nunca pongas tu sk_test en un navegador). Expone X-RateLimit-* y Retry-After. Lo mismo aplica a /verify/*.",
+      "Si las dos fuentes del tipo de cambio fallan, se usa el último valor bueno de esta instancia (hasta 10 min) y fx trae stale: true y ageSeconds (su antigüedad en segundos). También pasa mientras se renueva un valor de más de 60 s. Sin valor bueno, 503 fx_unavailable con Retry-After: 30.",
+      "Depósito a USDC: el monto no depende del DEX, así que esta consulta no pregunta a Horizon mainnet. dex.xlmPerUsdc es el último precio que conoce esta instancia (informativo) o null. POST /ramp/orders sí consulta el DEX, porque ese precio entra a la orden.",
+      "Precio del DEX: se consulta por tramos de monto (serie 1-2-5: 10, 20, 50, 100… USDC o XLM) y se escala al monto pedido; cada tramo se guarda 15 s. Si Horizon mainnet falla o este servidor llegó a su tope de 30 consultas por minuto, se usa el último precio del tramo (hasta 10 min, con dex.stale: true y dex.ageSeconds). Si solo se conoce un tramo menor, se descuenta un margen de 2 % por cada factor de 10 (máximo 10 %). Sin ningún precio, 503 dex_unavailable con Retry-After.",
+      "Sin llave la respuesta es pública (caché de CDN de 15 s) y no trae X-RateLimit-*: la CDN se los repetiría a otros clientes. Con llave (privada, no-store) sí los trae.",
     ],
   },
   {
@@ -1104,6 +1162,7 @@ export const ENDPOINTS: Endpoint[] = [
       "id": "onr_test_aqgdrf2b7zqf",
       "status": "awaiting_deposit",
       "statusText": "Esperando el SPEI (simulado).",
+      "depositAccepted": true,
       "createdAt": "2026-12-05T16:49:26.000Z",
       "expiresAt": "2026-12-05T17:14:26.000Z",
       "amountMxn": 200,
@@ -1193,6 +1252,7 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.horizon_unavailable,
       RAMP_ERRORS.fx_unavailable,
       RAMP_ERRORS.dex_unavailable,
+      RAMP_ERRORS.dex_budget,
     ],
     notes: [
       "Límite por orden: de 50 a 20,000 MXN (amountMxn, hasta 2 decimales). Fuera de rango: 400 amount_too_low o amount_too_high.",
@@ -1200,6 +1260,7 @@ export const ENDPOINTS: Endpoint[] = [
       "El token mide ~300 caracteres (~750 con webhookUrl) y codifica id, monto, activo, destino y cotización; alterarlo invalida la firma (401 invalid_order_token). En el ejemplo va abreviado.",
       "La CLABE y la referencia son de demostración (se derivan del id): banco 999, que no existe, y dígito verificador inválido a propósito, así que POST /verify/clabe la rechaza y ningún banco aceptaría un SPEI. No transfieras.",
       "Con webhookUrl y tu sk_test, al liquidar (POST …/simulate-deposit) se manda ramp.order.completed con el hash real, simulatedDeposit: true y simulated: false. El cuerpo tiene la misma forma que el ejemplo de POST /webhooks/test (source, destination { amount, asset, network, address }, completedAt, settlement { hash, ledger, explorerUrl }). Se envía después de responder (hasta 3 intentos en ~15 s; sin base de datos no hay reintentos posteriores) y la respuesta trae webhook: { id, type, url, scheduled }.",
+      "depositAccepted dice si POST …/simulate-deposit todavía liquida la orden: true solo en awaiting_deposit y antes de expiresAt. quote.fx y quote.dex pueden traer stale: true y ageSeconds, igual que GET /quote.",
     ],
   },
   {
@@ -1225,6 +1286,7 @@ export const ENDPOINTS: Endpoint[] = [
       "id": "onr_test_aqgdrf2b7zqf",
       "status": "completed",
       "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+      "depositAccepted": false,
       "createdAt": "2026-12-05T16:49:26.000Z",
       "expiresAt": "2026-12-05T17:14:26.000Z",
       "amountMxn": 200,
@@ -1273,6 +1335,7 @@ export const ENDPOINTS: Endpoint[] = [
           "id": "onr_test_qsi977sa444r",
           "status": "completed",
           "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+          "depositAccepted": false,
           "createdAt": "2026-12-05T16:47:07.000Z",
           "expiresAt": "2026-12-05T17:12:07.000Z",
           "amountMxn": 200,
@@ -1328,12 +1391,15 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.payload_too_large,
       RAMP_ERRORS.rate_limited,
       RAMP_ERRORS.settlement_limited,
+      RAMP_ERRORS.lookups_limited,
       RAMP_ERRORS.settlement_failed,
       RAMP_ERRORS.settlement_pending,
+      RAMP_ERRORS.settlement_pending_previous,
       RAMP_ERRORS.horizon_lagging,
       RAMP_ERRORS.settlement_lookup_incomplete,
       RAMP_ERRORS.global_limit_unavailable,
       RAMP_ERRORS.horizon_unavailable,
+      RAMP_ERRORS.horizon_busy,
       RAMP_ERRORS.hot_account_empty,
       RAMP_ERRORS.treasury_low,
       RAMP_ERRORS.not_configured_testnet,
@@ -1345,9 +1411,12 @@ export const ENDPOINTS: Endpoint[] = [
       "Topes por orden: 25 USDC o 50 XLM de prueba. Límites: 6 liquidaciones por hora por IP (30 en un servidor local) y 80 por hora en total, contadas en Horizon para todas las instancias (429 settlement_limited, con Retry-After; si Horizon no deja contarlas, 503 global_limit_unavailable sin enviar nada).",
       "Si la cuenta caliente de testnet quedaría debajo de su piso de 300 XLM y Friendbot no la recarga, responde 503 treasury_low (Retry-After: 300) sin enviar nada.",
       "Si la orden se creó con webhookUrl (y sk_test), la primera liquidación programa ramp.order.completed firmado con tu whsec_: el cuerpo trae el hash real y simulatedDeposit: true, y esta respuesta trae webhook: { id, type, url, scheduled }. Una orden ya liquidada (reused: true) no lo reenvía.",
-      "503 settlement_pending o horizon_lagging (Retry-After: 30) no son fallas del pago: el envío pudo salir y Horizon todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Espera lo que diga Retry-After y consulta GET /ramp/orders/{id}; si sigue en awaiting_deposit, vuelve a llamar este endpoint: nunca paga dos veces.",
+      "503 settlement_pending o horizon_lagging (Retry-After: 30) no son fallas del pago: el envío pudo salir y Horizon todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Espera lo que diga Retry-After y consulta GET /ramp/orders/{id}; si sigue en awaiting_deposit con depositAccepted: true, vuelve a llamar este endpoint: nunca paga dos veces. Con depositAccepted: false la orden ya venció: sigue consultando hasta ver completed o expired.",
       "503 settlement_lookup_incomplete (Retry-After: 60): la cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar toda la historia reciente de la cuenta. Por seguridad no enviamos nada.",
       "Con XLM, amount llega con 7 decimales; con USDC, la respuesta de este POST lo redondea a 2 y GET /ramp/orders/{id} lo devuelve con 7 (como lo guarda Horizon).",
+      "Orden vencida (después de expiresAt): 410 order_expired. Si este servidor hizo un envío de esa orden que quedó sin confirmar, responde 503 settlement_pending (Retry-After: 30) hasta que Horizon ingiera un ledger cerrado después de expiresAt; entonces da el pago o el 410.",
+      "Los intentos que no envían nada por una falla nuestra o pasajera (tope global, no se pudo contar, la orden venció en la cola, tesorería baja, Horizon caído o atrasado) no gastan tu límite por IP. La búsqueda «¿ya está liquidada?» gasta una consulta de estado de tu IP (30 por minuto que lleguen a Horizon, 429 lookups_limited); lo que sale de la caché no gasta nada.",
+      "Si Horizon responde 503 o TRY_AGAIN_LATER tres veces seguidas al enviar, 503 horizon_unavailable con Retry-After: 10: casi seguro no entró, y reintentar nunca paga dos veces. Si la red rechaza la comisión por saturación (tx_insufficient_fee sin otro envío nuestro en curso), se reintenta una vez a los ~2 s; si sigue, 502 settlement_failed: no salió nada y puedes reintentar.",
     ],
   },
   {
@@ -1371,6 +1440,7 @@ export const ENDPOINTS: Endpoint[] = [
       "id": "onr_test_aqgdrf2b7zqf",
       "status": "completed",
       "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+      "depositAccepted": false,
       "createdAt": "2026-12-05T16:49:26.000Z",
       "expiresAt": "2026-12-05T17:14:26.000Z",
       "amountMxn": 200,
@@ -1412,13 +1482,15 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.order_not_found,
       RAMP_ERRORS.order_expired_read,
       RAMP_ERRORS.rate_limited,
+      RAMP_ERRORS.lookups_limited,
       RAMP_ERRORS.settlement_lookup_incomplete,
       RAMP_ERRORS.horizon_unavailable,
       RAMP_ERRORS.not_configured_testnet,
     ],
     notes: [
       "Para esperar una liquidación pendiente, consulta con espera creciente (por ejemplo 2, 4, 8… s, nunca menos que el Retry-After que recibiste) hasta ver completed. sending solo aparece mientras el envío sigue en curso en el mismo servidor.",
-      "Una orden expired todavía puede aparecer como completed si el pago llegó a entrar: el hash en Horizon manda.",
+      "expired es definitivo: solo aparece cuando pasó expiresAt y Horizon ya ingirió un ledger cerrado después de expiresAt (ninguna transacción de la orden puede entrar después). Entre expiresAt y esa confirmación la orden sigue en awaiting_deposit con depositAccepted: false y un statusText que lo explica: consulta de nuevo en unos segundos.",
+      "Cada consulta que llega a Horizon gasta una consulta de estado de tu IP: 30 por minuto (429 lookups_limited con Retry-After). Una liquidación encontrada se guarda 10 min por instancia y un «todavía no» 5 s; lo que sale de esa caché no gasta cupo.",
     ],
   },
   {
@@ -1588,6 +1660,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Los límites por app, por IP y de intentos viven en la memoria de cada instancia del servidor; el total por hora se cuenta en Horizon. Los reintentos idempotentes no gastan límite y funcionan aunque el límite se haya agotado.",
       "Para USDC gastamos como máximo 150 XLM de prueba en el DEX de testnet; si no alcanza, 409 no_liquidity.",
       "Webhook: el evento sale una vez, después de responder. Un reintento idempotente no lo reenvía, salvo que el primer intento respondiera 503 payment_pending en la misma instancia. Si dudas, consulta GET /payments/{id}.",
+      "La búsqueda de la Idempotency-Key en Horizon gasta una consulta de estado de tu IP (30 por minuto que lleguen a Horizon, 429 lookups_limited con Retry-After); lo que sale de la caché por instancia (10 min si lo encontró, 5 s si no) no gasta nada. Si Horizon responde 503 o TRY_AGAIN_LATER tres veces seguidas al enviar, 503 horizon_unavailable con Retry-After: 10. Todos los 503 traen Retry-After, salvo not_configured y mainnet_account_rejected (configuración del servidor).",
     ],
   },
   {
@@ -1606,8 +1679,11 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     responseStatus: 200,
     response: PAYMENT_EXAMPLE,
-    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.payment_not_found, E.rate_limited, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
-    notes: ["Un pago recién enviado puede tardar unos segundos en aparecer en Horizon; mientras tanto responde 404."],
+    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.payment_not_found, E.rate_limited, E.lookups_limited, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
+    notes: [
+      "Un pago recién enviado puede tardar unos segundos en aparecer en Horizon; mientras tanto responde 404.",
+      "Cada consulta que llega a Horizon gasta una consulta de estado de tu IP: 30 por minuto (429 lookups_limited con Retry-After). Un pago encontrado se guarda 10 min por instancia; esas respuestas no gastan cupo.",
+    ],
   },
   {
     id: "claims-create",
@@ -1641,7 +1717,7 @@ export const ENDPOINTS: Endpoint[] = [
     notes: [
       "Mismas reglas que POST /payments: Idempotency-Key obligatoria (la misma llave en /payments y en /claims son dos llaves distintas), topes de 10 XLM o 10 USDC, límites por hora y 422 si cambias el cuerpo (los días cuentan).",
       "Dos reclamantes: el destino con «antes de N días» y nuestra cuenta con «no antes de N días». Hoy nadie recupera los saldos vencidos de forma automática: quedan en estado expired hasta que lo hagamos a mano.",
-      "La persona lo reclama firmando la operación Claim Claimable Balance con el balanceId en testnet (por ejemplo, Stellar Laboratory con Freighter en modo Testnet). Página pública con el estado y los pasos: /reclamar/{id}.",
+      "La persona lo reclama firmando la operación Claim Claimable Balance con el balanceId en testnet (por ejemplo, Stellar Laboratory con Freighter en modo Testnet). Página pública con el estado y los pasos: /reclamar/{id}. Esa página tiene su propio límite: 30 saldos por minuto por IP que lleguen a Horizon (cuentan también los que existen); pasado el límite responde 429 en texto plano con Retry-After.",
     ],
   },
   {
@@ -1660,8 +1736,11 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     responseStatus: 200,
     response: { ...CLAIM_EXAMPLE, status: "claimed", statusText: "El destino ya lo reclamó.", claimedAt: "2026-12-06T01:37:31Z", claimHash: CLAIMED_HASH, claimExplorerUrl: `https://stellar.expert/explorer/testnet/tx/${CLAIMED_HASH}` },
-    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.claim_not_found, E.rate_limited, E.claim_lookup_incomplete, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
-    notes: ["El ejemplo es real: la cuenta destino reclamó el saldo con su propia llave segundos después de crearlo."],
+    errors: [E.missing_api_key, E.invalid_api_key, E.publishable_key, E.claim_not_found, E.rate_limited, E.lookups_limited, E.claim_lookup_incomplete, E.horizon_unavailable, E.not_configured_keys, E.not_configured_testnet],
+    notes: [
+      "El ejemplo es real: la cuenta destino reclamó el saldo con su propia llave segundos después de crearlo.",
+      "Igual que GET /payments/{id}: cada consulta que llega a Horizon gasta una consulta de estado de tu IP (30 por minuto, 429 lookups_limited).",
+    ],
   },
   {
     id: "sponsor-info",
@@ -1681,20 +1760,39 @@ export const ENDPOINTS: Endpoint[] = [
       sponsor: "GBJHALRYRUNMDMY6CVEDJMQLR4QLPDNVY3EHARQYROCNVYOROT6BFMZD",
       protocol: "POST { func, auth } (base64 XDR), compatible with smart-account-kit relayerUrl",
       sponsors: [
-        { kind: "deploy", description: "Deploy a passkey smart account with an accepted WASM hash.", accountWasmHashes: ["c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"] },
+        {
+          kind: "deploy",
+          description: "Deploy a passkey smart account with an accepted WASM hash, WebAuthn signers of an accepted verifier and no policies.",
+          accountWasmHashes: ["c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"],
+          verifiers: ["CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F"],
+        },
         {
           kind: "transfer",
-          description: "Call transfer on an allowlisted token contract.",
+          description:
+            "Call transfer on an allowlisted token contract, from a G account or from a smart account with an accepted WASM hash. The simulation may only run the accepted wallet and verifier code (no policies or third-party verifiers).",
           tokens: [
             { symbol: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC" },
             { symbol: "USDC", contract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA" },
           ],
         },
       ],
-      limits: { maxFeeXlm: 5, perWalletPerDay: 20, perIpPerHour: 30, globalPerDay: 1000 },
+      limits: {
+        maxFeeXlm: 1,
+        maxInstructions: 25000000,
+        maxWriteBytes: 16384,
+        maxFootprintEntries: 40,
+        perWalletPerDay: 20,
+        perIpPerHour: 30,
+        globalPerDay: 1000,
+      },
     },
     tryFields: [],
-    notes: ["La cuenta del ejemplo es la de un servidor local de desarrollo; la de producción se lee en la respuesta real."],
+    errors: [{ http: 503, code: "not_configured", message: "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET)." }],
+    notes: [
+      "La cuenta del ejemplo es la de un servidor local de desarrollo; la de producción se lee en la respuesta real.",
+      "limits: comisión máxima por transacción (maxFeeXlm), topes de recursos de la simulación (instrucciones, bytes escritos y entradas del ledger), transacciones por wallet al día, por conexión a la hora y en total al día. Un servidor sin MONGLI_KEY_SECRET responde 503 not_configured (sin Retry-After), en GET y en POST.",
+      "CORS abierto sin credenciales, como /verify/* y /quote; el preflight deja pasar además X-Client-Name y X-Client-Version (los manda smart-account-kit). La respuesta es pública (caché de CDN de 5 min) y no trae X-RateLimit-*.",
+    ],
   },
   {
     id: "sponsor-submit",
@@ -1728,21 +1826,53 @@ export const ENDPOINTS: Endpoint[] = [
       { http: 400, code: "invalid_sponsor_request", message: "Falta `func`: la función de host en XDR base64." },
       { http: 400, code: "invalid_xdr", message: "`func` o `auth` no son XDR válido de Soroban." },
       { http: 403, code: "sponsor_refused", message: "Ese contrato no está en la lista: solo se patrocina transfer de XLM o USDC de testnet." },
+      { http: 403, code: "sponsor_refused", message: "No se patrocina desplegar una wallet con políticas: solo wallets con passkey, sin políticas." },
+      {
+        http: 403,
+        code: "sponsor_refused",
+        message: "No se patrocina: la simulación corre el código 3f1a9b0c2d4e…, que no es la wallet ni el verificador aceptados.",
+      },
+      { http: 403, code: "sponsor_refused", message: "No se patrocina: la simulación usa 31000000 instrucciones (tope: 25000000)." },
+      {
+        http: 409,
+        code: "wallet_not_found",
+        message:
+          "La wallet CA4FA6XVX7RUX5TW7J5CBXDNPHFL3GRD64JMYGEIRSAZYWANTCOBRXWO todavía no existe en la testnet (¿su despliegue sigue pendiente?). Intenta de nuevo en unos segundos.",
+        retryAfter: 5,
+      },
       { http: 422, code: "simulation_failed", message: "La simulación falló: HostError: Error(Auth, InvalidAction)" },
-      { http: 422, code: "fee_too_high", message: "La comisión (60000000 stroops) pasa el tope de 50000000 stroops por transacción." },
+      { http: 422, code: "fee_too_high", message: "La comisión (12000000 stroops) pasa el tope de 10000000 stroops por transacción." },
       { http: 422, code: "sponsored_tx_failed", message: "La transacción b79e…8bae se incluyó en un ledger pero falló." },
       { http: 429, code: "sponsor_wallet_limit", message: "Esta wallet ya usó sus 20 transacciones patrocinadas de hoy.", retryAfter: "variable" },
       { http: 429, code: "sponsor_ip_limit", message: "Demasiadas transacciones patrocinadas desde esta conexión en la última hora.", retryAfter: "variable" },
       { http: 429, code: "sponsor_daily_limit", message: "El patrocinador llegó a su tope diario de la beta. Intenta mañana.", retryAfter: "variable" },
-      { http: 502, code: "sponsored_tx_rejected", message: "La red rechazó la transacción (txBadSeq)." },
-      { http: 503, code: "sponsor_unavailable", message: "Friendbot no pudo fondear la cuenta patrocinadora. Intenta de nuevo en un minuto." },
-      { http: 503, code: "rpc_busy", message: "El RPC de Soroban está ocupado. Intenta de nuevo en unos segundos.", retryAfter: 5 },
+      { http: 502, code: "sponsored_tx_rejected", message: "La red rechazó la transacción (txSorobanInvalid)." },
+      { http: 503, code: "sponsor_unavailable", message: "Friendbot no pudo fondear la cuenta patrocinadora. Intenta de nuevo en un minuto.", retryAfter: 30 },
+      { http: 503, code: "sponsor_unavailable", message: "No pudimos leer el ledger de la testnet. Intenta de nuevo en un minuto.", retryAfter: 30 },
+      {
+        http: 503,
+        code: "sponsor_low",
+        message: "El patrocinador se quedó con poco saldo de prueba y lo está recargando. No enviamos nada; intenta en un minuto.",
+        retryAfter: 60,
+      },
+      { http: 503, code: "rpc_busy", message: "La simulación en el RPC de Soroban no respondió a tiempo. Intenta de nuevo en unos segundos.", retryAfter: 10 },
+      { http: 503, code: "rpc_busy", message: "El RPC de Soroban está ocupado. No enviamos nada; intenta de nuevo en unos segundos.", retryAfter: 5 },
+      {
+        http: 503,
+        code: "rpc_busy",
+        message: "La cuenta patrocinadora tiene otra transacción pendiente. No enviamos nada; intenta de nuevo en unos segundos.",
+        retryAfter: 5,
+      },
+      { http: 503, code: "not_configured", message: "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET)." },
     ],
     notes: [
       "El ejemplo es real: una transferencia de 1 XLM en testnet cuya comisión pagó la cuenta patrocinadora (fee_account en Horizon).",
       "Los errores traen además success: false y message en la raíz, que es lo que muestra smart-account-kit.",
-      "\"pending\" significa que ya se envió pero aún no se confirma: el kit sigue sondeando el hash en el RPC.",
+      "status \"pending\" significa que ya se envió pero no se confirmó a tiempo (o el RPC no respondió al enviar): el hash es el que calculamos de la transacción firmada y el kit lo sigue sondeando en el RPC. Cuenta para los límites aunque al final no entre.",
       "Con el SDK: import { createMongliPasskeyKit } from \"@mongli/sdk/passkey\" ya lo configura como relayer.",
+      "Qué patrocina: desplegar una wallet con passkey (WASM de cuenta aceptado, firmantes WebAuthn del verificador aceptado y sin políticas) y transfer de XLM o USDC de testnet desde una cuenta G o desde una wallet con ese WASM. La simulación solo puede correr el código de la wallet y del verificador aceptados, y solo tocar datos de esa wallet, del verificador, de los tokens de la lista, cuentas y trustlines (de una cuenta G, solo su nonce); además tiene topes de instrucciones, bytes escritos y entradas del ledger (GET /sponsor los publica). Lo demás: 403 sponsor_refused.",
+      "Comisión máxima: 1 XLM de prueba por transacción (422 fee_too_high). Límites: 20 transacciones por wallet al día, 30 por conexión a la hora y 1000 en total al día; un transfer desde una cuenta G a una wallet cuenta para las dos. Los límites viven en la memoria de cada instancia.",
+      "Reintentos: 409 wallet_not_found (Retry-After: 5) si la wallet todavía no aparece en la testnet; 503 sponsor_low (Retry-After: 60) mientras la cuenta patrocinadora se recarga con Friendbot; 503 rpc_busy con Retry-After: 10 si el RPC no respondió a tiempo, o 5 si la secuencia está ocupada, la cola de envío está llena o el RPC rechazó el envío. En todos esos casos no se envió nada.",
     ],
   },
 
@@ -1908,7 +2038,7 @@ export const ENDPOINTS: Endpoint[] = [
 export const ERROR_CODES: { http: number; code: string; when: string; live: boolean }[] = [
   { http: 400, code: "invalid_json", when: "El cuerpo no es JSON válido.", live: true },
   { http: 400, code: "invalid_body", when: "El cuerpo es JSON pero no es un objeto.", live: true },
-  { http: 400, code: "missing_<campo>", when: "Falta un campo obligatorio: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination o missing_token.", live: true },
+  { http: 400, code: "missing_<campo>", when: "Falta un campo obligatorio: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination, missing_asset o missing_token.", live: true },
   { http: 400, code: "invalid_<campo>", when: "El campo no es texto, es demasiado largo o trae un valor imposible: invalid_email, invalid_clabe_format, invalid_network, invalid_amount, invalid_asset, invalid_source_asset, invalid_type, invalid_destination.", live: true },
   { http: 400, code: "invalid_pair", when: "El par no existe: en un retiro el destino tiene que ser MXN (from=USDC&to=MXN), y origen y destino no pueden ser el mismo activo.", live: true },
   { http: 400, code: "amount_too_low · amount_too_high", when: "La cotización y la orden de prueba aceptan el equivalente a 50–20,000 MXN; en retiro el mensaje dice cuánto es en USDC o XLM.", live: true },
@@ -1922,24 +2052,25 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 404, code: "order_not_found", when: "El id de la orden no tiene la forma onr_test_ + 12 caracteres.", live: true },
   { http: 405, code: "method_not_allowed", when: "Usaste un método que la ruta no acepta (por ejemplo GET en /verify/*). El encabezado Allow dice cuál usar.", live: true },
   { http: 409, code: "destination_not_found", when: "La cuenta destino no existe en testnet: al crear la orden responde 400; al liquidar, 409 (la testnet se reinició). Fondéala con Friendbot y crea otra orden.", live: true },
-  { http: 410, code: "order_expired", when: "Pasaron los 25 minutos de la orden de prueba sin simular el depósito, o 30 días desde que se creó (ya ni se puede consultar).", live: true },
+  { http: 410, code: "order_expired", when: "POST …/simulate-deposit después de los 25 minutos de la orden (si este servidor dejó un envío de esa orden sin confirmar, primero 503 settlement_pending hasta que Horizon pase de expiresAt), o la orden tiene más de 30 días (ya ni se puede consultar). GET /ramp/orders/{id} de una orden vencida responde 200 con status expired, que ya es definitivo.", live: true },
   { http: 413, code: "payload_too_large", when: "El cuerpo JSON pasa de 8 KB.", live: true },
   { http: 415, code: "unsupported_media_type", when: "Mandaste el cuerpo con un Content-Type distinto de application/json.", live: true },
   { http: 429, code: "rate_limited", when: "Pasaste de 60 peticiones por minuto desde la misma IP (300 por minuto por app con sk_test). Trae Retry-After.", live: true },
   { http: 429, code: "key_creation_limited · webhook_test_limited", when: "Más de 5 pares de llaves por hora desde una IP, o más de 10 webhooks de prueba por minuto con una llave. Trae Retry-After.", live: true },
+  { http: 429, code: "lookups_limited", when: "Más de 30 consultas de estado por minuto desde una IP que llegan a Horizon (150 en un servidor local): GET /ramp/orders/{id}, GET /payments/{id} y /claims/{id}, y las búsquedas de simulate-deposit y de la Idempotency-Key en POST /payments y /claims. Lo que sale de la caché no cuenta. Trae Retry-After.", live: true },
   { http: 429, code: "order_creation_limited · settlement_limited", when: "Más de 20 órdenes de prueba por hora por IP, o más de 6 liquidaciones en testnet por hora por IP (80 en total, contadas en Horizon). Trae Retry-After.", live: true },
   { http: 500, code: "internal_error", when: "Falla nuestra. Reintenta; si sigue, avísanos con la hora.", live: true },
   { http: 502, code: "settlement_failed", when: "La testnet rechazó el envío o la transacción ya no puede entrar. Reintentar es seguro: no se paga dos veces.", live: true },
-  { http: 503, code: "settlement_pending · horizon_lagging", when: "El pago pudo salir pero Horizon de testnet todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Trae Retry-After: 30. Consulta GET /ramp/orders/{id} y, si sigue en awaiting_deposit, vuelve a simular: nunca paga dos veces.", live: true },
+  { http: 503, code: "settlement_pending · horizon_lagging", when: "El pago pudo salir pero Horizon de testnet todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Trae Retry-After: 30. Consulta GET /ramp/orders/{id} y, si sigue en awaiting_deposit con depositAccepted: true, vuelve a simular: nunca paga dos veces.", live: true },
   { http: 503, code: "settlement_lookup_incomplete", when: "La cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar en Horizon toda la historia reciente de la cuenta de liquidación; por seguridad no enviamos nada. Trae Retry-After: 60.", live: true },
   { http: 503, code: "global_limit_unavailable", when: "No pudimos contar en Horizon los envíos de la última hora (tope global de la rampa y de los pagos) porque Horizon no respondió. No se envía nada y, en la rampa, el intento no gasta tu límite por IP. Trae Retry-After: 30.", live: true },
-  { http: 503, code: "horizon_unavailable · friendbot_unavailable · hot_account_empty", when: "Horizon de testnet o Friendbot no respondieron, o la cuenta de liquidación de testnet no existe y Friendbot no la creó.", live: true },
+  { http: 503, code: "horizon_unavailable · friendbot_unavailable · hot_account_empty", when: "Horizon de testnet o Friendbot no respondieron, o la cuenta de liquidación de testnet no existe y Friendbot no la creó. Retry-After: 30 en horizon_unavailable (10 si Horizon estaba ocupado y no aceptó el envío), 60 en friendbot_unavailable y hot_account_empty.", live: true },
   { http: 503, code: "treasury_low", when: "La cuenta caliente de testnet (la que paga la rampa, los pagos y los saldos reclamables) quedaría debajo de su piso de 300 XLM y Friendbot no la recargó. No se envía nada. Trae Retry-After: 300. Su saldo se ve en GET /status (componente treasury).", live: true },
   { http: 400, code: "conflicting_amount", when: "GET /quote con «amount» y «amountMxn» (alias) con valores distintos. Usa solo uno.", live: true },
   { http: 404, code: "not_found", when: "La ruta no existe bajo /api/v1 (respuesta JSON, no la página 404 del sitio).", live: true },
   { http: 501, code: "not_implemented", when: "Endpoint planeado (x-status: beta en /openapi.json) que todavía no está implementado: /customers, /wallets, /ramps/orders, /payouts, /payment-links, /webhooks y /ledger/entries.", live: true },
-  { http: 503, code: "fx_unavailable · dex_unavailable", when: "El tipo de cambio u Horizon no respondieron en 6 s o respondieron con error.", live: true },
-  { http: 503, code: "not_configured · mainnet_account_rejected", when: "Falta configuración en el servidor: el secreto de las llaves (MONGLI_KEY_SECRET: llaves, webhooks y órdenes de prueba) o la cuenta de testnet (MONGLI_TESTNET_SECRET: liquidación). mainnet_account_rejected: la llave de testnet configurada existe en mainnet y por seguridad no se usa.", live: true },
+  { http: 503, code: "fx_unavailable · dex_unavailable", when: "El tipo de cambio u Horizon mainnet no respondieron en 6 s o respondieron con error, y no hay un valor reciente guardado (hasta 10 min, con stale: true). dex_unavailable también sale si este servidor llegó a su tope de 30 consultas por minuto a Horizon mainnet. Retry-After: 30 en fx_unavailable; 10 en dex_unavailable, o lo que falte para tener cupo.", live: true },
+  { http: 503, code: "not_configured · mainnet_account_rejected", when: "Falta configuración en el servidor: el secreto de las llaves (MONGLI_KEY_SECRET: llaves, webhooks, órdenes de prueba y el patrocinador /sponsor, en GET y POST) o la cuenta de testnet (MONGLI_TESTNET_SECRET: liquidación). mainnet_account_rejected: la llave de testnet configurada existe en mainnet y por seguridad no se usa. Son los únicos 503 sin Retry-After: esperar no los arregla.", live: true },
   { http: 400, code: "missing_idempotency_key · invalid_idempotency_key", when: "POST /payments y POST /claims exigen el encabezado Idempotency-Key: de 1 a 255 caracteres ASCII visibles (un UUID funciona).", live: true },
   { http: 400, code: "mainnet_not_supported · invalid_network · memo_not_supported · use_claims_endpoint · invalid_mode", when: "Pediste mainnet u otra red (solo hay testnet), mandaste un «memo» propio (el memo guarda la marca de idempotencia) o un mode distinto de \"direct\" en /payments (para saldos reclamables usa /claims).", live: true },
   { http: 400, code: "destination_not_found", when: "POST /payments a una cuenta que no existe en testnet con menos de 1 XLM (o en USDC). Mándale 1 XLM o más para crearla, o usa /claims.", live: true },
@@ -1947,7 +2078,10 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 400, code: "no_trustline · trustline_full", when: "Un pago en USDC a una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
   { http: 409, code: "no_trustline · trustline_full", when: "POST /payments en USDC: la red rechazó el envío porque la cuenta destino ya no tiene trustline autorizada al USDC de prueba o no le cabe el monto (por ejemplo, la quitaron entre la revisión y el envío). Es el mismo code que el 400: decide con el code, no con el status.", live: true },
   { http: 400, code: "invalid_sponsor_request · invalid_xdr", when: "POST /sponsor sin { func, auth } en XDR base64 de Soroban.", live: true },
-  { http: 403, code: "sponsor_refused", when: "POST /sponsor: la política no cubre la llamada (solo desplegar una wallet con passkey o transfer de XLM/USDC de testnet) o una autorización es de la cuenta patrocinadora.", live: true },
+  { http: 403, code: "sponsor_refused", when: "POST /sponsor: la política no cubre la llamada (solo desplegar una wallet con passkey sin políticas y con firmantes WebAuthn del verificador aceptado, o transfer de XLM/USDC de testnet), la simulación corre otro código o toca datos fuera de la lista, pasa los topes de recursos, o una autorización es de la cuenta patrocinadora.", live: true },
+  { http: 409, code: "wallet_not_found", when: "POST /sponsor: la wallet C… que autoriza todavía no existe en la testnet (su despliegue puede seguir pendiente). Trae Retry-After: 5.", live: true },
+  { http: 502, code: "sponsored_tx_rejected", when: "POST /sponsor: la red rechazó la transacción patrocinada al enviarla. No entró.", live: true },
+  { http: 503, code: "sponsor_unavailable · sponsor_low · rpc_busy", when: "POST /sponsor: no pudimos leer el ledger o Friendbot no fondeó la cuenta patrocinadora (Retry-After: 30), la cuenta patrocinadora se está recargando (Retry-After: 60), o el RPC de Soroban no respondió a tiempo (Retry-After: 10) o está ocupado, la secuencia está ocupada o la cola llena (Retry-After: 5). No se envió nada.", live: true },
   { http: 422, code: "simulation_failed · fee_too_high · sponsored_tx_failed", when: "POST /sponsor: la simulación falló (no se envía ni se cobra), la comisión pasa el tope o la transacción falló en el ledger.", live: true },
   { http: 429, code: "sponsor_wallet_limit · sponsor_ip_limit · sponsor_daily_limit", when: "POST /sponsor: límite por wallet al día, por conexión a la hora o tope diario global. Trae Retry-After.", live: true },
   { http: 404, code: "payment_not_found · claim_not_found", when: "El id no tiene la forma pay_/clm_ + 64 hex, la transacción no salió de nuestra cuenta o es de otra app.", live: true },
@@ -2030,6 +2164,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     tryFields: { email: { label: "Email", placeholder: "name@domain.com" } },
     notes: [
       "ok is true only if the syntax is valid, the domain has MX records and it isn't disposable. role (hello@, sales@, support@…) is informational and doesn't change ok.",
+      "emailAscii is the same address with the domain in punycode, the form DNS and SMTP understand: ana@ñandú.mx gives ana@xn--and-6ma2c.mx. If the address is already ASCII it equals email; if the syntax is invalid it's null. A punycode domain that doesn't decode (a@xn--a.com) gives syntax:false.",
     ],
   },
   "verify-clabe": {
@@ -2064,7 +2199,8 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     },
     notes: [
       "ok is true if the address is valid and it wasn't found to be missing on the network: a valid address that doesn't exist returns ok:false with exists:false.",
-      "exists is null when it couldn't be determined: the network didn't respond within 6 s, or it's a C contract on mainnet (there's no public mainnet RPC).",
+      "exists is null when it couldn't be determined: the network didn't respond within 6 s, it's a C contract on mainnet (there's no public mainnet RPC), or this server reached its Horizon mainnet lookup cap (30 per minute per instance, 10 of them for /verify/stellar).",
+      "The answer is cached per network and address in each instance's memory: 60 s if it exists and 10 s if it doesn't (so a freshly funded account shows up soon). An exists:null is not cached.",
     ],
   },
 
@@ -2099,7 +2235,11 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "For a USDC withdrawal, dex.xlmPerUsdc and dex.usdcOut are null: the order book isn't needed.",
       "Invalid combinations: from=MXN with to=MXN and from=USDC with to=XLM return invalid_pair; to=MXN without from returns invalid_asset. The pair is checked before the amount.",
       "Parameters that /quote doesn't use (such as direction or asset) aren't silently ignored: the response includes warnings[] with one notice for each.",
-      "Open CORS without credentials (Access-Control-Allow-Origin: *): you can quote from the browser on any site, with no key. The preflight only allows Content-Type, so no key ever travels over CORS. The same applies to /verify/*.",
+      "Open CORS without credentials (Access-Control-Allow-Origin: *, no cookies): you can quote from the browser on any site, with no key. The preflight allows Content-Type, X-Mongli-Client and Authorization (for a pk_test; never put your sk_test in a browser). It exposes X-RateLimit-* and Retry-After. The same applies to /verify/*.",
+      "If both exchange-rate sources fail, this instance's last good value is used (up to 10 min) and fx carries stale: true and ageSeconds (its age in seconds). The same happens while a value older than 60 s is being refreshed. With no good value, 503 fx_unavailable with Retry-After: 30.",
+      "Deposit to USDC: the amount doesn't depend on the DEX, so this lookup doesn't query Horizon mainnet. dex.xlmPerUsdc is the last price this instance knows (informational) or null. POST /ramp/orders does query the DEX, because that price goes into the order.",
+      "DEX price: it's fetched per amount tranche (1-2-5 series: 10, 20, 50, 100… USDC or XLM) and scaled to the requested amount; each tranche is cached for 15 s. If Horizon mainnet fails or this server reached its cap of 30 lookups per minute, the tranche's last price is used (up to 10 min, with dex.stale: true and dex.ageSeconds). If only a smaller tranche is known, a 2% margin per factor of 10 is taken off (10% at most). With no price at all, 503 dex_unavailable with Retry-After.",
+      "Without a key the response is public (15 s CDN cache) and has no X-RateLimit-*: the CDN would repeat them to other clients. With a key (private, no-store) it does.",
     ],
   },
   status: {
@@ -2177,6 +2317,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "The token is ~300 characters long (~750 with webhookUrl) and encodes id, amount, asset, destination and quote; tampering with it breaks the signature (401 invalid_order_token). It's shortened in the example.",
       "The CLABE and the reference are for demo only (derived from the id): bank 999, which doesn't exist, and a deliberately invalid check digit, so POST /verify/clabe rejects it and no bank would accept a SPEI transfer. Don't send money.",
       "With webhookUrl and your sk_test, settling (POST …/simulate-deposit) sends ramp.order.completed with the real hash, simulatedDeposit: true and simulated: false. The body has the same shape as the POST /webhooks/test example (source, destination { amount, asset, network, address }, completedAt, settlement { hash, ledger, explorerUrl }). It's sent after the response (up to 3 attempts in ~15 s; with no database there are no later retries) and the response includes webhook: { id, type, url, scheduled }.",
+      "depositAccepted says whether POST …/simulate-deposit still settles the order: true only in awaiting_deposit and before expiresAt. quote.fx and quote.dex may carry stale: true and ageSeconds, as in GET /quote.",
     ],
   },
   "ramp-orders-simulate-deposit": {
@@ -2197,9 +2338,12 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "Per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 80 per hour in total, counted on Horizon across all instances (429 settlement_limited, with Retry-After; if Horizon won't let us count them, 503 global_limit_unavailable without sending anything).",
       "If the testnet hot account would fall below its 300 XLM floor and Friendbot doesn't top it up, it returns 503 treasury_low (Retry-After: 300) without sending anything.",
       "If the order was created with webhookUrl (and sk_test), the first settlement schedules ramp.order.completed signed with your whsec_: the body includes the real hash and simulatedDeposit: true, and this response includes webhook: { id, type, url, scheduled }. An order that was already settled (reused: true) doesn't resend it.",
-      "503 settlement_pending or horizon_lagging (Retry-After: 30) aren't payment failures: the payment may have gone out and Horizon doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Wait as long as Retry-After says and check GET /ramp/orders/{id}; if it's still awaiting_deposit, call this endpoint again: it never pays twice.",
+      "503 settlement_pending or horizon_lagging (Retry-After: 30) aren't payment failures: the payment may have gone out and Horizon doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Wait as long as Retry-After says and check GET /ramp/orders/{id}; if it's still awaiting_deposit with depositAccepted: true, call this endpoint again: it never pays twice. With depositAccepted: false the order already expired: keep polling until you see completed or expired.",
       "503 settlement_lookup_incomplete (Retry-After: 60): the order's marker account exists but Horizon doesn't show its payment yet, or (orders from before Dec 2026) we couldn't check the account's full recent history. For safety we didn't send anything.",
       "With XLM, amount comes with 7 decimals; with USDC, this POST's response rounds it to 2 and GET /ramp/orders/{id} returns it with 7 (as Horizon stores it).",
+      "Expired order (after expiresAt): 410 order_expired. If this server made a send for that order that was left unconfirmed, it returns 503 settlement_pending (Retry-After: 30) until Horizon ingests a ledger closed after expiresAt; then it returns the payment or the 410.",
+      "Attempts that send nothing because of a failure on our side or a transient one (global cap, couldn't count, the order expired in the queue, low treasury, Horizon down or lagging) don't use up your per-IP limit. The “is it already settled?” lookup uses one status lookup from your IP (30 per minute that reach Horizon, 429 lookups_limited); anything served from the cache uses none.",
+      "If Horizon answers 503 or TRY_AGAIN_LATER three times in a row while sending, 503 horizon_unavailable with Retry-After: 10: it almost certainly didn't get in, and retrying never pays twice. If the network rejects the fee because of congestion (tx_insufficient_fee with no other send of ours in flight), it retries once after ~2 s; if it persists, 502 settlement_failed: nothing went out and you can retry.",
     ],
   },
   "ramp-orders-get": {
@@ -2214,7 +2358,8 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     extraResponses: ["Token from another order"],
     notes: [
       "To wait for a pending settlement, poll with increasing delays (for example 2, 4, 8… s, never less than the Retry-After you got) until you see completed. sending only shows up while the payment is still in progress on the same server.",
-      "An expired order can still show as completed if the payment did go through: the hash on Horizon is what counts.",
+      "expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after expiresAt (no transaction of the order can get in after that). Between expiresAt and that confirmation the order stays in awaiting_deposit with depositAccepted: false and a statusText that explains it: check again in a few seconds.",
+      "Every lookup that reaches Horizon uses one status lookup from your IP: 30 per minute (429 lookups_limited with Retry-After). A settlement that was found is cached for 10 min per instance and a “not yet” for 5 s; anything served from that cache uses no quota.",
     ],
   },
   "ramp-evidence": {
@@ -2262,6 +2407,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "Per-app, per-IP and attempt limits live in the memory of each server instance; the hourly total is counted on Horizon. Idempotent retries don't use up the limit and work even when the limit has run out.",
       "For USDC we spend at most 150 test XLM on the testnet DEX; if that's not enough, 409 no_liquidity.",
       "Webhook: the event goes out once, after the response. An idempotent retry doesn't resend it, unless the first attempt returned 503 payment_pending on the same instance. If in doubt, check GET /payments/{id}.",
+      "Looking up the Idempotency-Key on Horizon uses one status lookup from your IP (30 per minute that reach Horizon, 429 lookups_limited with Retry-After); anything served from the per-instance cache (10 min if found, 5 s if not) uses none. If Horizon answers 503 or TRY_AGAIN_LATER three times in a row while sending, 503 horizon_unavailable with Retry-After: 10. Every 503 carries Retry-After, except not_configured and mainnet_account_rejected (server configuration).",
     ],
   },
   "payments-get": {
@@ -2272,7 +2418,10 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       id: "pay_ + 64 hex characters (the transaction hash).",
       Authorization: "Bearer sk_test_… of the app that created the payment.",
     },
-    notes: ["A payment that was just sent can take a few seconds to show up on Horizon; until then it returns 404."],
+    notes: [
+      "A payment that was just sent can take a few seconds to show up on Horizon; until then it returns 404.",
+      "Every lookup that reaches Horizon uses one status lookup from your IP: 30 per minute (429 lookups_limited with Retry-After). A payment that was found is cached for 10 min per instance; those responses use no quota.",
+    ],
   },
   "claims-create": {
     title: "Create claimable balance",
@@ -2290,7 +2439,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     notes: [
       "Same rules as POST /payments: Idempotency-Key required (the same key on /payments and on /claims counts as two different keys), caps of 10 XLM or 10 USDC, hourly limits and 422 if you change the body (the days count).",
       "Two claimants: the destination with “before N days” and our account with “not before N days”. Today nobody reclaims expired balances automatically: they stay expired until we do it by hand.",
-      "The person claims it by signing the Claim Claimable Balance operation with the balanceId on testnet (for example, Stellar Laboratory with Freighter in Testnet mode). Public page with the status and the steps: /reclamar/{id}.",
+      "The person claims it by signing the Claim Claimable Balance operation with the balanceId on testnet (for example, Stellar Laboratory with Freighter in Testnet mode). Public page with the status and the steps: /reclamar/{id}. That page has its own limit: 30 balances per minute per IP that reach Horizon (existing ones count too); past the limit it returns 429 in plain text with Retry-After.",
     ],
   },
   "claims-get": {
@@ -2301,14 +2450,21 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       id: "clm_ + 64 hex characters (the hash of the transaction that created it).",
       Authorization: "Bearer sk_test_… of the app that created it.",
     },
-    notes: ["The example is real: the destination account claimed the balance with its own key seconds after it was created."],
+    notes: [
+      "The example is real: the destination account claimed the balance with its own key seconds after it was created.",
+      "Same as GET /payments/{id}: every lookup that reaches Horizon uses one status lookup from your IP (30 per minute, 429 lookups_limited).",
+    ],
   },
   "sponsor-info": {
     title: "Fee sponsor: policy",
     summary:
       "Tells you which testnet account pays the fees, what it sponsors (deploying a passkey wallet and transfer of testnet XLM or USDC) and its limits. No key needed.",
     params: {},
-    notes: ["The account in the example belongs to a local development server; read the production one from the real response."],
+    notes: [
+      "The account in the example belongs to a local development server; read the production one from the real response.",
+      "limits: maximum fee per transaction (maxFeeXlm), resource caps for the simulation (instructions, bytes written and ledger entries), transactions per wallet per day, per connection per hour and in total per day. A server without MONGLI_KEY_SECRET returns 503 not_configured (no Retry-After), on GET and on POST.",
+      "Open CORS without credentials, like /verify/* and /quote; the preflight also allows X-Client-Name and X-Client-Version (smart-account-kit sends them). The response is public (5 min CDN cache) and has no X-RateLimit-*.",
+    ],
   },
   "sponsor-submit": {
     title: "Sponsor a transaction",
@@ -2321,8 +2477,11 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
     notes: [
       "The example is real: a 1 XLM transfer on testnet whose fee was paid by the sponsor account (fee_account on Horizon).",
       "Errors also carry success: false and message at the top level, which is what smart-account-kit shows.",
-      "\"pending\" means it was sent but is not confirmed yet: the kit keeps polling the hash on the RPC.",
+      "status \"pending\" means it was sent but wasn't confirmed in time (or the RPC didn't answer the send): the hash is the one we computed from the signed transaction and the kit keeps polling it on the RPC. It counts toward the limits even if it never gets in.",
       "With the SDK: import { createMongliPasskeyKit } from \"@mongli/sdk/passkey\" already sets it as the relayer.",
+      "What it sponsors: deploying a passkey wallet (accepted account WASM, WebAuthn signers of the accepted verifier and no policies) and transfer of testnet XLM or USDC from a G account or from a wallet with that WASM. The simulation may only run the accepted wallet and verifier code, and may only touch data of that wallet, the verifier, the allowlisted tokens, accounts and trustlines (for a G account, only its nonce); it also has caps on instructions, bytes written and ledger entries (GET /sponsor publishes them). Anything else: 403 sponsor_refused.",
+      "Maximum fee: 1 test XLM per transaction (422 fee_too_high). Limits: 20 transactions per wallet per day, 30 per connection per hour and 1000 in total per day; a transfer from a G account to a wallet counts for both. The limits live in each instance's memory.",
+      "Retries: 409 wallet_not_found (Retry-After: 5) if the wallet doesn't show up on testnet yet; 503 sponsor_low (Retry-After: 60) while the sponsor account is being refilled with Friendbot; 503 rpc_busy with Retry-After: 10 if the RPC didn't answer in time, or 5 if the sequence is busy, the send queue is full or the RPC rejected the send. In all those cases nothing was sent.",
     ],
   },
 
@@ -2406,7 +2565,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   "400 invalid_body": { when: "The body is JSON but not an object." },
   "400 missing_<campo>": {
     code: "missing_<field>",
-    when: "A required field is missing: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination or missing_token.",
+    when: "A required field is missing: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination, missing_asset or missing_token.",
   },
   "400 invalid_<campo>": {
     code: "invalid_<field>",
@@ -2443,7 +2602,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "The destination account doesn't exist on testnet: when creating the order it returns 400; when settling, 409 (the testnet was reset). Fund it with Friendbot and create another order.",
   },
   "410 order_expired": {
-    when: "The test order's 25 minutes passed without simulating the deposit, or 30 days have passed since it was created (it can't even be looked up anymore).",
+    when: "POST …/simulate-deposit after the order's 25 minutes (if this server left a send for that order unconfirmed, first 503 settlement_pending until Horizon passes expiresAt), or the order is more than 30 days old (it can't even be looked up anymore). GET /ramp/orders/{id} for an expired order returns 200 with status expired, which is final.",
   },
   "413 payload_too_large": { when: "The JSON body is larger than 8 KB." },
   "415 unsupported_media_type": { when: "You sent the body with a Content-Type other than application/json." },
@@ -2453,6 +2612,9 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   "429 key_creation_limited · webhook_test_limited": {
     when: "More than 5 key pairs per hour from one IP, or more than 10 test webhooks per minute with one key. Includes Retry-After.",
   },
+  "429 lookups_limited": {
+    when: "More than 30 status lookups per minute from one IP that reach Horizon (150 on a local server): GET /ramp/orders/{id}, GET /payments/{id} and /claims/{id}, and the lookups in simulate-deposit and for the Idempotency-Key in POST /payments and /claims. Anything served from the cache doesn't count. Includes Retry-After.",
+  },
   "429 order_creation_limited · settlement_limited": {
     when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (80 in total, counted on Horizon). Includes Retry-After.",
   },
@@ -2461,7 +2623,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "The testnet rejected the payment or the transaction can no longer get in. Retrying is safe: it never pays twice.",
   },
   "503 settlement_pending · horizon_lagging": {
-    when: "The payment may have gone out but Horizon testnet doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Includes Retry-After: 30. Check GET /ramp/orders/{id} and, if it's still awaiting_deposit, simulate again: it never pays twice.",
+    when: "The payment may have gone out but Horizon testnet doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Includes Retry-After: 30. Check GET /ramp/orders/{id} and, if it's still awaiting_deposit with depositAccepted: true, simulate again: it never pays twice.",
   },
   "503 settlement_lookup_incomplete": {
     when: "The order's marker account exists but Horizon doesn't show its payment yet, or (orders from before Dec 2026) we couldn't check the settlement account's full recent history on Horizon; for safety we didn't send anything. Includes Retry-After: 60.",
@@ -2470,7 +2632,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "We couldn't count last hour's sends on Horizon (the overall cap for the ramp and for payments) because Horizon didn't respond. Nothing is sent and, on the ramp, the attempt doesn't use up your per-IP limit. Includes Retry-After: 30.",
   },
   "503 horizon_unavailable · friendbot_unavailable · hot_account_empty": {
-    when: "Horizon testnet or Friendbot didn't respond, or the testnet settlement account doesn't exist and Friendbot didn't create it.",
+    when: "Horizon testnet or Friendbot didn't respond, or the testnet settlement account doesn't exist and Friendbot didn't create it. Retry-After: 30 for horizon_unavailable (10 if Horizon was busy and didn't accept the send), 60 for friendbot_unavailable and hot_account_empty.",
   },
   "503 treasury_low": {
     when: "The testnet hot account (the one that pays the ramp, payments and claimable balances) would fall below its 300 XLM floor and Friendbot didn't top it up. Nothing is sent. Includes Retry-After: 300. Its balance shows in GET /status (treasury component).",
@@ -2480,9 +2642,11 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   "501 not_implemented": {
     when: "A planned endpoint (x-status: beta in /openapi.json) that isn't implemented yet: /customers, /wallets, /ramps/orders, /payouts, /payment-links, /webhooks and /ledger/entries.",
   },
-  "503 fx_unavailable · dex_unavailable": { when: "The exchange rate or Horizon didn't respond within 6 s, or responded with an error." },
+  "503 fx_unavailable · dex_unavailable": {
+    when: "The exchange rate or Horizon mainnet didn't respond within 6 s or responded with an error, and there's no recent saved value (up to 10 min, with stale: true). dex_unavailable also shows up when this server reached its cap of 30 lookups per minute to Horizon mainnet. Retry-After: 30 for fx_unavailable; 10 for dex_unavailable, or the time until there's quota again.",
+  },
   "503 not_configured · mainnet_account_rejected": {
-    when: "Server configuration is missing: the key secret (MONGLI_KEY_SECRET: keys, webhooks and test orders) or the testnet account (MONGLI_TESTNET_SECRET: settlement). mainnet_account_rejected: the configured testnet key exists on mainnet, so for safety it isn't used.",
+    when: "Server configuration is missing: the key secret (MONGLI_KEY_SECRET: keys, webhooks, test orders and the /sponsor fee sponsor, on GET and POST) or the testnet account (MONGLI_TESTNET_SECRET: settlement). mainnet_account_rejected: the configured testnet key exists on mainnet, so for safety it isn't used. These are the only 503s without Retry-After: waiting doesn't fix them.",
   },
   "400 missing_idempotency_key · invalid_idempotency_key": {
     when: "POST /payments and POST /claims require the Idempotency-Key header: 1 to 255 visible ASCII characters (a UUID works).",
@@ -2504,7 +2668,14 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "400 invalid_sponsor_request · invalid_xdr": { when: "POST /sponsor without { func, auth } as base64 Soroban XDR." },
   "403 sponsor_refused": {
-    when: "POST /sponsor: the policy doesn't cover the call (only deploying a passkey wallet or transfer of testnet XLM/USDC) or an authorization entry belongs to the sponsor account.",
+    when: "POST /sponsor: the policy doesn't cover the call (only deploying a passkey wallet with no policies and WebAuthn signers of the accepted verifier, or transfer of testnet XLM/USDC), the simulation runs other code or touches data outside the allowlist, it goes over the resource caps, or an authorization entry belongs to the sponsor account.",
+  },
+  "409 wallet_not_found": {
+    when: "POST /sponsor: the authorizing C… wallet doesn't exist on testnet yet (its deployment may still be pending). Includes Retry-After: 5.",
+  },
+  "502 sponsored_tx_rejected": { when: "POST /sponsor: the network rejected the sponsored transaction when it was sent. It didn't get in." },
+  "503 sponsor_unavailable · sponsor_low · rpc_busy": {
+    when: "POST /sponsor: we couldn't read the ledger or Friendbot didn't fund the sponsor account (Retry-After: 30), the sponsor account is being refilled (Retry-After: 60), or the Soroban RPC didn't answer in time (Retry-After: 10) or is busy, the sequence is busy or the queue is full (Retry-After: 5). Nothing was sent.",
   },
   "422 simulation_failed · fee_too_high · sponsored_tx_failed": {
     when: "POST /sponsor: the simulation failed (nothing is sent or charged), the fee is above the cap, or the transaction failed in the ledger.",

@@ -100,7 +100,9 @@ try {
   if (err instanceof MongliError && err.code === "settlement_pending") {
     // Horizon de testnet todavía no confirma. Consulta en un momento: no se pagará dos veces.
     const estado = await mongli.ramp.orders.get(orden.id, orden.token);
-    console.log(estado.status);
+    // awaiting_deposit con depositAccepted: true → puedes volver a simular (no paga dos veces).
+    // depositAccepted: false → la orden ya venció: consulta hasta ver completed o expired (definitivo).
+    console.log(estado.status, estado.depositAccepted);
   } else {
     throw err;
   }
@@ -254,10 +256,15 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 
 - `kit` es un `SmartAccountKit` normal: todo lo demás del kit (firmantes, políticas, `kit.transfer`) sigue disponible.
   Esas llamadas directas no pasan por la clasificación de errores del SDK (ver «Operaciones en paralelo» abajo).
-- **Qué patrocina y qué no:** solo desplegar la wallet (con el WASM de cuenta aceptado) y `transfer` de XLM o USDC
-  de testnet. Nunca firma nada a nombre de la cuenta patrocinadora. Comisión máxima de 5 XLM de prueba por
-  transacción, 20 transacciones patrocinadas por wallet al día y 30 por conexión a la hora.
-  `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política y la cuenta que paga.
+- **Qué patrocina y qué no:** solo desplegar la wallet (con el WASM de cuenta aceptado, firmantes WebAuthn del
+  verificador aceptado y sin políticas) y `transfer` de XLM o USDC de testnet desde una cuenta `G…` o desde una wallet
+  con ese WASM. La simulación solo puede correr el código de la wallet y del verificador aceptados (nada de políticas
+  ni verificadores ajenos) y tiene topes de instrucciones, bytes escritos y entradas del ledger. Nunca firma nada a
+  nombre de la cuenta patrocinadora. Comisión máxima de 1 XLM de prueba por transacción, 20 transacciones
+  patrocinadas por wallet al día, 30 por conexión a la hora y 1000 en total al día.
+  `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política, los topes y la cuenta que paga.
+  Si la wallet todavía no aparece en la testnet, el patrocinador responde `409 wallet_not_found` (`Retry-After: 5`);
+  si se está recargando, `503 sponsor_low` (`Retry-After: 60`); si el RPC de Soroban está ocupado, `503 rpc_busy`.
 - **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
   servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin. El SDK lee el código y el motivo del
   error en las mismas ubicaciones que el kit (`code`, `errorCode`, `data.code`, `data.message`…) y, para dar el `code`
@@ -417,8 +424,10 @@ Errores del cliente (`status: 0`): `missing_api_key`, `publishable_key_not_allow
 Errores del servidor que conviene manejar en pagos: `422 idempotency_mismatch`,
 `409 idempotency_in_progress`, `409 no_liquidity`, `destination_not_found` y `no_trustline` /
 `trustline_full` (`400` antes de enviar, `409` si la red rechaza el envío), `429 payment_limited` y
-`429 attempts_limited` (límites por hora), y `503 payment_pending` o `503 movements_busy` (reintenta con la
-misma llave). Un mismo `code` puede llegar con distinto `status`: decide con `err.code`.
+`429 attempts_limited` (límites por hora), `429 lookups_limited` (30 consultas de estado por minuto por IP que
+llegan a Horizon), y `503 payment_pending`, `503 movements_busy` o `503 horizon_unavailable` (reintenta con la
+misma llave). Todo `503` trae `Retry-After`, salvo `not_configured` y `mainnet_account_rejected`. Un mismo `code`
+puede llegar con distinto `status`: decide con `err.code`.
 
 ### Reintentos
 
@@ -453,8 +462,9 @@ Tu `sk_test_` nunca debe llegar al navegador ni a una app que se instala en el d
 cualquiera puede copiarla (de la página o descompilando la app). Si el SDK detecta una página (`window` con
 `document`), un Web Worker, React Native o Expo (`navigator.product === "ReactNative"`) o la ventana de Electron
 (`process.type === "renderer"`) y la llave empieza con `sk_`, lanza `secret_key_in_browser`; en esos entornos
-tampoco lee `MONGLI_SECRET_KEY` del entorno. Ahí usa la `pk_test_`, que sirve para verificar y cotizar. La API no
-tiene CORS para otros sitios: lo normal es llamarla desde tu servidor.
+tampoco lee `MONGLI_SECRET_KEY` del entorno. Ahí usa la `pk_test_`, que sirve para verificar y cotizar. Solo
+`/verify/*`, `/quote` y `/sponsor` tienen CORS abierto para otros sitios (sin credenciales); el resto de la API no
+tiene CORS: lo normal es llamarla desde tu servidor.
 
 El candado es una ayuda, no una garantía: no reconoce todos los entornos (por ejemplo, otros frameworks
 híbridos). No pongas la `sk_test_` en variables que se incrustan en el paquete de la app, como `EXPO_PUBLIC_*`,

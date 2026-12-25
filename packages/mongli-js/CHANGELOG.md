@@ -73,6 +73,11 @@ compatibilidad; lo anotamos siempre aquí.
   `3004 CREDENTIAL_DEPLOYMENT_FAILED`, con el que el kit envuelve un relayer caído al desplegar, ahora da `timeout`.
 - `fundTestnetWallet` va por RPC sin el relayer: un fallo sin hash que no sea de antes de enviar da `timeout` (antes
   `failed`), porque el kit reporta igual un fallo de Friendbot que uno del RPC después de enviar.
+- Tipos al día con la API: `RampOrder.depositAccepted` (si `simulateDeposit()` todavía liquida la orden),
+  `EmailVerification.emailAscii` (dominio en punycode), `stale` y `ageSeconds` en `fx` y `dex` de las cotizaciones
+  (`StaleMark`, `QuoteFx`), `dex.xlmPerUsdc` puede ser `null` en el depósito y `dex.usdcOut` en el retiro con USDC, y en
+  `SponsorInfo` los `verifiers` del despliegue y los topes `maxInstructions`, `maxWriteBytes` y `maxFootprintEntries`.
+  **Puede romper** en TypeScript estricto: `dex.xlmPerUsdc` del depósito ya no es siempre `number`.
 
 ### Quitado
 
