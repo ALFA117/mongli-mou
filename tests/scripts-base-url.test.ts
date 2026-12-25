@@ -84,3 +84,14 @@ describe("suministro-8 · scripts de humo", () => {
     }
   });
 });
+
+describe("scripts/ataques.mjs solo ataca tu computadora", () => {
+  it("con un servidor remoto (producción incluida) se detiene antes de mandar nada", async () => {
+    const { spawnSync } = await import("node:child_process");
+    for (const url of ["https://mongli-mou.vercel.app", "https://mongli-mou.vercel.app/api/v1", "http://192.168.1.20:3017", "https://localhost.evil.example"]) {
+      const r = spawnSync(process.execPath, ["scripts/ataques.mjs"], { env: { ...process.env, MONGLI_BASE_URL: url }, encoding: "utf8", timeout: 20_000 });
+      assert.equal(r.status, 2, url);
+      assert.match(r.stderr, /solo se lanzan contra tu computadora/);
+    }
+  });
+});

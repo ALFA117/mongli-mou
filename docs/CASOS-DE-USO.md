@@ -10,6 +10,8 @@
 >
 > **Ojo:** `POST /api/v1/keys` permite 5 llaves por hora por IP. Si corres el script más de 5 veces en una hora, el caso 1 sale con 429 y los que necesitan llave (10, 11 y 12) fallan detrás de él. Eso es el límite funcionando, no un error.
 
+> Los ataques, las pruebas de usuario y el plan de entrega están en [sprint/PLAN-PRUEBAS-Y-ENTREGA.md](sprint/PLAN-PRUEBAS-Y-ENTREGA.md).
+
 ## Quiénes usan Mongli.mou
 
 - **Desarrollador:** integra la API en su app (fintech, marketplace, nómina) desde su servidor.

@@ -573,6 +573,21 @@
       }
     },
     {
+      "id": "t-pruebas",
+      "group": "prep",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-25",
+      "es": {
+        "title": "Ronda de ataques y pruebas, y plan de entrega",
+        "detail": "45 hallazgos: 1 alto, 17 medios, 22 bajos y 5 informativos. Se corrigió todo lo que no depende de la base de datos ni de otras personas; lo demás tiene tarea y responsable. Nadie pudo robar ni duplicar fondos de prueba.\n\nCómo se comprueba: docs/sprint/PLAN-PRUEBAS-Y-ENTREGA.md y `node scripts/ataques.mjs` (16 ataques, solo contra tu computadora)."
+      },
+      "en": {
+        "title": "Attack and testing round, plus delivery plan",
+        "detail": "45 findings: 1 high, 17 medium, 22 low and 5 informational. Everything that doesn't depend on the database or on other people is fixed; the rest has a task and an owner. Nobody could steal or duplicate test funds.\n\nHow to verify: docs/sprint/PLAN-PRUEBAS-Y-ENTREGA.md and `node scripts/ataques.mjs` (16 attacks, only against your own computer)."
+      }
+    },
+    {
       "id": "t-npm",
       "group": "prep",
       "owner": "diego",
@@ -778,11 +793,11 @@
       "plan": "D1-11",
       "es": {
         "title": "Prueba de carrera de Idempotency-Key en Postgres real",
-        "detail": "Dos POST simultáneos con la misma llave deben dar una sola fila en ramp_orders y una sola llamada a createOrder (contador en el mock); el segundo responde 409 request_in_progress o el replay.\n\nCómo se comprueba: El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, key) la prueba falla.\n\nDepende de: D1-06, D3-06"
+        "detail": "Dos POST simultáneos con la misma llave deben dar una sola fila en ramp_orders y una sola llamada a createOrder (contador en el mock); el segundo responde 409 request_in_progress o el replay.\n\nCómo se comprueba: El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, mode, key) la prueba falla.\n\nDepende de: D1-06, D3-06"
       },
       "en": {
         "title": "Idempotency-Key race test on real Postgres",
-        "detail": "Two simultaneous POSTs with the same key must produce a single row in ramp_orders and a single createOrder call (counter in the mock); the second returns 409 request_in_progress or the replay.\n\nHow to verify: The “Database (Postgres real)” job is green with this test; without UNIQUE(app_id, key) the test fails.\n\nDepends on: D1-06, D3-06"
+        "detail": "Two simultaneous POSTs with the same key must produce a single row in ramp_orders and a single createOrder call (counter in the mock); the second returns 409 request_in_progress or the replay.\n\nHow to verify: The “Database (Postgres real)” job is green with this test; without UNIQUE(app_id, mode, key) the test fails.\n\nDepends on: D1-06, D3-06"
       }
     },
     {

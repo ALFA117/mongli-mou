@@ -4,6 +4,8 @@
 > Tablero vivo con estas mismas tareas: https://mongli-equipo.vercel.app (datos en [`equipo/tareas.json`](../../equipo/tareas.json)).
 > Plan armado el 24 de diciembre de 2026 leyendo el código real del repo; corregido el 25 de diciembre (migraciones, conciliación, orden de semanas, cuotas y fechas de cierre). Las secciones de «Dónde estamos» son la foto del 24. Lo marcado «se puede adelantar» se puede escribir antes del 4 de enero contra fixtures o PGlite; según el SOW, ese trabajo previo **no se cobra** y la evidencia (órdenes, wallets) solo cuenta dentro del sprint.
 
+> Pruebas, ataques y lista de entrega: [PLAN-PRUEBAS-Y-ENTREGA.md](PLAN-PRUEBAS-Y-ENTREGA.md).
+
 ## Dónde estamos
 
 ### D1 y cierre
@@ -219,7 +221,7 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 | D1-08 | Consultar la orden y simular el depósito con fiat_received · se puede adelantar | Diego | 2 | 2 | Primera orden completada con hash en stellar.expert testnet, anotada en D1-evidencia.md (resultado de la semana 2); prueba de que otra app recibe 404. | D1-06, D1-07 |
 | D1-09 | Webhook entrante de Etherfuse (JCS + HMAC-SHA256) · se puede adelantar | Diego | 2 | 6 | Pruebas: vectores de RFC 8785; firma inválida da 401; un secreto decodificado con base64 estándar da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia). | D1-05, D1-07, D3-02, P-06 |
 | D1-10 | Sondeo de respaldo de órdenes abiertas · se puede adelantar | Diego | 2 | 1 | Prueba: una orden sin webhook pasa a completed con el sondeo; la tabla cron_runs (D3-02) registra cada corrida. | D1-05, D1-07, D3-02, D3-03a |
-| D1-11 | Prueba de carrera de Idempotency-Key en Postgres real | Diego | 2 | 1 | El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, key) la prueba falla. | D1-06, D3-06 |
+| D1-11 | Prueba de carrera de Idempotency-Key en Postgres real | Diego | 2 | 1 | El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, mode, key) la prueba falla. | D1-06, D3-06 |
 | D1-12 | Eventos ramp.order.* con reintentos guardados · se puede adelantar | Diego | 3 | 6 | Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia. | D1-07, D3-02, D3-03a |
 | D1-13 | Entregas como claimable balance en /reclamar · se puede adelantar | Diego | 3 | 3 | Una orden a una wallet sin trustline de CETES termina en completed por el reclamo y se ve en /reclamar; las pruebas del proxy pasan. | D1-08 |
 | D1-14 | Widget «Etherfuse sandbox · testnet» y trustline de CETES · se puede adelantar | Diego | 3 | 2 | verify_live.sh comprueba la etiqueta en /es/rampas y /en; capturas en es y en; las pruebas de i18n pasan. | D1-03, D1-06 |
