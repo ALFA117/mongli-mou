@@ -8,12 +8,36 @@ compatibilidad; lo anotamos siempre aquí.
 
 ### Agregado
 
-- `@mongli/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit@0.11.0`, con el patrocinador de
+- `@mongli/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit` 0.11.x, con el patrocinador de
   Mongli.mou como relayer. Incluye `createMongliPasskeyKit`, `createPasskeyWallet`, `connectPasskeyWallet` (reconexión
   desde otro dispositivo con el indexador), `fundTestnetWallet`, `payXlm`, `payToken` y `MONGLI_PASSKEY_TESTNET`.
   `smart-account-kit` y `@stellar/stellar-sdk` son dependencias opcionales: la raíz del SDK sigue sin dependencias.
 - `mongli.sponsor.info()` y `mongli.sponsor.submit({ func, auth })` para `GET` y `POST /api/v1/sponsor`. El envío no se
   reintenta solo.
+- `PasskeyWalletError.code`: `failed`, `unconfirmed` (se envió con `hash` pero no se confirmó a tiempo: consulta el hash
+  antes de reintentar), `timeout` (el patrocinador no respondió y no hay hash) o `invalid_amount`.
+
+### Cambiado
+
+- Reintentos: con la misma `Idempotency-Key`, el SDK también reintenta ante una red caída (`network_error`), un tiempo
+  agotado (`timeout`, una sola vez) y `409 idempotency_in_progress` (respeta su `Retry-After`), siempre dentro de
+  `maxRetries`. Antes un timeout llegaba al integrador, y si volvía a llamar sin llave propia pagaba dos veces. Los
+  `POST` que no mueven dinero siguen sin reintentarse.
+- `secret_key_in_browser` también se lanza en React Native y Expo (`navigator.product === "ReactNative"`) y en la
+  ventana de Electron (`process.type === "renderer"`); ahí tampoco se lee `MONGLI_SECRET_KEY` del entorno.
+- `smart-account-kit` como dependencia opcional: `^0.11.0` en vez de exactamente `0.11.0`, para aceptar 0.11.1 (que
+  siempre verifica la prueba WebAuthn al reconectar) sin conflictos de `peerDependencies`.
+
+### Quitado
+
+- `createMongliPasskeyKit({ sponsorUrl: null })`: nunca funcionó (una cuenta inteligente no puede pagar su comisión y
+  el kit quedaba sin quien pagara). Ahora `null` o una URL vacía lanzan un error claro; usa el patrocinador de
+  Mongli.mou o tu propio relayer.
+
+### Documentado
+
+- `no_trustline` y `trustline_full` en `POST /payments`: `400` antes de enviar y `409` si la red rechaza el envío.
+  Compara `err.code`, no el `status`.
 
 ## [0.1.0] - 2026-12-05
 

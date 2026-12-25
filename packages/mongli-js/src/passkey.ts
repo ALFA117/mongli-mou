@@ -7,8 +7,10 @@
  * La passkey es la única que puede mover fondos de la wallet: el patrocinador solo paga la comisión, y
  * solo de dos cosas (desplegar la wallet y `transfer` de XLM o USDC de testnet), con límites por wallet.
  *
- * Requiere `smart-account-kit@0.11.0` y `@stellar/stellar-sdk@^17` (dependencias opcionales: solo hacen
- * falta si importas este módulo; `@mongli/sdk` a secas no las usa). Corre en el navegador (WebAuthn).
+ * Requiere `smart-account-kit@^0.11.0` (mejor 0.11.1 o más reciente) y `@stellar/stellar-sdk@^17` (dependencias
+ * opcionales: solo hacen falta si importas este módulo; `@mongli/sdk` a secas no las usa). Corre en el navegador (WebAuthn).
+ *
+ * Siempre necesita un patrocinador (relayer): con este kit la wallet no paga sus propias comisiones.
  *
  * ```ts
  * import { createMongliPasskeyKit, createPasskeyWallet, payXlm } from "@mongli/sdk/passkey";
@@ -44,8 +46,11 @@ export type MongliPasskeyOptions = {
   appName: string;
   /** Base de la API (por omisión, producción). Se usa `${baseUrl}/sponsor`. */
   baseUrl?: string;
-  /** URL completa del patrocinador; gana sobre `baseUrl`. `null` = sin patrocinio (pagas tú por RPC). */
-  sponsorUrl?: string | null;
+  /**
+   * URL completa del patrocinador (tu propio relayer con el protocolo `{ func, auth }`); gana sobre `baseUrl`.
+   * No hay modo sin patrocinio: una cuenta inteligente C… no puede pagar su comisión, así que `null` se rechaza.
+   */
+  sponsorUrl?: string;
   /** Dónde guardar los datos públicos de la sesión (id de la credencial, dirección C). Por omisión, localStorage. */
   storage?: StorageAdapter;
   storageKey?: string;
@@ -64,8 +69,14 @@ export function sponsorUrlFrom(baseUrl: string): string {
 /** SmartAccountKit listo para la testnet, con el patrocinador de Mongli.mou como relayer. */
 export function createMongliPasskeyKit(options: MongliPasskeyOptions): SmartAccountKit {
   if (!options?.appName?.trim()) throw new Error("createMongliPasskeyKit: pasa appName (lo ve la persona al crear la passkey).");
-  const sponsorUrl =
-    options.sponsorUrl === null ? undefined : (options.sponsorUrl ?? (options.baseUrl ? sponsorUrlFrom(options.baseUrl) : DEFAULT_SPONSOR_URL));
+  const custom = (options as { sponsorUrl?: unknown }).sponsorUrl;
+  // Sin relayer el kit usa el deployer compartido, que no puede pagar comisiones: crear o pagar fallaría siempre.
+  if (custom !== undefined && (typeof custom !== "string" || !custom.trim())) {
+    throw new Error(
+      "createMongliPasskeyKit: sponsorUrl debe ser la URL de un relayer. Sin patrocinador la wallet no puede pagar sus comisiones con este kit; omite sponsorUrl para usar el de Mongli.mou o pasa la URL de tu propio relayer.",
+    );
+  }
+  const sponsorUrl = typeof custom === "string" ? custom.trim() : options.baseUrl ? sponsorUrlFrom(options.baseUrl) : DEFAULT_SPONSOR_URL;
   const t = MONGLI_PASSKEY_TESTNET;
   const kit = new SmartAccountKit({
     rpcUrl: t.rpcUrl,
@@ -75,7 +86,7 @@ export function createMongliPasskeyKit(options: MongliPasskeyOptions): SmartAcco
     indexerUrl: t.indexerUrl,
     rpName: options.appName.trim(),
     storage: options.storage ?? new LocalStorageAdapter(options.storageKey ?? DEFAULT_PASSKEY_STORAGE_KEY),
-    ...(sponsorUrl ? { relayerUrl: sponsorUrl } : {}),
+    relayerUrl: sponsorUrl,
     ...(options.rpId ? { rpId: options.rpId } : {}),
     ...(options.allowedOrigins ? { allowedOrigins: options.allowedOrigins } : {}),
     ...(options.webAuthn ? { webAuthn: options.webAuthn } : {}),
@@ -89,11 +100,22 @@ const appNames = new WeakMap<SmartAccountKit, string>();
 
 export type PasskeyWallet = { contractId: string; credentialId: string; hash?: string };
 
+/**
+ * - `failed`: no entró, o la red la rechazó. Puedes volver a intentar.
+ * - `unconfirmed`: se envió (trae `hash`) pero no se confirmó a tiempo; todavía puede entrar. Consulta el hash antes
+ *   de reintentar, o pagarás dos veces.
+ * - `timeout`: el patrocinador (o el RPC) no respondió a tiempo y no hay hash; pudo haberla enviado. Revisa el saldo o el
+ *   historial de la wallet antes de reintentar.
+ * - `invalid_amount`: el monto no es válido; no se pidió la passkey.
+ */
+export type PasskeyWalletErrorCode = "failed" | "unconfirmed" | "timeout" | "invalid_amount";
+
 /** Error con el motivo que dio el kit (o el patrocinador). */
 export class PasskeyWalletError extends Error {
   constructor(
     message: string,
     readonly hash?: string,
+    readonly code: PasskeyWalletErrorCode = "failed",
   ) {
     super(message);
     this.name = "PasskeyWalletError";
@@ -105,7 +127,11 @@ function ensure<T extends TxResult>(r: T | undefined, what: string): T {
   if (!r?.success) {
     const e = r?.error;
     const motivo = e instanceof Error ? e.message : typeof e === "string" ? e : "sin respuesta";
-    throw new PasskeyWalletError(`${what}: ${motivo}`, r?.hash);
+    // El kit no da un código para esto: «Transaction confirmation timed out» (con hash) o «Relayer request timed out».
+    const timedOut = /timed out|timeout/i.test(motivo);
+    const code: PasskeyWalletErrorCode = timedOut ? (r?.hash ? "unconfirmed" : "timeout") : "failed";
+    const aviso = code === "failed" ? "" : r?.hash ? ` Puede entrar todavía: consulta ${r.hash} antes de reintentar.` : " Pudo haberse enviado: revisa la wallet antes de reintentar.";
+    throw new PasskeyWalletError(`${what}: ${aviso ? `${motivo.replace(/\.$/, "")}.${aviso}` : motivo}`, r?.hash, code);
   }
   return r;
 }
@@ -146,7 +172,7 @@ export async function payXlm(kit: SmartAccountKit, to: string, amount: string): 
 /** Igual que payXlm, para cualquier token de la lista del patrocinador (por ejemplo USDC de testnet). */
 export async function payToken(kit: SmartAccountKit, tokenContract: string, to: string, amount: string): Promise<{ hash: string }> {
   if (typeof amount !== "string" || !/^\d+(\.\d{1,7})?$/.test(amount) || Number(amount) <= 0) {
-    throw new PasskeyWalletError("amount debe ser texto decimal positivo con hasta 7 decimales, por ejemplo \"2.5\".");
+    throw new PasskeyWalletError("amount debe ser texto decimal positivo con hasta 7 decimales, por ejemplo \"2.5\".", undefined, "invalid_amount");
   }
   const r = ensure(await kit.transfer(tokenContract, to, Number(amount)), "No se pudo enviar el pago");
   return { hash: r.hash ?? "" };

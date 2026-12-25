@@ -21,6 +21,7 @@ import {
 } from "../packages/mongli-js/src/index";
 import { SDK_VERSION as DOCS_SDK_VERSION } from "../src/components/devdocs/sdk/snippets";
 import { deriveWebhookSecret, signWebhook as serverSign, verifyWebhook as serverVerify } from "../src/lib/server/webhooks";
+import { errorCodes } from "../src/components/devdocs/spec";
 
 const SK = "sk_test_eyJ2IjoxLCJhcHAiOiJhcHBfcHJ1ZWJhIn0.firmaFalsa";
 const PK = "pk_test_eyJ2IjoxLCJhcHAiOiJhcHBfcHJ1ZWJhIn0.firmaFalsa";
@@ -167,6 +168,41 @@ describe("SDK · navegador", () => {
     }
     // Sin importScripts (Node, Cloudflare Workers, Deno) sigue siendo servidor.
     assert.equal(new Mongli({ apiKey: SK }).keyKind, "secret");
+  });
+
+  it("React Native y Expo (navigator.product = ReactNative, sin document): una sk_ se rechaza y no se lee el entorno", () => {
+    // Auditoría clientes-6: en una app móvil existe window pero no document, y la sk_test pasaba sin aviso.
+    const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const prev = process.env.MONGLI_SECRET_KEY;
+    Object.defineProperty(globalThis, "navigator", { value: { product: "ReactNative" }, configurable: true, writable: true });
+    g.window = {};
+    process.env.MONGLI_SECRET_KEY = SK;
+    try {
+      assert.throws(() => new Mongli({ apiKey: SK }), (e: MongliError) => e.code === "secret_key_in_browser" && /React Native/.test(e.message));
+      assert.equal(new Mongli().keyKind, null, "en una app no se toma la sk_test del entorno");
+      assert.equal(new Mongli({ apiKey: PK }).keyKind, "publishable");
+    } finally {
+      if (original) Object.defineProperty(globalThis, "navigator", original);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+      if (prev === undefined) delete process.env.MONGLI_SECRET_KEY;
+      else process.env.MONGLI_SECRET_KEY = prev;
+    }
+    assert.equal(new Mongli({ apiKey: SK }).keyKind, "secret", "de vuelta en Node es servidor");
+  });
+
+  it("Electron: la ventana (renderer) rechaza una sk_; el proceso principal no", () => {
+    const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+    const p = process as unknown as { type?: string };
+    Object.defineProperty(process, "versions", { ...versions, value: { ...process.versions, electron: "33.0.0" } });
+    try {
+      p.type = "renderer";
+      assert.throws(() => new Mongli({ apiKey: SK }), (e: MongliError) => e.code === "secret_key_in_browser");
+      p.type = "browser"; // así llama Electron a su proceso principal
+      assert.equal(new Mongli({ apiKey: SK }).keyKind, "secret");
+    } finally {
+      delete p.type;
+      Object.defineProperty(process, "versions", versions);
+    }
   });
 
   it("sin llave, los endpoints privados fallan antes de salir a la red", async () => {
@@ -341,6 +377,37 @@ describe("SDK · idempotencia", () => {
   });
 });
 
+describe("SDK · contrato de errores de /payments (auditoría clientes-5)", () => {
+  type Examples = Record<string, { value: { error: { code: string } } }>;
+  const openapi = JSON.parse(readFileSync("public/openapi.json", "utf8"));
+  const codes = (path: string, status: string) =>
+    Object.values((openapi.paths[path].post.responses[status]?.content["application/json"].examples ?? {}) as Examples).map((x) => x.value.error.code);
+
+  it("POST /payments documenta no_trustline y trustline_full como 400 (revisión previa) y como 409 (la red rechaza el envío)", () => {
+    for (const status of ["400", "409"]) {
+      assert.ok(codes("/payments", status).includes("no_trustline"), `${status} no_trustline`);
+      assert.ok(codes("/payments", status).includes("trustline_full"), `${status} trustline_full`);
+    }
+    // /claims no necesita trustline para crear el saldo.
+    assert.ok(!codes("/claims", "409").includes("no_trustline"));
+    assert.ok(!codes("/claims", "400").includes("no_trustline"));
+  });
+
+  it("los 503 de la cuenta caliente aparecen en pagos, saldos reclamables y simulate-deposit", () => {
+    for (const path of ["/payments", "/claims", "/ramp/orders/{id}/simulate-deposit"]) {
+      for (const code of ["friendbot_unavailable", "mainnet_account_rejected"]) assert.ok(codes(path, "503").includes(code), `${path} ${code}`);
+    }
+  });
+
+  it("la tabla de errores (ES y EN) tiene el 409 no_trustline · trustline_full", () => {
+    for (const lang of ["es", "en"] as const) {
+      const row = errorCodes(lang).find((e) => e.http === 409 && e.code === "no_trustline · trustline_full");
+      assert.ok(row, lang);
+      assert.match(row.when, lang === "es" ? /code, no con el status/ : /code, not the status/);
+    }
+  });
+});
+
 describe("SDK · errores", () => {
   it("entiende el formato actual { error: { code, message } }", async () => {
     const f = fakeFetch([apiError(400, "invalid_clabe_format", "La CLABE debe tener exactamente 18 dígitos (solo números).")]);
@@ -490,12 +557,57 @@ describe("SDK · reintentos", () => {
     assert.equal(f.calls.length, 1);
   });
 
-  it("no reintenta 4xx distintos de 429", async () => {
-    const f = fakeFetch([apiError(409, "idempotency_in_progress", "Otra petición con la misma Idempotency-Key sigue en curso.")]);
+  it("no reintenta 4xx distintos de 429 (salvo 409 idempotency_in_progress)", async () => {
+    const f = fakeFetch([apiError(409, "no_liquidity", "El DEX de testnet no tiene liquidez suficiente.")]);
     await rejects(new Mongli({ apiKey: SK, fetch: f.fetch, ...fast }).payments.create({ destination: G, asset: "XLM", amount: "1" }), (e) =>
-      assert.equal(e.code, "idempotency_in_progress"),
+      assert.equal(e.code, "no_liquidity"),
     );
     assert.equal(f.calls.length, 1);
+    const t = fakeFetch([apiError(409, "no_trustline", "La red rechazó el USDC de prueba.")]);
+    await rejects(new Mongli({ apiKey: SK, fetch: t.fetch, ...fast }).payments.create({ destination: G, asset: "USDC", amount: "1" }), (e) => {
+      assert.equal(e.status, 409);
+      assert.equal(e.code, "no_trustline");
+    });
+    assert.equal(t.calls.length, 1, "reintentar no arregla la trustline");
+  });
+
+  it("409 idempotency_in_progress se reintenta con la MISMA llave y respeta Retry-After", async () => {
+    // Auditoría clientes-3: tras un timeout, el segundo intento choca con el primero que sigue en curso.
+    const f = fakeFetch([apiError(409, "idempotency_in_progress", "Otra petición con esta Idempotency-Key sigue en curso.", { "Retry-After": "1" }), ok(PAYMENT)]);
+    const started = Date.now();
+    const pago = await new Mongli({ apiKey: SK, fetch: f.fetch, ...fast }).payments.create({ destination: G, asset: "XLM", amount: "1" });
+    assert.equal(pago.id, PAY_ID);
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.calls[0].headers["idempotency-key"], f.calls[1].headers["idempotency-key"]);
+    assert.ok(Date.now() - started >= 950, "esperó lo que pidió Retry-After");
+
+    // Si sigue en curso después de maxRetries, llega el error con la llave para repetir más tarde.
+    const busy = fakeFetch([apiError(409, "idempotency_in_progress", "x", { "Retry-After": "0" })]);
+    await rejects(new Mongli({ apiKey: SK, fetch: busy.fetch, ...fast }).payments.create({ destination: G, asset: "XLM", amount: "1" }, { idempotencyKey: "pago-9" }), (e) => {
+      assert.equal(e.code, "idempotency_in_progress");
+      assert.equal(e.idempotencyKey, "pago-9");
+      assert.equal(e.attempts, 3);
+    });
+    assert.equal(busy.calls.length, 3);
+  });
+
+  it("una red caída en un pago se reintenta con la MISMA llave; en un POST que no mueve dinero, no", async () => {
+    const down = (): Reply => {
+      throw new TypeError("fetch failed");
+    };
+    const f = fakeFetch([down, down, ok(PAYMENT)]);
+    const pago = await new Mongli({ apiKey: SK, fetch: f.fetch, ...fast }).payments.create({ destination: G, asset: "XLM", amount: "1" });
+    assert.equal(pago.id, PAY_ID);
+    assert.equal(f.calls.length, 3);
+    assert.equal(new Set(f.calls.map((c) => c.headers["idempotency-key"])).size, 1);
+
+    const k = fakeFetch([down, ok()]);
+    await rejects(new Mongli({ fetch: k.fetch, ...fast }).keys.create(), (e) => assert.equal(e.code, "network_error"));
+    assert.equal(k.calls.length, 1, "crear llaves dos veces no es seguro");
+
+    const g = fakeFetch([down, ok({ ok: true, components: [] })]);
+    await new Mongli({ fetch: g.fetch, ...fast }).status();
+    assert.equal(g.calls.length, 2, "un GET sí se repite");
   });
 
   it("no espera si Retry-After pide más del máximo (límites por hora)", async () => {
@@ -534,24 +646,60 @@ describe("SDK · tiempo máximo y cancelación", () => {
   it("corta con AbortSignal al pasar timeoutMs", async () => {
     const f = fakeFetch([hang]);
     const started = Date.now();
-    await rejects(new Mongli({ fetch: f.fetch, timeoutMs: 30 }).status(), (e) => {
+    await rejects(new Mongli({ fetch: f.fetch, timeoutMs: 30, retryBaseDelayMs: 1 }).status(), (e) => {
       assert.equal(e.code, "timeout");
       assert.equal(e.status, 0);
     });
     assert.ok(Date.now() - started < 2_000);
-    assert.equal(f.calls.length, 1, "un timeout no se reintenta solo");
+    assert.equal(f.calls.length, 2, "un timeout se reintenta una sola vez");
   });
 
-  it("el timeout de un pago dice qué Idempotency-Key reusar", async () => {
+  it("el timeout de un pago se reintenta una vez con la MISMA llave y, si sigue, dice qué Idempotency-Key reusar", async () => {
     const f = fakeFetch([hang]);
     await rejects(
-      new Mongli({ apiKey: SK, fetch: f.fetch }).payments.create({ destination: G, asset: "XLM", amount: "1" }, { timeoutMs: 20, idempotencyKey: "pago-77" }),
+      new Mongli({ apiKey: SK, fetch: f.fetch, retryBaseDelayMs: 1, maxRetries: 5 }).payments.create(
+        { destination: G, asset: "XLM", amount: "1" },
+        { timeoutMs: 20, idempotencyKey: "pago-77" },
+      ),
       (e) => {
         assert.equal(e.code, "timeout");
         assert.equal(e.idempotencyKey, "pago-77");
+        assert.equal(e.attempts, 2);
         assert.match(e.message, /pago-77/);
       },
     );
+    assert.equal(f.calls.length, 2, "aunque maxRetries sea 5, un timeout se repite una sola vez");
+    assert.deepEqual(f.calls.map((c) => c.headers["idempotency-key"]), ["pago-77", "pago-77"]);
+  });
+
+  it("auditoría clientes-3: un pago con timeout y llave automática no paga dos veces (el reintento usa la misma llave)", async () => {
+    // El servidor sí procesó el primer intento: el reintento con la misma llave recibe el original (replay).
+    const f = fakeFetch([hang, { status: 200, body: PAYMENT, headers: { "Idempotent-Replayed": "true" } }]);
+    const pago = await new Mongli({ apiKey: SK, fetch: f.fetch, retryBaseDelayMs: 1 }).payments.create(
+      { destination: G, asset: "XLM", amount: "5" },
+      { timeoutMs: 20 },
+    );
+    assert.equal(pago.replayed, true);
+    assert.equal(f.calls.length, 2);
+    assert.ok(f.calls[0].headers["idempotency-key"]);
+    assert.equal(f.calls[0].headers["idempotency-key"], f.calls[1].headers["idempotency-key"]);
+  });
+
+  it("un timeout en un POST que no mueve dinero no se reintenta", async () => {
+    const f = fakeFetch([hang]);
+    await rejects(new Mongli({ fetch: f.fetch, timeoutMs: 20, retryBaseDelayMs: 1 }).ramp.orders.create({ amountMxn: "200", destination: G }), (e) =>
+      assert.equal(e.code, "timeout"),
+    );
+    assert.equal(f.calls.length, 1);
+  });
+
+  it("cancelar durante la espera entre reintentos lanza aborted", async () => {
+    const f = fakeFetch([apiError(503, "horizon_unavailable", "x", { "Retry-After": "5" }), ok()]);
+    const ctrl = new AbortController();
+    const p = new Mongli({ fetch: f.fetch }).status({ signal: ctrl.signal });
+    setTimeout(() => ctrl.abort(), 20);
+    await rejects(p, (e) => assert.equal(e.code, "aborted"));
+    assert.equal(f.calls.length, 1);
   });
 
   it("timeoutMs fuera de rango (más de 2^31 − 1 ms) se rechaza en vez de cancelar al instante", async () => {
@@ -572,7 +720,8 @@ describe("SDK · tiempo máximo y cancelación", () => {
     mock.timers.enable({ apis: ["setTimeout"] });
     try {
       const f = fakeFetch([hang]);
-      const m = new Mongli({ apiKey: SK, fetch: f.fetch });
+      // Sin reintentos: aquí solo se mide el tiempo máximo de un intento.
+      const m = new Mongli({ apiKey: SK, fetch: f.fetch, maxRetries: 0 });
       let pagoDone = false;
       let statusDone = false;
       const pago = m.payments.create({ destination: G, asset: "XLM", amount: "1" }).catch((e: MongliError) => ((pagoDone = true), e));
@@ -588,7 +737,7 @@ describe("SDK · tiempo máximo y cancelación", () => {
       assert.ok(e.idempotencyKey);
       assert.equal(((await status) as MongliError).code, "timeout");
       // Si eliges un timeoutMs, aplica a todo.
-      const short = new Mongli({ apiKey: SK, fetch: fakeFetch([hang]).fetch, timeoutMs: 1_000 });
+      const short = new Mongli({ apiKey: SK, fetch: fakeFetch([hang]).fetch, timeoutMs: 1_000, maxRetries: 0 });
       const p2 = short.payments.create({ destination: G, asset: "XLM", amount: "1" }).catch((err: MongliError) => err);
       await new Promise((r) => setImmediate(r));
       mock.timers.tick(1_001);

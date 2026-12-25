@@ -2893,7 +2893,7 @@
             }
           },
           "503": {
-            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
+            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -2978,6 +2978,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   }
@@ -4173,7 +4191,7 @@
             }
           },
           "409": {
-            "description": "idempotency_in_progress, no_liquidity, destination_not_found. Retry-After (idempotency_in_progress: 2 s).",
+            "description": "idempotency_in_progress, no_liquidity, destination_not_found, no_trustline, trustline_full. Retry-After (idempotency_in_progress: 2 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -4213,6 +4231,24 @@
                       "error": {
                         "code": "destination_not_found",
                         "message": "La cuenta destino ya no existe en testnet (la testnet se reinicia cada cierto tiempo). Fondéala con Friendbot y vuelve a intentar."
+                      }
+                    }
+                  },
+                  "no_trustline": {
+                    "summary": "no_trustline",
+                    "value": {
+                      "error": {
+                        "code": "no_trustline",
+                        "message": "La red rechazó el USDC de prueba: la cuenta destino no tiene trustline autorizada al USDC de Circle."
+                      }
+                    }
+                  },
+                  "trustline_full": {
+                    "summary": "trustline_full",
+                    "value": {
+                      "error": {
+                        "code": "trustline_full",
+                        "message": "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite)."
                       }
                     }
                   }
@@ -4363,7 +4399,7 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -4466,6 +4502,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   }
@@ -5427,7 +5481,7 @@
             }
           },
           "503": {
-            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
+            "description": "payment_pending, horizon_lagging, idempotency_lookup_incomplete, movements_busy, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected, claim_lookup_incomplete. Retry-After (payment_pending: 30 s, horizon_lagging: 30 s, idempotency_lookup_incomplete: 5 s, movements_busy: 5 s, global_limit_unavailable: 30 s, treasury_low: 300 s, claim_lookup_incomplete: 10 s).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -5530,6 +5584,24 @@
                       "error": {
                         "code": "not_configured",
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
+                      }
+                    }
+                  },
+                  "friendbot_unavailable": {
+                    "summary": "friendbot_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "friendbot_unavailable",
+                        "message": "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto."
+                      }
+                    }
+                  },
+                  "mainnet_account_rejected": {
+                    "summary": "mainnet_account_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_account_rejected",
+                        "message": "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet."
                       }
                     }
                   },

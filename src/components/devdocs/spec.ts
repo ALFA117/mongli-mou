@@ -271,6 +271,18 @@ export const RAMP_ERRORS = {
     code: "not_configured",
     message: "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET).",
   },
+  // Cuenta caliente (settlement.ts): friendbot_unavailable solo en desarrollo, al generarla; mainnet_account_rejected si
+  // la llave configurada existe en mainnet.
+  friendbot_unavailable: {
+    http: 503,
+    code: "friendbot_unavailable",
+    message: "No pudimos fondear la cuenta de testnet con Friendbot. Intenta de nuevo en un minuto.",
+  },
+  mainnet_account_rejected: {
+    http: 503,
+    code: "mainnet_account_rejected",
+    message: "La cuenta configurada existe en mainnet. Por seguridad la liquidación de prueba solo usa llaves exclusivas de testnet.",
+  },
 } satisfies Record<string, ErrorSpec>;
 
 /**
@@ -398,6 +410,17 @@ export const PAYMENT_ERRORS = {
     code: "destination_not_found",
     message: "La cuenta destino ya no existe en testnet (la testnet se reinicia cada cierto tiempo). Fondéala con Friendbot y vuelve a intentar.",
   },
+  // Mismos códigos que los 400 de la revisión previa, pero cuando la red rechaza el envío (submitPlanned en payments.ts).
+  no_trustline_rejected: {
+    http: 409,
+    code: "no_trustline",
+    message: "La red rechazó el USDC de prueba: la cuenta destino no tiene trustline autorizada al USDC de Circle.",
+  },
+  trustline_full_rejected: {
+    http: 409,
+    code: "trustline_full",
+    message: "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite).",
+  },
   idempotency_mismatch: {
     http: 422,
     code: "idempotency_mismatch",
@@ -460,6 +483,8 @@ export const PAYMENT_ERRORS = {
   treasury_low: RAMP_ERRORS.treasury_low,
   not_configured_keys: RAMP_ERRORS.not_configured_keys,
   not_configured_testnet: RAMP_ERRORS.not_configured_testnet,
+  friendbot_unavailable: RAMP_ERRORS.friendbot_unavailable,
+  mainnet_account_rejected: RAMP_ERRORS.mainnet_account_rejected,
 } satisfies Record<string, ErrorSpec>;
 
 const E = PAYMENT_ERRORS;
@@ -521,6 +546,8 @@ const POST_MOVEMENT_ERRORS: ErrorSpec[] = [
   E.treasury_low,
   E.not_configured_keys,
   E.not_configured_testnet,
+  E.friendbot_unavailable,
+  E.mainnet_account_rejected,
 ];
 
 const PAY_DEST = "GDWEMA37XKIX6L4CGWWJSGG3WY7QFQK4SEPQKRY567HCL5HYFILQSN5I";
@@ -1310,6 +1337,8 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.hot_account_empty,
       RAMP_ERRORS.treasury_low,
       RAMP_ERRORS.not_configured_testnet,
+      RAMP_ERRORS.friendbot_unavailable,
+      RAMP_ERRORS.mainnet_account_rejected,
     ],
     notes: [
       "Idempotente sin base de datos: la transacción de cada liquidación crea también una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular a partir del id de la orden. Antes de pagar basta con buscar esa cuenta en Horizon (sin recorrer la historia); si existe devolvemos ese hash con reused: true y sin gastar límite, y si dos envíos compiten la red rechaza el segundo. Dos clics simultáneos comparten el mismo envío.",
@@ -1547,7 +1576,8 @@ export const ENDPOINTS: Endpoint[] = [
       { title: "Misma Idempotency-Key con otro monto", status: 422, body: errorBody(PAYMENT_ERRORS.idempotency_mismatch) },
       { title: "USDC a una cuenta sin trustline", status: 400, body: errorBody(PAYMENT_ERRORS.no_trustline) },
     ],
-    errors: POST_MOVEMENT_ERRORS,
+    // no_trustline y trustline_full: 400 en la revisión previa y 409 si la red rechaza el envío.
+    errors: [...POST_MOVEMENT_ERRORS, E.no_trustline_rejected, E.trustline_full_rejected],
     notes: [
       "Idempotency-Key es obligatoria. No hay base de datos: la llave se convierte (con HMAC y tu app) en una marca de 32 bytes que va en el memo hash de la transacción, y la misma transacción crea una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar basta con buscar esa cuenta en Horizon. Si ya existe con el mismo cuerpo respondemos 200 con Idempotent-Replayed: true; con otro cuerpo, 422.",
       "Sin ventana: la llave se reconoce mientras exista la testnet (se reinicia cada cierto tiempo), sin importar cuánta historia tenga nuestra cuenta. Si dos envíos con la misma llave compiten, la red rechaza el segundo: nunca se paga dos veces. Por eso verás en el explorador una operación create_account de 1 XLM extra.",
@@ -1915,6 +1945,7 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 400, code: "destination_not_found", when: "POST /payments a una cuenta que no existe en testnet con menos de 1 XLM (o en USDC). Mándale 1 XLM o más para crearla, o usa /claims.", live: true },
   { http: 400, code: "invalid_webhook_url · invalid_url · url_* · dns_failed · dns_timeout", when: "«webhookUrl» no es texto https de hasta 320 caracteres, o no pasa la revisión anti-SSRF (mismas reglas que POST /webhooks/test). Se revisa antes de mover dinero.", live: true },
   { http: 400, code: "no_trustline · trustline_full", when: "Un pago en USDC a una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
+  { http: 409, code: "no_trustline · trustline_full", when: "POST /payments en USDC: la red rechazó el envío porque la cuenta destino ya no tiene trustline autorizada al USDC de prueba o no le cabe el monto (por ejemplo, la quitaron entre la revisión y el envío). Es el mismo code que el 400: decide con el code, no con el status.", live: true },
   { http: 400, code: "invalid_sponsor_request · invalid_xdr", when: "POST /sponsor sin { func, auth } en XDR base64 de Soroban.", live: true },
   { http: 403, code: "sponsor_refused", when: "POST /sponsor: la política no cubre la llamada (solo desplegar una wallet con passkey o transfer de XLM/USDC de testnet) o una autorización es de la cuenta patrocinadora.", live: true },
   { http: 422, code: "simulation_failed · fee_too_high · sponsored_tx_failed", when: "POST /sponsor: la simulación falló (no se envía ni se cobra), la comisión pasa el tope o la transacción falló en el ledger.", live: true },
@@ -2467,6 +2498,9 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "400 no_trustline · trustline_full": {
     when: "A USDC payment to an account without a trustline to Circle's test USDC, or with no room left in it. POST /claims doesn't need it to create the balance.",
+  },
+  "409 no_trustline · trustline_full": {
+    when: "POST /payments in USDC: the network rejected the transaction because the destination no longer has an authorized trustline to test USDC or the amount doesn't fit (for example, it was removed between the check and the send). It's the same code as the 400: branch on the code, not the status.",
   },
   "400 invalid_sponsor_request · invalid_xdr": { when: "POST /sponsor without { func, auth } as base64 Soroban XDR." },
   "403 sponsor_refused": {

@@ -56,12 +56,21 @@ describe("SDK: @mongli/sdk/passkey", () => {
     assert.equal(p.DEFAULT_SPONSOR_URL, "https://mongli-mou.vercel.app/api/v1/sponsor");
   });
 
-  it("baseUrl y sponsorUrl cambian el relayer; sponsorUrl: null lo quita", async () => {
+  it("baseUrl y sponsorUrl cambian el relayer", async () => {
     const p = await load();
     const storage = await memory();
     assert.equal(relayerUrl(p.createMongliPasskeyKit({ appName: "A", storage, baseUrl: "http://localhost:3000/api/v1/" })), "http://localhost:3000/api/v1/sponsor");
     assert.equal(relayerUrl(p.createMongliPasskeyKit({ appName: "A", storage, sponsorUrl: "https://mi.relayer/x" })), "https://mi.relayer/x");
-    assert.equal(relayerUrl(p.createMongliPasskeyKit({ appName: "A", storage, sponsorUrl: null })), undefined);
+    assert.equal(relayerUrl(p.createMongliPasskeyKit({ appName: "A", storage, sponsorUrl: " https://mi.relayer/x " })), "https://mi.relayer/x");
+  });
+
+  it("auditoría clientes-2: sin patrocinador no hay kit (sponsorUrl: null o vacío lanza un error claro)", async () => {
+    // Antes quedaba un kit sin relayer y con el deployer compartido: crear o pagar fallaba siempre.
+    const p = await load();
+    const storage = await memory();
+    for (const sponsorUrl of [null, "", "   ", 42]) {
+      assert.throws(() => p.createMongliPasskeyKit({ appName: "A", storage, sponsorUrl } as never), /sponsorUrl.*relayer/, String(sponsorUrl));
+    }
   });
 
   it("pide appName y valida el monto antes de pedir la passkey", async () => {
@@ -69,8 +78,36 @@ describe("SDK: @mongli/sdk/passkey", () => {
     assert.throws(() => p.createMongliPasskeyKit({ appName: " " }), /appName/);
     const kit = p.createMongliPasskeyKit({ appName: "A", storage: await memory() });
     for (const bad of ["0", "-1", "1.12345678", "abc"]) {
-      await assert.rejects(p.payXlm(kit, "GA…", bad), p.PasskeyWalletError);
+      await assert.rejects(p.payXlm(kit, "GA…", bad), (e: unknown) => e instanceof p.PasskeyWalletError && e.code === "invalid_amount");
     }
+  });
+
+  it("auditoría clientes-4: PasskeyWalletError distingue failed, unconfirmed (con hash) y timeout", async () => {
+    const p = await load();
+    const hash = "cd".repeat(32);
+    const fakeKit = (r: unknown) => ({ transfer: async () => r }) as never;
+    const cases: [unknown, string, string | undefined][] = [
+      // El patrocinador envió la transacción pero el kit dejó de sondear antes de que entrara.
+      [{ success: false, hash, error: new Error("Transaction confirmation timed out") }, "unconfirmed", hash],
+      // El patrocinador no respondió: no hay hash y pudo haberla enviado.
+      [{ success: false, error: "Relayer request timed out" }, "timeout", undefined],
+      // Rechazo definitivo (con o sin hash).
+      [{ success: false, hash, error: new Error("Transaction failed on-chain") }, "failed", hash],
+      [{ success: false, error: "Sponsor refused" }, "failed", undefined],
+      [undefined, "failed", undefined],
+    ];
+    for (const [result, code, h] of cases) {
+      await assert.rejects(p.payXlm(fakeKit(result), "GA…", "2.5"), (e: unknown) => {
+        assert.ok(e instanceof p.PasskeyWalletError);
+        assert.equal(e.code, code);
+        assert.equal(e.hash, h);
+        if (code === "unconfirmed") assert.match(e.message, new RegExp(`consulta ${hash}`));
+        if (code === "timeout") assert.match(e.message, /revisa la wallet/);
+        return true;
+      });
+    }
+    const okKit = fakeKit({ success: true, hash });
+    assert.deepEqual(await p.payXlm(okKit, "GA…", "2.5"), { hash });
   });
 
   it("la configuración de testnet coincide con la de la demo /wallets", async () => {
@@ -84,7 +121,8 @@ describe("SDK: @mongli/sdk/passkey", () => {
   it("package.json publica el subpath ./passkey y deja el kit como dependencia opcional", () => {
     const pkg = JSON.parse(readFileSync("packages/mongli-js/package.json", "utf8"));
     assert.equal(pkg.exports["./passkey"].import, "./dist/passkey.js");
-    assert.equal(pkg.peerDependencies["smart-account-kit"], "0.11.0");
+    // Auditoría suministro-6: un rango compatible acepta 0.11.1 (verifica siempre la prueba WebAuthn) sin ERESOLVE.
+    assert.equal(pkg.peerDependencies["smart-account-kit"], "^0.11.0");
     assert.equal(pkg.peerDependenciesMeta["smart-account-kit"].optional, true);
     const root = readFileSync("packages/mongli-js/src/index.ts", "utf8");
     assert.doesNotMatch(root, /smart-account-kit|passkey/, "la raíz del SDK sigue sin dependencias");

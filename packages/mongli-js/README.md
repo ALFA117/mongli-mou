@@ -13,7 +13,7 @@ rampa, paga en la testnet de Stellar y verifica webhooks firmados.
 - Tipado completo de cada respuesta.
 - Montos siempre como texto decimal (`"25.00"`), nunca como número.
 - `Idempotency-Key` automática en los POST que mueven dinero.
-- Reintentos con espera exponencial solo cuando repetir es seguro.
+- Reintentos con espera exponencial (también ante red caída o tiempo agotado) solo cuando repetir es seguro.
 - Errores con `status`, `code` estable y mensaje en español (RFC 9457).
 - Licencia Apache-2.0.
 
@@ -206,7 +206,9 @@ await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
 ```
 
 - Si la cuenta `G…` no existe y el activo es XLM, el pago la crea (mínimo 1 XLM).
-- En USDC, el destino necesita trustline al USDC de prueba de Circle (`409 no_trustline` si no la tiene).
+- En USDC, el destino necesita trustline al USDC de prueba de Circle. Si no la tiene, la API responde `no_trustline`
+  (o `trustline_full` si no le cabe el monto): `400` cuando lo detecta antes de enviar y `409` cuando la red rechaza
+  el envío (por ejemplo, si quitaron la trustline en ese momento). Compara solo `err.code`, no el `status`.
 - Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. En la rampa, `ramp.orders.create({ …, webhookUrl })` manda tu `sk_test` y al liquidar llega `ramp.order.completed`, con la misma forma que el ejemplo de `webhooks.test()` (`simulated: false`, `simulatedDeposit: true` y el hash real).
 - Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
 
@@ -216,11 +218,15 @@ Wallets de cuenta inteligente en la testnet de Stellar que se controlan con una 
 la llave del sistema), sin frase de recuperación. La comisión de red la paga el patrocinador de Mongli.mou
 (`/api/v1/sponsor`), así que la persona no necesita XLM para empezar. Corre en el navegador.
 
-Necesita dos dependencias opcionales, solo si usas este módulo:
+Necesita dos dependencias opcionales, solo si usas este módulo (y Node 22.12 o más reciente si lo corres fuera del
+navegador, como piden esas dos librerías):
 
 ```bash
-pnpm add smart-account-kit@0.11.0 @stellar/stellar-sdk@^17.5.0
+pnpm add smart-account-kit@^0.11.1 @stellar/stellar-sdk@^17.5.0
 ```
+
+El SDK acepta cualquier `smart-account-kit` 0.11.x (lo probamos con 0.11.0). Conviene 0.11.1 o más reciente: al
+reconectar (`connectPasskeyWallet`) siempre verifica la prueba WebAuthn que recibe.
 
 ```ts
 import {
@@ -252,10 +258,42 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
   transacción, 20 transacciones patrocinadas por wallet al día y 30 por conexión a la hora.
   `await mongli.sponsor.info()` (o `GET /api/v1/sponsor`) devuelve la política y la cuenta que paga.
 - **Tu propio patrocinador:** `createMongliPasskeyKit({ appName, sponsorUrl: "https://tu-relayer…" })` usa cualquier
-  servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin; `sponsorUrl: null` quita el patrocinio
-  y la wallet paga sus propias comisiones.
+  servidor que hable el protocolo `{ func, auth }` del relayer de OpenZeppelin.
+- **Siempre hace falta un patrocinador.** Una cuenta inteligente `C…` no puede pagar su propia comisión, así que
+  este módulo no tiene modo «sin patrocinio»: `sponsorUrl: null` (o vacío) lanza un error al crear el kit. Si el
+  patrocinador de Mongli.mou no está disponible (`503 sponsor_unavailable`) o la wallet llegó a su límite del día
+  (`429 sponsor_wallet_limit`, con `Retry-After`), los fondos siguen seguros con la passkey: espera, o usa tu propio
+  relayer con `sponsorUrl`. Armar a mano un `SmartAccountKit` con `deployerSecret` también funciona, pero esa llave
+  `S…` paga las comisiones y no debe ir al navegador; además cambia las direcciones de las wallets nuevas.
 - Desde tu servidor también puedes mandar `{ func, auth }` ya firmados con `mongli.sponsor.submit({ func, auth })`.
 - La passkey vive en el dispositivo de la persona; el kit solo guarda datos públicos (id de la credencial y dirección C).
+
+#### Errores de la wallet: no pagues dos veces
+
+`createPasskeyWallet`, `fundTestnetWallet`, `payXlm` y `payToken` lanzan `PasskeyWalletError` con un `code`:
+
+| `code` | Qué pasó | Qué hacer |
+|---|---|---|
+| `failed` | No entró o la red la rechazó. | Puedes reintentar. |
+| `unconfirmed` | Se envió (trae `hash`) pero no se confirmó a tiempo. **Todavía puede entrar.** | Consulta el hash antes de reintentar. |
+| `timeout` | El patrocinador no respondió a tiempo y no hay hash. Pudo haberla enviado. | Revisa el saldo o el historial de la wallet antes de reintentar. |
+| `invalid_amount` | El monto no es válido. No se pidió la passkey. | Corrige el monto. |
+
+Cada reintento firma una autorización nueva con la passkey, así que la red aceptaría los dos pagos. Ante
+`unconfirmed`, consulta el hash y reintenta solo si la transacción no existe:
+
+```ts
+import { PasskeyWalletError, payXlm } from "@mongli/sdk/passkey";
+
+try {
+  await payXlm(kit, "GDESTINO…", "2.5");
+} catch (err) {
+  if (err instanceof PasskeyWalletError && err.code === "unconfirmed" && err.hash) {
+    const tx = await kit.rpc.getTransaction(err.hash); // SUCCESS · FAILED · NOT_FOUND
+    // NOT_FOUND: espera ~1 min (la transacción vence a los 60 s) y vuelve a consultar antes de reintentar.
+  }
+}
+```
 
 ### Opciones
 
@@ -290,8 +328,12 @@ pago.replayed; // true si esa llave ya había pagado: no se volvió a pagar
 Reusar una llave con el **mismo** cuerpo devuelve el movimiento original (`replayed: true`). Con otro
 destino, activo, monto o días (en saldos reclamables), la API responde `422 idempotency_mismatch` y el
 SDK lanza un `MongliError` con ese `code`: usa una llave nueva por cada pago distinto. Mientras la
-primera petición sigue en curso, la API responde `409 idempotency_in_progress` (con `Retry-After: 2`);
-vuelve a intentar con la misma llave.
+primera petición sigue en curso, la API responde `409 idempotency_in_progress` (con `Retry-After: 2`); el SDK lo
+reintenta solo con la misma llave y, si sigue en curso, lanza el error para que repitas más tarde con esa llave.
+
+> **Si reintentas por tu cuenta** (una cola de trabajos, un `catch` que vuelve a llamar), pasa **tu propia llave
+> estable** (`` idempotencyKey: `pedido-${id}` ``) o reusa `err.idempotencyKey`. Volver a llamar sin llave genera
+> una nueva y **paga dos veces**.
 
 La `idempotencyKey` solo protege los métodos que mueven dinero (`payments.create`, `claims.create` y
 `ramp.orders.simulateDeposit`). En los demás `POST` (`keys.create`, `ramp.orders.create`,
@@ -328,17 +370,20 @@ Errores del cliente (`status: 0`): `missing_api_key`, `publishable_key_not_allow
 `missing_token`).
 
 Errores del servidor que conviene manejar en pagos: `422 idempotency_mismatch`,
-`409 idempotency_in_progress`, `409 no_liquidity`, `400 destination_not_found`, `400 no_trustline`,
-`429 payment_limited` y `429 attempts_limited` (límites por hora), y `503 payment_pending` o
-`503 movements_busy` (reintenta con la misma llave).
+`409 idempotency_in_progress`, `409 no_liquidity`, `destination_not_found` y `no_trustline` /
+`trustline_full` (`400` antes de enviar, `409` si la red rechaza el envío), `429 payment_limited` y
+`429 attempts_limited` (límites por hora), y `503 payment_pending` o `503 movements_busy` (reintenta con la
+misma llave). Un mismo `code` puede llegar con distinto `status`: decide con `err.code`.
 
 ### Reintentos
 
-Solo se reintenta ante `429` o `5xx`, y solo si repetir es seguro: un `GET`, o un `POST` que mueve
-dinero con su `Idempotency-Key`. La espera es exponencial (0.5 s, 1 s, 2 s… con variación aleatoria) y respeta
-`Retry-After`. Si el servidor pide esperar más de 30 s (por ejemplo, un límite por hora), el SDK no
-espera: lanza el error con `retryAfter` para que decidas. Un tiempo agotado o una red caída no se
-reintentan solos; el error trae la `idempotencyKey` para que repitas sin riesgo.
+Solo se reintenta si repetir es seguro: un `GET`, o un `POST` que mueve dinero con su `Idempotency-Key`
+(siempre la misma en todos los intentos). En esos casos se reintenta ante `429`, `5xx`,
+`409 idempotency_in_progress`, una red caída y un tiempo agotado (este último una sola vez, porque cada intento
+puede durar hasta 130 s), hasta `maxRetries` veces (2 por omisión). La espera es exponencial (0.5 s, 1 s, 2 s…
+con variación aleatoria) y respeta `Retry-After`. Si el servidor pide esperar más de 30 s (por ejemplo, un límite
+por hora), el SDK no espera: lanza el error con `retryAfter` para que decidas. Si se agotan los intentos, el error
+trae la `idempotencyKey` para que repitas más tarde sin riesgo.
 
 Cada intento tiene un tiempo máximo: 130 s en los métodos que mueven dinero (el servidor puede tardar
 hasta ~2 min en confirmar un envío ambiguo) y 60 s en los demás. `timeoutMs` lo cambia para todos
@@ -346,9 +391,16 @@ hasta ~2 min en confirmar un envío ambiguo) y 60 s en los demás. `timeoutMs` l
 
 ### Navegador
 
-Tu `sk_test_` nunca debe llegar al navegador. Si el SDK detecta una página (`window`) o un Web Worker
-y la llave empieza con `sk_`, lanza `secret_key_in_browser`. En el navegador usa la `pk_test_`, que sirve para verificar y
-cotizar. La API no tiene CORS para otros sitios: lo normal es llamarla desde tu servidor.
+Tu `sk_test_` nunca debe llegar al navegador ni a una app que se instala en el dispositivo de otra persona: ahí
+cualquiera puede copiarla (de la página o descompilando la app). Si el SDK detecta una página (`window` con
+`document`), un Web Worker, React Native o Expo (`navigator.product === "ReactNative"`) o la ventana de Electron
+(`process.type === "renderer"`) y la llave empieza con `sk_`, lanza `secret_key_in_browser`; en esos entornos
+tampoco lee `MONGLI_SECRET_KEY` del entorno. Ahí usa la `pk_test_`, que sirve para verificar y cotizar. La API no
+tiene CORS para otros sitios: lo normal es llamarla desde tu servidor.
+
+El candado es una ayuda, no una garantía: no reconoce todos los entornos (por ejemplo, otros frameworks
+híbridos). No pongas la `sk_test_` en variables que se incrustan en el paquete de la app, como `EXPO_PUBLIC_*`,
+`NEXT_PUBLIC_*` o `VITE_*`. El proceso principal de Electron sí cuenta como servidor.
 
 ## Desarrollo
 
