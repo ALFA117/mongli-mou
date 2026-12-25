@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { ButtonLink } from "@/components/ui/primitives";
 import { BananaDots } from "@/components/brand/BananaLoader";
+import { EnlaceMagnetico } from "@/components/micro/EnlaceMagnetico";
 import { MonoHero } from "./MonoHero";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
 import type { Lang } from "@/lib/i18n";
@@ -171,9 +172,9 @@ export function Hero() {
           {x.lead}
         </p>
         <div data-hero-reveal style={rv(4)} className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <ButtonLink href={r("/desarrolladores")}>
+          <EnlaceMagnetico href={r("/desarrolladores")}>
             {x.api} <ArrowRight className="size-4" aria-hidden />
-          </ButtonLink>
+          </EnlaceMagnetico>
           <ButtonLink href={r("/rampas")} variant="secondary">
             {x.rampas}
           </ButtonLink>

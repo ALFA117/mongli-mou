@@ -34,6 +34,7 @@
   --code-bg: #090c08;
   --shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 6px 20px rgb(0 0 0 / 0.35);
   --shadow-2: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 60px rgb(0 0 0 / 0.5);
+  --brillo: rgb(255 255 255 / 0.14);
   --glow: 0 10px 30px -8px rgb(255 210 63 / 0.45);
   /* compatibilidad con componentes previos */
   --accent: var(--banana);
@@ -68,6 +69,7 @@
   --code-bg: #12150f;
   --shadow-1: 0 1px 2px rgb(40 35 20 / 0.06), 0 8px 24px rgb(40 35 20 / 0.06);
   --shadow-2: 0 2px 4px rgb(40 35 20 / 0.06), 0 24px 60px rgb(40 35 20 / 0.12);
+  --brillo: rgb(255 255 255 / 0.85);
   --glow: 0 10px 26px -10px rgb(201 150 0 / 0.55);
   --accent-fg: var(--banana-fg);
   --gold: var(--banana-fg);
@@ -313,6 +315,19 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .banana-spin, .banana-dash, .banana-bounce { animation: none !important; }
 }
+
+/* Esqueleto que se revela (src/components/micro/Revelar.tsx) */
+.revelar-brillo, .revelar-franja { position: absolute; top: -20%; left: 0; height: 140%; pointer-events: none; background: linear-gradient(90deg, transparent, var(--brillo), transparent); }
+.revelar-brillo { width: 38%; animation: revelar-brillo 1.15s infinite; }
+.revelar-franja { z-index: 1; width: 20%; }
+@keyframes revelar-brillo {
+  from { transform: translateX(-120%) skewX(-14deg); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  62%, to { transform: translateX(280%) skewX(-14deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revelar-brillo { width: 100%; background: var(--surface-2); animation: revelar-pulso 1.8s ease-in-out infinite; }
+}
+@keyframes revelar-pulso { 0%, 100% { opacity: 0; } 50% { opacity: 0.45; } }
 
 /* Bananas 3D flotantes del fondo (CSS 3D, sin WebGL) */
 .banana-3d { transform-style: preserve-3d; animation: banana-tumble var(--spin, 18s) linear infinite; }

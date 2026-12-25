@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { Pildora } from "@/components/micro/Pildora";
 import { ArrowDownUp, ArrowLeft, ArrowUpRight, Check, CircleAlert, Copy, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
@@ -851,7 +852,8 @@ function OfframpFlow({ active }: { active: boolean }) {
                   aria-describedby="off-amount-msg"
                   className="tabular min-h-12 w-full min-w-0 bg-transparent font-mono text-2xl text-ink outline-none"
                 />
-                <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label={tx.activo}>
+                <div className="relative flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1 [--pildora-radio:0.375rem]" role="radiogroup" aria-label={tx.activo}>
+                  <Pildora indice={asset === "USDC" ? 0 : 1} className="bg-surface" />
                   {(["USDC", "XLM"] as const).map((a) => (
                     <button
                       key={a}
@@ -862,7 +864,7 @@ function OfframpFlow({ active }: { active: boolean }) {
                         if (a !== asset) setRaw(String(OFF_CHIPS[a][1]));
                         setAsset(a);
                       }}
-                      className={`min-h-11 cursor-pointer rounded-md px-3 font-mono text-[13px] transition-colors ${asset === a ? "bg-surface text-ink shadow-1" : "text-muted hover:text-ink"}`}
+                      className={`relative min-h-11 cursor-pointer rounded-md px-3 font-mono text-[13px] transition-colors ${asset === a ? "bg-surface text-ink in-data-pildora:bg-transparent" : "text-muted hover:text-ink"}`}
                     >
                       {a}
                     </button>
@@ -2044,7 +2046,8 @@ export function RampWidget() {
   return (
     <div className="w-full overflow-hidden rounded-[1.4rem] border border-line-strong bg-surface shadow-2">
       {/* Dirección */}
-      <div className="grid grid-cols-2 gap-1 border-b border-line p-1.5" role="tablist" aria-label={tx.direccion}>
+      <div className="relative grid grid-cols-2 gap-1 border-b border-line p-1.5 [--pildora-radio:0.75rem]" role="tablist" aria-label={tx.direccion}>
+        <Pildora indice={mode === "on" ? 0 : 1} className="bg-surface-3" />
         {(["on", "off"] as const).map((m) => (
           <button
             key={m}
@@ -2062,10 +2065,9 @@ export function RampWidget() {
               setMode(next);
               document.getElementById(`ramp-tab-${next}`)?.focus();
             }}
-            className={`relative min-h-11 cursor-pointer rounded-xl text-sm font-medium transition-colors ${mode === m ? "text-ink" : "text-muted hover:text-ink"}`}
+            className={`relative min-h-11 cursor-pointer rounded-xl text-sm font-medium transition-colors ${mode === m ? "bg-surface-3 text-ink in-data-pildora:bg-transparent" : "text-muted hover:text-ink"}`}
           >
-            {mode === m && <motion.span layoutId="ramp-mode" className="absolute inset-0 rounded-xl bg-surface-3" transition={{ type: "spring", stiffness: 380, damping: 32 }} />}
-            <span className="relative">{m === "on" ? tx.depositar : tx.retirar}</span>
+            {m === "on" ? tx.depositar : tx.retirar}
           </button>
         ))}
       </div>
@@ -2165,7 +2167,8 @@ export function RampWidget() {
                         <p className="font-mono text-2xl text-subtle">—</p>
                       )}
                     </div>
-                    <div className="flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1" role="radiogroup" aria-label={tx.activo}>
+                    <div className="relative flex shrink-0 gap-1 rounded-lg bg-surface-3 p-1 [--pildora-radio:0.375rem]" role="radiogroup" aria-label={tx.activo}>
+                      <Pildora indice={asset === "USDC" ? 0 : 1} className="bg-surface" />
                       {(["USDC", "XLM"] as const).map((a) => (
                         <button
                           key={a}
@@ -2173,7 +2176,7 @@ export function RampWidget() {
                           role="radio"
                           aria-checked={asset === a}
                           onClick={() => setAsset(a)}
-                          className={`min-h-11 cursor-pointer rounded-md px-3 font-mono text-[13px] transition-colors ${asset === a ? "bg-surface text-ink shadow-1" : "text-muted hover:text-ink"}`}
+                          className={`relative min-h-11 cursor-pointer rounded-md px-3 font-mono text-[13px] transition-colors ${asset === a ? "bg-surface text-ink in-data-pildora:bg-transparent" : "text-muted hover:text-ink"}`}
                         >
                           {a}
                         </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { Pildora } from "@/components/micro/Pildora";
 
 export type Pestana = { id: string; label: React.ReactNode; contenido: React.ReactNode };
 
@@ -84,7 +85,7 @@ export function Pestanas({ tabs, etiqueta, className = "" }: { tabs: Pestana[]; 
     // Que la pestaña elegida no quede cortada en una fila que se desliza de lado.
     const fila = lista.current;
     if (b && fila) {
-      const izq = b.offsetLeft - fila.offsetLeft;
+      const izq = b.getBoundingClientRect().left - fila.getBoundingClientRect().left + fila.scrollLeft;
       if (izq < fila.scrollLeft || izq + b.offsetWidth > fila.scrollLeft + fila.clientWidth)
         fila.scrollTo({ left: Math.max(0, izq - 8) });
     }
@@ -96,8 +97,9 @@ export function Pestanas({ tabs, etiqueta, className = "" }: { tabs: Pestana[]; 
         ref={lista}
         role="tablist"
         aria-label={etiqueta}
-        className="flex scroll-mt-36 gap-1 overflow-x-auto rounded-full border border-line bg-surface/70 p-1 [scrollbar-width:none]"
+        className="scroll-mt-36 overflow-x-auto rounded-full border border-line bg-surface/70 p-1 [scrollbar-width:none]"
       >
+        <div className="relative flex w-max gap-1">
         {tabs.map((t, i) => {
           const sel = t.id === activa;
           return (
@@ -122,13 +124,21 @@ export function Pestanas({ tabs, etiqueta, className = "" }: { tabs: Pestana[]; 
                 e.preventDefault();
               }}
               className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors ${
-                sel ? "bg-banana text-banana-ink" : "text-muted hover:text-ink"
+                sel ? "bg-banana text-banana-ink in-data-pildora:bg-transparent in-data-pildora:text-ink" : "text-muted hover:text-ink"
               }`}
             >
               {t.label}
             </button>
           );
         })}
+        <Pildora indice={tabs.findIndex((t) => t.id === activa)} className="flex gap-1 bg-banana text-banana-ink">
+          {tabs.map((t) => (
+            <span key={t.id} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap px-4 text-sm font-medium">
+              {t.label}
+            </span>
+          ))}
+        </Pildora>
+        </div>
       </div>
       {tabs.map((t) => (
         <div

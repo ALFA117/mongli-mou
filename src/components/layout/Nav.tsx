@@ -2,7 +2,7 @@
 
 import { useRutaActual, usePathnamePublico } from "@/components/i18n/Idioma";
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { HTML_LANG, otroIdioma, partirRuta, ruta } from "@/lib/i18n";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import { Menu, Moon, Sun, X } from "lucide-react";
@@ -143,6 +143,16 @@ export function Nav() {
   const cerrar = () => setOpen(false);
   const menuId = useId();
   const botonMenu = useRef<HTMLButtonElement>(null);
+  /* El menú nace del botón y regresa a él: el origen de la escala es el centro del botón, en px del panel.
+     offsetLeft/Top no cambian con la escala (getBoundingClientRect sí). */
+  const nacerDelBoton = useCallback((panel: HTMLDivElement | null) => {
+    const b = botonMenu.current;
+    const cabecera = panel?.offsetParent;
+    if (!panel || !b || !cabecera) return;
+    const rb = b.getBoundingClientRect();
+    const rc = cabecera.getBoundingClientRect();
+    panel.style.transformOrigin = `${rb.left + rb.width / 2 - rc.left - panel.offsetLeft}px ${rb.top + rb.height / 2 - rc.top - panel.offsetTop}px`;
+  }, []);
   /* Escape cierra el menú móvil y devuelve el foco a su botón. */
   useEffect(() => {
     if (!open) return;
@@ -255,15 +265,16 @@ export function Nav() {
         {open && (
           <motion.div
             id={menuId}
-            initial={{ opacity: 0, y: -8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.15 } }}
-            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+            ref={nacerDelBoton}
+            initial={{ opacity: 0, scale: 0.5 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.5, transition: { duration: 0.14, ease: "easeIn" } }}
+            transition={{ type: "spring", stiffness: 520, damping: 32, opacity: { duration: 0.09 } }}
             className="mx-auto mt-2 max-w-6xl rounded-3xl border border-line bg-surface/95 p-2 shadow-2 backdrop-blur-xl xl:hidden"
           >
             <ul className="grid gap-1">
-              {LINKS.map((l) => (
-                <li key={l.href}>
+              {LINKS.map((l, i) => (
+                <motion.li key={l.href} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, delay: i * 0.025 }}>
                   <Link
                     href={r(l.href)}
                     aria-current={isActive(l.href) ? "page" : undefined}
@@ -272,7 +283,7 @@ export function Nav() {
                   >
                     {en ? l.en : l.es}
                   </Link>
-                </li>
+                </motion.li>
               ))}
             </ul>
           </motion.div>
