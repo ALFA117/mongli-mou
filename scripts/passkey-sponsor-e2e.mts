@@ -84,12 +84,22 @@ function softwareAuthenticator() {
   };
 }
 
+// Antes de cualquier petición: un servidor remoto pedido sin MONGLI_BASE_URL (p. ej. SPONSOR_BASE de producción)
+// sale con código 2, igual que casos-de-uso.mjs.
+let target: ReturnType<typeof resolveBaseUrl>;
+try {
+  target = resolveBaseUrl(process.env, ["SPONSOR_BASE"]);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(2);
+}
+
 async function main() {
   const pagos = Math.max(1, Math.min(5, Number(process.argv[2] ?? 3)));
-  const target = resolveBaseUrl(process.env, ["SPONSOR_BASE"]);
-  // SPONSOR_BASE ya trae /api/v1; MONGLI_BASE_URL y el local por omisión son la raíz del sitio.
+  // SPONSOR_BASE ya trae /api/v1; MONGLI_BASE_URL (sin un /api/v1 final) y el local por omisión son la raíz del sitio.
   const baseUrl = target.from === "SPONSOR_BASE" ? target.base : `${target.base}/api/v1`;
-  if (!target.local) console.log(`Servidor REMOTO: ${baseUrl} (el patrocinador paga las wallets de esta prueba)`);
+  if (target.strippedApi) console.log("MONGLI_BASE_URL es la raíz del sitio: se quitó el /api/v1 final.");
+  console.log(target.local ? `Servidor: ${baseUrl}` : `Servidor REMOTO: ${baseUrl} (el patrocinador paga las wallets de esta prueba)`);
   const server = new rpc.Server(MONGLI_PASSKEY_TESTNET.rpcUrl);
   const tx = (h?: string) => `${MONGLI_PASSKEY_TESTNET.explorerUrl}/tx/${h}`;
   const feePayer = async (h?: string) => {

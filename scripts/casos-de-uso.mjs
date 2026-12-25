@@ -15,6 +15,7 @@ try {
   process.exit(2);
 }
 const BASE = target.base;
+if (target.strippedApi) console.log("MONGLI_BASE_URL es la raíz del sitio: se quitó el /api/v1 final.");
 console.log(`Servidor: ${BASE}${target.local ? "" : " (REMOTO: mueve fondos de prueba de su tesorería)"}`);
 const out = [];
 const ok = (id, name, pass, detail) => { out.push({ id, name, pass, detail }); console.log(`${pass ? "OK " : "XX "} ${id} ${name} — ${detail}`); };

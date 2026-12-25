@@ -25,13 +25,17 @@ function parse(name, raw) {
 /**
  * @param {Record<string, string | undefined>} env
  * @param {string[]} legacy nombres anteriores que se aceptan solo con un host local
- * @returns {{ base: string; from: string; local: boolean }} base sin «/» final; from = la variable usada o "default"
+ * @returns {{ base: string; from: string; local: boolean; strippedApi?: true }} base sin «/» final; from = la variable
+ *   usada o "default"; strippedApi = MONGLI_BASE_URL traía un /api/v1 final y se quitó (es la raíz del sitio).
  */
 export function resolveBaseUrl(env, legacy = []) {
   const explicit = env.MONGLI_BASE_URL?.trim();
   if (explicit) {
     const url = parse("MONGLI_BASE_URL", explicit);
-    return { base: url.toString().replace(/\/+$/, ""), from: "MONGLI_BASE_URL", local: isLocalHost(url.hostname) };
+    const raw = url.toString().replace(/\/+$/, "");
+    // MONGLI_BASE_URL es la raíz del sitio: con un /api/v1 final, los scripts armarían /api/v1/api/v1 (404).
+    const base = raw.replace(/\/api\/v1$/i, "");
+    return { base, from: "MONGLI_BASE_URL", local: isLocalHost(url.hostname), ...(base !== raw ? { strippedApi: true } : {}) };
   }
   for (const name of legacy) {
     const raw = env[name]?.trim();

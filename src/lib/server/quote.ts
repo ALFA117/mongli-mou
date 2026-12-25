@@ -8,7 +8,11 @@ export const QUOTE_FEES = { mongliBps: 50, fxBps: 20 } as const;
 export const QUOTE_TTL_MS = 2 * 60_000;
 export type QuoteAsset = "USDC" | "XLM";
 export type QuoteDirection = "onramp" | "offramp";
-/** Con to=USDC el precio del DEX es informativo: se espera a lo más esto (ms) y si no llega va xlmPerUsdc: null. */
+/**
+ * Plazo del DEX con to=USDC, solo para GET /quote (quickQuoteDeps): ahí el precio es informativo y si no llega va
+ * xlmPerUsdc: null. POST /ramp/orders NO lo usa: xlmPerUsdc entra al token de la orden y es lo que paga el respaldo en
+ * XLM de la liquidación (xlmPlan); con null, ese respaldo pagaría el tope de 50 XLM en vez del equivalente.
+ */
 export const USDC_DEX_BUDGET_MS = 1_500;
 
 const DEX_SOURCE = "Horizon mainnet (SDEX)" as const;
@@ -65,7 +69,7 @@ export type QuoteDeps = {
   getUsdMxn: () => Promise<FxLike>;
   getDexUsdcToXlm: (usdc: number) => Promise<DexUsdcToXlm>;
   getDexXlmToUsdc: (xlm: number) => Promise<DexXlmToUsdc>;
-  /** Espera máxima al DEX con to=USDC (por omisión USDC_DEX_BUDGET_MS). */
+  /** Espera máxima al DEX con to=USDC. Sin valor se espera completo (POST /ramp/orders); GET /quote usa USDC_DEX_BUDGET_MS. */
   usdcDexBudgetMs?: number;
 };
 
@@ -252,6 +256,8 @@ export function getDexXlmToUsdc(xlmAmount: number): Promise<DexXlmToUsdc> {
 }
 
 const defaultDeps: QuoteDeps = { getUsdMxn, getDexUsdcToXlm, getDexXlmToUsdc };
+/** Fuentes de GET /quote: con to=USDC no espera al DEX más de USDC_DEX_BUDGET_MS. */
+export const quickQuoteDeps: QuoteDeps = { ...defaultDeps, usdcDexBudgetMs: USDC_DEX_BUDGET_MS };
 
 async function loadFx(deps: QuoteDeps): Promise<FxLike> {
   try {
@@ -300,12 +306,13 @@ export async function buildQuote(
   let xlmOut: number | null = null;
   try {
     // Con USDC el monto no depende del DEX (xlmPerUsdc solo se guarda para el respaldo en XLM de la liquidación):
-    // no esperamos a Horizon mainnet más de USDC_DEX_BUDGET_MS. Con XLM sí hace falta y se espera completo.
+    // con un plazo (GET /quote) no esperamos a Horizon mainnet más que eso. Sin plazo (POST /ramp/orders) y con XLM
+    // se espera completo.
     const pending = deps.getDexUsdcToXlm(usdc);
     let price: DexUsdcToXlm | null;
-    if (to === "USDC") {
+    if (to === "USDC" && deps.usdcDexBudgetMs !== undefined) {
       pending.catch(() => {}); // si falla después del plazo, que no quede como rechazo sin atender
-      price = await withBudget(pending, deps.usdcDexBudgetMs ?? USDC_DEX_BUDGET_MS);
+      price = await withBudget(pending, deps.usdcDexBudgetMs);
     } else {
       price = await pending;
     }

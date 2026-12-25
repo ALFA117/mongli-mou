@@ -831,6 +831,11 @@ export function isSettling(orderId: string): boolean {
   return inflight.has(orderId);
 }
 
+/** ¿Un envío de esta orden quedó ambiguo en ESTA instancia y todavía no se confirma (ni se descarta) en Horizon? */
+export function hasPendingSend(orderId: string): boolean {
+  return pending.has(orderId);
+}
+
 /** Solo para pruebas. */
 export function resetSettlementState(): void {
   inflight.clear();
@@ -1044,7 +1049,7 @@ async function settleOnce(order: OrderPayload, deps: SettlementDeps, globalPerHo
   throw new ApiError(502, "settlement_failed", "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces.");
 }
 
-function orderExpired(): ApiError {
+export function orderExpired(): ApiError {
   return new ApiError(410, "order_expired", "La orden venció (25 minutos) sin depósito simulado. Crea una nueva.");
 }
 
@@ -1073,18 +1078,54 @@ export function settleOrder(
 export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
 
 /**
- * Margen después de `exp` antes de responder «expired». Ninguna transacción de la orden puede entrar a un ledger
- * que cierre después de `exp` (buildTx), pero una que entró justo antes puede tardar en aparecer en Horizon, y en
- * otra instancia no hay forma de saber que hubo un envío (no hay store compartido hasta D3). Con este margen, el
- * mismo que se acepta como atraso de la historia, «expired» no cambia después a «completed».
+ * ¿«expired» ya es definitivo? Ninguna transacción de la orden puede entrar a un ledger que cierre después de `exp`
+ * (buildTx recorta maxTime), así que en cuanto Horizon ingirió un ledger cerrado DESPUÉS de `exp`, una búsqueda del
+ * marcador hecha a continuación es la última palabra. Es el mismo criterio con el que settleOnce da por definitivo un
+ * envío ambiguo. Un margen fijo no basta: falla justo cuando Horizon va atrasado, que es cuando hay envíos ambiguos.
  */
-export const EXPIRED_AFTER_MS = HISTORY_MAX_LAG_MS;
+export function expiryIsFinal(order: Pick<OrderPayload, "exp">, historyClosedMs: number | null): boolean {
+  return historyClosedMs !== null && historyClosedMs > order.exp * 1000;
+}
 
-export function deriveOrderStatus(order: Pick<OrderPayload, "exp">, settlement: Settlement | null, settling: boolean, nowMs: number): OrderStatus {
+/**
+ * Estado de la orden. «expired» solo cuando ya pasó `exp` y Horizon ingirió más allá de `exp` (historyClosedMs, leído
+ * ANTES de buscar la liquidación); mientras tanto sigue en un estado no terminal (awaiting_deposit, con
+ * depositAccepted: false en la respuesta), así que «expired» ya no cambia después a «completed».
+ */
+export function deriveOrderStatus(
+  order: Pick<OrderPayload, "exp">,
+  settlement: Settlement | null,
+  settling: boolean,
+  nowMs: number,
+  historyClosedMs: number | null = null,
+): OrderStatus {
   if (settlement) return "completed";
   if (settling) return "sending";
-  if (nowMs >= order.exp * 1000 + EXPIRED_AFTER_MS) return "expired";
+  if (nowMs >= order.exp * 1000 && expiryIsFinal(order, historyClosedMs)) return "expired";
   return "awaiting_deposit";
+}
+
+/** ¿Todavía se acepta el depósito simulado? Solo esperando el SPEI y antes de `exp` (simulate-deposit responde 410 después). */
+export function depositAccepted(order: Pick<OrderPayload, "exp">, status: OrderStatus, nowMs: number): boolean {
+  return status === "awaiting_deposit" && nowMs < order.exp * 1000;
+}
+
+/**
+ * Estado de una orden para GET /ramp/orders/{id}. Pasado `exp`, primero lee hasta dónde llegó la historia de Horizon y
+ * DESPUÉS busca el marcador, para que «no está» sea definitivo. Si Horizon no responde esa lectura, la orden se queda
+ * en un estado no terminal en vez de decir «expired».
+ */
+export async function readOrderState(
+  order: Pick<OrderPayload, "id" | "iat" | "v" | "exp">,
+  hot: HotAccount,
+  deps: SettlementDeps = defaultSettlementDeps,
+  settling: boolean = isSettling(order.id),
+): Promise<{ status: OrderStatus; settlement: Settlement | null }> {
+  if (settling) return { status: "sending", settlement: null };
+  const nowMs = deps.now();
+  const closed = nowMs >= order.exp * 1000 ? await historyClosedAt(deps, hot.horizon).catch(() => null) : null;
+  const settlement = await findSettlement(order, hot, deps);
+  return { status: deriveOrderStatus(order, settlement, false, nowMs, closed), settlement };
 }
 
 const FALLBACK_TEXT: Record<FallbackReason, string> = {

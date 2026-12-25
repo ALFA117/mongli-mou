@@ -28,6 +28,13 @@ describe("suministro-8 · scripts de humo", () => {
     assert.equal(resolveBaseUrl({ BASE: PROD }, ["SPONSOR_BASE"]).base, LOCAL_BASE_URL);
   });
 
+  it("MONGLI_BASE_URL es la raíz del sitio: se quita un /api/v1 final", () => {
+    assert.deepEqual(resolveBaseUrl({ MONGLI_BASE_URL: `${PROD}/api/v1` }), { base: PROD, from: "MONGLI_BASE_URL", local: false, strippedApi: true });
+    assert.equal(resolveBaseUrl({ MONGLI_BASE_URL: "http://localhost:3017/api/v1/" }).base, "http://localhost:3017");
+    assert.equal(resolveBaseUrl({ MONGLI_BASE_URL: `${PROD}/sub/api/v1` }).base, `${PROD}/sub`);
+    assert.equal(resolveBaseUrl({ MONGLI_BASE_URL: `${PROD}/api/v1x` }).base, `${PROD}/api/v1x`, "solo un /api/v1 completo al final");
+  });
+
   it("rechaza URLs inválidas o de otro esquema", () => {
     assert.throws(() => resolveBaseUrl({ MONGLI_BASE_URL: "mongli-mou.vercel.app" }), /URL válida/);
     assert.throws(() => resolveBaseUrl({ MONGLI_BASE_URL: "ftp://localhost" }), /http/);
@@ -51,6 +58,22 @@ describe("suministro-8 · scripts de humo", () => {
     }
     assert.equal(code, 2);
     assert.match(stderr, /MONGLI_BASE_URL/);
+  });
+
+  it("passkey-sponsor-e2e.mts sale con código 2 (antes de cualquier petición) con SPONSOR_BASE de producción", () => {
+    const env = { ...process.env, SPONSOR_BASE: `${PROD}/api/v1`, MONGLI_BASE_URL: "" };
+    let code = 0;
+    let stderr = "";
+    try {
+      execFileSync(process.execPath, ["--import", "tsx", "scripts/passkey-sponsor-e2e.mts"], { env, stdio: "pipe", timeout: 60_000 });
+    } catch (e) {
+      const err = e as { status: number; stderr: Buffer };
+      code = err.status;
+      stderr = String(err.stderr);
+    }
+    assert.equal(code, 2);
+    assert.match(stderr, /MONGLI_BASE_URL/);
+    assert.doesNotMatch(stderr, /Falló:/, "no llegó a main()");
   });
 
   it("ningún script de humo trae producción como valor por omisión", async () => {

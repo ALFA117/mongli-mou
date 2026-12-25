@@ -1,5 +1,5 @@
 import { resolveMx as dnsResolveMx } from "node:dns/promises";
-import { domainToASCII } from "node:url";
+import { domainToASCII, domainToUnicode } from "node:url";
 import disposableData from "../data/disposable-domains.json";
 import { EXTERNAL_TIMEOUT_MS } from "../http";
 
@@ -77,10 +77,14 @@ export function splitEmail(input: string): { local: string; domain: string } | n
  */
 export function asciiDomain(domain: string): string {
   const d = domain.normalize("NFC").toLowerCase();
-  if (/^[\x00-\x7f]*$/.test(d)) return d;
-  // domainToASCII no revisa guiones (CheckHyphens=false): «-compañía.mx» saldría como «xn---compaa-….mx».
-  if (d.split(/[.\u3002\uFF0E\uFF61]/).some((l) => l.startsWith("-") || l.endsWith("-"))) return "";
-  return domainToASCII(d);
+  const ascii = /^[\x00-\x7f]*$/.test(d) ? d : domainToASCII(d);
+  if (!ascii || !ascii.includes("xn--")) return ascii;
+  // domainToASCII no revisa guiones (CheckHyphens=false): «-compañía.mx» saldría como «xn---compaa-….mx». Se revisan
+  // DESPUÉS del mapeo UTS #46, que convierte otros guiones (U+FF0D de ancho completo, U+FE63 pequeño…) en «-»,
+  // decodificando las etiquetas xn-- (también las que ya llegaron en punycode). Punycode inválido: "".
+  const unicode = domainToUnicode(ascii);
+  if (!unicode || unicode.split(".").some((l) => l.startsWith("-") || l.endsWith("-"))) return "";
+  return ascii;
 }
 
 export function normalizeEmail(input: string): string {

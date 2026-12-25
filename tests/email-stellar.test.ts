@@ -104,6 +104,22 @@ describe("entradas-3 · dominios internacionalizados (IDN)", () => {
     assert.equal(isValidSyntax(`ana@${"ñ".repeat(70)}.mx`), false, "etiqueta de más de 63 en punycode");
   });
 
+  it("revisa los guiones DESPUÉS del mapeo UTS #46: U+FF0D y U+FE63 en el borde de una etiqueta se rechazan", () => {
+    for (const d of ["\uFF0Dcompañía.mx", "\uFE63compañía.mx", "compañía\uFF0D.mx", "compañía\uFE63.mx", "ventas.\uFF0Dcompañía.mx"]) {
+      assert.equal(asciiDomain(d), "", JSON.stringify(d));
+      assert.equal(isValidSyntax(`a@${d}`), false, JSON.stringify(d));
+    }
+    // En medio de la etiqueta siguen valiendo (se mapean a «-»).
+    assert.equal(asciiDomain("mi\uFF0Dcompañía.mx"), asciiDomain("mi-compañía.mx"));
+    assert.equal(isValidSyntax("a@mi\uFF0Dcompañía.mx"), true);
+  });
+
+  it("también decodifica las etiquetas xn-- que ya llegan en punycode", () => {
+    assert.equal(isValidSyntax("a@xn---compaa-dza9a.mx"), false, "«-compañía» en punycode");
+    assert.equal(isValidSyntax("a@xn--compaa--cza9a.mx"), false, "«compañía-» en punycode");
+    assert.equal(isValidSyntax("a@xn--compaa-7va5a.mx"), true);
+  });
+
   it("consulta el MX y los desechables con la forma ASCII y responde las dos", async () => {
     const asked: string[] = [];
     const resolver = async (domain: string) => {

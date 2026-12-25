@@ -6,6 +6,7 @@ import { rampOrderEventData } from "@/lib/server/webhooks";
 import type { OrderPayload } from "@/lib/server/orders";
 import { CLABE_NOTE, orderMemo, verifyOrderToken } from "@/lib/server/orders";
 import {
+  depositAccepted,
   explorerAccount,
   SETTLEMENT_CAPS,
   settlementNote,
@@ -39,6 +40,10 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
   expired: "La orden venció sin depósito simulado. Crea una nueva.",
 };
 
+/** Venció pero Horizon todavía no confirma que no haya un pago en camino: no terminal, y ya no se acepta el depósito. */
+const CLOSING_TEXT =
+  "La orden venció y ya no acepta el depósito simulado. Estamos confirmando en Horizon de testnet que no haya un pago en camino; consulta de nuevo en unos segundos.";
+
 export function orderView(
   order: OrderPayload,
   status: OrderStatus,
@@ -46,13 +51,17 @@ export function orderView(
   settlement: Settlement | null,
   plan: SettlementPlan | null = null,
   extra: Record<string, unknown> = {},
+  nowMs: number = Date.now(),
 ) {
+  const accepting = depositAccepted(order, status, nowMs);
   return {
     ok: true,
     mode: "test",
     id: order.id,
     status,
-    statusText: STATUS_TEXT[status],
+    statusText: status === "awaiting_deposit" && !accepting ? CLOSING_TEXT : STATUS_TEXT[status],
+    /** false cuando simulate-deposit ya no liquida esta orden (venció, se está enviando o ya se pagó). */
+    depositAccepted: accepting,
     createdAt: new Date(order.iat * 1000).toISOString(),
     expiresAt: new Date(order.exp * 1000).toISOString(),
     amountMxn: order.amountMxn,

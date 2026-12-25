@@ -1,14 +1,27 @@
 /**
- * Órdenes de la rampa cuyo envío quedó ambiguo en ESTA instancia (503 settlement_pending): el pago pudo entrar a la
- * red sin que saliera el webhook ramp.order.completed. La primera respuesta que encuentre la liquidación lo envía
- * (igual que `unannounced` en payments.ts). Vive en memoria: otra instancia no lo sabe; hasta D3 (Supabase) el
- * integrador debe consultar GET /ramp/orders/{id} cuando recibe un 503.
+ * Decisión de POST /ramp/orders/{id}/simulate-deposit y el webhook de las órdenes cuyo envío quedó ambiguo.
+ *
+ * - Órdenes de la rampa cuyo envío quedó ambiguo en ESTA instancia (503 settlement_pending): el pago pudo entrar a la
+ *   red sin que saliera el webhook ramp.order.completed. La primera respuesta que encuentre la liquidación lo envía
+ *   (igual que `unannounced` en payments.ts). Vive en memoria: otra instancia no lo sabe; hasta D3 (Supabase) el
+ *   integrador debe consultar GET /ramp/orders/{id} cuando recibe un 503.
+ * - runSimulateDeposit: qué responde la ruta (ya liquidada / se une al envío en curso / vencida / primera vez / error),
+ *   con sus dependencias inyectadas para poder probarla sin Next (un route.ts solo puede exportar los métodos HTTP y
+ *   connection() falla fuera de una petición de Next).
  */
 
 import { ApiError } from "./http";
+import type { OrderPayload } from "./orders";
+import { expiryIsFinal, orderExpired, type SettleResult, type Settlement, type SettlementPlan } from "./settlement";
 
 /** Códigos de error con los que el pago pudo haber salido. */
 export const AMBIGUOUS_SETTLEMENT_CODES: ReadonlySet<string> = new Set(["settlement_pending"]);
+
+/**
+ * Errores de settleOrder que llegan antes de firmar (no salió nada): no gastan el cupo por IP.
+ * order_expired: la orden venció en la cola o la red respondió tx_too_late (tampoco entró nada).
+ */
+export const NOTHING_SENT_CODES: ReadonlySet<string> = new Set(["global_limit_unavailable", "settlement_limited", "order_expired"]);
 
 const MAX_ENTRIES = 1_000;
 const unannounced = new Set<string>();
@@ -22,6 +35,11 @@ export function markRampUnannounced(orderId: string): void {
     if (oldest === undefined) break;
     unannounced.delete(oldest);
   }
+}
+
+/** ¿La orden quedó sin anunciar tras un envío ambiguo? (sin consumir la marca). */
+export function hasRampUnannounced(orderId: string): boolean {
+  return unannounced.has(orderId);
 }
 
 /** true una sola vez si la orden quedó sin anunciar (y la quita). */
@@ -46,4 +64,84 @@ export function noteRampSettleError(orderId: string, err: unknown, hasWebhook: b
 /** Solo para pruebas. */
 export function resetRampUnannounced(): void {
   unannounced.clear();
+}
+
+/* ------------------------------------------------------------------ */
+/* Decisión de simulate-deposit                                        */
+/* ------------------------------------------------------------------ */
+
+export type SimulateDepositDeps = {
+  now: () => number;
+  findSettlement: (order: OrderPayload) => Promise<Settlement | null>;
+  /** Instante (ms) del último ledger que Horizon ya ingirió (historyClosedAt). */
+  historyClosedAt: () => Promise<number>;
+  isSettling: (orderId: string) => boolean;
+  /** Envío ambiguo de esta orden en esta instancia que Horizon todavía no confirma ni descarta. */
+  hasPendingSend: (orderId: string) => boolean;
+  settleOrder: (order: OrderPayload) => Promise<SettleResult>;
+  /** Toma el cupo por IP (lanza 429 si no hay) y devuelve cómo devolverlo. */
+  takeLimit: () => () => void;
+};
+
+export type SimulateDepositOutcome = {
+  settlement: Settlement;
+  plan: SettlementPlan | null;
+  reused: boolean;
+  /** ¿Va el webhook ramp.order.completed en esta respuesta? */
+  announce: boolean;
+  /** Instante del SPEI simulado; null si la respuesta reutiliza una liquidación. */
+  speiAt: string | null;
+};
+
+const settlementPending = () =>
+  new ApiError(
+    503,
+    "settlement_pending",
+    "El envío anterior de esta orden todavía no se confirma en Horizon de testnet. Consulta el estado en un minuto: no se pagará dos veces.",
+    { "Retry-After": "30" },
+  );
+
+/**
+ * Qué hace simulate-deposit con una orden cuyo token ya se verificó.
+ * - Ya liquidada (otro clic, otra pestaña, otra instancia): devuelve ese pago sin gastar límites.
+ * - Un envío de esta orden en curso: se une a él (aunque la orden haya vencido mientras tanto).
+ * - Vencida: 410 order_expired. Pero si aquí hubo un envío ambiguo (marca de webhook o pendiente de settleOnce), ese
+ *   pago pudo entrar en un ledger cerrado antes de `exp` que Horizon todavía no muestra: hasta que Horizon ingiera
+ *   más allá de `exp` se responde 503 settlement_pending con Retry-After (no un 410 terminal que haría que el
+ *   integrador deje de reintentar y que el webhook marcado nunca salga).
+ * - Primera vez: toma el cupo por IP y liquida. Si nada salió (tope global, no se pudo contar, la orden venció en la
+ *   cola o tx_too_late), devuelve el cupo.
+ */
+export async function runSimulateDeposit(order: OrderPayload, expired: boolean, deps: SimulateDepositDeps): Promise<SimulateDepositOutcome> {
+  const id = order.id;
+  const sentHere = expired && (hasRampUnannounced(id) || deps.hasPendingSend(id));
+  // Primero hasta dónde llegó Horizon y DESPUÉS la búsqueda: así «no está» es definitivo.
+  const closed = sentHere ? await deps.historyClosedAt().catch(() => null) : null;
+
+  const already = await deps.findSettlement(order);
+  if (already) return { settlement: already, plan: null, reused: true, announce: shouldAnnounceRamp(id, true), speiAt: null };
+
+  if (deps.isSettling(id)) {
+    const joined = await deps.settleOrder(order);
+    return { settlement: joined.settlement, plan: joined.plan, reused: true, announce: shouldAnnounceRamp(id, true), speiAt: null };
+  }
+
+  if (expired) {
+    if (sentHere && !expiryIsFinal(order, closed)) throw settlementPending();
+    takeRampUnannounced(id); // Horizon ya pasó `exp` y no hay pago: el envío ambiguo no entró.
+    throw orderExpired();
+  }
+
+  const release = deps.takeLimit();
+  const speiAt = new Date(deps.now()).toISOString();
+  let result: SettleResult;
+  try {
+    result = await deps.settleOrder(order);
+  } catch (err) {
+    if (err instanceof ApiError && NOTHING_SENT_CODES.has(err.code)) release();
+    // Envío ambiguo: el pago pudo entrar. El reintento que lo encuentre manda el webhook (si no, se perdería).
+    noteRampSettleError(id, err, Boolean(order.webhookUrl && order.app));
+    throw err;
+  }
+  return { settlement: result.settlement, plan: result.plan, reused: result.reused, announce: shouldAnnounceRamp(id, result.reused), speiAt };
 }

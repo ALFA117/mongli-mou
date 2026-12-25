@@ -3,8 +3,18 @@ import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed
 import { isOrderId, ORDER_TOKEN_MAX_LENGTH, readOrderToken, SETTLEMENTS_PER_HOUR_PER_IP, type OrderPayload } from "@/lib/server/orders";
 import { isProduction } from "@/lib/server/apikeys";
 import { checkWebhookTarget, scheduleWebhook } from "@/lib/server/movement-route";
-import { noteRampSettleError, shouldAnnounceRamp } from "@/lib/server/ramp-unannounced";
-import { findSettlement, getHotAccount, isSettling, settleOrder, type HotAccount, type Settlement } from "@/lib/server/settlement";
+import { runSimulateDeposit } from "@/lib/server/ramp-unannounced";
+import {
+  defaultSettlementDeps,
+  findSettlement,
+  getHotAccount,
+  hasPendingSend,
+  historyClosedAt,
+  isSettling,
+  settleOrder,
+  type HotAccount,
+  type Settlement,
+} from "@/lib/server/settlement";
 import { orderView, rampCompletedData, requireOrder, requireServerSecret } from "../../../_shared";
 
 /**
@@ -28,62 +38,41 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const { order, expired } = requireOrder(token, id, secret);
     const hot = await getHotAccount();
 
-    // Si ya se liquidó (otro clic, otra pestaña, otra instancia), devolvemos ese pago sin gastar límites.
-    // Si un intento anterior en esta instancia quedó ambiguo (503), el webhook sale ahora, una sola vez.
-    const already = await findSettlement(order, hot);
-    if (already) {
-      const view = orderView(order, "completed", hot, already, null, {
-        spei: { simulated: true },
-        reused: true,
-      });
-      return withWebhook(view, order, already, hot, secret, shouldAnnounceRamp(id, true));
-    }
-    if (expired) {
-      throw new ApiError(410, "order_expired", "La orden venció (25 minutos) sin depósito simulado. Crea una nueva.");
-    }
-
-    // Un clic repetido mientras el envío sigue en curso se une a ese envío y no gasta límite.
-    if (isSettling(id)) {
-      const joined = await settleOrder(order);
-      const view = orderView(order, "completed", hot, joined.settlement, joined.plan, { spei: { simulated: true }, reused: true });
-      return withWebhook(view, order, joined.settlement, hot, secret, shouldAnnounceRamp(id, true));
-    }
-
     const ip = clientIp(req);
     // En desarrollo local el límite por IP es más holgado (todas las pruebas salen de la misma IP).
     const perIpLimit = isProduction() ? SETTLEMENTS_PER_HOUR_PER_IP : SETTLEMENTS_PER_HOUR_PER_IP * 5;
     // El límite por IP vive en la memoria de cada instancia. El GLOBAL (SETTLEMENTS_PER_HOUR_GLOBAL) lo revisa
     // settleOrder contando en Horizon las liquidaciones de la última hora: vale para todas las instancias.
     const ipKey = `ramp-settle:${ip}`;
-    const perIp = takeRateLimit(ipKey, perIpLimit, 60 * 60 * 1000);
-    if (!perIp.allowed) {
-      const retry = Math.max(1, Math.ceil((perIp.resetAt - Date.now()) / 1000));
-      throw new ApiError(
-        429,
-        "settlement_limited",
-        `Ya hiciste ${perIpLimit} liquidaciones de prueba en la última hora desde esta conexión. Intenta en ${Math.ceil(retry / 60)} min.`,
-        { "Retry-After": String(retry) },
-      );
-    }
 
-    const speiAt = new Date().toISOString();
-    let result: Awaited<ReturnType<typeof settleOrder>>;
-    try {
-      result = await settleOrder(order);
-    } catch (err) {
-      // El tope global (429) y «no se pudo contar» (503) se revisan ANTES de firmar: no salió nada, así que el
-      // intento no gasta el cupo por IP (igual que en /payments y /claims).
-      if (err instanceof ApiError && (err.code === "global_limit_unavailable" || err.code === "settlement_limited")) releaseRateLimit(ipKey, perIp.resetAt);
-      // Envío ambiguo: el pago pudo entrar. El reintento que lo encuentre manda el webhook (si no, se perdería).
-      noteRampSettleError(id, err, Boolean(order.webhookUrl && order.app));
-      throw err;
-    }
-    const view = orderView(order, "completed", hot, result.settlement, result.plan, {
-      spei: { simulated: true, receivedAt: speiAt },
-      reused: result.reused,
+    // La decisión (ya liquidada, se une al envío en curso, vencida, primera vez) vive en runSimulateDeposit.
+    const out = await runSimulateDeposit(order, expired, {
+      now: Date.now,
+      findSettlement: (o) => findSettlement(o, hot),
+      historyClosedAt: () => historyClosedAt(defaultSettlementDeps, hot.horizon),
+      isSettling,
+      hasPendingSend,
+      settleOrder: (o) => settleOrder(o),
+      takeLimit: () => {
+        const perIp = takeRateLimit(ipKey, perIpLimit, 60 * 60 * 1000);
+        if (!perIp.allowed) {
+          const retry = Math.max(1, Math.ceil((perIp.resetAt - Date.now()) / 1000));
+          throw new ApiError(
+            429,
+            "settlement_limited",
+            `Ya hiciste ${perIpLimit} liquidaciones de prueba en la última hora desde esta conexión. Intenta en ${Math.ceil(retry / 60)} min.`,
+            { "Retry-After": String(retry) },
+          );
+        }
+        return () => releaseRateLimit(ipKey, perIp.resetAt);
+      },
+    });
+    const view = orderView(order, "completed", hot, out.settlement, out.plan, {
+      spei: out.speiAt ? { simulated: true, receivedAt: out.speiAt } : { simulated: true },
+      reused: out.reused,
     });
     // Webhook real al liquidar por primera vez (una orden ya liquidada no lo reenvía, salvo que su envío quedara ambiguo).
-    return withWebhook(view, order, result.settlement, hot, secret, shouldAnnounceRamp(id, result.reused));
+    return withWebhook(view, order, out.settlement, hot, secret, out.announce);
   })(request);
 }
 
