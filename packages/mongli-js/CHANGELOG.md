@@ -1,4 +1,4 @@
-# Cambios de @mongli/sdk
+# Cambios de @mongli-mou/sdk
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versiones con
 [SemVer](https://semver.org/lang/es/). Mientras la versión sea 0.x, un cambio menor puede romper
@@ -8,7 +8,7 @@ compatibilidad; lo anotamos siempre aquí.
 
 ### Agregado
 
-- `@mongli/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit` 0.11.x, con el patrocinador de
+- `@mongli-mou/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit` 0.11.x, con el patrocinador de
   Mongli.mou como relayer. Incluye `createMongliPasskeyKit`, `createPasskeyWallet`, `connectPasskeyWallet` (reconexión
   desde otro dispositivo con el indexador), `fundTestnetWallet`, `payXlm`, `payToken` y `MONGLI_PASSKEY_TESTNET`.
   `smart-account-kit` y `@stellar/stellar-sdk` son dependencias opcionales: la raíz del SDK sigue sin dependencias.
@@ -28,6 +28,8 @@ compatibilidad; lo anotamos siempre aquí.
 
 ### Cambiado
 
+- **Puede romper:** el paquete se llama ahora `@mongli-mou/sdk` (antes `@mongli/sdk`, que nunca se publicó en npm: ese
+  scope tiene otro dueño). Cambia los imports a `@mongli-mou/sdk` y `@mongli-mou/sdk/passkey`; la API es la misma.
 - Reintentos: con la misma `Idempotency-Key`, el SDK también reintenta ante una red caída (`network_error`), un tiempo
   agotado (`timeout`, una sola vez) y `409 idempotency_in_progress` (respeta su `Retry-After`), siempre dentro de
   `maxRetries`. Antes un timeout llegaba al integrador, y si volvía a llamar sin llave propia pagaba dos veces. Los
@@ -46,7 +48,7 @@ compatibilidad; lo anotamos siempre aquí.
   `MONGLI_KEY_SECRET`) o `429
   sponsor_wallet_limit` llegan con su motivo. Lee el código y el mensaje en las mismas ubicaciones que el
   `RelayerClient` del kit (`code`, `errorCode`, `data.code`, `data.errorCode`, `data.message`, `error` con forma de
-  código como `POOL_CAPACITY`) y manda `X-Client-Name: @mongli/sdk` y `X-Client-Version` (el kit manda las suyas).
+  código como `POOL_CAPACITY`) y manda `X-Client-Name: @mongli-mou/sdk` y `X-Client-Version` (el kit manda las suyas).
 - **Puede romper:** `kit.relayer` ya no se puede reasignar. `createMongliPasskeyKit` lo instala como propiedad de solo
   lectura (asignarle otro valor lanza `TypeError` en modo estricto), porque la clasificación de errores depende de él.
   Para otro relayer usa las opciones `sponsorUrl` o `relayer`.

@@ -1,5 +1,5 @@
 /**
- * Pruebas del SDK para el patrocinador (`mongli.sponsor`) y el módulo `@mongli/sdk/passkey`, sin red.
+ * Pruebas del SDK para el patrocinador (`mongli.sponsor`) y el módulo `@mongli-mou/sdk/passkey`, sin red.
  */
 
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ describe("SDK: sponsor", () => {
   });
 });
 
-describe("SDK: @mongli/sdk/passkey", () => {
+describe("SDK: @mongli-mou/sdk/passkey", () => {
   // smart-account-kit solo se publica como ESM: el módulo se carga con import() dinámico.
   const load = () => import("../packages/mongli-js/src/passkey");
   const memory = async () => new (await import("smart-account-kit")).MemoryStorage();
@@ -566,7 +566,7 @@ describe("SDK: @mongli/sdk/passkey", () => {
       }
       // Se identifica como el RelayerClient del kit (el patrocinador deja pasar estas cabeceras en CORS).
       const headers = new Headers(calls[0].headers);
-      assert.equal(headers.get("x-client-name"), "@mongli/sdk");
+      assert.equal(headers.get("x-client-name"), "@mongli-mou/sdk");
       assert.match(headers.get("x-client-version") ?? "", /^\d+\.\d+\.\d+/);
       // Un 200 que no dice success (o sin cuerpo) sigue siendo ambiguo; un 200 con success:false y hash, unconfirmed.
       assert.equal((await withFetch(async () => new Response("", { status: 200 }), () => codeOf(p, p.payXlm(kit, "GA…", "2.5")))).code, "timeout");

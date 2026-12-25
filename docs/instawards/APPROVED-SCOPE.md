@@ -4,6 +4,7 @@
 > On December 24, 2026 the BAF team shared the approved SOW in the follow-up group. It matches [`SOW-oficial.docx`](SOW-oficial.docx) / [`SOW-oficial.pdf`](SOW-oficial.pdf) in this folder, word for word, except for the team's names and contact details, which are not in this repo.
 > `SOW.md`, `SOW.html`, `SOW.pdf`, `SOW.docx`, `BUDGET.md` and `APPLICATION.md` are **earlier drafts that were not submitted**. Where they differ from `SOW-oficial` (order counts, wallet counts, persistence, uptime, pilots, budget split), **`SOW-oficial` and this file win**.
 > (Until December 24 this file described a smaller 10-order version written without the source document. That version is replaced.)
+> **Package name (decided December 25, 2026):** the SOW calls the SDK `@mongli/sdk`. That npm scope belongs to someone else, so the same package is named **`@mongli-mou/sdk`** in the repo and will be published under that name. The scope of work does not change.
 > Team details, the wallet address and KYC data are not in this repo.
 
 ## Sprint dates

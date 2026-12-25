@@ -1,5 +1,5 @@
 /**
- * @mongli/sdk — SDK oficial de TypeScript para la API de Mongli.mou.
+ * @mongli-mou/sdk — SDK oficial de TypeScript para la API de Mongli.mou.
  * Todo corre en la testnet de Stellar: lo simulado (SPEI) se marca como simulado y las
  * liquidaciones son reales en testnet (sin valor).
  */

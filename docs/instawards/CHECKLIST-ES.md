@@ -27,7 +27,7 @@
 | P2 | No mover ni vaciar la wallet. La frase de recuperación la guarda solo quien recibe el pago, en papel y en dos lugares. | La SDF no repone fondos perdidos. | [ ] |
 | P3 | Saber desde cuándo cuentan los plazos. Respondido: los checkpoints cuentan desde que se reciben los fondos. | El trabajo que se reporta tiene que caer dentro del sprint. | [x] |
 | P4 | **Cuenta del sandbox de Etherfuse** (sección 4): KYB aprobado y llave de API. | Sin ella no arranca el Entregable 1. **18 de diciembre: cuenta creada y KYB solicitado.** | [~] |
-| P5 | **Crear la organización `@mongli` en npm con 2FA.** | El Entregable 2 promete un release con etiqueta; publicarlo en npm es lo natural. | [ ] |
+| P5 | **Crear la organización `mongli-mou` en npm con 2FA** (el scope `@mongli` ya tiene otro dueño; el SDK se publica como `@mongli-mou/sdk`). | El Entregable 2 promete un release con etiqueta; publicarlo en npm es lo natural. | [ ] |
 | P6 | Revisar las decisiones de `docs/sprint/D1-decisiones.md` con el SOW de 20: **ahora sí hay base de datos** (decisión 3) e `Idempotency-Key` obligatorio en nuestra API. | Se escribieron pensando en la versión sin base de datos. | [ ] |
 | P7 | Ajustes de GitHub: `main` protegida (hecho el 24 de diciembre) y Diego con acceso (hecho). Falta encender las alertas de seguridad de Dependabot, el escaneo de secretos y el reporte privado de vulnerabilidades. | Quien revise el repo lo ve. | [~] |
 | P8 | Ver con un contador si quien recibe el pago tiene que declararlo en México. | Cada quien responde por sus impuestos donde vive. No frena el pago. | [ ] |
@@ -46,8 +46,8 @@
 - [ ] **20 o más órdenes completadas** en el sandbox (100–500 MXN), cada una con su hash en stellar.expert y listadas en `/evidencia`.
 - [ ] **2 o más desarrolladores externos** completan una orden siguiendo el quickstart.
 
-**Entregable 2 · Passkey y patrocinador de comisiones en `@mongli/sdk` (USD 1,400)**
-- [x] Módulo de passkey para el navegador (`@mongli/sdk/passkey`), construido antes del sprint (PR #10).
+**Entregable 2 · Passkey y patrocinador de comisiones en `@mongli-mou/sdk` (USD 1,400)**
+- [x] Módulo de passkey para el navegador (`@mongli-mou/sdk/passkey`), construido antes del sprint (PR #10).
 - [x] Patrocinador de comisiones de testnet con límite por wallet, lista de llamadas permitidas y comisión máxima, en producción (PR #10).
 - [x] Pruebas de la política del patrocinador en la CI.
 - [ ] Reconectar la wallet desde un segundo dispositivo sincronizado (probado de verdad).

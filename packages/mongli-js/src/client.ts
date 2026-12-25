@@ -680,7 +680,7 @@ export class KeysResource {
 /**
  * Patrocinador de comisiones de testnet: paga la comisión de desplegar una wallet con passkey o de un
  * `transfer` de XLM/USDC de testnet. No necesita llave. Con smart-account-kit normalmente no lo llamas
- * directo: usa `@mongli/sdk/passkey`, que lo configura como `relayerUrl`.
+ * directo: usa `@mongli-mou/sdk/passkey`, que lo configura como `relayerUrl`.
  */
 export class SponsorResource {
   constructor(private readonly request: Requester) {}

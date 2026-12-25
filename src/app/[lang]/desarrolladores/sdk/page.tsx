@@ -471,7 +471,7 @@ export default async function SdkPage() {
                         <code>maxRetries: 0</code>.
                       </p>
                       <p>
-                        In <code>@mongli/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
+                        In <code>@mongli-mou/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
                         <code>payXlm</code> and <code>payToken</code> throw <code>PasskeyWalletError</code> with a <code>code</code>:{" "}
                         <code>failed</code> (it did not go out, or it landed and the network rejected it: you can retry),{" "}
                         <code>cancelled</code> (the passkey prompt was cancelled or expired: nothing was sent),{" "}
@@ -514,7 +514,7 @@ export default async function SdkPage() {
                         esperas) o usa <code>maxRetries: 0</code>.
                       </p>
                       <p>
-                        En <code>@mongli/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
+                        En <code>@mongli-mou/sdk/passkey</code>, <code>createPasskeyWallet</code>, <code>fundTestnetWallet</code>,{" "}
                         <code>payXlm</code> y <code>payToken</code> lanzan <code>PasskeyWalletError</code> con un <code>code</code>:{" "}
                         <code>failed</code> (no salió, o entró y la red la rechazó: puedes reintentar), <code>cancelled</code> (se
                         canceló o venció el aviso de la passkey: no se envió nada), <code>unconfirmed</code> (se envió, con{" "}

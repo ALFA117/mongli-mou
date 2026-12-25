@@ -143,7 +143,7 @@ const TEXTO = {
     mas: "Más",
     codigo: "El código",
     codigoLead:
-      "Así se ve con smart-account-kit. Con @mongli/sdk/passkey es más corto: ya trae la testnet y el patrocinador de Mongli.mou como relayer.",
+      "Así se ve con smart-account-kit. Con @mongli-mou/sdk/passkey es más corto: ya trae la testnet y el patrocinador de Mongli.mou como relayer.",
     snippet: SNIPPET_ES,
   },
   en: {
@@ -165,7 +165,7 @@ const TEXTO = {
     mas: "More",
     codigo: "The code",
     codigoLead:
-      "This is what it looks like with smart-account-kit. With @mongli/sdk/passkey it's shorter: it already sets up testnet and the Mongli.mou sponsor as the relayer.",
+      "This is what it looks like with smart-account-kit. With @mongli-mou/sdk/passkey it's shorter: it already sets up testnet and the Mongli.mou sponsor as the relayer.",
     snippet: SNIPPET_EN,
   },
 };
