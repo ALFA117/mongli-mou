@@ -11,7 +11,8 @@
  */
 
 import { isIP } from "node:net";
-import { mensajePara, quiereIngles } from "./mensajes-en";
+import { quiereIngles, traduccion } from "./mensajes-en";
+import { expandIPv6 } from "./ssrf";
 import { getServerSecret, isProduction, KEYED_RATE_LIMIT_PER_MINUTE, KEYS_PER_HOUR_PER_IP, NOT_CONFIGURED, readBearer, verifyApiKey } from "./apikeys";
 
 export const EXTERNAL_TIMEOUT_MS = 6_000;
@@ -181,16 +182,36 @@ export function confiarEnProxy(env: Record<string, string | undefined> = process
 }
 
 export function clientIp(request: Request): string {
+  return clientIpFromHeaders(request.headers);
+}
+
+/**
+ * Lo mismo que clientIp, a partir de los encabezados (las páginas los leen con headers() de next/headers).
+ * Una IPv6 se reduce a su prefijo /64: a un cliente le asignan una /64 entera, y con la dirección completa cada una
+ * de sus 2^64 direcciones abriría una cubeta nueva en todos los límites por IP. Una IPv4 mapeada (::ffff:1.2.3.4)
+ * cuenta como esa IPv4.
+ */
+export function clientIpFromHeaders(headers: Headers): string {
   if (!confiarEnProxy()) return "directo";
   const valid = (v: string | undefined | null) => {
     const ip = v?.trim();
-    return ip && ip.length <= 45 && isIP(ip) ? ip : null;
+    return ip && ip.length <= 45 && isIP(ip) ? bucketIp(ip) : null;
   };
-  const fwd = request.headers.get("x-forwarded-for");
+  const fwd = headers.get("x-forwarded-for");
   if (fwd) return valid(fwd.split(",").at(-1)) ?? "unknown";
-  const real = request.headers.get("x-real-ip");
+  const real = headers.get("x-real-ip");
   if (real) return valid(real) ?? "unknown";
   return "local";
+}
+
+/** La clave de cubeta de una IP válida: la IPv4 tal cual; la IPv6 como su /64 («2001:db8:0:0::/64»). */
+export function bucketIp(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const g = expandIPv6(ip);
+  if (!g) return "unknown";
+  // ::ffff:a.b.c.d (IPv4 mapeada): la misma cubeta que a.b.c.d.
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return `${g[6] >>> 8}.${g[6] & 0xff}.${g[7] >>> 8}.${g[7] & 0xff}`;
+  return `${g.slice(0, 4).map((x) => x.toString(16)).join(":")}::/64`;
 }
 
 /**
@@ -400,10 +421,10 @@ export function handle(
   return async (request: Request) => withCors(await run(request), options.cors);
   async function run(request: Request): Promise<Response> {
     /* Errores en el idioma pedido: Accept-Language: en… da el mensaje en inglés; el code no cambia. */
-    const ingles = quiereIngles(request);
     const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) => {
-      const texto = mensajePara(request, code, message);
-      const h = withDefaultRetryAfter(status, code, { ...headers, "Content-Language": ingles ? "en" : "es", Vary: "Accept-Language" });
+      // Content-Language dice el idioma del texto que va: «es» si no hay traducción aunque se pidiera inglés.
+      const { texto, idioma } = traduccion(request, code, message);
+      const h = withDefaultRetryAfter(status, code, { ...headers, "Content-Language": idioma, Vary: "Accept-Language" });
       return options.relayer
         ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
         : errorResponseBase(status, code, texto, h);

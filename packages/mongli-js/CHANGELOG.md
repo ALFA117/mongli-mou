@@ -42,7 +42,8 @@ compatibilidad; lo anotamos siempre aquí.
   **Puede romper:** quien tenga instalado `smart-account-kit` 0.11.0 tendrá un conflicto de `peerDependencies` y debe
   subir a 0.11.1.
 - El relayer del kit es ahora uno del SDK (habla el mismo protocolo `{ func, auth }` con `sponsorUrl`) que conserva el
-  estado HTTP y el código de error del patrocinador; los mensajes de `503 sponsor_unavailable` o `429
+  estado HTTP y el código de error del patrocinador; los mensajes de `503 sponsor_unavailable`, `503 not_configured` (servidor sin
+  `MONGLI_KEY_SECRET`) o `429
   sponsor_wallet_limit` llegan con su motivo. Lee el código y el mensaje en las mismas ubicaciones que el
   `RelayerClient` del kit (`code`, `errorCode`, `data.code`, `data.errorCode`, `data.message`, `error` con forma de
   código como `POOL_CAPACITY`) y manda `X-Client-Name: @mongli/sdk` y `X-Client-Version` (el kit manda las suyas).
@@ -63,7 +64,7 @@ compatibilidad; lo anotamos siempre aquí.
   submit») cuenta como «puede haber salido» con cualquier estado HTTP: con hash da `unconfirmed` y sin hash `timeout`.
   Antes un `WAIT_TIMEOUT` en un 200 o un 4xx daba `failed` («puedes reintentar»). Un campo `hash` que no se puede
   validar (en la URL o en el relayer propio) da `timeout` en vez de `failed`.
-- **Puede cambiar el código:** `sponsor_unavailable`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo dan
+- **Puede cambiar el código:** `sponsor_unavailable`, `not_configured`, `sponsor_low`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo dan
   `failed` con el patrocinador de Mongli.mou (el de omisión o `${baseUrl}/sponsor`); con otra `sponsorUrl`, un 5xx
   sin hash da `timeout`.
 - Sin hash del kit, si su error prueba que la operación no llegó a enviar (cancelación de la passkey o un código de

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { headers } from "next/headers";
 import { ArrowUpRight, CircleCheck, CircleDashed, Clock, TriangleAlert, Undo2 } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Rutas } from "@/components/compacto/Rutas";
-import { ApiError } from "@/lib/server/http";
+import { ApiError, clientIpFromHeaders } from "@/lib/server/http";
 import { CLAIM_ID_RE, type ClaimState, type ClaimStatus, type Movement } from "@/lib/server/payments";
 import { leerSaldo } from "@/lib/server/reclamar-saldo";
 import { explorerAccount } from "@/lib/server/settlement";
@@ -86,6 +87,7 @@ const TX = {
   en: {
     nuevaPestana: "(opens in a new tab)",
     horizon: "We couldn't read Stellar testnet Horizon right now.",
+    limitado: "Too many balance lookups right now.",
     errTitulo: "We couldn't load the balance",
     errRecarga: "Reload the page in a few seconds.",
     saldo: "Balance",
@@ -116,6 +118,7 @@ const TX = {
   es: {
     nuevaPestana: "(se abre en otra pestaña)",
     horizon: "No pudimos leer Horizon de testnet en este momento.",
+    limitado: "Demasiadas consultas de saldos en este momento.",
     errTitulo: "No pudimos cargar el saldo",
     errRecarga: "Recarga la página en unos segundos.",
     saldo: "Saldo",
@@ -157,13 +160,16 @@ function ExtLink({ href, lang, children }: { href: string; lang: Lang; children:
 
 type Loaded = { ok: true; m: Movement; state: ClaimState; hot: string } | { ok: false; message: string } | null;
 
-async function load(id: string, lang: Lang): Promise<Loaded> {
+async function load(id: string, ip: string, lang: Lang): Promise<Loaded> {
   try {
     // Memoria corta compartida por todas las visitas (src/lib/server/reclamar-saldo.ts): no consulta Horizon cada vez.
-    const saldo = await leerSaldo(id);
+    // Lo que sí llega a Horizon gasta cupo de la IP y de la instancia ahí mismo: esta página también se pide sin pasar
+    // por el Proxy (peticiones RSC), así que el límite del Proxy no basta.
+    const saldo = await leerSaldo(id, ip);
     if (!saldo) return null;
     return { ok: true, ...saldo };
   } catch (err) {
+    if (err instanceof ApiError && err.code === "lookups_limited") return { ok: false, message: TX[lang].limitado };
     // Los mensajes de la API están en español: en inglés se muestra el aviso general.
     return { ok: false, message: err instanceof ApiError && lang === "es" ? err.message : TX[lang].horizon };
   }
@@ -176,7 +182,7 @@ async function ClaimDetail({ params, lang }: { params: Promise<{ id: string }>; 
   // Es el mismo hash en hex, así que se normaliza a minúsculas y se muestra el mismo saldo (no un 200 vacío).
   const id = (await params).id.toLowerCase();
   if (!CLAIM_ID_RE.test(id)) notFound();
-  const res = await load(id, lang);
+  const res = await load(id, clientIpFromHeaders(await headers()), lang);
   if (res === null) notFound();
   if (!res.ok) {
     return (

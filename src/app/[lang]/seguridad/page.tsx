@@ -112,12 +112,12 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
     es: {
       t: "Límites por IP y por llave",
       corto: "Sin llave: 60 peticiones/min por IP (luego 429). Con sk_test, verificación y cotización suben a 300/min por app. Las llaves de prueba vencen a los 30 días.",
-      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado.",
+      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado. Los topes globales de la beta (patrocinador de comisiones, pagos y saldos reclamables de prueba, liquidaciones de la rampa) los comparten todas las apps y se pueden gastar sin cuenta (las llaves de prueba se crean sin registrarse): unas pocas conexiones pueden agotarlos y, hasta que se renueva su ventana, nadie puede usar esa parte. Llevarlos a la base de datos con cupos por app está en el plan; todavía no está hecho.",
     },
     en: {
       t: "Limits per IP and per key",
       corto: "Without a key: 60 requests/min per IP (then 429). With sk_test, verification and quotes go up to 300/min per app. Test keys expire after 30 days.",
-      d: "The counter lives in the memory of each server instance, and test keys are stateless.",
+      d: "The counter lives in the memory of each server instance, and test keys are stateless. The beta's global caps (fee sponsor, test payments and claimable balances, ramp settlements) are shared by every app and can be spent without an account (test keys are created without signing up): a few connections can use them up, and until their window resets nobody can use that part. Moving them to the database with per-app quotas is planned; it isn't done yet.",
     },
   },
   {

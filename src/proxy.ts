@@ -73,9 +73,12 @@ export function crearProxy(faltante: SaldoFaltante) {
   return async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
     // URL interna escrita a mano (/en/rampas): se sirve tal cual; lo que no existe cae en el 404 (fallback).
-    if (pathname.startsWith("/en/")) return NextResponse.next();
+    // Salvo /en/reclamar/…: también lleva el 404 de saldos inexistentes y el límite por IP (si no, /en/ sería la puerta
+    // para consultar Horizon sin límite con ids al azar).
+    const interna = pathname.startsWith("/en/");
+    if (interna && !RECLAMAR.test(pathname.slice(3))) return NextResponse.next();
     const lang = pathname === "/es" || pathname.startsWith("/es/") ? "es" : "en";
-    const path = lang === "es" ? pathname.slice(3) || "/" : pathname;
+    const path = lang === "es" || interna ? pathname.slice(3) || "/" : pathname;
     const saldo = await saldoInexistente(lang, path, request, faltante);
     if (saldo !== null && typeof saldo === "object") return demasiadas(lang, saldo.retryAfterSeconds);
     const nuevo = saldo ?? destino(lang, path);

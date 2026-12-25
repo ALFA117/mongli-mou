@@ -81,9 +81,27 @@ describe("Proxy de idiomas", () => {
   });
   it("solo /reclamar/clm_… con forma válida consulta Horizon", async () => {
     consultados.length = 0;
-    for (const p of ["/", "/rampas", "/es/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/" + EXISTE, "/reclamar/no-encontrado"])
+    for (const p of ["/", "/rampas", "/es/rampas", "/en/rampas", "/reclamar/abc", "/es/reclamar/clm_123", "/en/reclamar/abc", "/reclamar/no-encontrado", "/en/reclamar/no-encontrado"])
       await reescribe(p);
     assert.deepEqual(consultados, []);
+  });
+  it("/en/reclamar/clm_… (URL interna) no se salta el 404 ni el límite por IP", async () => {
+    consultados.length = 0;
+    const falso = "clm_" + "b".repeat(64);
+    assert.equal(await reescribe(`/en/reclamar/${falso}`), "/en/reclamar/no-encontrado");
+    assert.equal(await reescribe(`/en/reclamar/${EXISTE}`), null, "el saldo que existe se sirve tal cual");
+    assert.equal(await reescribe("/en/reclamar/abc"), "/en/reclamar/no-encontrado");
+    assert.deepEqual(consultados, [falso, EXISTE]);
+
+    let llamadas = 0;
+    const agotado = crearProxy(async () => (llamadas++, "limitado"));
+    for (const path of [`/reclamar/${falso}`, `/en/reclamar/${falso}`]) {
+      const res = await agotado(new NextRequest(new URL(path, "https://mongli-mou.vercel.app")));
+      assert.equal(res.status, 429, path);
+      assert.equal(res.headers.get("x-middleware-next"), null, `${path}: no deja pasar a la página`);
+      assert.match(await res.text(), /Too many/);
+    }
+    assert.equal(llamadas, 2, "el verificador (con el límite por IP) se consulta también bajo /en/");
   });
   it("el matcher deja fuera la API, lo interno, los metadatos y los archivos", async () => {
     for (const p of ["/", "/rampas", "/es", "/es/rampas", "/en", "/reclamar/abc", "/estado"]) assert.ok(re.test(p), p);

@@ -48,13 +48,13 @@ Ya encontré tres puntos:
 Las tareas P-03, P-04, P-05 y D1-19 cubren el resto con criterios que se pueden comprobar.
 
 ARCHIVOS CLAVE
-- /Users/alfa/Documents/personal/mongli-mou/src/lib/server/orders.ts
-- /Users/alfa/Documents/personal/mongli-mou/src/lib/server/idempotency.ts
-- /Users/alfa/Documents/personal/mongli-mou/src/lib/server/webhooks.ts
-- /Users/alfa/Documents/personal/mongli-mou/src/lib/server/sponsor.ts
-- /Users/alfa/Documents/personal/mongli-mou/src/app/api/v1/ramp/orders/route.ts
-- /Users/alfa/Documents/personal/mongli-mou/supabase/migrations/0001_mongli_core.sql (líneas 1142-1192 y 1426-1470)
-- /Users/alfa/Documents/personal/mongli-mou/docs/sprint/D1-decisiones.md
+- src/lib/server/orders.ts
+- src/lib/server/idempotency.ts
+- src/lib/server/webhooks.ts
+- src/lib/server/sponsor.ts
+- src/app/api/v1/ramp/orders/route.ts
+- supabase/migrations/0001_mongli_core.sql (líneas 1142-1192 y 1426-1470)
+- docs/sprint/D1-decisiones.md
 
 ### D2 y D3
 
@@ -272,6 +272,7 @@ El presupuesto del SOW es de 125 h (D1 55 h, D2 35 h, D3 35 h). Si el plan se pa
 | Las sondas arrancan tarde o el programador se salta corridas, y no se juntan 14 días en /estado | pg_cron dentro de Supabase desde el 4 de enero (D3-03b), no la Action de GitHub (se atrasa o se salta) ni el cron de Vercel Hobby (una vez al día). Lo más tarde posible es el 19 de enero. Las corridas faltantes se muestran como «sin dato». Conviene crear el proyecto de Supabase antes del 4 de enero para tener margen, aunque esas horas no se cobran. |
 | Si Supabase se atrasa en la semana 1, se atrasan las órdenes guardadas de D1, los asientos, las 20 órdenes y la conciliación (camino crítico compartido) | D3-01, D3-02 y D3-05 el día 1 o 2; adelantar 0002, db.ts y la CI con Postgres antes del 4 de enero (can_start_now). Acordar con Diego el cambio de crypto_asset para CETES antes de la semana 2. |
 | Agotar los fondos del patrocinador: los límites están en memoria de cada instancia de Vercel y el límite por wallet no frena los despliegues (cada despliegue es una wallet nueva) | D2-02: límites atómicos en Postgres, tope global de despliegues por día y 503 si la base no responde. D3-03a: sonda del saldo del patrocinador con alerta debajo de 1,000 XLM en vigilancia.yml. |
+| Bloquear a todas las apps gastando los topes globales: sponsor:global (1000/día) vive en la memoria de cada instancia y a 30/h por IP dos IPv4 lo agotan en un día; los topes globales de pagos y saldos (150/h) y de la rampa (80/h) se cuentan en Horizon, pero las llaves son anónimas (5/h por IP) y cada IP puede hacer 40 movimientos por hora, así que unas 4 IPs bastan | D2-02 para el patrocinador (límites atómicos en Postgres). En D3, cupos por app o por cuenta verificada para pagos, saldos y rampa, guardados en la base. Mientras tanto, /seguridad dice que estos topes se pueden agotar. |
 | Rotar MONGLI_KEY_SECRET (por ejemplo, tras una fuga) cambia la dirección del patrocinador y rompe la evidencia de D2, además de invalidar las llaves sk_test_ y los tokens de órdenes | D2-03: MONGLI_SPONSOR_SECRET propio con la semilla actual; procedimiento de rotación en docs/seguridad/rotacion-secretos.md; llaves persistentes en la base (D3-09). |
 | Agotar las conexiones de Postgres por las funciones serverless de Vercel | Pooler de Supavisor en modo transacción (6543), max:1, prepare:false, set_config local por transacción; prueba de carga en D3-10 vigilando pg_stat_activity. |
 | Tabla nueva expuesta por PostgREST, o llave service_role usada en la API | Prueba automática que recorre todos los permisos de anon y authenticated (D3-02); la API solo usa mongli_api_login; revisar que service_role no exista en Vercel; Security Advisor (D3-01, D3-10). |

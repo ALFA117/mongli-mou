@@ -274,7 +274,7 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
   no se entiende o un campo `hash` que no es un hash de 64 hexadecimales cuentan como «no se sabe» (`timeout`). Un
   código `WAIT_TIMEOUT` o `TIMEOUT` (como el `WAIT_TIMEOUT` del plugin Channels de OpenZeppelin, «It may still
   submit»), con el estado HTTP que sea, también: con hash da `unconfirmed` y sin hash `timeout`, nunca `failed`. Los
-  códigos `sponsor_unavailable`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo significan «no se envió»
+  códigos `sponsor_unavailable`, `not_configured`, `sponsor_low`, `rpc_busy` y `sponsored_tx_rejected` en un 5xx solo significan «no se envió»
   (`failed`) con el patrocinador de Mongli.mou (el de omisión o `${baseUrl}/sponsor`); con otra URL, un 5xx sin hash
   es `timeout`. No respondas un 4xx sin hash si ya la enviaste.
 - **Tu propio relayer, sin servidor:** `createMongliPasskeyKit({ appName, relayer })` acepta un objeto con
@@ -286,7 +286,7 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
   sabe» (`timeout`).
 - **Siempre hace falta quien pague la comisión.** Una cuenta inteligente `C…` no puede pagar la suya, así que este
   módulo no tiene modo «sin patrocinio»: `sponsorUrl: null` (o vacío) lanza un error al crear el kit. Si el
-  patrocinador de Mongli.mou no está disponible (`503 sponsor_unavailable`) o la wallet llegó a su límite del día
+  patrocinador de Mongli.mou no está disponible (`503 sponsor_unavailable`, o `503 not_configured` si el servidor no lo tiene configurado) o la wallet llegó a su límite del día
   (`429 sponsor_wallet_limit`, con `Retry-After`), los fondos siguen seguros con la passkey: espera, usa otro relayer
   con `sponsorUrl`, o pasa un `relayer` propio. En testnet basta una cuenta `G…` desechable fondeada con Friendbot
   que firme y pague cada transacción desde el navegador (así lo hace la demo `/wallets`); su llave queda en el
@@ -302,7 +302,7 @@ await connectPasskeyWallet(kit); // sesión guardada o, si no hay, pide la passk
 
 | `code` | Qué pasó | Qué hacer |
 |---|---|---|
-| `failed` | No salió: el relayer la rechazó antes de enviarla (4xx, `503 sponsor_unavailable` del patrocinador de Mongli.mou, `429` de límite…), falló la simulación o, si trae `hash`, entró y la red la rechazó. No se movieron fondos. | Puedes reintentar. |
+| `failed` | No salió: el relayer la rechazó antes de enviarla (4xx, `503 sponsor_unavailable` o `503 not_configured` del patrocinador de Mongli.mou, `429` de límite…), falló la simulación o, si trae `hash`, entró y la red la rechazó. No se movieron fondos. | Puedes reintentar. |
 | `cancelled` | La persona canceló el aviso de la passkey (o venció). No se firmó ni se envió nada. | Deja que lo intente otra vez; no muestres «revisa la wallet». |
 | `unconfirmed` | Se envió (trae `hash`) pero no se confirmó a tiempo. **Todavía puede entrar.** | Consulta el hash antes de reintentar. |
 | `timeout` | No se sabe si salió y no hay hash: el relayer no respondió, se cayó la conexión o dio un 5xx ambiguo (por ejemplo, un `504`). | Revisa el saldo o el historial de la wallet antes de reintentar. |

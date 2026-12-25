@@ -153,7 +153,33 @@ export function quiereIngles(request: Request): boolean {
   return mejor.tag === "en" || mejor.tag.startsWith("en-");
 }
 
-/** Mensaje para la respuesta: el inglés de la tabla si se pidió inglés y hay entrada; si no, el original. */
+/**
+ * El inglés de un error, o null si no hay traducción. Además de la tabla, los códigos que arma readStringField con el
+ * nombre del campo (missing_<campo>, invalid_<campo>: email, clabe, curp, rfc, address, url, token…) se traducen con
+ * el mismo nombre de campo, solo si el mensaje es el de readStringField (otro invalid_* con su propio texto no).
+ */
+export function mensajeEn(code: string, message: string): string | null {
+  const fijo = MENSAJES_EN[code];
+  if (fijo) return fijo;
+  const m = /^(missing|invalid)_([a-z][a-z0-9_]*)$/.exec(code);
+  if (!m) return null;
+  const campo = m[2];
+  if (m[1] === "missing" && message.startsWith(`Falta el campo «${campo}»`)) return `The «${campo}» field is missing.`;
+  if (m[1] === "invalid" && message.startsWith(`El campo «${campo}» es demasiado largo`)) return `The «${campo}» field is too long.`;
+  if (m[1] === "invalid" && message.startsWith(`El campo «${campo}» debe ser texto`)) return `The «${campo}» field must be a string in quotes.`;
+  return null;
+}
+
+/**
+ * Mensaje para la respuesta y su idioma: el inglés si se pidió inglés y hay traducción; si no, el original en español
+ * (y Content-Language dice «es»: nunca «en» con un texto en español).
+ */
+export function traduccion(request: Request, code: string, message: string): { texto: string; idioma: "en" | "es" } {
+  const en = quiereIngles(request) ? mensajeEn(code, message) : null;
+  return en === null ? { texto: message, idioma: "es" } : { texto: en, idioma: "en" };
+}
+
+/** Mensaje para la respuesta: el inglés si se pidió inglés y hay traducción; si no, el original. */
 export function mensajePara(request: Request, code: string, message: string): string {
-  return quiereIngles(request) ? (MENSAJES_EN[code] ?? message) : message;
+  return traduccion(request, code, message).texto;
 }

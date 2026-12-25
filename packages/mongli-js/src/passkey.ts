@@ -64,7 +64,7 @@ export type MongliPasskeyOptions = {
    * OpenZeppelin); un 4xx (o un 200 con `success: false`) sin `hash` significa «no se envió nada». Un 5xx sin hash, un
    * 408, un código `WAIT_TIMEOUT` o `TIMEOUT` (con cualquier estado), un campo `hash` que no es un hash de 64
    * hexadecimales o una respuesta que no se entiende cuentan como «no se sabe» (`timeout`). Solo con el patrocinador
-   * de Mongli.mou (el de omisión o `${baseUrl}/sponsor`), un 5xx con `sponsor_unavailable`, `rpc_busy` o
+   * de Mongli.mou (el de omisión o `${baseUrl}/sponsor`), un 5xx con `sponsor_unavailable`, `not_configured`, `sponsor_low`, `rpc_busy` o
    * `sponsored_tx_rejected` significa «no se envió» (`failed`).
    */
   sponsorUrl?: string;
@@ -116,7 +116,7 @@ const RELAYER_TIMEOUT_MS = 360_000;
  * Códigos 5xx del patrocinador de Mongli.mou que se dan antes de enviar la transacción (o la red la rechazó). Solo
  * valen con su URL: un relayer ajeno puede usar el mismo nombre con otro sentido.
  */
-const SPONSOR_NOT_SENT_CODES = new Set(["sponsor_unavailable", "rpc_busy", "sponsored_tx_rejected"]);
+const SPONSOR_NOT_SENT_CODES = new Set(["sponsor_unavailable", "not_configured", "sponsor_low", "rpc_busy", "sponsored_tx_rejected"]);
 /** Códigos con los que el relayer avisa que la transacción todavía puede entrar (por ejemplo, WAIT_TIMEOUT de OpenZeppelin). */
 const STILL_MAY_SUBMIT_CODES = new Set(["WAIT_TIMEOUT", "TIMEOUT"]);
 /** Envíos recientes que guarda el relayer (bastan para las operaciones en curso de un kit). */

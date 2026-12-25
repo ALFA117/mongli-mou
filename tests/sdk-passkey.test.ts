@@ -251,12 +251,14 @@ describe("SDK: @mongli/sdk/passkey", () => {
       assert.match(r.message, /Relayer request timed out/);
     });
 
-    it("un 504 o 500 del patrocinador sin hash da timeout; 503 sponsor_unavailable, 429 y 4xx dan failed", async () => {
+    it("un 504 o 500 del patrocinador sin hash da timeout; 503 sponsor_unavailable o not_configured, 429 y 4xx dan failed", async () => {
       const cases: Array<[() => Response, string]> = [
         [() => new Response("<html>Gateway Timeout</html>", { status: 504 }), "timeout"],
         [() => new Response("", { status: 502 }), "timeout"],
         [() => sponsorError(500, "internal_error", "Error interno."), "timeout"],
-        [() => sponsorError(503, "sponsor_unavailable", "El patrocinador no está configurado en este servidor."), "failed"],
+        [() => sponsorError(503, "sponsor_unavailable", "No pudimos leer el ledger de la testnet."), "failed"],
+        [() => sponsorError(503, "not_configured", "El patrocinador no está configurado en este servidor (falta MONGLI_KEY_SECRET)."), "failed"],
+        [() => sponsorError(503, "sponsor_low", "El patrocinador se quedó con poco saldo de prueba y lo está recargando. No enviamos nada; intenta en un minuto."), "failed"],
         [() => sponsorError(503, "rpc_busy", "El RPC de Soroban está ocupado."), "failed"],
         [() => sponsorError(502, "sponsored_tx_rejected", "La red rechazó la transacción (txBadAuth)."), "failed"],
         [() => sponsorError(429, "sponsor_wallet_limit", "Esta wallet ya usó sus 20 transacciones patrocinadas de hoy."), "failed"],

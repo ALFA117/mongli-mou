@@ -115,7 +115,7 @@ const LIVE: Live[] = [
     title: "Passkey wallets",
     tag: "Testnet",
     short: "WebAuthn passkey → OpenZeppelin smart account on Soroban testnet.",
-    body: "WebAuthn passkey → OpenZeppelin smart account on Soroban (smart-account-kit 0.11.1), funded with test XLM and a payment signed with the passkey. Network fees are paid by a test G account created in the browser.",
+    body: "WebAuthn passkey → OpenZeppelin smart account on Soroban (smart-account-kit 0.11.1), funded with test XLM and a payment signed with the passkey. Network fees are paid by the Mongli.mou testnet fee sponsor (/api/v1/sponsor); if it is unavailable, by a test G account created in the browser.",
   },
   {
     href: "/consola",

@@ -17,7 +17,9 @@
  * pedir a lo más RECLAMAR_POR_MINUTO saldos por minuto que lleguen a Horizon: los que el Proxy consulta y los que ya
  * sabe que existen (esos van a la página, que lee Horizon para mostrar el estado; ver reclamar-saldo.ts). Al pasarlo,
  * src/proxy.ts responde 429 sin consultar nada (dejar pasar no serviría: la página consultaría Horizon de todos modos).
- * Lo que la memoria negativa manda al 404 no gasta cupo: esa página es estática.
+ * Lo que la memoria negativa manda al 404 no gasta cupo: esa página es estática. Esto vale también para /en/reclamar/…
+ * (src/proxy.ts no deja pasar esa URL interna sin revisarla). Lo que no pasa por el Proxy (peticiones RSC) lo limita la
+ * propia página: reclamar-saldo.ts gasta cupo por IP y por instancia antes de cada lectura a Horizon.
  *
  * Solo para el servidor (el Proxy corre en Node.js). src/proxy.ts lo carga con import() dinámico solo para
  * /reclamar/clm_…, así el resto de las páginas no carga el SDK de Stellar. Los ids mal formados ya van a 404 sin

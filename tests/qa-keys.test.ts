@@ -255,9 +255,30 @@ describe("QA llaves: límites por IP y por llave", () => {
       const ip = clientIp(new Request("http://x", { headers: { "x-forwarded-for": junk } }));
       assert.equal(ip, "unknown", junk);
     }
-    assert.equal(clientIp(new Request("http://x", { headers: { "x-forwarded-for": "2001:db8::1" } })), "2001:db8::1");
+    assert.equal(clientIp(new Request("http://x", { headers: { "x-forwarded-for": "2001:db8::1" } })), "2001:db8:0:0::/64");
     assert.equal(clientIp(new Request("http://x", { headers: { "x-real-ip": "203.0.113.9" } })), "203.0.113.9");
     assert.equal(clientIp(new Request("http://x")), "local");
+  });
+
+  it("IPv6: toda una /64 comparte cubeta (si no, una sola /64 daría cubetas sin fin)", () => {
+    const ip = (v: string) => clientIp(new Request("http://x", { headers: { "x-forwarded-for": v } }));
+    assert.equal(ip("2001:db8:aa:bb:1:2:3:4"), "2001:db8:aa:bb::/64");
+    assert.equal(ip("2001:db8:aa:bb:ffff:ffff:ffff:ffff"), "2001:db8:aa:bb::/64");
+    assert.equal(ip("2001:DB8:AA:BB::9"), "2001:db8:aa:bb::/64", "sin distinguir mayúsculas ni forma abreviada");
+    assert.notEqual(ip("2001:db8:aa:bc::1"), ip("2001:db8:aa:bb::1"), "otra /64, otra cubeta");
+    assert.equal(ip("::ffff:198.51.100.7"), "198.51.100.7", "IPv4 mapeada = la misma IPv4");
+    assert.equal(ip("::1"), "0:0:0:0::/64");
+    // El límite general (60/min) se agota para toda la /64, no por dirección.
+    const route = handle(async () => ({ ok: true }));
+    return (async () => {
+      const prefijo = `2001:db8:${Math.floor(Math.random() * 0xffff).toString(16)}:1`;
+      let ultimo = 200;
+      for (let i = 0; i < 70; i++) {
+        const res = await route(new Request("http://x/api/v1/status", { headers: { "x-forwarded-for": `${prefijo}::${(i + 1).toString(16)}` } }));
+        ultimo = res.status;
+      }
+      assert.equal(ultimo, 429, "70 direcciones distintas de la misma /64 comparten el límite general");
+    })();
   });
 
   it("POST /keys desde otro sitio (navegador, sec-fetch-site: cross-site) se detecta", () => {

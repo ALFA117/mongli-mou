@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { Account, Asset, Claimant, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { idempotencyFor } from "../src/lib/server/idempotency";
-import { resetRateLimitsForTests } from "../src/lib/server/http";
+import { ApiError, resetRateLimitsForTests } from "../src/lib/server/http";
 import { claimExists, claimMissing, MISSING_TTL_MS, RECLAMAR_POR_MINUTO, resetClaimCache } from "../src/lib/server/reclamar-proxy";
-import { leerSaldo, resetSaldoCache, SALDO_TTL_MS, type Saldo } from "../src/lib/server/reclamar-saldo";
+import { leerSaldo, PAGINA_POR_INSTANCIA_POR_MINUTO, PAGINA_POR_IP_POR_MINUTO, resetSaldoCache, SALDO_TTL_MS, type Saldo } from "../src/lib/server/reclamar-saldo";
 import type { SettlementDeps } from "../src/lib/server/settlement";
 
 const SECRET = "secreto-de-pruebas-unitarias-con-mas-de-32-caracteres";
@@ -187,7 +187,11 @@ describe("Consulta a Horizon para /reclamar/{id} (la usa src/proxy.ts)", () => {
 });
 
 describe("Memoria de la página /reclamar/{id} (reclamar-saldo.ts)", () => {
-  beforeEach(() => resetSaldoCache());
+  beforeEach(() => {
+    resetSaldoCache();
+    resetRateLimitsForTests();
+  });
+  const IP = "198.51.100.20";
   const ID = `clm_${"ab".repeat(32)}`;
   const SALDO = { m: { kind: "claim" }, state: { status: "pending", claimedAt: null, claimHash: null }, hot: "GHOT" } as unknown as Saldo;
 
@@ -203,22 +207,22 @@ describe("Memoria de la página /reclamar/{id} (reclamar-saldo.ts)", () => {
 
   it("visitas repetidas o simultáneas al mismo saldo leen Horizon una sola vez cada SALDO_TTL_MS", async () => {
     const f = fuente(async () => SALDO);
-    const juntas = await Promise.all(Array.from({ length: 20 }, () => leerSaldo(ID, f.deps)));
+    const juntas = await Promise.all(Array.from({ length: 20 }, () => leerSaldo(ID, IP, f.deps)));
     assert.ok(juntas.every((s) => s === SALDO));
     assert.equal(f.lecturas(), 1, "20 visitas simultáneas, una lectura");
     f.avanza(SALDO_TTL_MS - 1);
-    await leerSaldo(ID, f.deps);
+    await leerSaldo(ID, IP, f.deps);
     assert.equal(f.lecturas(), 1);
     f.avanza(2);
-    await leerSaldo(ID, f.deps);
+    await leerSaldo(ID, IP, f.deps);
     assert.equal(f.lecturas(), 2, "pasado el TTL se vuelve a leer (el estado puede cambiar a «Reclamado»)");
     assert.ok(SALDO_TTL_MS <= 10_000, "el estado nuevo se ve en unos segundos");
   });
 
   it("los que no existen también se recuerdan; los errores no", async () => {
     const nulo = fuente(async () => null);
-    assert.equal(await leerSaldo(ID, nulo.deps), null);
-    assert.equal(await leerSaldo(ID, nulo.deps), null);
+    assert.equal(await leerSaldo(ID, IP, nulo.deps), null);
+    assert.equal(await leerSaldo(ID, IP, nulo.deps), null);
     assert.equal(nulo.lecturas(), 1);
 
     resetSaldoCache();
@@ -227,20 +231,52 @@ describe("Memoria de la página /reclamar/{id} (reclamar-saldo.ts)", () => {
       if (falla) throw new Error("Horizon caído");
       return SALDO;
     });
-    await assert.rejects(leerSaldo(ID, f.deps), /Horizon caído/);
+    await assert.rejects(leerSaldo(ID, IP, f.deps), /Horizon caído/);
     falla = false;
-    assert.equal(await leerSaldo(ID, f.deps), SALDO, "tras un error, la siguiente visita vuelve a consultar");
+    assert.equal(await leerSaldo(ID, IP, f.deps), SALDO, "tras un error, la siguiente visita vuelve a consultar");
     assert.equal(f.lecturas(), 2);
   });
 
   it("tope de tamaño: al llenarse sale la más vieja", async () => {
     const f = fuente(async () => SALDO);
     const ids = Array.from({ length: 501 }, (_, i) => `clm_${i.toString(16).padStart(64, "0")}`);
-    for (const id of ids) await leerSaldo(id, f.deps);
+    // Aquí se prueba la memoria, no los límites: se vacían en cada lectura (no tocan la memoria de saldos).
+    for (const id of ids) {
+      resetRateLimitsForTests();
+      await leerSaldo(id, IP, f.deps);
+    }
     assert.equal(f.lecturas(), 501);
-    await leerSaldo(ids[500], f.deps);
+    await leerSaldo(ids[500], IP, f.deps);
     assert.equal(f.lecturas(), 501, "la más nueva sigue");
-    await leerSaldo(ids[0], f.deps);
+    await leerSaldo(ids[0], IP, f.deps);
     assert.equal(f.lecturas(), 502, "la más vieja salió");
+  });
+
+  it("sin pasar por el Proxy (ids al azar por /en/ o RSC): la página limita por IP lo que va a Horizon", async () => {
+    const f = fuente(async () => null);
+    const azar = (i: number) => `clm_${(0xabc000 + i).toString(16).padStart(64, "0")}`;
+    for (let i = 0; i < PAGINA_POR_IP_POR_MINUTO; i++) assert.equal(await leerSaldo(azar(i), IP, f.deps), null);
+    assert.equal(f.lecturas(), PAGINA_POR_IP_POR_MINUTO);
+    await assert.rejects(leerSaldo(azar(999), IP, f.deps), (e: unknown) => e instanceof ApiError && e.status === 429 && e.code === "lookups_limited" && Number(e.headers?.["Retry-After"]) >= 1);
+    assert.equal(f.lecturas(), PAGINA_POR_IP_POR_MINUTO, "sin cupo no se consulta Horizon");
+    // Lo que ya está en memoria no gasta cupo: el mismo id sigue respondiendo.
+    assert.equal(await leerSaldo(azar(0), IP, f.deps), null);
+    // Otra IP tiene su propio cupo; y al vencer el minuto vuelve el de la primera.
+    assert.equal(await leerSaldo(azar(1000), "198.51.100.21", f.deps), null);
+    f.avanza(60_001);
+    assert.equal(await leerSaldo(azar(1001), IP, f.deps), null);
+  });
+
+  it("muchas IP juntas: la instancia tiene su propio tope de lecturas a Horizon por minuto", async () => {
+    const f = fuente(async () => null);
+    const azar = (i: number) => `clm_${(0xdef000 + i).toString(16).padStart(64, "0")}`;
+    for (let i = 0; i < PAGINA_POR_INSTANCIA_POR_MINUTO; i++) await leerSaldo(azar(i), `203.0.113.${i % 250}`, f.deps);
+    assert.equal(f.lecturas(), PAGINA_POR_INSTANCIA_POR_MINUTO);
+    await assert.rejects(leerSaldo(azar(500), "192.0.2.77", f.deps), /Demasiadas consultas/);
+    assert.equal(f.lecturas(), PAGINA_POR_INSTANCIA_POR_MINUTO);
+    f.avanza(60_001);
+    // El rechazo por la instancia no le cobró a la IP: tiene su cupo completo.
+    for (let i = 0; i < PAGINA_POR_IP_POR_MINUTO; i++) await leerSaldo(azar(600 + i), "192.0.2.77", f.deps);
+    assert.equal(f.lecturas(), PAGINA_POR_INSTANCIA_POR_MINUTO + PAGINA_POR_IP_POR_MINUTO);
   });
 });

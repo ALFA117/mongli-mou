@@ -8,6 +8,7 @@ import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
 import type { Lang } from "@/lib/i18n";
+import { esperarTrasSimular, TRANSIENT_CODES } from "./confirmacion";
 
 /* Widget de rampa MXN ↔ USDC/XLM.
    Depósito (MXN → USDC/XLM)
@@ -1531,10 +1532,6 @@ async function apiError(r: Response, fallback: string, lang: Lang): Promise<stri
    el depósito (depositAccepted !== false), volvemos a simular (idempotente con la cuenta marcador: nunca paga dos
    veces). Pasado el plazo (depositAccepted: false) solo seguimos consultando: otra instancia respondería 410 aunque el
    pago todavía pueda aparecer. Con «expired» (definitivo) paramos. Con un límite de intentos y, al final, Reintentar. */
-/** El servidor pide esperar: el pago pudo salir o la red todavía no deja confirmarlo. */
-const CONFIRM_CODES = new Set(["settlement_pending", "horizon_lagging"]);
-/** Al consultar el estado, estos códigos son pasajeros: se reintenta con la siguiente espera. */
-const TRANSIENT_CODES = new Set([...CONFIRM_CODES, "settlement_lookup_incomplete", "horizon_unavailable", "rate_limited", "lookups_limited"]);
 const CONFIRM_MAX_ATTEMPTS = 6;
 const CONFIRM_RESIMULATE_MAX = 2;
 const CONFIRM_BASE_MS = 2_000;
@@ -1934,7 +1931,8 @@ export function RampWidget() {
       if (r.ok) finish(await r.json());
       else {
         const f = await apiFailure(r, tx.envioError, lang);
-        if (CONFIRM_CODES.has(f.code)) wait = { retryAfter: f.retryAfter };
+        // También 429 lookups_limited (esperar su Retry-After y confirmar): ver esperarTrasSimular.
+        if (esperarTrasSimular(f.code)) wait = { retryAfter: f.retryAfter };
         else setSettleErr(f.message);
       }
     } catch {
