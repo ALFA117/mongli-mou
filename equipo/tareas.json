@@ -1,174 +1,829 @@
 {
   "updated": "2026-12-24",
-  "sprint": { "start": "2027-01-04", "end": "2027-02-02" },
+  "sprint": {
+    "start": "2027-01-04",
+    "end": "2027-02-02"
+  },
   "sponsor": "GBBZGAOT3P4FJCSGQ45N4YC556I46TYG7ZYGJOF2B3DHJQFRHPZ2XMQF",
   "people": [
-    { "id": "edgar", "name": "Edgar" },
-    { "id": "diego", "name": "Diego" },
-    { "id": "equipo", "name": { "es": "Los dos", "en": "Both" } },
-    { "id": "nadie", "name": { "es": "Por asignar", "en": "Unassigned" } }
+    {
+      "id": "edgar",
+      "name": "Edgar"
+    },
+    {
+      "id": "diego",
+      "name": "Diego"
+    },
+    {
+      "id": "equipo",
+      "name": {
+        "es": "Los dos",
+        "en": "Both"
+      }
+    },
+    {
+      "id": "nadie",
+      "name": {
+        "es": "Por asignar",
+        "en": "Unassigned"
+      }
+    }
   ],
   "groups": [
-    { "id": "tramites", "es": "Trámites y pago", "en": "Admin and payment" },
-    { "id": "prep", "es": "Antes del sprint", "en": "Before the sprint" },
-    { "id": "d1", "es": "D1 · Rampa con Etherfuse", "en": "D1 · Etherfuse on-ramp", "usd": 2200 },
-    { "id": "d2", "es": "D2 · Passkey y patrocinador", "en": "D2 · Passkey and fee sponsor", "usd": 1400 },
-    { "id": "d3", "es": "D3 · Base de datos, conciliación y pilotos", "en": "D3 · Database, reconciliation and pilots", "usd": 1400 },
-    { "id": "cierre", "es": "Cierre", "en": "Closing" }
+    {
+      "id": "tramites",
+      "es": "Trámites y pago",
+      "en": "Admin and payment"
+    },
+    {
+      "id": "prep",
+      "es": "Antes del sprint",
+      "en": "Before the sprint"
+    },
+    {
+      "id": "d1",
+      "es": "D1 · Rampa con Etherfuse",
+      "en": "D1 · Etherfuse on-ramp",
+      "usd": 2200
+    },
+    {
+      "id": "d2",
+      "es": "D2 · Passkey y patrocinador",
+      "en": "D2 · Passkey and fee sponsor",
+      "usd": 1400
+    },
+    {
+      "id": "d3",
+      "es": "D3 · Base de datos, conciliación y pilotos",
+      "en": "D3 · Database, reconciliation and pilots",
+      "usd": 1400
+    },
+    {
+      "id": "cierre",
+      "es": "Cierre",
+      "en": "Closing"
+    }
   ],
   "dates": [
-    { "date": "2026-12-14", "es": "Instaward aprobado (USD 5,000 en XLM)", "en": "Instaward approved (USD 5,000 in XLM)" },
-    { "date": "2026-12-24", "es": "BAF confirma el SOW de 20 órdenes; el pago queda para enero", "en": "BAF confirms the 20-order SOW; payment scheduled for January" },
-    { "date": "2027-01-04", "es": "Empieza el sprint y BAF regresa de vacaciones", "en": "Sprint starts and BAF is back from holiday" },
-    { "date": "2027-01-17", "es": "Etherfuse apaga su API v1 (todo va en v2)", "en": "Etherfuse shuts down its v1 API (everything is on v2)" },
-    { "date": "2027-02-02", "es": "Termina el sprint: metas medidas y reporte de cierre", "en": "Sprint ends: targets measured and closing report" }
+    {
+      "date": "2026-12-14",
+      "es": "Instaward aprobado (USD 5,000 en XLM)",
+      "en": "Instaward approved (USD 5,000 in XLM)"
+    },
+    {
+      "date": "2026-12-24",
+      "es": "BAF confirma el SOW de 20 órdenes; el pago queda para enero",
+      "en": "BAF confirms the 20-order SOW; payment scheduled for January"
+    },
+    {
+      "date": "2027-01-04",
+      "es": "Empieza el sprint y BAF regresa de vacaciones",
+      "en": "Sprint starts and BAF is back from holiday"
+    },
+    {
+      "date": "2027-01-17",
+      "es": "Etherfuse apaga su API v1 (todo va en v2)",
+      "en": "Etherfuse shuts down its v1 API (everything is on v2)"
+    },
+    {
+      "date": "2027-02-02",
+      "es": "Termina el sprint: metas medidas y reporte de cierre",
+      "en": "Sprint ends: targets measured and closing report"
+    }
   ],
   "metrics": [
-    { "id": "ordenes", "group": "d1", "current": 0, "target": 20, "es": "Órdenes del sandbox completadas con hash", "en": "Completed sandbox orders with a hash" },
-    { "id": "devs", "group": "d1", "current": 0, "target": 2, "es": "Desarrolladores externos que completan una orden", "en": "External developers who complete an order" },
-    { "id": "wallets", "group": "d2", "live": "wallets", "target": 30, "es": "Wallets con passkey creadas con el patrocinador", "en": "Passkey wallets created through the sponsor" },
-    { "id": "pilotos-wallets", "group": "d2", "current": 0, "target": 5, "es": "De esas, wallets de pilotos fuera del equipo", "en": "Of those, wallets by pilot users outside the team" },
-    { "id": "tx", "group": "d2", "live": "tx", "target": 30, "es": "Transacciones patrocinadas", "en": "Sponsored transactions" },
-    { "id": "conciliadas", "group": "d3", "current": 0, "target": 100, "unit": "%", "es": "Órdenes del sprint conciliadas con su hash", "en": "Sprint orders matched to their hash" },
-    { "id": "uptime", "group": "d3", "current": 0, "target": 14, "unit": "d", "es": "Días de historial de uptime en /estado", "en": "Days of uptime history on /estado" },
-    { "id": "sesiones", "group": "d3", "current": 0, "target": 5, "es": "Sesiones de piloto documentadas", "en": "Documented pilot sessions" }
+    {
+      "id": "ordenes",
+      "group": "d1",
+      "current": 0,
+      "target": 20,
+      "es": "Órdenes del sandbox completadas con hash",
+      "en": "Completed sandbox orders with a hash"
+    },
+    {
+      "id": "devs",
+      "group": "d1",
+      "current": 0,
+      "target": 2,
+      "es": "Desarrolladores externos que completan una orden",
+      "en": "External developers who complete an order"
+    },
+    {
+      "id": "wallets",
+      "group": "d2",
+      "live": "wallets",
+      "target": 30,
+      "es": "Wallets con passkey creadas con el patrocinador",
+      "en": "Passkey wallets created through the sponsor"
+    },
+    {
+      "id": "pilotos-wallets",
+      "group": "d2",
+      "current": 0,
+      "target": 5,
+      "es": "De esas, wallets de pilotos fuera del equipo",
+      "en": "Of those, wallets by pilot users outside the team"
+    },
+    {
+      "id": "tx",
+      "group": "d2",
+      "live": "tx",
+      "target": 30,
+      "es": "Transacciones patrocinadas",
+      "en": "Sponsored transactions"
+    },
+    {
+      "id": "conciliadas",
+      "group": "d3",
+      "current": 0,
+      "target": 100,
+      "unit": "%",
+      "es": "Órdenes del sprint conciliadas con su hash",
+      "en": "Sprint orders matched to their hash"
+    },
+    {
+      "id": "uptime",
+      "group": "d3",
+      "current": 0,
+      "target": 14,
+      "unit": "d",
+      "es": "Días de historial de uptime en /estado",
+      "en": "Days of uptime history on /estado"
+    },
+    {
+      "id": "sesiones",
+      "group": "d3",
+      "current": 0,
+      "target": 5,
+      "es": "Sesiones de piloto documentadas",
+      "en": "Documented pilot sessions"
+    }
   ],
   "tasks": [
-    { "id": "t-solicitud", "group": "tramites", "owner": "equipo", "status": "done", "done": "2026-12-07",
-      "es": { "title": "Mandar la solicitud del Instaward", "detail": "SOW enviado por la Chapter Lead en el formulario de Airtable." },
-      "en": { "title": "Submit the Instaward application", "detail": "SOW submitted by the Chapter Lead through the Airtable form." } },
-    { "id": "t-aprobado", "group": "tramites", "owner": "equipo", "status": "done", "done": "2026-12-14",
-      "es": { "title": "Aprobación de la SDF", "detail": "USD 5,000 pagados en XLM, sprint de 30 días." },
-      "en": { "title": "SDF approval", "detail": "USD 5,000 paid in XLM, 30-day sprint." } },
-    { "id": "t-kyc", "group": "tramites", "owner": "equipo", "status": "done", "done": "2026-12-17",
-      "es": { "title": "KYC de cada integrante y formulario fiscal con la wallet", "detail": "Enviados el 17 de diciembre. Los datos personales no van en el repo." },
-      "en": { "title": "KYC for each member and the tax form with the wallet", "detail": "Sent on December 17. Personal data stays out of the repo." } },
-    { "id": "t-acceso", "group": "tramites", "owner": "edgar", "status": "done", "done": "2026-12-24",
-      "es": { "title": "Dar acceso a Diego al repo y proteger main", "detail": "Diego puede subir ramas. main pide un PR con una aprobación y la CI en verde." },
-      "en": { "title": "Give Diego repo access and protect main", "detail": "Diego can push branches. main requires a PR with one approval and green CI." } },
-    { "id": "t-sow", "group": "tramites", "owner": "equipo", "status": "done", "done": "2026-12-24",
-      "es": { "title": "Confirmar cuál SOW quedó aprobado", "detail": "Gerardo lo compartió en el grupo: es la versión de 20 órdenes, sprint del 4 de enero al 2 de febrero." },
-      "en": { "title": "Confirm which SOW was approved", "detail": "Gerardo shared it in the group: the 20-order version, sprint from January 4 to February 2." },
-      "links": [{ "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/instawards/APPROVED-SCOPE.md", "es": "Alcance aprobado", "en": "Approved scope" }] },
-    { "id": "t-tx-prueba", "group": "tramites", "owner": "edgar", "status": "waiting", "week": 1,
-      "es": { "title": "Confirmar la transacción de prueba de la SDF", "detail": "Llega un correo (revisar spam). Se contesta y se manda captura al grupo de Telegram. El pago quedó programado para enero." },
-      "en": { "title": "Confirm the SDF test transaction", "detail": "An email arrives (check spam). Reply to it and post a screenshot in the Telegram group. Payment is scheduled for January." } },
-    { "id": "t-pago", "group": "tramites", "owner": "edgar", "status": "waiting", "week": 1,
-      "es": { "title": "Recibir el pago y avisar en el grupo", "detail": "Una sola transferencia. No mover ni vaciar la wallet antes." },
-      "en": { "title": "Receive the payment and tell the group", "detail": "One single transfer. Do not move or empty the wallet before." } },
-    { "id": "t-cp1", "group": "tramites", "owner": "equipo", "status": "todo", "week": 2,
-      "es": { "title": "Checkpoint 1 con BAF", "detail": "Dos semanas después de recibir los fondos. Llevar las primeras órdenes del sandbox con hash." },
-      "en": { "title": "Checkpoint 1 with BAF", "detail": "Two weeks after the funds arrive. Bring the first sandbox orders with hashes." } },
-    { "id": "t-cp2", "group": "tramites", "owner": "equipo", "status": "todo", "week": 4,
-      "es": { "title": "Checkpoint 2 con BAF", "detail": "Cuatro semanas después de recibir los fondos. Los tres entregables con su evidencia." },
-      "en": { "title": "Checkpoint 2 with BAF", "detail": "Four weeks after the funds arrive. All three deliverables with their evidence." } },
-
-    { "id": "t-etherfuse-cuenta", "group": "prep", "owner": "diego", "status": "waiting",
-      "es": { "title": "Cuenta del sandbox de Etherfuse: KYB aprobado y llave de API", "detail": "Cuenta creada y KYB solicitado el 18 de diciembre; lo aprueba una persona de Etherfuse. La llave va solo en Vercel y .env.local, nunca en el repo ni en un chat." },
-      "en": { "title": "Etherfuse sandbox account: KYB approved and API key", "detail": "Account created and KYB requested on December 18; a person at Etherfuse approves it. The key goes only into Vercel and .env.local, never into the repo or a chat." } },
-    { "id": "t-npm", "group": "prep", "owner": "diego", "status": "todo",
-      "es": { "title": "Crear la organización @mongli en npm con 2FA", "detail": "Para el release del SDK. Hoy el nombre @mongli/sdk está libre." },
-      "en": { "title": "Create the @mongli organization on npm with 2FA", "detail": "For the SDK release. The @mongli/sdk name is free today." } },
-    { "id": "t-decisiones", "group": "prep", "owner": "equipo", "status": "todo",
-      "es": { "title": "Revisar las decisiones de D1 con el SOW de 20", "detail": "Cambian la 3 (ahora sí hay base de datos), la 8 (webhooks obligatorios) y la 9 (20 órdenes)." },
-      "en": { "title": "Review the D1 decisions against the 20-order SOW", "detail": "Decisions 3 (there is a database now), 8 (webhooks are required) and 9 (20 orders) change." },
-      "links": [{ "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/sprint/D1-decisiones.md", "es": "Decisiones de D1", "en": "D1 decisions" }] },
-    { "id": "t-pilotos", "group": "prep", "owner": "equipo", "status": "todo",
-      "es": { "title": "Conseguir 5 pilotos y 2 desarrolladores externos", "detail": "Son metas del SOW y dependen de otras personas, así que conviene buscarlos desde ya. Nombres solo con su permiso." },
-      "en": { "title": "Line up 5 pilot users and 2 external developers", "detail": "They are SOW targets and depend on other people, so start now. Names only with their consent." } },
-    { "id": "t-github", "group": "prep", "owner": "edgar", "status": "todo",
-      "es": { "title": "Encender alertas de seguridad en GitHub", "detail": "Alertas de Dependabot, escaneo de secretos y reporte privado de vulnerabilidades." },
-      "en": { "title": "Turn on GitHub security alerts", "detail": "Dependabot alerts, secret scanning and private vulnerability reporting." } },
-
-    { "id": "t-d1-cliente", "group": "d1", "owner": "diego", "status": "doing", "week": 1,
-      "es": { "title": "Cliente de Etherfuse v2", "detail": "Organización, persona de prueba de KYC, cuentas de pago (CLABE y wallet) y cotizaciones. Diego ya está trabajando en la integración; todavía no hay PR." },
-      "en": { "title": "Etherfuse v2 client", "detail": "Organization, KYC test persona, payment accounts (CLABE and wallet) and quotes. Diego is already working on the integration; no PR yet." } },
-    { "id": "t-d1-cotizacion", "group": "d1", "owner": "diego", "status": "todo", "week": 1,
-      "es": { "title": "Primera cotización del sandbox por la API de Mongli.mou", "detail": "Resultado esperado de la semana 1." },
-      "en": { "title": "First sandbox quote through the Mongli.mou API", "detail": "Expected output of week 1." } },
-    { "id": "t-d1-ordenes", "group": "d1", "owner": "diego", "status": "todo", "week": 2,
-      "es": { "title": "Órdenes guardadas con Idempotency-Key y máquina de estados", "detail": "POST /api/v1/ramp/orders crea la orden en Etherfuse. Repetir la misma llave devuelve la misma orden." },
-      "en": { "title": "Orders persisted with Idempotency-Key and a state machine", "detail": "POST /api/v1/ramp/orders creates the order at Etherfuse. Repeating the same key returns the same order." } },
-    { "id": "t-d1-webhooks", "group": "d1", "owner": "diego", "status": "todo", "week": 2,
-      "es": { "title": "Webhooks de Etherfuse verificados", "detail": "HMAC-SHA256, sin duplicados (por eventId) y confirmados con GET. Una firma inválida devuelve 401." },
-      "en": { "title": "Verified Etherfuse webhooks", "detail": "HMAC-SHA256, deduplicated (by eventId) and confirmed with GET. An invalid signature returns 401." } },
-    { "id": "t-d1-eventos", "group": "d1", "owner": "diego", "status": "todo", "week": 3,
-      "es": { "title": "Eventos ramp.order.* con reintentos guardados", "detail": "Webhooks firmados hacia la app del desarrollador." },
-      "en": { "title": "ramp.order.* events with persisted retries", "detail": "Signed webhooks to the developer's app." } },
-    { "id": "t-d1-reclamar", "group": "d1", "owner": "diego", "status": "todo", "week": 3,
-      "es": { "title": "Entregas como claimable balance en /reclamar", "detail": "Para wallets sin trustline de CETES." },
-      "en": { "title": "Claimable-balance deliveries on /reclamar", "detail": "For wallets without a CETES trustline." } },
-    { "id": "t-d1-widget", "group": "d1", "owner": "diego", "status": "todo", "week": 3,
-      "es": { "title": "Widget con la etiqueta «Etherfuse sandbox · testnet»", "detail": "" },
-      "en": { "title": "Widget labeled “Etherfuse sandbox · testnet”", "detail": "" } },
-    { "id": "t-d1-20", "group": "d1", "owner": "diego", "status": "todo", "week": 4,
-      "es": { "title": "20 órdenes del sandbox completadas en /evidencia", "detail": "De 100 a 500 MXN, cada una con su hash en stellar.expert." },
-      "en": { "title": "20 completed sandbox orders on /evidencia", "detail": "100 to 500 MXN, each with its hash on stellar.expert." } },
-    { "id": "t-d1-quickstart", "group": "d1", "owner": "diego", "status": "todo", "week": 4,
-      "es": { "title": "Quickstart y 2 desarrolladores externos que completan una orden", "detail": "Sus IDs de orden van en el reporte de cierre, con su permiso." },
-      "en": { "title": "Quickstart and 2 external developers completing an order", "detail": "Their order IDs go in the closing report, with their consent." } },
-
-    { "id": "t-d2-modulo", "group": "d2", "owner": "edgar", "status": "done", "done": "2026-12-24",
-      "es": { "title": "Módulo de passkey en @mongli/sdk", "detail": "@mongli/sdk/passkey: crear, conectar, fondear y pagar con passkey. Adelantado antes del sprint." },
-      "en": { "title": "Passkey module in @mongli/sdk", "detail": "@mongli/sdk/passkey: create, connect, fund and pay with a passkey. Built before the sprint." },
-      "links": [{ "href": "https://github.com/ALFA117/mongli-mou/pull/10", "es": "PR #10", "en": "PR #10" }] },
-    { "id": "t-d2-sponsor", "group": "d2", "owner": "edgar", "status": "done", "done": "2026-12-24",
-      "es": { "title": "Patrocinador de comisiones en producción", "detail": "/api/v1/sponsor: límite por wallet, solo llamadas permitidas y comisión máxima. Probado con transacciones reales de testnet." },
-      "en": { "title": "Fee sponsor in production", "detail": "/api/v1/sponsor: per-wallet limit, allowlisted calls only and a maximum fee. Tested with real testnet transactions." },
-      "links": [{ "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/sprint/D2-evidencia.md", "es": "Evidencia", "en": "Evidence" }, { "href": "https://mongli-mou.vercel.app/api/v1/sponsor", "es": "Estado del patrocinador", "en": "Sponsor status" }] },
-    { "id": "t-d2-pruebas", "group": "d2", "owner": "edgar", "status": "done", "done": "2026-12-24",
-      "es": { "title": "Pruebas de la política del patrocinador en la CI", "detail": "26 pruebas nuevas; la CI corre las 420." },
-      "en": { "title": "Sponsor-policy tests in CI", "detail": "26 new tests; CI runs all 420." } },
-    { "id": "t-d2-demo", "group": "d2", "owner": "edgar", "status": "done", "done": "2026-12-24",
-      "es": { "title": "La demo /wallets usa el patrocinador", "detail": "Crear la wallet y pagar ya no cuesta XLM al usuario." },
-      "en": { "title": "The /wallets demo uses the sponsor", "detail": "Creating the wallet and paying no longer costs the user XLM." },
-      "links": [{ "href": "https://mongli-mou.vercel.app/es/wallets", "es": "Probar la demo", "en": "Try the demo" }] },
-    { "id": "t-d2-faceid", "group": "d2", "owner": "edgar", "status": "todo", "week": 1,
-      "es": { "title": "Probar con Face ID o huella reales", "detail": "Hasta ahora se probó con una passkey de software." },
-      "en": { "title": "Test with real Face ID or fingerprint", "detail": "So far it was tested with a software passkey." } },
-    { "id": "t-d2-segundo", "group": "d2", "owner": "edgar", "status": "todo", "week": 3,
-      "es": { "title": "Reconectar desde un segundo dispositivo sincronizado", "detail": "Abrir la misma wallet en otro dispositivo con la passkey sincronizada (iCloud o Google)." },
-      "en": { "title": "Reconnect from a second synced device", "detail": "Open the same wallet on another device with the synced passkey (iCloud or Google)." } },
-    { "id": "t-d2-ejemplo", "group": "d2", "owner": "edgar", "status": "todo", "week": 4,
-      "es": { "title": "App de ejemplo en Next.js", "detail": "Tiene que correr desde el README en menos de 15 minutos." },
-      "en": { "title": "Example Next.js app", "detail": "Must run from the README in under 15 minutes." } },
-    { "id": "t-d2-release", "group": "d2", "owner": "edgar", "status": "todo", "week": 4,
-      "es": { "title": "Release con etiqueta del SDK (y npm)", "detail": "Versión 0.2.0 lista en el repo; falta la organización de npm." },
-      "en": { "title": "Tagged SDK release (and npm)", "detail": "Version 0.2.0 is ready in the repo; the npm organization is missing." } },
-    { "id": "t-d2-30", "group": "d2", "owner": "equipo", "status": "todo", "week": 4,
-      "es": { "title": "30 wallets y 30 transacciones patrocinadas (5 wallets de pilotos)", "detail": "Se cuentan desde el inicio del sprint, con el conteo en /evidencia y los pilotos aparte." },
-      "en": { "title": "30 wallets and 30 sponsored transactions (5 pilot wallets)", "detail": "Counted from the sprint start, with the count on /evidencia and pilots reported separately." } },
-
-    { "id": "t-d3-supabase", "group": "d3", "owner": "nadie", "status": "todo", "week": 1,
-      "es": { "title": "El esquema de Postgres en Supabase con rol de mínimo privilegio", "detail": "El esquema ya existe en supabase/migrations con sus pruebas. Cuenta personal del equipo, nunca de otra empresa." },
-      "en": { "title": "The Postgres schema on Supabase with a least-privilege role", "detail": "The schema already exists in supabase/migrations with its tests. A team account, never another company's." } },
-    { "id": "t-d3-ci", "group": "d3", "owner": "nadie", "status": "todo", "week": 1,
-      "es": { "title": "Pruebas de base de datos en la CI contra Postgres real", "detail": "Con una prueba de carrera (dos peticiones iguales a la vez)." },
-      "en": { "title": "Database tests in CI against real Postgres", "detail": "With a race test (two identical requests at once)." } },
-    { "id": "t-d3-llaves", "group": "d3", "owner": "nadie", "status": "todo", "week": 1,
-      "es": { "title": "Llaves de API de prueba persistentes y revocables", "detail": "" },
-      "en": { "title": "Persistent, revocable test API keys", "detail": "" } },
-    { "id": "t-d3-uptime", "group": "d3", "owner": "nadie", "status": "todo", "week": 1,
-      "es": { "title": "Sondas de uptime cada 5 minutos con historial en /estado", "detail": "Encenderlas el primer día: se piden 14 días de historial." },
-      "en": { "title": "5-minute uptime probes with history on /estado", "detail": "Turn them on day one: 14 days of history are required." } },
-    { "id": "t-d3-asientos", "group": "d3", "owner": "nadie", "status": "todo", "week": 2,
-      "es": { "title": "Asientos contables por orden con suma cero por activo", "detail": "" },
-      "en": { "title": "Ledger postings per order with a per-asset zero-sum check", "detail": "" } },
-    { "id": "t-d3-conciliacion", "group": "d3", "owner": "nadie", "status": "todo", "week": 2,
-      "es": { "title": "Conciliación de cada orden contra Horizon, con el SQL publicado", "detail": "Meta: 100 % conciliadas y 0 sin pareja, visible en /evidencia." },
-      "en": { "title": "Reconciliation of every order against Horizon, with the SQL published", "detail": "Target: 100 % matched and 0 unmatched, shown on /evidencia." } },
-    { "id": "t-d3-pilotos", "group": "d3", "owner": "equipo", "status": "todo", "week": 4,
-      "es": { "title": "5 sesiones de piloto documentadas", "detail": "Con desarrolladores o negocios pequeños. Resumen anónimo en el repo." },
-      "en": { "title": "5 documented pilot sessions", "detail": "With developers or small businesses. Anonymized summary in the repo." } },
-
-    { "id": "t-video", "group": "cierre", "owner": "diego", "status": "todo", "week": 4,
-      "es": { "title": "Video de demo de 2 minutos", "detail": "Una orden del sandbox de principio a fin." },
-      "en": { "title": "2-minute demo video", "detail": "One sandbox order from start to finish." } },
-    { "id": "t-evidencia", "group": "cierre", "owner": "equipo", "status": "todo", "week": 4,
-      "es": { "title": "/evidencia completa", "detail": "Órdenes, wallets (equipo y pilotos aparte), conciliación y el SQL." },
-      "en": { "title": "Complete /evidencia", "detail": "Orders, wallets (team and pilots separately), reconciliation and the SQL." } },
-    { "id": "t-reporte", "group": "cierre", "owner": "equipo", "status": "todo", "week": 4,
-      "es": { "title": "Reporte de cierre y formulario de BAF", "detail": "Cada ID de orden, hash y métrica. Si algo no se logró, el reporte lo dice." },
-      "en": { "title": "Closing report and BAF form", "detail": "Every order ID, hash and metric. If something was not achieved, the report says so." } }
+    {
+      "id": "t-solicitud",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "done",
+      "done": "2026-12-07",
+      "es": {
+        "title": "Mandar la solicitud del Instaward",
+        "detail": "SOW enviado por la Chapter Lead en el formulario de Airtable."
+      },
+      "en": {
+        "title": "Submit the Instaward application",
+        "detail": "SOW submitted by the Chapter Lead through the Airtable form."
+      }
+    },
+    {
+      "id": "t-aprobado",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "done",
+      "done": "2026-12-14",
+      "es": {
+        "title": "Aprobación de la SDF",
+        "detail": "USD 5,000 pagados en XLM, sprint de 30 días."
+      },
+      "en": {
+        "title": "SDF approval",
+        "detail": "USD 5,000 paid in XLM, 30-day sprint."
+      }
+    },
+    {
+      "id": "t-kyc",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "done",
+      "done": "2026-12-17",
+      "es": {
+        "title": "KYC de cada integrante y formulario fiscal con la wallet",
+        "detail": "Enviados el 17 de diciembre. Los datos personales no van en el repo."
+      },
+      "en": {
+        "title": "KYC for each member and the tax form with the wallet",
+        "detail": "Sent on December 17. Personal data stays out of the repo."
+      }
+    },
+    {
+      "id": "t-acceso",
+      "group": "tramites",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "Dar acceso a Diego al repo y proteger main",
+        "detail": "Diego puede subir ramas. main pide un PR con una aprobación y la CI en verde."
+      },
+      "en": {
+        "title": "Give Diego repo access and protect main",
+        "detail": "Diego can push branches. main requires a PR with one approval and green CI."
+      }
+    },
+    {
+      "id": "t-sow",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "Confirmar cuál SOW quedó aprobado",
+        "detail": "Gerardo lo compartió en el grupo: es la versión de 20 órdenes, sprint del 4 de enero al 2 de febrero."
+      },
+      "en": {
+        "title": "Confirm which SOW was approved",
+        "detail": "Gerardo shared it in the group: the 20-order version, sprint from January 4 to February 2."
+      },
+      "links": [
+        {
+          "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/instawards/APPROVED-SCOPE.md",
+          "es": "Alcance aprobado",
+          "en": "Approved scope"
+        }
+      ]
+    },
+    {
+      "id": "t-tx-prueba",
+      "group": "tramites",
+      "owner": "edgar",
+      "status": "waiting",
+      "week": 1,
+      "es": {
+        "title": "Confirmar la transacción de prueba de la SDF",
+        "detail": "Llega un correo (revisar spam). Se contesta y se manda captura al grupo de Telegram. El pago quedó programado para enero."
+      },
+      "en": {
+        "title": "Confirm the SDF test transaction",
+        "detail": "An email arrives (check spam). Reply to it and post a screenshot in the Telegram group. Payment is scheduled for January."
+      }
+    },
+    {
+      "id": "t-pago",
+      "group": "tramites",
+      "owner": "edgar",
+      "status": "waiting",
+      "week": 1,
+      "es": {
+        "title": "Recibir el pago y avisar en el grupo",
+        "detail": "Una sola transferencia. No mover ni vaciar la wallet antes."
+      },
+      "en": {
+        "title": "Receive the payment and tell the group",
+        "detail": "One single transfer. Do not move or empty the wallet before."
+      }
+    },
+    {
+      "id": "t-cp1",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 2,
+      "es": {
+        "title": "Checkpoint 1 con BAF",
+        "detail": "Dos semanas después de recibir los fondos. Llevar las primeras órdenes del sandbox con hash."
+      },
+      "en": {
+        "title": "Checkpoint 1 with BAF",
+        "detail": "Two weeks after the funds arrive. Bring the first sandbox orders with hashes."
+      }
+    },
+    {
+      "id": "t-cp2",
+      "group": "tramites",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "Checkpoint 2 con BAF",
+        "detail": "Cuatro semanas después de recibir los fondos. Los tres entregables con su evidencia."
+      },
+      "en": {
+        "title": "Checkpoint 2 with BAF",
+        "detail": "Four weeks after the funds arrive. All three deliverables with their evidence."
+      }
+    },
+    {
+      "id": "t-etherfuse-cuenta",
+      "group": "prep",
+      "owner": "diego",
+      "status": "waiting",
+      "es": {
+        "title": "Cuenta del sandbox de Etherfuse: KYB aprobado y llave de API",
+        "detail": "Cuenta creada y KYB solicitado el 18 de diciembre; lo aprueba una persona de Etherfuse. La llave va solo en Vercel y .env.local, nunca en el repo ni en un chat."
+      },
+      "en": {
+        "title": "Etherfuse sandbox account: KYB approved and API key",
+        "detail": "Account created and KYB requested on December 18; a person at Etherfuse approves it. The key goes only into Vercel and .env.local, never into the repo or a chat."
+      }
+    },
+    {
+      "id": "t-npm",
+      "group": "prep",
+      "owner": "diego",
+      "status": "todo",
+      "es": {
+        "title": "Crear la organización @mongli en npm con 2FA",
+        "detail": "Para el release del SDK. Ojo: el scope @mongli ya existe en npm (no sabemos de quién) y @mongli/sdk no está publicado. Si no es de ustedes, elegir otro nombre (por ejemplo @mongli-mou/sdk) antes de publicar."
+      },
+      "en": {
+        "title": "Create the @mongli organization on npm with 2FA",
+        "detail": "For the SDK release. Note: the @mongli scope already exists on npm (owner unknown) and @mongli/sdk is not published. If it isn't yours, pick another name (for example @mongli-mou/sdk) before publishing."
+      }
+    },
+    {
+      "id": "t-decisiones",
+      "group": "prep",
+      "owner": "equipo",
+      "status": "todo",
+      "es": {
+        "title": "Revisar las decisiones de D1 con el SOW de 20",
+        "detail": "Cambian la 3 (ahora sí hay base de datos), la 8 (webhooks obligatorios) y la 9 (20 órdenes)."
+      },
+      "en": {
+        "title": "Review the D1 decisions against the 20-order SOW",
+        "detail": "Decisions 3 (there is a database now), 8 (webhooks are required) and 9 (20 orders) change."
+      },
+      "links": [
+        {
+          "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/sprint/D1-decisiones.md",
+          "es": "Decisiones de D1",
+          "en": "D1 decisions"
+        }
+      ]
+    },
+    {
+      "id": "t-pilotos",
+      "group": "prep",
+      "owner": "equipo",
+      "status": "todo",
+      "es": {
+        "title": "Conseguir 5 pilotos y 2 desarrolladores externos",
+        "detail": "Son metas del SOW y dependen de otras personas, así que conviene buscarlos desde ya. Nombres solo con su permiso."
+      },
+      "en": {
+        "title": "Line up 5 pilot users and 2 external developers",
+        "detail": "They are SOW targets and depend on other people, so start now. Names only with their consent."
+      }
+    },
+    {
+      "id": "t-github",
+      "group": "prep",
+      "owner": "edgar",
+      "status": "todo",
+      "es": {
+        "title": "Encender alertas de seguridad en GitHub",
+        "detail": "Alertas de Dependabot, escaneo de secretos y reporte privado de vulnerabilidades."
+      },
+      "en": {
+        "title": "Turn on GitHub security alerts",
+        "detail": "Dependabot alerts, secret scanning and private vulnerability reporting."
+      }
+    },
+    {
+      "id": "t-d1-cliente",
+      "group": "d1",
+      "owner": "diego",
+      "status": "doing",
+      "week": 1,
+      "es": {
+        "title": "Cliente de Etherfuse v2",
+        "detail": "Organización, persona de prueba de KYC, cuentas de pago (CLABE y wallet) y cotizaciones. Diego ya está trabajando en la integración; todavía no hay PR."
+      },
+      "en": {
+        "title": "Etherfuse v2 client",
+        "detail": "Organization, KYC test persona, payment accounts (CLABE and wallet) and quotes. Diego is already working on the integration; no PR yet."
+      }
+    },
+    {
+      "id": "t-d1-cotizacion",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "Primera cotización del sandbox por la API de Mongli.mou",
+        "detail": "Resultado esperado de la semana 1."
+      },
+      "en": {
+        "title": "First sandbox quote through the Mongli.mou API",
+        "detail": "Expected output of week 1."
+      }
+    },
+    {
+      "id": "t-d1-ordenes",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 2,
+      "es": {
+        "title": "Órdenes guardadas con Idempotency-Key y máquina de estados",
+        "detail": "POST /api/v1/ramp/orders crea la orden en Etherfuse. Repetir la misma llave devuelve la misma orden."
+      },
+      "en": {
+        "title": "Orders persisted with Idempotency-Key and a state machine",
+        "detail": "POST /api/v1/ramp/orders creates the order at Etherfuse. Repeating the same key returns the same order."
+      }
+    },
+    {
+      "id": "t-d1-webhooks",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 2,
+      "es": {
+        "title": "Webhooks de Etherfuse verificados",
+        "detail": "HMAC-SHA256, sin duplicados (por eventId) y confirmados con GET. Una firma inválida devuelve 401."
+      },
+      "en": {
+        "title": "Verified Etherfuse webhooks",
+        "detail": "HMAC-SHA256, deduplicated (by eventId) and confirmed with GET. An invalid signature returns 401."
+      }
+    },
+    {
+      "id": "t-d1-eventos",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 3,
+      "es": {
+        "title": "Eventos ramp.order.* con reintentos guardados",
+        "detail": "Webhooks firmados hacia la app del desarrollador."
+      },
+      "en": {
+        "title": "ramp.order.* events with persisted retries",
+        "detail": "Signed webhooks to the developer's app."
+      }
+    },
+    {
+      "id": "t-d1-reclamar",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 3,
+      "es": {
+        "title": "Entregas como claimable balance en /reclamar",
+        "detail": "Para wallets sin trustline de CETES."
+      },
+      "en": {
+        "title": "Claimable-balance deliveries on /reclamar",
+        "detail": "For wallets without a CETES trustline."
+      }
+    },
+    {
+      "id": "t-d1-widget",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 3,
+      "es": {
+        "title": "Widget con la etiqueta «Etherfuse sandbox · testnet»",
+        "detail": ""
+      },
+      "en": {
+        "title": "Widget labeled “Etherfuse sandbox · testnet”",
+        "detail": ""
+      }
+    },
+    {
+      "id": "t-d1-20",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "20 órdenes del sandbox completadas en /evidencia",
+        "detail": "De 100 a 500 MXN, cada una con su hash en stellar.expert."
+      },
+      "en": {
+        "title": "20 completed sandbox orders on /evidencia",
+        "detail": "100 to 500 MXN, each with its hash on stellar.expert."
+      }
+    },
+    {
+      "id": "t-d1-quickstart",
+      "group": "d1",
+      "owner": "diego",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "Quickstart y 2 desarrolladores externos que completan una orden",
+        "detail": "Sus IDs de orden van en el reporte de cierre, con su permiso."
+      },
+      "en": {
+        "title": "Quickstart and 2 external developers completing an order",
+        "detail": "Their order IDs go in the closing report, with their consent."
+      }
+    },
+    {
+      "id": "t-d2-modulo",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "Módulo de passkey en @mongli/sdk",
+        "detail": "@mongli/sdk/passkey: crear, conectar, fondear y pagar con passkey. Adelantado antes del sprint."
+      },
+      "en": {
+        "title": "Passkey module in @mongli/sdk",
+        "detail": "@mongli/sdk/passkey: create, connect, fund and pay with a passkey. Built before the sprint."
+      },
+      "links": [
+        {
+          "href": "https://github.com/ALFA117/mongli-mou/pull/10",
+          "es": "PR #10",
+          "en": "PR #10"
+        }
+      ]
+    },
+    {
+      "id": "t-d2-sponsor",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "Patrocinador de comisiones en producción",
+        "detail": "/api/v1/sponsor: límite por wallet, solo llamadas permitidas y comisión máxima. Probado con transacciones reales de testnet."
+      },
+      "en": {
+        "title": "Fee sponsor in production",
+        "detail": "/api/v1/sponsor: per-wallet limit, allowlisted calls only and a maximum fee. Tested with real testnet transactions."
+      },
+      "links": [
+        {
+          "href": "https://github.com/ALFA117/mongli-mou/blob/main/docs/sprint/D2-evidencia.md",
+          "es": "Evidencia",
+          "en": "Evidence"
+        },
+        {
+          "href": "https://mongli-mou.vercel.app/api/v1/sponsor",
+          "es": "Estado del patrocinador",
+          "en": "Sponsor status"
+        }
+      ]
+    },
+    {
+      "id": "t-d2-pruebas",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "Pruebas de la política del patrocinador en la CI",
+        "detail": "26 pruebas nuevas; la CI corre las 420."
+      },
+      "en": {
+        "title": "Sponsor-policy tests in CI",
+        "detail": "26 new tests; CI runs all 420."
+      }
+    },
+    {
+      "id": "t-d2-demo",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "done",
+      "done": "2026-12-24",
+      "es": {
+        "title": "La demo /wallets usa el patrocinador",
+        "detail": "Crear la wallet y pagar ya no cuesta XLM al usuario."
+      },
+      "en": {
+        "title": "The /wallets demo uses the sponsor",
+        "detail": "Creating the wallet and paying no longer costs the user XLM."
+      },
+      "links": [
+        {
+          "href": "https://mongli-mou.vercel.app/es/wallets",
+          "es": "Probar la demo",
+          "en": "Try the demo"
+        }
+      ]
+    },
+    {
+      "id": "t-d2-faceid",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "Probar con Face ID o huella reales",
+        "detail": "Hasta ahora se probó con una passkey de software."
+      },
+      "en": {
+        "title": "Test with real Face ID or fingerprint",
+        "detail": "So far it was tested with a software passkey."
+      }
+    },
+    {
+      "id": "t-d2-segundo",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "todo",
+      "week": 3,
+      "es": {
+        "title": "Reconectar desde un segundo dispositivo sincronizado",
+        "detail": "Abrir la misma wallet en otro dispositivo con la passkey sincronizada (iCloud o Google)."
+      },
+      "en": {
+        "title": "Reconnect from a second synced device",
+        "detail": "Open the same wallet on another device with the synced passkey (iCloud or Google)."
+      }
+    },
+    {
+      "id": "t-d2-ejemplo",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "App de ejemplo en Next.js",
+        "detail": "Tiene que correr desde el README en menos de 15 minutos."
+      },
+      "en": {
+        "title": "Example Next.js app",
+        "detail": "Must run from the README in under 15 minutes."
+      }
+    },
+    {
+      "id": "t-d2-release",
+      "group": "d2",
+      "owner": "edgar",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "Release con etiqueta del SDK (y npm)",
+        "detail": "Versión 0.2.0 lista en el repo; falta la organización de npm."
+      },
+      "en": {
+        "title": "Tagged SDK release (and npm)",
+        "detail": "Version 0.2.0 is ready in the repo; the npm organization is missing."
+      }
+    },
+    {
+      "id": "t-d2-30",
+      "group": "d2",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "30 wallets y 30 transacciones patrocinadas (5 wallets de pilotos)",
+        "detail": "Se cuentan desde el inicio del sprint, con el conteo en /evidencia y los pilotos aparte."
+      },
+      "en": {
+        "title": "30 wallets and 30 sponsored transactions (5 pilot wallets)",
+        "detail": "Counted from the sprint start, with the count on /evidencia and pilots reported separately."
+      }
+    },
+    {
+      "id": "t-d3-supabase",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "El esquema de Postgres en Supabase con rol de mínimo privilegio",
+        "detail": "El esquema ya existe en supabase/migrations con sus pruebas. Cuenta personal del equipo, nunca de otra empresa."
+      },
+      "en": {
+        "title": "The Postgres schema on Supabase with a least-privilege role",
+        "detail": "The schema already exists in supabase/migrations with its tests. A team account, never another company's."
+      }
+    },
+    {
+      "id": "t-d3-ci",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "Pruebas de base de datos en la CI contra Postgres real",
+        "detail": "Con una prueba de carrera (dos peticiones iguales a la vez)."
+      },
+      "en": {
+        "title": "Database tests in CI against real Postgres",
+        "detail": "With a race test (two identical requests at once)."
+      }
+    },
+    {
+      "id": "t-d3-llaves",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "Llaves de API de prueba persistentes y revocables",
+        "detail": ""
+      },
+      "en": {
+        "title": "Persistent, revocable test API keys",
+        "detail": ""
+      }
+    },
+    {
+      "id": "t-d3-uptime",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 1,
+      "es": {
+        "title": "Sondas de uptime cada 5 minutos con historial en /estado",
+        "detail": "Encenderlas el primer día: se piden 14 días de historial."
+      },
+      "en": {
+        "title": "5-minute uptime probes with history on /estado",
+        "detail": "Turn them on day one: 14 days of history are required."
+      }
+    },
+    {
+      "id": "t-d3-asientos",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 2,
+      "es": {
+        "title": "Asientos contables por orden con suma cero por activo",
+        "detail": ""
+      },
+      "en": {
+        "title": "Ledger postings per order with a per-asset zero-sum check",
+        "detail": ""
+      }
+    },
+    {
+      "id": "t-d3-conciliacion",
+      "group": "d3",
+      "owner": "nadie",
+      "status": "todo",
+      "week": 2,
+      "es": {
+        "title": "Conciliación de cada orden contra Horizon, con el SQL publicado",
+        "detail": "Meta: 100 % conciliadas y 0 sin pareja, visible en /evidencia."
+      },
+      "en": {
+        "title": "Reconciliation of every order against Horizon, with the SQL published",
+        "detail": "Target: 100 % matched and 0 unmatched, shown on /evidencia."
+      }
+    },
+    {
+      "id": "t-d3-pilotos",
+      "group": "d3",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "5 sesiones de piloto documentadas",
+        "detail": "Con desarrolladores o negocios pequeños. Resumen anónimo en el repo."
+      },
+      "en": {
+        "title": "5 documented pilot sessions",
+        "detail": "With developers or small businesses. Anonymized summary in the repo."
+      }
+    },
+    {
+      "id": "t-video",
+      "group": "cierre",
+      "owner": "diego",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "Video de demo de 2 minutos",
+        "detail": "Una orden del sandbox de principio a fin."
+      },
+      "en": {
+        "title": "2-minute demo video",
+        "detail": "One sandbox order from start to finish."
+      }
+    },
+    {
+      "id": "t-evidencia",
+      "group": "cierre",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "/evidencia completa",
+        "detail": "Órdenes, wallets (equipo y pilotos aparte), conciliación y el SQL."
+      },
+      "en": {
+        "title": "Complete /evidencia",
+        "detail": "Orders, wallets (team and pilots separately), reconciliation and the SQL."
+      }
+    },
+    {
+      "id": "t-reporte",
+      "group": "cierre",
+      "owner": "equipo",
+      "status": "todo",
+      "week": 4,
+      "es": {
+        "title": "Reporte de cierre y formulario de BAF",
+        "detail": "Cada ID de orden, hash y métrica. Si algo no se logró, el reporte lo dice."
+      },
+      "en": {
+        "title": "Closing report and BAF form",
+        "detail": "Every order ID, hash and metric. If something was not achieved, the report says so."
+      }
+    }
   ]
 }
