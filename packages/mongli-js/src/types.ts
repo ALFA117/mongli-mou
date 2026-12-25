@@ -111,9 +111,9 @@ export type OfframpQuote = {
 export type Quote = OnrampQuote | OfframpQuote;
 
 /** Depósito: pesos → activo. `amount` en MXN. */
-export type OnrampQuoteParams = { amount: DecimalString; to?: Asset; from?: "MXN" };
+export type OnrampQuoteParams = { amount: DecimalString; to?: Asset | undefined; from?: "MXN" | undefined };
 /** Retiro: activo → pesos. `amount` en el activo de origen. */
-export type OfframpQuoteParams = { amount: DecimalString; from: Asset; to?: "MXN" };
+export type OfframpQuoteParams = { amount: DecimalString; from: Asset; to?: "MXN" | undefined };
 
 /* ------------------------------------------------------------------ */
 /* Red y estado                                                        */
@@ -317,14 +317,14 @@ export type CreateRampOrderParams = {
   /** Pesos como texto con hasta 2 decimales, por ejemplo "500" o "500.00" (50 a 20,000). */
   amountMxn: DecimalString;
   /** Por omisión USDC. Sin trustline al USDC de prueba de Circle, llega XLM de prueba. */
-  asset?: Asset;
+  asset?: Asset | undefined;
   /** Cuenta G… que ya exista en la testnet de Stellar. */
   destination: string;
   /**
    * URL https (hasta 320 caracteres ya codificada) que recibe ramp.order.completed al liquidar, firmado con tu whsec_.
    * Necesita tu sk_test_ (new Mongli({ apiKey })): el SDK la manda solo cuando pasas webhookUrl.
    */
-  webhookUrl?: string;
+  webhookUrl?: string | undefined;
 };
 
 /** Datos de ramp.order.completed (mismo cuerpo en el ejemplo de webhooks.test() y en el evento real). */
@@ -404,7 +404,7 @@ export type CreatePaymentParams = {
   /** Monto como texto, por ejemplo "2.50" (hasta 7 decimales; tope de la beta: 10 XLM o 10 USDC por pago). */
   amount: DecimalString;
   /** URL https que recibe el evento payment.completed, firmado con tu whsec_. */
-  webhookUrl?: string;
+  webhookUrl?: string | undefined;
 };
 
 export type CreateClaimParams = {
@@ -414,9 +414,9 @@ export type CreateClaimParams = {
   /** Monto como texto, por ejemplo "5.00" (hasta 7 decimales). */
   amount: DecimalString;
   /** Días para reclamarlo, de 1 a 30 (por omisión 7). Después solo Mongli.mou lo puede recuperar. */
-  expiresInDays?: number;
+  expiresInDays?: number | undefined;
   /** URL https que recibe el evento claim.created, firmado con tu whsec_. */
-  webhookUrl?: string;
+  webhookUrl?: string | undefined;
 };
 
 /** Aviso del webhook programado al crear el movimiento (solo si mandaste webhookUrl). */

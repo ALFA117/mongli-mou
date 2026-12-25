@@ -259,6 +259,9 @@ const systemResolver: Resolver = async (hostname) => {
       dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => (err ? reject(err) : resolve(addresses)));
     });
   }
+  // Una IP literal no pasa por DNS (c-ares la rechaza): se entrega tal cual y assertPublicAddresses la revisa igual.
+  const literal = hostname.replace(/^\[|\]$/g, "");
+  if (isIP(literal)) return [{ address: literal, family: isIP(literal) }];
   const [v4, v6] = await Promise.allSettled([cares.resolve4(hostname), cares.resolve6(hostname)]);
   const out: LookupAddress[] = [];
   if (v4.status === "fulfilled") out.push(...v4.value.map((address) => ({ address, family: 4 })));

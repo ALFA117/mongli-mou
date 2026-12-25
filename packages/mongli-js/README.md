@@ -27,10 +27,10 @@ El paquete todavía no está en npm. Compílalo y empaquétalo desde el reposito
 ```bash
 git clone https://github.com/ALFA117/mongli-mou mongli-mou && cd mongli-mou
 pnpm install
-pnpm exec tsc -p packages/mongli-js/tsconfig.json   # genera packages/mongli-js/dist
-cd packages/mongli-js && pnpm pack                  # genera mongli-mou-sdk-0.2.0.tgz
+cd packages/mongli-js && pnpm pack   # compila dist/ desde cero y genera mongli-mou-sdk-0.2.0.tgz
 
 # En tu proyecto
+npm pkg set type=module   # los ejemplos usan import y await de nivel superior
 pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-0.2.0.tgz
 # o con npm: npm install /ruta/a/…/mongli-mou-sdk-0.2.0.tgz
 ```
@@ -79,7 +79,7 @@ const mongli = new Mongli();
 
 // 1. Orden de PRUEBA: cotización real, SPEI simulado. Montos como texto.
 const orden = await mongli.ramp.orders.create({
-  amountMxn: "200.00",
+  amountMxn: "100.00", // tope de la beta por orden: 50 XLM o 25 USDC; si cotizas más, llega el tope
   asset: "XLM", // o "USDC": sin trustline al USDC de prueba de Circle, llega XLM de prueba
   destination: "TU_CUENTA_G",
 });
@@ -226,6 +226,10 @@ navegador, como piden esas dos librerías):
 ```bash
 pnpm add smart-account-kit@^0.11.1 @stellar/stellar-sdk@^17.5.0
 ```
+
+`npm audit` marca 5 avisos altos: vienen de una versión vieja de `axios` que pide `@stellar/stellar-sdk`, no de este
+paquete (sin el módulo de passkey no aparece ninguno). Para quitarlos, fija `axios` en tu `package.json` con
+`"overrides": { "axios": ">=1.22.0" }` (en pnpm 12, en `overrides:` de `pnpm-workspace.yaml`). Es lo que usamos aquí.
 
 El SDK pide `smart-account-kit` 0.11.1 o más reciente dentro de 0.11.x (`>=0.11.1 <0.12.0`; lo probamos con 0.11.1): al
 reconectar (`connectPasskeyWallet`) siempre verifica la prueba WebAuthn que recibe.

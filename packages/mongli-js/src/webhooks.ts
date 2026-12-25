@@ -13,6 +13,8 @@ import { WebhookVerificationError } from "./errors.js";
 import type { WebhookEvent } from "./types.js";
 
 export const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
+
+const finito = (v: number | undefined, porOmision: number): number => (typeof v === "number" && Number.isFinite(v) ? v : porOmision);
 const MAX_SIGNATURES = 16;
 
 export type WebhookHeaders =
@@ -24,9 +26,9 @@ export type WebhookPayload = string | Uint8Array | ArrayBuffer;
 
 export type VerifyWebhookOptions = {
   /** Tolerancia del reloj en segundos (por omisión 300 = 5 min). */
-  toleranceSeconds?: number;
+  toleranceSeconds?: number | undefined;
   /** "Ahora" en milisegundos; solo para pruebas. */
-  now?: number;
+  now?: number | undefined;
 };
 
 function readHeader(h: WebhookHeaders, name: string): string | undefined {
@@ -125,8 +127,10 @@ export async function verifyWebhook<T = WebhookEvent>(
   secret: string,
   options: VerifyWebhookOptions = {},
 ): Promise<T> {
-  const tolerance = options.toleranceSeconds ?? WEBHOOK_TOLERANCE_SECONDS;
-  const nowSec = Math.floor((options.now ?? Date.now()) / 1000);
+  // Un NaN o Infinity (p. ej. Number(process.env.X) sin definir) haría falsas las dos comparaciones de abajo y apagaría
+  // en silencio la protección contra repeticiones: con un valor así se usan los 5 minutos y la hora real.
+  const tolerance = finito(options.toleranceSeconds, WEBHOOK_TOLERANCE_SECONDS);
+  const nowSec = Math.floor(finito(options.now, Date.now()) / 1000);
   const id = readHeader(headers, "webhook-id");
   const ts = readHeader(headers, "webhook-timestamp");
   const sigs = readHeader(headers, "webhook-signature");

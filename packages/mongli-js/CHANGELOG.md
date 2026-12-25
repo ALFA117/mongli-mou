@@ -8,6 +8,8 @@ compatibilidad; lo anotamos siempre aquí.
 
 ### Agregado
 
+- `MongliError.requestId`: el `X-Request-Id` de la respuesta, para reportar una falla.
+- Los campos opcionales de entrada aceptan `undefined` explícito (`exactOptionalPropertyTypes`).
 - `@mongli-mou/sdk/passkey`: wallets con passkey en la testnet sobre `smart-account-kit` 0.11.x, con el patrocinador de
   Mongli.mou como relayer. Incluye `createMongliPasskeyKit`, `createPasskeyWallet`, `connectPasskeyWallet` (reconexión
   desde otro dispositivo con el indexador), `fundTestnetWallet`, `payXlm`, `payToken` y `MONGLI_PASSKEY_TESTNET`.

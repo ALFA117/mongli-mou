@@ -1048,7 +1048,7 @@ export const ENDPOINTS: Endpoint[] = [
       scheme: "Standard Webhooks v1 (HMAC-SHA256)",
       headers: ["webhook-id", "webhook-timestamp", "webhook-signature"],
       toleranceSeconds: 300,
-      eventTypes: ["ramp.order.created", "ramp.order.completed", "verification.completed"],
+      eventTypes: ["ramp.order.created", "ramp.order.completed", "verification.completed", "payment.completed", "claim.created"],
       note: "El secreto se deriva de tu app: es el mismo mientras uses llaves de esta app. Todavía no se puede rotar.",
     },
     tryFields: [],

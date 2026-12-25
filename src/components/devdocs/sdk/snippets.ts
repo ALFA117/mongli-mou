@@ -10,13 +10,11 @@ export const SDK_VERSION = "0.2.0";
 /* Cada ejemplo existe en los dos idiomas (comentarios y nombres de variables): SDK_X[lang]. */
 const BUILD: Record<Lang, string> = {
   es: `pnpm install
-pnpm exec tsc -p packages/mongli-js/tsconfig.json
 cd packages/mongli-js && pnpm pack        # → mongli-mou-sdk-${SDK_VERSION}.tgz
 
 # En tu proyecto
 pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-${SDK_VERSION}.tgz`,
   en: `pnpm install
-pnpm exec tsc -p packages/mongli-js/tsconfig.json
 cd packages/mongli-js && pnpm pack        # → mongli-mou-sdk-${SDK_VERSION}.tgz
 
 # In your project

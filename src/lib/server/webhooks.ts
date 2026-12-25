@@ -92,8 +92,10 @@ export function verifyWebhook(
   body: string,
   opts: { toleranceSeconds?: number; now?: number } = {},
 ): unknown {
-  const tolerance = opts.toleranceSeconds ?? WEBHOOK_TOLERANCE_SECONDS;
-  const nowSec = Math.floor((opts.now ?? Date.now()) / 1000);
+  // Igual que el SDK: un NaN o Infinity no apaga la protección contra repeticiones.
+  const finito = (v: number | undefined, porOmision: number) => (typeof v === "number" && Number.isFinite(v) ? v : porOmision);
+  const tolerance = finito(opts.toleranceSeconds, WEBHOOK_TOLERANCE_SECONDS);
+  const nowSec = Math.floor(finito(opts.now, Date.now()) / 1000);
   const id = header(headers, "webhook-id");
   const ts = header(headers, "webhook-timestamp");
   const sigs = header(headers, "webhook-signature");

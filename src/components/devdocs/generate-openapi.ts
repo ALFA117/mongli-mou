@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { API_BASE, endpoints, groups, missingEnglish, type ErrorSpec } from "./spec";
 import { CONTACTO } from "@/lib/i18n";
+import { EVENT_TYPES } from "@/lib/server/webhooks";
 
 // El documento sale en inglés: si falta un texto en inglés en spec.ts, mejor fallar que publicar español mezclado.
 const faltan = missingEnglish();
@@ -287,7 +288,7 @@ const schemas: Record<string, object> = {
       scheme: { type: "string" },
       headers: { type: "array", items: { type: "string" } },
       toleranceSeconds: { type: "integer" },
-      eventTypes: { type: "array", items: { enum: ["ramp.order.created", "ramp.order.completed", "verification.completed"] } },
+      eventTypes: { type: "array", items: { enum: [...EVENT_TYPES] } },
       note: { type: "string" },
     },
   },
@@ -812,6 +813,7 @@ for (const ep of ENDPOINTS) {
   }
   const okSchema = RESPONSE_SCHEMA[ep.id] ? ref(RESPONSE_SCHEMA[ep.id]) : { type: "object" };
   const rateHeaders = {
+    "X-Request-Id": { schema: { type: "string", pattern: "^req_[0-9a-f]{32}$" }, description: "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it." },
     "X-RateLimit-Limit": { schema: { type: "integer" }, description: "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)." },
     "X-RateLimit-Remaining": { schema: { type: "integer" }, description: "Requests you have left in the window." },
     "X-RateLimit-Reset": { schema: { type: "integer" }, description: "Unix epoch when the window resets." },
@@ -912,7 +914,7 @@ const doc = {
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     summary: "Mexican peso money infrastructure on Stellar.",
     description:
-      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-* and Retry-After are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* headers; errors and no-store responses do. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
+      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
       CONTACTO.linea.en +
       ".",
     contact: { name: "Mongli.mou team", url: "https://t.me/alfa_edg" },
