@@ -36,6 +36,8 @@ import {
   findSettlement,
   findSettlementCached,
   hasPendingSend,
+  mayHaveSent,
+  quotaRefundable,
   SEQ_RETRIES,
   sentNothing,
   SETTLEMENT_HIT_TTL_MS,
@@ -70,6 +72,7 @@ const MAINNET = "https://horizon.stellar.org";
 
 const HOT = Keypair.random();
 const DEST = Keypair.random().publicKey();
+const SERVER_CODES_FOR_TEST = new Set(["treasury_low", "hot_account_empty", "friendbot_unavailable"]);
 
 function newOrder(over: Partial<OrderPayload> = {}, now = T0) {
   const { payload, token } = createOrder(
@@ -1263,23 +1266,55 @@ describe("concurrencia-3 · tx_insufficient_fee y 503/TRY_AGAIN_LATER se reinten
     assert.equal(h.submits.length, SEQ_RETRIES + 1);
   });
 
-  it("rechazo definitivo sin nada que pudiera entrar: el error queda marcado para devolver el cupo", async () => {
+  it("tx_insufficient_fee sin transacción propia pendiente (surge pricing): un reintento corto y falla rápido; el cupo se devuelve", async () => {
     const h = new FakeHorizon();
-    h.submitPlan = [{ tx: "tx_insufficient_fee", bump: true }, { tx: "tx_insufficient_fee", bump: true }, { tx: "tx_insufficient_fee", bump: true }];
+    h.submitPlan = [{ tx: "tx_insufficient_fee" }, { tx: "tx_insufficient_fee" }, { tx: "tx_insufficient_fee" }];
     const { order } = newOrder();
     await assert.rejects(settleOrder(order, h.deps()), (e: unknown) => {
       assert.ok(e instanceof ApiError);
       assert.equal(e.code, "settlement_failed");
       assert.equal(sentNothing(e), true);
+      assert.equal(mayHaveSent(e), false);
+      assert.equal(quotaRefundable(e), true, "la red congestionada no es culpa del cliente");
       return true;
     });
-    assert.equal(h.submits.length, SEQ_RETRIES + 1);
+    assert.equal(h.submits.length, 2, "un solo reintento");
+    assert.ok(h.now - T0 < 10_000, `no esperó la secuencia 2 × 20 s (tardó ${h.now - T0} ms)`);
     assert.equal(paid(h, order), 0);
     // Un error ajeno no está marcado.
     assert.equal(sentNothing(new ApiError(502, "settlement_failed", "x")), false);
+    assert.equal(quotaRefundable(new ApiError(503, "treasury_low", "x")), false, "sin la marca de settleOrder no se devuelve");
   });
 
-  it("runSimulateDeposit devuelve el cupo por IP cuando settleOrder marcó que nada salió", async () => {
+  it("tx_insufficient_fee con un envío propio reciente: sí espera la secuencia (posible reemplazo en la cola de core)", async () => {
+    const h = new FakeHorizon();
+    noteSend("ramp", "f".repeat(64), h.now - 5_000);
+    h.submitPlan = [{ tx: "tx_insufficient_fee" }];
+    const { order } = newOrder();
+    const sleeps: number[] = [];
+    const base = h.deps();
+    const deps: SettlementDeps = {
+      ...base,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        // La transacción propia entra después de dos vueltas de waitForSequence: la secuencia sube.
+        if (sleeps.length === 2) {
+          const acc = h.accounts.get(HOT.publicKey())!;
+          acc.sequence = String(Number(acc.sequence) + 1);
+        }
+        await base.sleep(ms);
+      },
+    };
+    const r = await settleOrder(order, deps);
+    assert.equal(r.reused, false);
+    assert.ok(!sleeps.includes(BUSY_RETRY_MS), "no tomó el reintento corto de surge pricing");
+    assert.equal(sleeps.length, 2, "esperó la secuencia (waitForSequence)");
+    assert.equal(h.submits.length, 2);
+    assert.equal(BigInt(h.submits[1].sequence), BigInt(h.submits[0].sequence) + BigInt(1), "esperó y usó la secuencia nueva");
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("runSimulateDeposit GASTA el cupo por IP con un rechazo definitivo de la orden (lo causa el cliente)", async () => {
     const h = new FakeHorizon();
     h.submitPlan = [{ tx: "tx_failed", ops: ["op_malformed", "op_success"] }];
     const { order } = newOrder();
@@ -1296,9 +1331,119 @@ describe("concurrencia-3 · tx_insufficient_fee y 503/TRY_AGAIN_LATER se reinten
           released++;
         },
       }),
-      (e: unknown) => e instanceof ApiError && e.code === "settlement_failed",
+      (e: unknown) => e instanceof ApiError && e.code === "settlement_failed" && sentNothing(e) && !quotaRefundable(e),
+    );
+    assert.equal(released, 0);
+  });
+
+  it("destino fusionado (account_merge) y 20 reintentos: cada uno gasta el cupo por IP (no se devuelve)", async () => {
+    const h = new FakeHorizon();
+    const merged = Keypair.random().publicKey();
+    h.accounts.set(merged, { sequence: "1", balances: [{ asset_type: "native", balance: "100.0000000" }] });
+    const { order } = newOrder({ dest: merged });
+    h.accounts.delete(merged); // se fusionó después de crear la orden
+    const limit = { taken: 0, released: 0 };
+    const hot = await getHotAccount(h.deps());
+    for (let i = 0; i < 20; i++) {
+      await assert.rejects(
+        runSimulateDeposit(order, false, {
+          now: () => h.now,
+          findSettlement: (o, opts) => findSettlementCached(o, hot, h.deps(), opts),
+          historyClosedAt: () => historyClosedAt(h.deps(), hot.horizon),
+          isSettling,
+          hasPendingSend,
+          settleOrder: (o) => settleOrder(o, h.deps()),
+          takeLimit: () => {
+            limit.taken++;
+            return () => void limit.released++;
+          },
+          clearPendingSend,
+        }),
+        (e: unknown) => e instanceof ApiError && e.code === "destination_not_found",
+      );
+    }
+    assert.deepEqual(limit, { taken: 20, released: 0 }, "el cupo de 6 por hora corta los reintentos");
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("falla del servidor sin envío (tesorería baja): runSimulateDeposit devuelve el cupo", async () => {
+    const h = new FakeHorizon();
+    h.accounts.set(HOT.publicKey(), { sequence: "100", balances: [{ asset_type: "native", balance: "1.0000000" }] });
+    const realFetch = h.fetch;
+    h.fetch = async (input, init) => (String(input).startsWith("https://friendbot.stellar.org") ? new Response("{}", { status: 500 }) : realFetch(input, init));
+    const { order } = newOrder();
+    let released = 0;
+    await assert.rejects(
+      runSimulateDeposit(order, false, {
+        now: () => h.now,
+        findSettlement: async () => null,
+        historyClosedAt: async () => h.now,
+        isSettling: () => false,
+        hasPendingSend: () => false,
+        settleOrder: (o) => settleOrder(o, h.deps()),
+        takeLimit: () => () => void released++,
+      }),
+      (e: unknown) => e instanceof ApiError && SERVER_CODES_FOR_TEST.has(e.code) && quotaRefundable(e),
     );
     assert.equal(released, 1);
+    assert.equal(h.submits.length, 0);
+  });
+
+  it("503 que sí entró y luego horizon_unavailable: el reintento encuentra el pago y el webhook sale (una vez)", async () => {
+    resetRampUnannounced();
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    h.ambiguousLands503 = true;
+    const { order } = newOrder({ webhookUrl: "https://example.com/hook", app: "app_prueba" } as Partial<OrderPayload>);
+    const hot = await getHotAccount(h.deps());
+    const realFetch = h.fetch;
+    let down = false;
+    h.fetch = async (input, init) => {
+      if (down && init?.method !== "POST" && String(input).includes("/accounts/") && !String(input).endsWith(HOT.publicKey())) {
+        return new Response("{}", { status: 503 }); // Horizon falla justo al buscar el marcador después del 503
+      }
+      const res = await realFetch(input, init);
+      if (String(input).endsWith("/transactions") && init?.method === "POST") down = true;
+      return res;
+    };
+    const limit = { taken: 0, released: 0 };
+    const deps: SimulateDepositDeps = {
+      now: () => h.now,
+      findSettlement: (o) => findSettlement(o, hot, h.deps()),
+      historyClosedAt: () => historyClosedAt(h.deps(), hot.horizon),
+      isSettling,
+      hasPendingSend,
+      settleOrder: (o) => settleOrder(o, h.deps()),
+      takeLimit: () => {
+        limit.taken++;
+        return () => void limit.released++;
+      },
+    };
+    await assert.rejects(runSimulateDeposit(order, false, deps), (e: unknown) => {
+      assert.ok(e instanceof ApiError);
+      assert.equal(e.code, "horizon_unavailable");
+      assert.equal(mayHaveSent(e), true);
+      return true;
+    });
+    assert.equal(paid(h, order), 1, "el primer 503 sí entró");
+    assert.deepEqual(limit, { taken: 1, released: 0 }, "pudo entrar: el cupo no se devuelve");
+    assert.equal(hasRampUnannounced(order.id), true);
+    down = false;
+    const again = await runSimulateDeposit(order, false, deps);
+    assert.equal(again.reused, true);
+    assert.equal(again.announce, true, "el webhook no se pierde");
+    const third = await runSimulateDeposit(order, false, deps);
+    assert.equal(third.announce, false, "solo una vez");
+    assert.equal(paid(h, order), 1);
+  });
+
+  it("busy y luego éxito con otra transacción: el pendiente de la orden se borra", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503"];
+    const { order } = newOrder();
+    const r = await settleOrder(order, h.deps());
+    assert.equal(r.reused, false);
+    assert.equal(hasPendingSend(order.id), false, "una orden pagada no deja pendiente");
   });
 });
 
@@ -1351,6 +1496,32 @@ describe("grifos-6 · caché por orden de la búsqueda de la liquidación", () =
     h.now += SETTLEMENT_HIT_TTL_MS - 1;
     assert.equal((await readOrderState(order, hot, h.deps(), false, { beforeNetwork: noNetwork })).status, "completed");
     assert.equal(h.txListRequests, before);
+  });
+
+  it("una búsqueda lenta que empezó antes de liquidar no pisa el pago recién anotado con «no está»", async () => {
+    const h = new FakeHorizon();
+    const { order } = newOrder();
+    const hot = await getHotAccount(h.deps());
+    const marker = settlementMarker(HOT.secret(), order.id);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: SettlementDeps = {
+      ...h.deps(),
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith(`/accounts/${marker}`)) {
+          await gate; // la consulta de estado salió antes del pago y su respuesta («no existe») llega después
+          return new Response("{}", { status: 404 });
+        }
+        return h.fetch(input, init);
+      }) as typeof fetch,
+    };
+    const lookup = findSettlementCached(order, hot, slow);
+    const sent = await settleOrder(order, h.deps());
+    release();
+    assert.equal(await lookup, null);
+    const noNetwork = () => assert.fail("no debía consultar Horizon");
+    assert.equal((await findSettlementCached(order, hot, h.deps(), { beforeNetwork: noNetwork }))?.hash, sent.settlement.hash);
+    assert.equal((await readOrderState(order, hot, h.deps(), false, { beforeNetwork: noNetwork })).status, "completed");
   });
 
   it("readOrderState: antes de exp, «awaiting_deposit» se reutiliza unos segundos; pasado exp, «expired» exige una búsqueda nueva", async () => {

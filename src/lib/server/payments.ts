@@ -50,6 +50,7 @@ import {
   HISTORY_MAX_LAG_MS,
   loadAccount,
   noteSend,
+  recentlySent,
   refill,
   serial,
   submitTx,
@@ -691,6 +692,9 @@ async function submitPlanned(input: MovementInput, idem: Idem, plan0: MovementPl
     return result;
   } catch (err) {
     if (mayHaveEntered.size === 0) limits.giveBack?.();
+    // Algo que envió esta petición pudo entrar (p. ej. un 503 que sí entró y luego horizon_unavailable o
+    // horizon_lagging): el replay que lo encuentre debe mandar el webhook payment.completed.
+    else unannounced.add(key);
     throw err;
   }
 }
@@ -708,6 +712,7 @@ async function submitLoop(
   const needXlm =
     (plan.op === "path" ? Number(plan.sendMax) : plan.op === "claim" && plan.buy ? Number(plan.buy.sendMax) : Number(input.amount)) + Number(MARKER_XLM) + 5;
   let seqRetries = 0;
+  let feeRetried = false;
   let refilled = false;
 
   for (let attempt = 0; attempt < 4 + SEQ_RETRIES; attempt++) {
@@ -790,7 +795,17 @@ async function submitLoop(
         "Retry-After": "2",
       });
     }
-    if ((result.tx === "tx_bad_seq" || result.tx === "tx_insufficient_fee") && seqRetries < SEQ_RETRIES) {
+    const feeBlocked = result.tx === "tx_insufficient_fee";
+    // tx_insufficient_fee solo es un choque de secuencia si hay una transacción propia que pueda seguir en la cola de
+    // core. Si no, es surge pricing: nada va a subir la secuencia y esperarla bloquearía la cola serial. Un solo
+    // reintento corto y, si sigue, 502 payment_failed (el cupo se devuelve: no salió nada).
+    const ownPending = mayHaveEntered.size > 0 || recentlySent(deps.now());
+    if (feeBlocked && !ownPending && !feeRetried) {
+      feeRetried = true;
+      await deps.sleep(BUSY_RETRY_MS);
+      continue;
+    }
+    if ((result.tx === "tx_bad_seq" || (feeBlocked && ownPending)) && seqRetries < SEQ_RETRIES) {
       // Otra transacción de la cuenta caliente gastó esta secuencia (tx_bad_seq) o la tiene pendiente en la cola de
       // core (tx_insufficient_fee: reemplazo sin comisión suficiente), p. ej. otra instancia. Esperamos a que Horizon
       // la ingiera y volvemos a armarla con la secuencia fresca.

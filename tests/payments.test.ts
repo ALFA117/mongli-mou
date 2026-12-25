@@ -900,6 +900,39 @@ describe("concurrencia-3 · reintentos de pagos y devolución del cupo", () => {
     assert.deepEqual([c.take, c.giveBack], [1, 0]);
   });
 
+  it("503 que sí entró y luego horizon_unavailable: el replay que lo encuentra manda el webhook (una vez)", async () => {
+    const h = new FakeHorizon();
+    h.submitPlan = ["503", "503", "503"];
+    h.ambiguousLands503 = true;
+    const orig = h.fetch;
+    h.fetch = async (input, init) => {
+      const res = await orig(input, init);
+      // Solo el primer 503 entra a la red; los siguientes no.
+      if (String(input).endsWith("/transactions") && init?.method === "POST") h.ambiguousLands503 = false;
+      return res;
+    };
+    const idem = idemFor("k-503-land");
+    await assert.rejects(sendMovement(pay(), idem, undefined, h.deps()), isCode("horizon_unavailable", 503));
+    assert.equal(landedWith(h, "k-503-land"), 1);
+    const again = await sendMovement(pay(), idem, undefined, h.deps());
+    assert.equal(again.replayed, true);
+    assert.equal(again.movement.hash, Buffer.from(h.submits[0].hash()).toString("hex"));
+    assert.equal(again.announce, true, "el envío pudo entrar: el webhook no se pierde");
+    const third = await sendMovement(pay(), idem, undefined, h.deps());
+    assert.equal(third.announce, false, "solo una vez");
+  });
+
+  it("tx_insufficient_fee sin transacción propia pendiente (surge pricing): un reintento corto y falla rápido, sin esperar la secuencia", async () => {
+    resetSettlementState();
+    const h = new FakeHorizon();
+    h.submitPlan = [{ tx: "tx_insufficient_fee", ops: [] }, { tx: "tx_insufficient_fee", ops: [] }, { tx: "tx_insufficient_fee", ops: [] }];
+    const { c, limits } = counting();
+    await assert.rejects(sendMovement(pay(), idemFor("k-surge"), limits, h.deps()), isCode("payment_failed", 502));
+    assert.equal(h.submits.length, 2, "un solo reintento");
+    assert.ok(h.now - T0 < 10_000, `no esperó la secuencia (tardó ${h.now - T0} ms)`);
+    assert.deepEqual([c.take, c.giveBack], [1, 1], "no salió nada: el cupo se devuelve");
+  });
+
   it("rechazo definitivo (nada pudo entrar): el cupo de app e IP se devuelve", async () => {
     const h = new FakeHorizon();
     h.submitPlan = [{ tx: "tx_failed", ops: ["op_malformed", "op_success"] }];

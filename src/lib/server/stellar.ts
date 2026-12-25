@@ -84,7 +84,7 @@ export function getLedgerSnapshot(network: Network): Promise<NetworkSnapshot> {
 /** true si la cuenta G existe, false si Horizon responde 404, null si no se pudo saber (o no hubo cupo en mainnet). */
 export async function accountExists(accountId: string, network: Network): Promise<boolean | null> {
   // Mainnet: sin cupo en el tope local de consultas no se pregunta (null = no se pudo saber).
-  if (network === "mainnet" && !takeMainnetToken().ok) return null;
+  if (network === "mainnet" && !takeMainnetToken(Date.now(), "verify").ok) return null;
   try {
     const { response } = await fetchTimed(`${HORIZON[network]}/accounts/${encodeURIComponent(accountId)}`);
     if (response.status === 200) return true;
@@ -188,24 +188,48 @@ export async function probeFriendbot(): Promise<Probe> {
  * las IP de salida de Vercel se comparten: sin este tope, montos distintos o llaves gratis multiplicaban las consultas.
  * Vive en memoria de cada instancia. El estado de la red (/status, /network) no pasa por aquí: tiene su propia caché
  * de 10 s (a lo más 6 consultas por minuto).
+ *
+ * /verify/stellar (informativo y gratis) tiene además su propio sub-tope de MAINNET_VERIFY_PER_MINUTE: así una IP que
+ * pide direcciones distintas no deja sin precio del DEX a las cotizaciones XLM ni a POST /ramp/orders (al DEX le quedan
+ * siempre al menos MAINNET_BUDGET_PER_MINUTE − MAINNET_VERIFY_PER_MINUTE por minuto).
  */
 export const MAINNET_BUDGET_PER_MINUTE = 30;
 export const MAINNET_BUDGET_BURST = 30;
+export const MAINNET_VERIFY_PER_MINUTE = 10;
+export const MAINNET_VERIFY_BURST = 10;
 
-let mainnetBucket: { tokens: number; at: number } | null = null;
+type Bucket = { tokens: number; at: number };
+let mainnetBucket: Bucket | null = null;
+let verifyBucket: Bucket | null = null;
 
-/** Toma una consulta del tope. Sin cupo: cuántos segundos faltan para la siguiente. */
-export function takeMainnetToken(now = Date.now()): { ok: true } | { ok: false; retryAfterSeconds: number } {
-  const perMs = MAINNET_BUDGET_PER_MINUTE / 60_000;
-  const b = mainnetBucket ?? { tokens: MAINNET_BUDGET_BURST, at: now };
-  b.tokens = Math.min(MAINNET_BUDGET_BURST, b.tokens + Math.max(0, now - b.at) * perMs);
-  b.at = now;
-  mainnetBucket = b;
-  if (b.tokens >= 1) {
-    b.tokens -= 1;
+function refillBucket(b: Bucket | null, perMinute: number, burst: number, now: number): Bucket {
+  const next = b ?? { tokens: burst, at: now };
+  next.tokens = Math.min(burst, next.tokens + Math.max(0, now - next.at) * (perMinute / 60_000));
+  next.at = now;
+  return next;
+}
+
+const waitSeconds = (b: Bucket, perMinute: number) => Math.max(1, Math.ceil((1 - b.tokens) / (perMinute / 60_000) / 1000));
+
+/**
+ * Toma una consulta del tope. `purpose: "verify"` (existencia de cuentas en /verify/stellar) gasta además de su
+ * sub-tope; el precio del DEX ("dex") solo del tope general. Sin cupo: cuántos segundos faltan para la siguiente.
+ */
+export function takeMainnetToken(now = Date.now(), purpose: "dex" | "verify" = "dex"): { ok: true } | { ok: false; retryAfterSeconds: number } {
+  const main = (mainnetBucket = refillBucket(mainnetBucket, MAINNET_BUDGET_PER_MINUTE, MAINNET_BUDGET_BURST, now));
+  if (purpose === "verify") {
+    const v = (verifyBucket = refillBucket(verifyBucket, MAINNET_VERIFY_PER_MINUTE, MAINNET_VERIFY_BURST, now));
+    if (v.tokens < 1) return { ok: false, retryAfterSeconds: waitSeconds(v, MAINNET_VERIFY_PER_MINUTE) };
+    if (main.tokens < 1) return { ok: false, retryAfterSeconds: waitSeconds(main, MAINNET_BUDGET_PER_MINUTE) };
+    v.tokens -= 1;
+    main.tokens -= 1;
     return { ok: true };
   }
-  return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - b.tokens) / perMs / 1000)) };
+  if (main.tokens >= 1) {
+    main.tokens -= 1;
+    return { ok: true };
+  }
+  return { ok: false, retryAfterSeconds: waitSeconds(main, MAINNET_BUDGET_PER_MINUTE) };
 }
 
 /** Se agotó el tope local de consultas a Horizon mainnet (no se consultó nada). */
@@ -258,22 +282,42 @@ const lastDex = new Map<string, { rate: number; at: string; savedAt: number }>()
 export function resetDexStateForTests(): void {
   lastDex.clear();
   mainnetBucket = null;
+  verifyBucket = null;
 }
 
-/** Último precio conocido del tramo, o del tramo más cercano de la misma dirección; null si no hay uno reciente. */
-function lastKnownDex(dir: DexDir, tranche: number, now: number): { rate: number; at: string; savedAt: number } | null {
-  let best: { rate: number; at: string; savedAt: number } | null = null;
-  let bestDistance = Infinity;
+/**
+ * Margen que se descuenta, por cada factor de 10, cuando el único precio conocido es de un tramo MENOR que el pedido
+ * (con tope en DEX_SMALLER_TRANCHE_MARGIN_MAX). Strict-send: un tramo menor da un precio mejor que el real para un
+ * monto mayor, así que se empeora para no prometer de más. Es una aproximación, no el impacto real en el libro.
+ */
+export const DEX_SMALLER_TRANCHE_MARGIN_PER_DECADE = 0.02;
+export const DEX_SMALLER_TRANCHE_MARGIN_MAX = 0.1;
+
+type KnownDex = { rate: number; at: string; savedAt: number };
+
+/**
+ * Último precio conocido del tramo, del lado conservador:
+ * 1) el del mismo tramo o el del tramo MAYOR más cercano (precio igual o peor que el del monto pedido);
+ * 2) si solo hay tramos menores, el mayor de ellos con el margen de DEX_SMALLER_TRANCHE_MARGIN_PER_DECADE.
+ * null si no hay uno de los últimos DEX_STALE_MAX_MS en esa dirección.
+ */
+function lastKnownDex(dir: DexDir, tranche: number, now: number): KnownDex | null {
+  let above: { v: KnownDex; t: number } | null = null;
+  let below: { v: KnownDex; t: number } | null = null;
   for (const [key, v] of lastDex) {
-    const [d, t] = key.split(":");
+    const [d, ts] = key.split(":");
+    const t = Number(ts);
     if (d !== dir || now - v.savedAt > DEX_STALE_MAX_MS) continue;
-    const distance = Math.abs(Math.log(Number(t) / tranche));
-    if (distance < bestDistance || (distance === bestDistance && best && v.savedAt > best.savedAt)) {
-      best = v;
-      bestDistance = distance;
+    if (t >= tranche - 1e-9) {
+      if (!above || t < above.t || (t === above.t && v.savedAt > above.v.savedAt)) above = { v, t };
+    } else if (!below || t > below.t || (t === below.t && v.savedAt > below.v.savedAt)) {
+      below = { v, t };
     }
   }
-  return best;
+  if (above) return above.v;
+  if (!below) return null;
+  const margin = Math.min(DEX_SMALLER_TRANCHE_MARGIN_MAX, DEX_SMALLER_TRANCHE_MARGIN_PER_DECADE * Math.log10(tranche / below.t));
+  return { ...below.v, rate: below.v.rate * (1 - margin) };
 }
 
 const staleView = (v: { rate: number; at: string; savedAt: number }, now: number): DexRate => ({

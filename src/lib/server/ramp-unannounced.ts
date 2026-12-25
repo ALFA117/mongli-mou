@@ -12,14 +12,15 @@
 
 import { ApiError } from "./http";
 import type { OrderPayload } from "./orders";
-import { expiryIsFinal, orderExpired, sentNothing, type SettleResult, type Settlement, type SettlementPlan } from "./settlement";
+import { expiryIsFinal, mayHaveSent, orderExpired, quotaRefundable, type SettleResult, type Settlement, type SettlementPlan } from "./settlement";
 
-/** Códigos de error con los que el pago pudo haber salido. */
+/** Códigos de error con los que el pago pudo haber salido (además de cualquier error marcado con mayHaveSent). */
 export const AMBIGUOUS_SETTLEMENT_CODES: ReadonlySet<string> = new Set(["settlement_pending"]);
 
 /**
- * Errores de settleOrder que llegan antes de firmar (no salió nada): no gastan el cupo por IP.
+ * Errores de settleOrder que llegan antes de firmar (no salió nada) y no los causa el cliente: no gastan el cupo por IP.
  * order_expired: la orden venció en la cola o la red respondió tx_too_late (tampoco entró nada).
+ * El resto de las fallas del servidor sin envío las decide quotaRefundable (settlement.ts).
  */
 export const NOTHING_SENT_CODES: ReadonlySet<string> = new Set(["global_limit_unavailable", "settlement_limited", "order_expired"]);
 
@@ -56,9 +57,14 @@ export function shouldAnnounceRamp(orderId: string, reused: boolean): boolean {
   return !reused || pendingAnnounce;
 }
 
-/** Al fallar settleOrder: si el pago pudo salir y la orden tiene webhook, queda marcada para el reintento. */
+/**
+ * Al fallar settleOrder: si el pago pudo salir y la orden tiene webhook, queda marcada para el reintento. No basta con
+ * settlement_pending: un 503 que sí entró y luego terminó en horizon_unavailable, horizon_lagging o
+ * settlement_lookup_incomplete también deja un pago que el reintento encuentra con reused: true.
+ */
 export function noteRampSettleError(orderId: string, err: unknown, hasWebhook: boolean): void {
-  if (hasWebhook && err instanceof ApiError && AMBIGUOUS_SETTLEMENT_CODES.has(err.code)) markRampUnannounced(orderId);
+  if (!hasWebhook) return;
+  if (mayHaveSent(err) || (err instanceof ApiError && AMBIGUOUS_SETTLEMENT_CODES.has(err.code))) markRampUnannounced(orderId);
 }
 
 /** Solo para pruebas. */
@@ -115,8 +121,10 @@ const settlementPending = () =>
  *   pago pudo entrar en un ledger cerrado antes de `exp` que Horizon todavía no muestra: hasta que Horizon ingiera
  *   más allá de `exp` se responde 503 settlement_pending con Retry-After (no un 410 terminal que haría que el
  *   integrador deje de reintentar y que el webhook marcado nunca salga).
- * - Primera vez: toma el cupo por IP y liquida. Si nada salió (tope global, no se pudo contar, la orden venció en la
- *   cola, tx_too_late o un rechazo definitivo sin ningún envío que pudiera entrar), devuelve el cupo.
+ * - Primera vez: toma el cupo por IP y liquida. Si nada salió y la falla es del servidor o pasajera (tope global, no se
+ *   pudo contar, tesorería baja, Horizon caído o atrasado, la orden venció en la cola, tx_too_late), devuelve el cupo.
+ *   Las fallas que causa el cliente (destino inexistente o fusionado, destino inválido, rechazo definitivo de la red)
+ *   sí lo gastan: se repetirían igual en cada reintento.
  */
 export async function runSimulateDeposit(order: OrderPayload, expired: boolean, deps: SimulateDepositDeps): Promise<SimulateDepositOutcome> {
   const id = order.id;
@@ -147,9 +155,8 @@ export async function runSimulateDeposit(order: OrderPayload, expired: boolean, 
   try {
     result = await deps.settleOrder(order);
   } catch (err) {
-    // No salió nada (tope global, venció en la cola, o un rechazo definitivo sin ningún envío que pudiera entrar):
-    // el cupo por IP se devuelve.
-    if ((err instanceof ApiError && NOTHING_SENT_CODES.has(err.code)) || sentNothing(err)) release();
+    // No salió nada y la falla no es del cliente: el cupo por IP se devuelve.
+    if ((err instanceof ApiError && NOTHING_SENT_CODES.has(err.code) && !mayHaveSent(err)) || quotaRefundable(err)) release();
     // Envío ambiguo: el pago pudo entrar. El reintento que lo encuentre manda el webhook (si no, se perdería).
     noteRampSettleError(id, err, Boolean(order.webhookUrl && order.app));
     throw err;

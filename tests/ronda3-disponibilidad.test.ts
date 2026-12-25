@@ -33,8 +33,12 @@ import {
   dexTranche,
   getDexUsdcToXlm,
   getDexXlmToUsdc,
+  DEX_SMALLER_TRANCHE_MARGIN_MAX,
+  DEX_SMALLER_TRANCHE_MARGIN_PER_DECADE,
   MAINNET_BUDGET_BURST,
   MAINNET_BUDGET_PER_MINUTE,
+  MAINNET_VERIFY_BURST,
+  MAINNET_VERIFY_PER_MINUTE,
   peekDexUsdcToXlm,
   resetDexStateForTests,
   USDC_ISSUER,
@@ -188,6 +192,56 @@ describe("disponibilidad-1 · Horizon mainnet: tramos, tope por instancia y últ
     const spent = net.calls.length;
     assert.equal(await accountExists(Keypair.random().publicKey(), "mainnet"), null);
     assert.equal(net.calls.length, spent);
+  });
+
+  it("(c) /verify/stellar tiene su propio sub-tope: muchas direcciones distintas no dejan sin precio al DEX", async () => {
+    for (let i = 0; i < MAINNET_BUDGET_BURST; i++) await accountExists(Keypair.random().publicKey(), "mainnet");
+    assert.equal(net.calls.length, MAINNET_VERIFY_BURST, "verify se corta en su sub-tope");
+    assert.ok(MAINNET_BUDGET_PER_MINUTE - MAINNET_VERIFY_PER_MINUTE >= 20);
+    // Al DEX le queda el resto del tope general: precio fresco, no stale.
+    const p = await getDexUsdcToXlm(80);
+    assert.equal(p.stale, undefined);
+    assert.equal(net.calls.length, MAINNET_VERIFY_BURST + 1);
+  });
+
+  it("(c) sin cupo y solo con el precio de un tramo menor: se usa con margen (del lado conservador), nunca mejor que el conocido", async () => {
+    await getDexUsdcToXlm(1); // tramo 1: 10 XLM por USDC
+    for (let i = 1; i < MAINNET_BUDGET_BURST; i++) {
+      clearCache();
+      await getDexUsdcToXlm(1);
+    }
+    clearCache();
+    const big = await getDexUsdcToXlm(1000);
+    assert.equal(big.stale, true);
+    const margin = Math.min(DEX_SMALLER_TRANCHE_MARGIN_MAX, DEX_SMALLER_TRANCHE_MARGIN_PER_DECADE * 3);
+    assert.ok(Math.abs(big.xlmPerUsdc - 10 * (1 - margin)) < 1e-9, `precio ${big.xlmPerUsdc}`);
+    assert.ok(big.xlmPerUsdc < 10, "más monto que el tramo conocido: precio peor, no mejor");
+  });
+
+  it("(c) sin cupo: prefiere un tramo MAYOR o igual al pedido sobre uno menor más cercano", async () => {
+    // Precio distinto por tramo: el de 1000 es peor (más impacto en el libro).
+    net.restore();
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      calls++;
+      const q = new URL(String(input)).searchParams;
+      const amount = Number(q.get("source_amount"));
+      const rate = amount >= 1000 ? 9 : 10;
+      return Response.json({ _embedded: { records: [{ source_amount: String(amount), destination_amount: (amount * rate).toFixed(7), path: [] }] } });
+    }) as typeof fetch;
+    net = { calls: [], restore: () => (globalThis.fetch = realFetch) };
+    await getDexUsdcToXlm(100); // tramo 100 → 10
+    await getDexUsdcToXlm(1000); // tramo 1000 → 9
+    for (let i = 2; i < MAINNET_BUDGET_BURST; i++) {
+      clearCache();
+      await getDexUsdcToXlm(100);
+    }
+    assert.equal(calls, MAINNET_BUDGET_BURST);
+    clearCache();
+    const p = await getDexUsdcToXlm(150); // tramo 200: el 100 está más cerca, pero es menor
+    assert.equal(p.stale, true);
+    assert.equal(p.xlmPerUsdc, 9, "el del tramo mayor (1000), del lado conservador");
   });
 });
 
