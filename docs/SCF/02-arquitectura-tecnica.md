@@ -153,7 +153,7 @@ No hay contratos Soroban propios ni transacciones en mainnet. La API solo **lee*
 
 ### 5.2 Idempotencia
 
-- **En la base (existe):** `UNIQUE (app_id, key)` en `idempotency_keys`, hash sha256 del cuerpo, respuesta congelada, solo se guardan respuestas 2xx/4xx, caducidad de 7 días. `mongli_post_ledger_transaction()` devuelve el mismo id con la misma llave y rechaza otra llave con otro cuerpo (`idempotency_key_reused`).
+- **En la base (existe):** `unique (app_id, mode, key)` en `idempotency_keys`, hash sha256 del cuerpo, respuesta congelada, solo se guardan respuestas 2xx/4xx, caducidad de 7 días. `mongli_post_ledger_transaction()` devuelve el mismo id con la misma llave y rechaza otra llave con otro cuerpo (`idempotency_key_reused`).
 - **En la API (planeado):** encabezado `Idempotency-Key` obligatorio en todo POST que mueva dinero. Hoy ningún endpoint mueve dinero.
 
 ### 5.3 Webhooks firmados

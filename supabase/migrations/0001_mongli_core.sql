@@ -379,6 +379,11 @@ begin
   if old.revoked_at is not null and new.scopes is distinct from old.scopes then
     raise exception 'api_key_revoked: una llave revocada no se puede modificar.' using errcode = 'P0001';
   end if;
+  -- La vigencia solo se acorta (null = sin vencimiento). Para seguir usando una llave vencida se crea otra.
+  if old.expires_at is not null and (new.expires_at is null or new.expires_at > old.expires_at) then
+    raise exception 'api_key_expiry_locked: la vigencia de una llave solo se puede acortar; crea una llave nueva.'
+      using errcode = 'P0001';
+  end if;
   return new;
 end
 $$;
@@ -461,6 +466,7 @@ create table customers (
   created_at              timestamptz not null default now(),
   updated_at              timestamptz not null default now(),
   constraint customers_kyc_verified_needs_level check (kyc_verified_at is null or kyc_level > 0),
+  constraint customers_kyc_verified_required check (kyc_level < 2 or kyc_verified_at is not null),
   unique (app_id, mode, external_id),
   unique (id, app_id, mode)
 );
@@ -791,7 +797,9 @@ declare
   v_tx_status text;
   v_acc_asset text;
 begin
-  select status into v_tx_status from public.ledger_transactions where id = new.transaction_id;
+  -- FOR SHARE: si otra conexión está registrando esta transacción, espera a su COMMIT y lee
+  -- el estado final (sin candado leería "pending" y el asiento entraría a una ya registrada).
+  select status into v_tx_status from public.ledger_transactions where id = new.transaction_id for share;
   if v_tx_status is distinct from 'pending' then
     raise exception 'ledger_tx_not_pending: solo se agregan asientos a transacciones en pending (la transacción está en %).',
       coalesce(v_tx_status, 'desconocido')
@@ -908,7 +916,7 @@ begin
   new.seq        := coalesce(v_last.seq, 0) + 1;
   new.prev_hash  := v_last.hash;
   new.created_at := clock_timestamp();
-  new.actor      := coalesce(nullif(new.actor, ''), public.mongli_current_actor());
+  new.actor      := public.mongli_current_actor();   -- siempre el del contexto: lo que mande quien inserta se ignora
   new.hash       := public.mongli_audit_hash(new.prev_hash, new.seq, new.app_id, new.mode, new.actor,
                                              new.action, new.entity, new.entity_id, new.data, new.created_at);
   return new;
@@ -987,12 +995,52 @@ begin
     perform public.mongli_audit_write(new.app_id, new.mode, 'api_key.scopes_changed', 'api_key', new.id::text,
       jsonb_build_object('prefix', new.prefix, 'from', to_jsonb(old.scopes), 'to', to_jsonb(new.scopes)));
   end if;
+  if tg_op = 'UPDATE' and new.expires_at is distinct from old.expires_at then
+    perform public.mongli_audit_write(new.app_id, new.mode, 'api_key.expiry_changed', 'api_key', new.id::text,
+      jsonb_build_object('prefix', new.prefix, 'from', old.expires_at, 'to', new.expires_at));
+  end if;
   return null;
 end
 $$;
 
 create trigger trg_api_keys_90_audit after insert or update on api_keys
   for each row execute function public.mongli_api_keys_audit();
+
+-- Alta y cambios sensibles de un cliente (nivel KYC, estado y límites). Sin PII: solo el id.
+create function public.mongli_customers_audit()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.mongli_audit_write(new.app_id, new.mode, 'customer.created', 'customer', new.id::text,
+      jsonb_build_object('kyc_level', new.kyc_level, 'kyc_verified_at', new.kyc_verified_at, 'status', new.status,
+                         'daily_limit_mxn_minor', new.daily_limit_mxn_minor,
+                         'monthly_limit_mxn_minor', new.monthly_limit_mxn_minor));
+    return null;
+  end if;
+  if (new.kyc_level, new.kyc_verified_at) is distinct from (old.kyc_level, old.kyc_verified_at) then
+    perform public.mongli_audit_write(new.app_id, new.mode, 'customer.kyc_changed', 'customer', new.id::text,
+      jsonb_build_object('from', jsonb_build_object('kyc_level', old.kyc_level, 'kyc_verified_at', old.kyc_verified_at),
+                         'to',   jsonb_build_object('kyc_level', new.kyc_level, 'kyc_verified_at', new.kyc_verified_at)));
+  end if;
+  if new.status is distinct from old.status then
+    perform public.mongli_audit_write(new.app_id, new.mode, 'customer.status_changed', 'customer', new.id::text,
+      jsonb_build_object('from', old.status, 'to', new.status));
+  end if;
+  if (new.daily_limit_mxn_minor, new.monthly_limit_mxn_minor)
+     is distinct from (old.daily_limit_mxn_minor, old.monthly_limit_mxn_minor) then
+    perform public.mongli_audit_write(new.app_id, new.mode, 'customer.limits_changed', 'customer', new.id::text,
+      jsonb_build_object('from', jsonb_build_object('daily', old.daily_limit_mxn_minor, 'monthly', old.monthly_limit_mxn_minor),
+                         'to',   jsonb_build_object('daily', new.daily_limit_mxn_minor, 'monthly', new.monthly_limit_mxn_minor)));
+  end if;
+  return null;
+end
+$$;
+
+create trigger trg_customers_90_audit after insert or update on customers
+  for each row execute function public.mongli_customers_audit();
 
 -- Única puerta de entrada recomendada al ledger. Idempotente por
 -- (app, modo, llave): repetir con el mismo cuerpo devuelve la misma
@@ -1101,7 +1149,7 @@ create table idempotency_keys (
   created_at     timestamptz not null default now(),
   last_run_at    timestamptz not null default now(),
   expires_at     timestamptz not null default (now() + interval '7 days'),
-  constraint idempotency_keys_app_key_unique unique (app_id, key),
+  constraint idempotency_keys_app_key_unique unique (app_id, mode, key),
   constraint idempotency_keys_body_needs_code check (response_body is null or response_code is not null),
   constraint idempotency_keys_expiry check (expires_at > created_at),
   -- La llave de API debe ser de la misma app y modo (MATCH SIMPLE: null se permite).
@@ -1109,7 +1157,7 @@ create table idempotency_keys (
 );
 create index idempotency_keys_expiry_idx on idempotency_keys (expires_at);
 comment on table idempotency_keys is
-  'Una llave por app. Guarda el hash del cuerpo (para detectar reuso con otro cuerpo) y la primera respuesta determinista.';
+  'Una llave por app y modo. Guarda el hash del cuerpo (para detectar reuso con otro cuerpo) y la primera respuesta determinista.';
 
 create function public.mongli_idempotency_keys_guard()
 returns trigger
@@ -1328,9 +1376,11 @@ begin
 end
 $$;
 
--- Pago tardío (expired -> deposit_received): mientras estuvo vencida la orden
--- no contó para los topes, así que antes de convertirla se vuelve a revisar
--- contándola hoy. Si ya no cabe, el camino es refund_pending.
+-- Conversión de una orden con la cotización vencida: se vuelven a revisar los
+-- topes contándola hoy, porque pudo no contar mientras estuvo en expired o
+-- haber salido de la ventana de 24 h. Se mira la fecha y no solo el evento
+-- 'expired', que depende de que el sondeo haya corrido a tiempo. Si ya no
+-- cabe, el camino es refund_pending.
 create function public.mongli_ramp_orders_check_late_limits()
 returns trigger
 language plpgsql
@@ -1338,7 +1388,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if exists (select 1 from public.ramp_order_events where ramp_order_id = new.id and to_status = 'expired') then
+  if now() > new.quote_expires_at
+     or exists (select 1 from public.ramp_order_events where ramp_order_id = new.id and to_status = 'expired') then
     perform public.mongli_ramp_assert_limits(new.customer_id, new.app_id, new.mode, new.fiat_amount_minor, new.id);
   end if;
   return new;
@@ -1537,9 +1588,11 @@ create trigger trg_webhook_deliveries_20_guard before insert or update on webhoo
 -- ---------------------------------------------------------------------
 -- 10. Seguridad: RLS por app_id, rol de la API y permisos
 -- ---------------------------------------------------------------------
--- La API se conecta (o hace SET LOCAL ROLE) como mongli_api, que NO
--- tiene BYPASSRLS. Las políticas leen app.current_app_id y, si está
--- fijado, app.current_mode. Para escribir se exigen ambos.
+-- La API se conecta con un rol de login propio que hereda de mongli_api
+-- (sin BYPASSRLS). No sirve SET LOCAL ROLE sobre una conexión del dueño:
+-- un RESET ROLE inyectado devolvería los permisos del dueño. Las
+-- políticas leen app.current_app_id y, si está fijado, app.current_mode.
+-- Para escribir se exigen ambos.
 
 do $$
 begin
@@ -1602,30 +1655,57 @@ $$;
 grant usage on schema public to mongli_api;
 grant select on status_transitions, kyc_level_limits to mongli_api;
 grant select on apps to mongli_api;
-grant select, insert, update on api_keys, customers, ramp_orders, idempotency_keys,
+grant select, insert, update on api_keys, customers, ramp_orders,
                                 webhook_endpoints, webhook_deliveries to mongli_api;
-grant select, insert on ledger_accounts, ledger_transactions, ledger_entries, audit_log to mongli_api;
+grant select, insert on ledger_transactions to mongli_api;
+-- INSERT por columna: sin allow_negative (solo lo fija un administrador) y sin los id de
+-- identidad, que con OVERRIDING SYSTEM VALUE podrían ocupar los que siguen en la secuencia
+-- y tumbar los INSERT de otras apps.
+grant select on ledger_accounts, ledger_entries, audit_log to mongli_api;
+grant insert (id, app_id, mode, code, name, asset_code, asset_scale, kind, normal_balance, customer_id)
+  on ledger_accounts to mongli_api;
+grant insert (transaction_id, account_id, app_id, mode, direction, amount, asset_code) on ledger_entries to mongli_api;
+grant insert (app_id, mode, actor, action, entity, entity_id, data) on audit_log to mongli_api;
+grant select, update on idempotency_keys to mongli_api;
+grant insert (app_id, mode, api_key_id, key, request_method, request_path, request_hash, recovery_point,
+              locked_at, response_code, response_body, last_run_at, expires_at) on idempotency_keys to mongli_api;
 grant select on ramp_order_events to mongli_api;              -- solo el trigger de ramp_orders escribe el historial
 grant update (status) on ledger_transactions to mongli_api;
 grant update (name) on ledger_accounts to mongli_api;          -- allow_negative solo lo cambia un administrador
 grant select, insert, delete on verifications to mongli_api;
 grant select on ledger_account_balances to mongli_api;
+
+-- Ninguna función mongli_* queda abierta a PUBLIC, tampoco las de trigger: al
+-- dispararse no revisan EXECUTE, pero crear un trigger con ellas sí, y con una
+-- SECURITY DEFINER "prestada" a una tabla temporal se falsificaría el historial
+-- de otra app. (En Supabase, PostgREST además las expondría como RPC.)
+do $$
+declare
+  f regprocedure;
+begin
+  for f in
+    select p.oid::regprocedure from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname like 'mongli\_%'
+  loop
+    execute format('revoke execute on function %s from public', f);
+  end loop;
+end
+$$;
+
+-- Lo único que ejecuta la API. mongli_audit_write la llaman los triggers que corren
+-- con el rol de quien escribe; mongli_is_safe_webhook_url y mongli_is_valid_clabe, los CHECK.
 grant execute on function
   public.mongli_current_app_id(), public.mongli_current_mode(), public.mongli_current_actor(),
   public.mongli_is_valid_clabe(text), public.mongli_fmt_mxn(bigint),
+  public.mongli_is_safe_webhook_url(text, app_mode),
+  public.mongli_audit_write(uuid, app_mode, text, text, text, jsonb),
   public.mongli_post_ledger_transaction(text, text, jsonb, text, uuid, text, boolean),
   public.mongli_audit_verify(uuid)
   to mongli_api;
 
--- Funciones SECURITY DEFINER que no son trigger: cerradas a PUBLIC (en
--- Supabase, PostgREST las expondría como RPC). Los triggers no revisan
--- EXECUTE al dispararse, así que siguen funcionando para mongli_api.
-revoke execute on function public.mongli_post_ledger_transaction(text, text, jsonb, text, uuid, text, boolean) from public;
-revoke execute on function public.mongli_ledger_assert_transaction(uuid) from public;
-revoke execute on function public.mongli_audit_verify(uuid) from public;
-revoke execute on function public.mongli_ramp_assert_limits(uuid, uuid, app_mode, bigint, uuid) from public;
-grant execute on function public.mongli_post_ledger_transaction(text, text, jsonb, text, uuid, text, boolean) to mongli_api;
-grant execute on function public.mongli_audit_verify(uuid) to mongli_api;
+-- Las funciones que cree este rol en migraciones futuras nacen cerradas a PUBLIC; cada una debe
+-- dar su propio GRANT. Va sin IN SCHEMA: por esquema, Postgres no puede quitar el permiso global.
+alter default privileges revoke execute on functions from public;
 
 -- En Supabase: anon y authenticated no tocan estas tablas, secuencias ni
 -- funciones (Supabase se las concede por defecto a todo objeto nuevo de
@@ -1658,6 +1738,10 @@ begin
       loop
         execute format('revoke all on function %s from %I', f, r);
       end loop;
+      -- Y lo que cree este mismo rol en migraciones futuras nace cerrado para ellos.
+      execute format('alter default privileges in schema public revoke all on tables from %I', r);
+      execute format('alter default privileges in schema public revoke all on sequences from %I', r);
+      execute format('alter default privileges in schema public revoke all on functions from %I', r);
     end if;
   end loop;
 end
