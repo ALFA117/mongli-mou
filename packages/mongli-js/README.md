@@ -227,7 +227,7 @@ navegador, como piden esas dos librerías):
 pnpm add smart-account-kit@^0.11.1 @stellar/stellar-sdk@^17.5.0
 ```
 
-El SDK acepta cualquier `smart-account-kit` 0.11.x (lo probamos con 0.11.0). Conviene 0.11.1 o más reciente: al
+El SDK pide `smart-account-kit` 0.11.1 o más reciente dentro de 0.11.x (`>=0.11.1 <0.12.0`; lo probamos con 0.11.1): al
 reconectar (`connectPasskeyWallet`) siempre verifica la prueba WebAuthn que recibe.
 
 ```ts

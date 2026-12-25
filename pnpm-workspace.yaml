@@ -2,8 +2,7 @@ allowBuilds:
   esbuild: false
   sharp: false
   unrs-resolver: false
-minimumReleaseAgeExclude:
-  - framer-motion@15.0.1
-  - motion-dom@15.0.1
-  - motion-utils@15.0.0
-  - motion@15.0.1
+# Alertas de Dependabot #1 y #2 (axios < 1.21.0 y < 1.22.0, vía @stellar/stellar-sdk).
+# pnpm 12 ya no lee el campo "pnpm" de package.json: los overrides van aquí.
+overrides:
+  axios: '>=1.22.0'

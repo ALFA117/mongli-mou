@@ -712,8 +712,8 @@ describe("SDK: @mongli/sdk/passkey", () => {
   it("package.json publica el subpath ./passkey y deja el kit como dependencia opcional", () => {
     const pkg = JSON.parse(readFileSync("packages/mongli-js/package.json", "utf8"));
     assert.equal(pkg.exports["./passkey"].import, "./dist/passkey.js");
-    // Auditoría suministro-6: un rango compatible acepta 0.11.1 (verifica siempre la prueba WebAuthn) sin ERESOLVE.
-    assert.equal(pkg.peerDependencies["smart-account-kit"], "^0.11.0");
+    // Auditoría suministro-6: el peer exige 0.11.1 o más reciente dentro de 0.11.x (verifica siempre la prueba WebAuthn).
+    assert.equal(pkg.peerDependencies["smart-account-kit"], ">=0.11.1 <0.12.0");
     assert.equal(pkg.peerDependenciesMeta["smart-account-kit"].optional, true);
     const root = readFileSync("packages/mongli-js/src/index.ts", "utf8");
     assert.doesNotMatch(root, /smart-account-kit|passkey/, "la raíz del SDK sigue sin dependencias");

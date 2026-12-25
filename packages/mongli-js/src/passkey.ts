@@ -7,7 +7,7 @@
  * La passkey es la única que puede mover fondos de la wallet: el patrocinador solo paga la comisión, y
  * solo de dos cosas (desplegar la wallet y `transfer` de XLM o USDC de testnet), con límites por wallet.
  *
- * Requiere `smart-account-kit@^0.11.0` (mejor 0.11.1 o más reciente) y `@stellar/stellar-sdk@^17` (dependencias
+ * Requiere `smart-account-kit` `>=0.11.1 <0.12.0` y `@stellar/stellar-sdk@^17` (dependencias
  * opcionales: solo hacen falta si importas este módulo; `@mongli/sdk` a secas no las usa). Corre en el navegador (WebAuthn).
  *
  * Siempre necesita quien pague la comisión (un relayer): el de Mongli.mou, otra URL con el mismo protocolo o tu propio

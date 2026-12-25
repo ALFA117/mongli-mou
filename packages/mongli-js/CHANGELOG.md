@@ -34,10 +34,13 @@ compatibilidad; lo anotamos siempre aquí.
   `POST` que no mueven dinero siguen sin reintentarse.
 - `secret_key_in_browser` también se lanza en React Native y Expo (`navigator.product === "ReactNative"`) y en la
   ventana de Electron (`process.type === "renderer"`); ahí tampoco se lee `MONGLI_SECRET_KEY` del entorno.
-- `smart-account-kit` como dependencia opcional: `^0.11.0` en vez de exactamente `0.11.0`, para aceptar 0.11.1 (que
-  siempre verifica la prueba WebAuthn al reconectar) sin conflictos de `peerDependencies`. El rango sigue aceptando
-  0.11.0 **a propósito**, porque el sitio y las pruebas del repositorio todavía usan 0.11.0. Cuando el repositorio suba
-  a 0.11.1, el peer pasará a `>=0.11.1 <0.12.0` y se volverán a correr las pruebas de passkeys con esa versión.
+- `smart-account-kit` como dependencia opcional: `>=0.11.1 <0.12.0` en vez de exactamente `0.11.0`. 0.11.1 siempre
+  verifica la prueba WebAuthn que recibe al reconectar (también en `connectWallet({ prompt: true })` y `{ fresh: true }`),
+  aplica `acceptedWasmHashes` antes de firmar y ya no necesita el polyfill de `Buffer` en el navegador. El sitio y las
+  pruebas del repositorio ya usan 0.11.1 y las pruebas automáticas de passkeys (`tests/sdk-passkey.test.ts`) pasan con
+  esa versión; el punta a punta en testnet (`scripts/passkey-sponsor-e2e.mts`) todavía no se ha corrido con 0.11.1.
+  **Puede romper:** quien tenga instalado `smart-account-kit` 0.11.0 tendrá un conflicto de `peerDependencies` y debe
+  subir a 0.11.1.
 - El relayer del kit es ahora uno del SDK (habla el mismo protocolo `{ func, auth }` con `sponsorUrl`) que conserva el
   estado HTTP y el código de error del patrocinador; los mensajes de `503 sponsor_unavailable` o `429
   sponsor_wallet_limit` llegan con su motivo. Lee el código y el mensaje en las mismas ubicaciones que el

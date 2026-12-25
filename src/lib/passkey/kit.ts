@@ -1,4 +1,4 @@
-/* Fábrica del SmartAccountKit (stellar/smart-account-kit 0.11.0) para la demo en testnet.
+/* Fábrica del SmartAccountKit (stellar/smart-account-kit 0.11.1) para la demo en testnet.
 
    Cómo se pagan las comisiones sin llaves de proveedor:
    - El kit usa por defecto un "deployer" compartido cuya llave es pública. Solo firma la
@@ -69,7 +69,8 @@ export function createPasskeyKit({ payer, sponsorUrl, storage, webAuthn, rpId, a
   if (sponsorUrl) return kit;
   // El kit no expone una opción para un relayer propio, solo `relayerUrl`. Su campo `relayer`
   // es público en tiempo de ejecución y el kit lo lee en cada envío, así que lo fijamos aquí.
-  // Versión fijada a 0.11.0 en package.json: si se actualiza el kit, revisar que siga así.
+  // Versión fijada a 0.11.1 en package.json. Al subir de 0.11.0 se revisó que el kit siga leyendo
+  // `this.relayer` en cada envío; si se actualiza el kit, revisar que siga así.
   Object.defineProperty(kit, "relayer", { value: new InBrowserRelayer(payer), writable: false, configurable: true });
   return kit;
 }

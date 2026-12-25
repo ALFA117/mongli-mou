@@ -57,7 +57,7 @@
   },
   "peerDependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
-    "smart-account-kit": "^0.11.0"
+    "smart-account-kit": ">=0.11.1 <0.12.0"
   },
   "peerDependenciesMeta": {
     "@stellar/stellar-sdk": {
