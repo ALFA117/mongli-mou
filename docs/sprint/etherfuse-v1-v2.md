@@ -10,6 +10,8 @@
 > - Preparar reclamo: https://docs.etherfuse.com/api-reference/orders/prepare-claim.md
 > - Índice: https://docs.etherfuse.com/llms.txt
 >
+> **Revisión del 25-dic-2026:** se comparó cada ruta v2 de estas tablas con `openapi-v2.json` (2.0.0) y con la guía de migración de ese día. Se corrigieron tres filas: revocar invitaciones, dar de baja una wallet y estados de cuenta. Decisiones del sprint: [D1-decisiones.md](D1-decisiones.md).
+>
 > **La v1 deja de funcionar el 17-ene-2027** (guía de migración). El sprint (4-ene a 2-feb-2027) cruza esa fecha: todo lo que se construya va directo a v2.
 > No se descargó ni se copió código de terceros. Lo que no se pudo confirmar en la documentación dice **por confirmar**.
 
@@ -37,7 +39,7 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 | `POST /ramp/organization/{id}/member` | `POST .../member` | Confirmado |
 | `GET /ramp/organization/{id}/member` | `GET .../members` | Confirmado |
 | `DELETE /ramp/organization/{id}/member/{customer_id}` | `DELETE .../member/{memberId}` | Confirmado |
-| `DELETE /ramp/organization/{id}/member/invite/{email}` | `DELETE .../member_invite/{email}` | Confirmado |
+| `POST /ramp/organization/{id}/member/invite/revoke` | `POST .../member_invite/revoke`, con `email` en el cuerpo | Corregido el 25-dic (antes decía `DELETE …/{email}`) |
 | `GET /ramp/customer/{customer_id}/organization` | `GET /member/{memberId}/organizations` | Confirmado |
 
 ## KYC / KYB
@@ -60,7 +62,7 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 | `GET /ramp/bank-account/{id}` | `GET .../payment_account/{id}` | Confirmado |
 | `GET /ramp/wallet/{id}` | `GET .../payment_account/{id}` | Confirmado |
 | `GET`/`POST /ramp/bank-accounts`, `GET`/`POST /ramp/wallets` y variantes por cliente | `GET .../payment_accounts` | Confirmado |
-| `DELETE /ramp/wallet/{wallet_id}` | Sin equivalente | Confirmado |
+| `DELETE /ramp/wallet/{wallet_id}` | Sin equivalente: en v2 no se borran. Sí se pueden deshabilitar y volver a habilitar con `POST .../payment_account/{id}/disable` y `/enable` | Confirmado; precisado el 25-dic |
 
 ## Activos y saldos
 
@@ -89,7 +91,7 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 
 | v1 | v2 | Estado |
 |---|---|---|
-| `GET /ramp/partner-statements` (y `/{year}-{month}/csv`, `/pdf`) | Sin equivalente en la API: se ven en la app de Etherfuse (Statements > Earnings) | Confirmado |
+| `GET /ramp/partner-statements` (y `/{year}-{month}/csv`, `/pdf`) | Sin equivalente en la API: se ven en la app de Etherfuse (Statements > Earnings). Los estados de cuenta mensuales de transacciones y tenencias son otra cosa, y sí tienen ruta: `GET .../statements/{year}-{month}` | Confirmado; precisado el 25-dic |
 
 ## Estados de la orden
 
@@ -111,7 +113,7 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 | `customer_updated` | Sin equivalente |
 
 - Las suscripciones de v2 se crean aparte, **una por tipo de evento**, con `POST /webhook_subscription`. Las de v1 siguen mandando cargas de v1.
-- El secreto de v2 es de 32 bytes en **base64 URL-safe** (con `=`); un decodificador base64 estándar da una llave equivocada. Se entrega una sola vez.
+- El secreto de v2 es de 32 bytes en **base64 URL-safe** (con `=`); hay que decodificarlo antes de firmar, porque usado como texto da otra firma. En Node, `base64` y `base64url` dan la misma llave. Se entrega una sola vez.
 - Firma: header `X-Signature: sha256=<hex>`, HMAC-SHA256 sobre el **JSON canonizado RFC 8785 (JCS)**, no sobre el cuerpo crudo. `json.dumps(sort_keys=True)` no basta.
 - Hasta 3 intentos separados 5 s; sin reintento tras 400/401/403/404/405/410/422; lo abandonado no se reenvía (leer con `GET`).
 - Los listeners de WebSocket de v1 se cambian por webhooks.
@@ -121,7 +123,7 @@ En v2, `...` significa `/organization/{organizationId}`. El `customerId` de v1 e
 - Cotización: `blockchain` y `walletAddress` pasan a ser `source` y `destination` (referencias a cuentas de pago); `quoteAssets.sourceAsset` → `sourceAsset`; `quoteAssets.targetAsset` → `destinationAsset`; `partnerFeeBps` → `partnerFeeBpsOverride`.
 - Orden: se quitan `orderId`, `bankAccountId`, `cryptoWalletId`, `publicKey`, `direction`, `feePayer` y `useAnchor`; ahora recibe `quoteId` y `memo` opcional. La respuesta usa `fundingInstructions` en lugar de los campos de depósito de v1 y de `burnTransaction`.
 - Enums y llaves en camelCase; listas con `pageSize` y `pageNumber`.
-- Errores en `application/problem+json` con `type` (salvo `/auth` y `/lookup`, que conservan su formato).
+- Errores en `application/problem+json` con `type` (salvo `/auth` y `/lookup`, que conservan su formato). Ojo: `type` es una dirección que contiene `/ramp/v2/errors/` aunque sea de v2; es un identificador, no una ruta de v1.
 - Autenticación: la guía no describe cambios; la misma API key sirve en las dos versiones, y `POST /auth/token` y `/auth/launch` no cambian.
 
 ## Por confirmar antes de escribir el cliente
