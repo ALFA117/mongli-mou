@@ -33,7 +33,7 @@
 | 8 | Usuario de la rampa | Depositar y recibir en su wallet | Orden → SPEI simulado → pago **real** en testnet; repetir el depósito no paga dos veces | ✅ ≈3–5 s |
 | 9 | Desarrollador | Entender por qué falla una orden | Sin token 401, destino malo 400, monto enorme 400, cada uno con su código | ✅ |
 | 10 | Desarrollador | Mandar un pago sin duplicarlo | Mismo `Idempotency-Key` dos veces → el mismo pago | ✅ ≈4 s |
-| 11 | Desarrollador | Mandar dinero que se reclama después | Claimable balance, página `/reclamar/{id}` y `GET /claims/{id}` | ✅ ≈4.5 s |
+| 11 | Desarrollador | Mandar dinero que se reclama después | Claimable balance, página `/reclamar/{id}` y `GET /claims/{id}`. Desde el 25-dic la página también permite cobrarlo con la extensión Freighter; esa parte tiene su propia prueba (abajo) | ✅ ≈4.5 s |
 | 12 | Desarrollador | Probar su receptor de webhooks | Secreto y evento de muestra firmado (Standard Webhooks) | ✅ |
 | 13 | Desarrollador | Recibir errores útiles | Sin llave 401, ruta inexistente 404, ruta planeada 501, siempre en JSON | ✅ |
 | 14 | Desarrollador | Generar un cliente desde la especificación | `/openapi.json` en OpenAPI 3.1 con 28 rutas y CORS | ✅ |
@@ -46,6 +46,7 @@
 
 Además, a mano:
 - La orden en **USDC** a una wallet con trustline (paso 3 del inicio rápido para revisores) entregó 9.97 USDC de prueba comprados en el DEX de testnet, en ≈4 s.
+- **Reclamar con la extensión (25-dic, caso 11):** el botón «Reclamar con Freighter» de `/reclamar/{id}` revisa red y cuenta, fondea o agrega la trustline si hace falta, y reclama. Lo prueba [`tests/reclamar-freighter.e2e.ts`](../tests/reclamar-freighter.e2e.ts) en testnet contra un servidor local, con la extensión **simulada**. No está probado con la extensión real (ahora se llama Varial), y `casos-de-uso.mjs` no lo cubre: solo revisa que la página abra.
 - **113 enlaces** del sitio en los dos idiomas, sin ninguno roto. Todas las páginas tienen título, descripción y un solo `h1`.
 
 ## Lo que se mejoró
@@ -63,6 +64,8 @@ Además, a mano:
 | 17-dic | Inicio rápido en español: nueva página `/es/desarrolladores/inicio-rapido` (y `/desarrolladores/inicio-rapido` en inglés) con los mismos seis pasos y los mismos comandos y variables; /desarrolladores, el SDK y /evidencia ya no mandan a la versión en inglés. Una prueba compara los comandos de los dos idiomas | 1, 3 |
 | 17-dic | Rampa: «Crea una wallet de testnet» mandaba a /estado y se perdía la orden. Ahora un botón crea la cuenta en el navegador, la fondea con Friendbot, llena el destino y muestra la llave secreta para copiarla (nunca llega al servidor) | 6, 7 |
 | 17-dic | Errores de la API en inglés: con `Accept-Language: en` el `message` sale en inglés (tabla por `code`, ~75 códigos) y la respuesta trae `Content-Language`; el `code` no cambia y sin el encabezado todo sigue igual. Las páginas propias siguen recibiendo español. `missing_order_token` ya menciona `X-Order-Token`. Además se regresó a la doc el `409 idempotency_in_progress`, que sí existe (se había quitado por error en la mejora de idempotencia) | 2, 11, 12 |
+| 25-dic | `/reclamar/{id}` solo explicaba cómo cobrar a mano en Stellar Laboratory. Ahora se puede cobrar ahí mismo con la extensión Freighter en testnet; los pasos a mano siguen como respaldo. Falta probarlo con la extensión real | 11 |
+| 25-dic | El inicio rápido avisa a quien da un taller con una sola red: 5 llaves y 6 órdenes de rampa liquidadas por hora, y que preparar las llaves antes no sube el tope de la rampa. Los topes no cambiaron | 1, 8 |
 
 ## Pendientes priorizados
 
@@ -81,4 +84,4 @@ Salen de la auditoría de producto del 17-dic (revisor, desarrollador y usuario 
 | 9 | Textos en presente sobre cosas que no existen: la descripción del repo en GitHub (payouts, wallets) y la tarjeta «Pesos por SPEI entran… y salen» | Revisor, visitante | Chico | ✅ 17-dic |
 | 10 | /evidencia: horas sin zona horaria, respaldo del 8-dic desactualizado y «every test order ends in a transaction» | Revisor | Chico | ✅ 17-dic (sin regenerar el respaldo del 8-dic, que queda como respaldo con fecha) |
 
-Otros, sin prioridad todavía: `/es/desarrolladores` pesa 1.1 MB de HTML (115 KB comprimido) y la tabla de errores se manda dos veces. Además, en un taller del capítulo con una sola red Wi-Fi, el límite de 5 llaves por hora por IP va a bloquear a la gente, y el inicio rápido no lo avisa.
+Otros, sin prioridad todavía: `/es/desarrolladores` pesa 1.1 MB de HTML (115 KB comprimido) y la tabla de errores se manda dos veces. En un taller con una sola red Wi-Fi, los topes de 5 llaves y 6 órdenes de rampa por hora siguen bloqueando a los equipos de más; el inicio rápido y [pilotos/GUION.md](pilotos/GUION.md) ya lo avisan y dicen qué hacer.

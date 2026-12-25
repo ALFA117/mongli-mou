@@ -2,7 +2,7 @@
 
 > Sprint del **4 de enero al 2 de febrero de 2027**. Alcance aprobado: [APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md).
 > Tablero vivo con estas mismas tareas: https://mongli-equipo.vercel.app (datos en [`equipo/tareas.json`](../../equipo/tareas.json)).
-> Plan armado el 24 de diciembre de 2026 leyendo el código real del repo; corregido el 25 de diciembre (migraciones, conciliación, orden de semanas, cuotas y fechas de cierre). Las secciones de «Dónde estamos» son la foto del 24. Lo marcado «se puede adelantar» se puede escribir antes del 4 de enero contra fixtures o PGlite; según el SOW, ese trabajo previo **no se cobra** y la evidencia (órdenes, wallets) solo cuenta dentro del sprint.
+> Plan armado el 24 de diciembre de 2026 leyendo el código real del repo; corregido el 25 de diciembre (migraciones, conciliación, orden de semanas, cuotas y fechas de cierre). Las secciones de «Dónde estamos» son la foto del 24; lo hecho después está en [Estado de la preparación](#estado-de-la-preparación-al-25-de-diciembre). Lo marcado «se puede adelantar» se puede escribir antes del 4 de enero contra fixtures o PGlite; según el SOW, ese trabajo previo **no se cobra** y la evidencia (órdenes, wallets) solo cuenta dentro del sprint.
 
 > Pruebas, ataques y lista de entrega: [PLAN-PRUEBAS-Y-ENTREGA.md](PLAN-PRUEBAS-Y-ENTREGA.md).
 
@@ -140,6 +140,22 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 - **P-07** · Conseguir 2 desarrolladores externos y 5 pilotos — Los dos, 2 h
 - **D3-03a** · Escribir las sondas de 5 minutos, su tabla (0002) y la sonda del saldo del patrocinador — Edgar, 2 h
 
+#### Estado de la preparación al 25 de diciembre
+
+El estado que vale es el del [tablero](https://mongli-equipo.vercel.app); esta tabla explica qué falta.
+
+| ID | Estado | Qué hay y qué falta |
+|---|---|---|
+| P-01 | Por hacer | Sigue pendiente la aprobación de Etherfuse |
+| P-02 | En espera | [Borrador con 21 decisiones](D1-decisiones.md). Falta que lo aprueben los dos |
+| P-03 | En curso | Escaneo hecho: 0 secretos en el historial y ajustes de GitHub revisados ([documento](../seguridad/secretos-2026-12-25.md)). Falta el 2FA de cada cuenta y las variables por entorno en Vercel |
+| P-04, P-05 | Hecho | |
+| P-06 | Hecho | Tipos y fixtures de Etherfuse v2 con su prueba. No hay cliente ni conexión |
+| P-07 | Por hacer | Los [mensajes para invitar](../pilotos/INVITACION.md) ya están; faltan las personas |
+| D3-03a | En espera | 0002, `supabase/jobs/cron.sql` y la sonda del patrocinador, escritos y probados en memoria. Falta que los aprueben los dos antes del 3 de enero. No están aplicados en ningún lado, y los permisos de pg_net solo se pueden comprobar en Supabase |
+
+Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las agendas de los [checkpoints](CHECKPOINTS.md), el [guion del video](GUION-VIDEO-D1.md) (D1-20) y la [hoja de los 15 minutos](../pilotos/HOJA-15-MIN.md) (D2-05).
+
 ### S1 · 4–10 ene
 
 - **D1-01** · Cliente de Etherfuse v2 bloqueado al sandbox — Diego, 5 h
@@ -212,14 +228,14 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 | ID | Tarea | Quién | Semana | Horas | Cómo se comprueba | Depende de |
 |---|---|---|---|---|---|---|
 | D1-01 | Cliente de Etherfuse v2 bloqueado al sandbox · se puede adelantar | Diego | 1 | 5 | Pruebas con fixtures para cada método y error, para el rechazo de api.etherfuse.com (producción) y para la llave redactada en los mensajes; una prueba revisa que el archivo no contenga '/ramp/'; la CI en verde. | P-06 |
-| D1-02 | Script de configuración del sandbox (CLABE y wallet de prueba) · se puede adelantar | Diego | 1 | 2 | Dos corridas seguidas dan los mismos IDs de cuentas de pago; los IDs quedan anotados en D1-decisiones.md; ningún secreto en la salida; docs/sprint/D1-evidencia.md tiene el ID de la persona de prueba, la fecha y el resultado de GET kyc, o la respuesta escrita de BAF si se decide no usarla. | D1-01, P-01 |
+| D1-02 | Script de configuración del sandbox (CLABE y wallet de prueba) · se puede adelantar | Diego | 1 | 2 | Dos corridas seguidas dan los mismos IDs de cuentas de pago; los IDs quedan anotados en D1-decisiones.md; ningún secreto ni correo en la salida; el correo de la persona de prueba sale de una variable de entorno y, sin ella, no se hace ninguna petición; docs/sprint/D1-evidencia.md tiene el ID de la persona de prueba, la fecha y el resultado de GET kyc, o la respuesta escrita de BAF si se decide no usarla. | D1-01, P-01 |
 | D1-03 | Catálogo de activos: CETES leído del proveedor · se puede adelantar | Diego | 1 | 1 | Prueba: un CETES con emisor falso se rechaza y el alias resuelve al emisor del fixture. | D1-01 |
 | D1-04 | Primera cotización del sandbox por la API de Mongli.mou · se puede adelantar | Diego | 1 | 2 | Una petición contra producción responde 200 con provider etherfuse_sandbox; queda registrada con fecha en docs/sprint/D1-evidencia.md (resultado de la semana 1); pruebas de los límites. | D1-02, D1-03 |
-| D1-05 | Migración 0004 para Etherfuse · se puede adelantar | Diego | 1 | 3 | `node scripts/test-db.mjs` pasa con al menos 7 pruebas nuevas: CETES sin emisor falla y con emisor pasa; mongli_open_orders devuelve órdenes de dos apps y anon no la ejecuta; etherfuse_sandbox en live falla; un eventId duplicado da 23505; anon no lee inbound_webhooks; una orden completada sin hash falla; las 17 transiciones siguen iguales. | D3-02 (se aplica después de 0003) |
+| D1-05 | Migración 0004 para Etherfuse · se puede adelantar | Diego | 1 | 3 | `node scripts/test-db.mjs` pasa con al menos 9 pruebas nuevas: CETES sin emisor falla y con emisor pasa; mongli_open_orders devuelve órdenes de dos apps y anon no la ejecuta; etherfuse_sandbox en live falla; un eventId duplicado da 23505; anon no lee inbound_webhooks; una orden completada sin hash falla; las 17 transiciones siguen iguales; con la cotización vencida, una orden que ya existe en Etherfuse pasa a `awaiting_deposit`, y sin sus datos o en otra rampa da `quote_expired` (decisión 3); `funding_deadline` no se puede cambiar una vez puesto. | D3-02 (se aplica después de 0003) |
 | D1-06 | POST /api/v1/ramp/orders guardado en la base con Idempotency-Key obligatorio · se puede adelantar | Diego | 2 | 7 | Pruebas con Etherfuse simulado y PGlite: la misma llave dos veces da el mismo id y una sola llamada a createOrder; otro cuerpo da 422; sin llave da 400 missing_idempotency_key; con 4 pendientes da 429. En producción, el mismo curl repetido devuelve el mismo id (queda en D1-evidencia.md). | D1-01, D1-05, D3-02, D3-05, D3-09 |
 | D1-07 | Máquina de estados Etherfuse → Mongli.mou · se puede adelantar | Diego | 2 | 2 | Prueba en tabla con cada estado de Etherfuse contra cada estado nuestro: ningún illegal_transition llega al cliente y todo resultado es una transición permitida por la base. | D1-05 |
 | D1-08 | Consultar la orden y simular el depósito con fiat_received · se puede adelantar | Diego | 2 | 2 | Primera orden completada con hash en stellar.expert testnet, anotada en D1-evidencia.md (resultado de la semana 2); prueba de que otra app recibe 404. | D1-06, D1-07 |
-| D1-09 | Webhook entrante de Etherfuse (JCS + HMAC-SHA256) · se puede adelantar | Diego | 2 | 6 | Pruebas: vectores de RFC 8785; firma inválida da 401; un secreto decodificado con base64 estándar da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia). | D1-05, D1-07, D3-02, P-06 |
+| D1-09 | Webhook entrante de Etherfuse (JCS + HMAC-SHA256) · se puede adelantar | Diego | 2 | 6 | Pruebas: vectores de RFC 8785; firma inválida da 401; una firma hecha con el secreto como texto, sin decodificar, da 401; el mismo eventId se procesa una sola vez; un payload que dice completed cuando GET dice funded no completa la orden. En producción, un curl con firma inválida responde 401 (evidencia). | D1-05, D1-07, D3-02, P-06 |
 | D1-10 | Sondeo de respaldo de órdenes abiertas · se puede adelantar | Diego | 2 | 1 | Prueba: una orden sin webhook pasa a completed con el sondeo; la tabla cron_runs (D3-02) registra cada corrida. | D1-05, D1-07, D3-02, D3-03a |
 | D1-11 | Prueba de carrera de Idempotency-Key en Postgres real | Diego | 2 | 1 | El job «Database (Postgres real)» en verde con esta prueba; sin el UNIQUE(app_id, mode, key) la prueba falla. | D1-06, D3-06 |
 | D1-12 | Eventos ramp.order.* con reintentos guardados · se puede adelantar | Diego | 3 | 6 | Pruebas: un receptor que falla dos veces con 500 y luego da 200 termina en succeeded con attempts=3; un receptor caído termina en dead; otra instancia retoma desde la base; @mongli-mou/sdk verifyWebhook valida un evento real. La bitácora de entregas de una orden queda en la evidencia. | D1-07, D3-02, D3-03a |
@@ -289,15 +305,16 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 | El KYB del sandbox sigue pendiente (Etherfuse lo revisa a mano y está de fiestas): sin llave no hay cotización en la semana 1. | Todo el código (D1-01 a D1-15) se escribe contra fixtures y mocks; seguimiento con soporte el 4-ene y escalar el 8-ene. Si no llega, el checkpoint 1 se reporta tal cual, sin simular órdenes de Etherfuse. |
 | Etherfuse apaga la v1 el 17-ene-2027, a mitad del sprint; el código y los ejemplos de la comunidad (Regional Starter Pack) usan rutas /ramp/ de v1. | Solo v2 desde el primer commit; una prueba revisa que etherfuse.ts no tenga '/ramp/'; contrato fijado a openapi-v2 2.0.0 con fixtures que citan cada operación. |
 | D1 depende de que D3 tenga la base lista. Si Supabase, db.ts o las llaves persistentes llegan tarde, no se pueden guardar órdenes ni cumplir Idempotency-Key ni webhooks. | D3-01, D3-02, D3-05 y D3-09 son lo primero de la semana 1; db.ts y las migraciones 0002 y 0003 se pueden probar antes en PGlite; el dueño de D3 se decide antes del 4-ene (propuesta: Edgar). |
-| El esquema 0001 no acepta CETES (crypto_asset solo USDC/XLM), no tiene inbound_webhooks y webhook_endpoints exige Vault. | La migración 0004 (D1-05) en la semana 1 con al menos 7 pruebas nuevas en test-db.mjs, antes de la primera orden guardada. |
-| Abuso y bloqueo («grifos»): con una sola CLABE nuestra, cualquiera puede dejar órdenes pendientes en cada monto (409 pending-order-same-amount) o hacernos registrar wallets que v2 no deja borrar. | Órdenes etherfuse_sandbox solo con sk_test; topes en la base (3 pendientes por app, 20 globales, cuentas de pago por app); las vencidas se cancelan en Etherfuse; pruebas en D1-19. |
+| El esquema 0001 no acepta CETES (crypto_asset solo USDC/XLM), no tiene inbound_webhooks y webhook_endpoints exige Vault. | La migración 0004 (D1-05) en la semana 1 con al menos 9 pruebas nuevas en test-db.mjs, antes de la primera orden guardada. |
+| Una orden creada en Etherfuse cuya respuesta se pierde no se puede recuperar: la guarda de la 0001 no deja avanzar una fila con la cotización vencida (2 minutos). | La 0004 cambia esa guarda solo para `etherfuse_sandbox` y con los datos de la orden ya creada; se reintenta con el mismo `quoteId`. Regla y prueba en la decisión 3 de [D1-decisiones.md](D1-decisiones.md). |
+| Abuso y bloqueo («grifos»): con una sola CLABE nuestra, cualquiera puede dejar órdenes pendientes en cada monto (409 pending-order-same-amount) o hacernos registrar wallets que v2 no deja borrar. | Órdenes etherfuse_sandbox solo con sk_test; topes en la base (3 pendientes por app, 20 globales, cuentas de pago por app); las vencidas las cancela Etherfuse al pasar su plazo de unos 25 minutos; pruebas en D1-19. |
 | Los límites del patrocinador (`takeRateLimit` en sponsor.ts) y los de la rampa por IP viven en la memoria de cada instancia de Vercel; una instancia nueva reinicia el cupo y el XLM del patrocinador se puede vaciar. | Pasar los contadores a Postgres (D2-02). Mientras tanto, el patrocinador no envía si quedaría bajo su piso de 20 XLM y se recarga con Friendbot bajo 1,000. vigilancia.yml revisa ese saldo, pero GitHub la corre cada varias horas (promedio de 5.8 h, hueco de hasta 9.7 h en una semana): no sirve como alarma. El aviso frecuente llega con las sondas de 5 min (D3-03b). |
 | El cron de Vercel Hobby corre una vez al día: los reintentos guardados, el sondeo de respaldo y las sondas de 5 min no funcionarían. | Scheduler externo (pg_cron + pg_net de Supabase, en `supabase/jobs/cron.sql`) con CRON_SECRET; `cron_runs` (D3-02) comprueba la frecuencia. GitHub Actions no sirve para esto: se salta corridas. |
 | Los topes KYC hipotéticos de la base (nivel 1: 5,000 MXN al día) frenan la corrida de 20 órdenes de hasta 500 MXN. | Repartir la corrida en 2 días o más o usar un cliente de prueba de nivel 2; documentar que los topes son hipótesis de producto. |
 | Si una wallet no tiene trustline de CETES, Etherfuse entrega un claimable balance y el hash final es el del reclamo, no el de su entrega. | La wallet del widget crea la trustline (D1-14); las órdenes de evidencia van a wallets con trustline; /reclamar lo explica tal cual. D3-08 concilia estas entregas por el claimable balance y sus dos transacciones. |
 | Una orden abandonada o vencida haría imposible el 100 % de conciliación si contara como sin pareja. | Regla propuesta en D3-08: el 100 % se mide sobre las órdenes completadas y las demás se publican aparte con su número. **Por confirmar con BAF** por escrito, a más tardar en el checkpoint 1. |
 | El SOW nombra una persona de prueba de KYC y D1-decisiones.md decía que no se usaría. | Crearla una vez en D1-02 (propuesta; se decide en P-02) o pedir a BAF por escrito que acepte trabajar solo con la organización propia. |
-| Error típico al verificar la firma: decodificar el secreto con base64 estándar o firmar el cuerpo crudo en lugar del JSON canonizado (JCS). | Prueba explícita de los dos errores en D1-09 y vectores de RFC 8785. |
+| Error típico al verificar la firma: usar el secreto como texto, sin decodificarlo, o firmar el cuerpo crudo en lugar del JSON canonizado (JCS). En Node, `base64` y `base64url` dan la misma llave. | Prueba explícita de los dos errores en D1-09 y vectores de RFC 8785. |
 | Supabase gratis pausa el proyecto tras 7 días sin actividad y no tiene PITR. | Las sondas de uptime tocan la base cada 5 min; respaldo con pg_dump antes del cierre. |
 | El trabajo antes del 4-ene no se cobra y la evidencia (órdenes, wallets) solo cuenta dentro del sprint. | Marcar la preparación como «no cobrable», igual que se hizo con D2; las métricas se miden desde el 4-ene; las horas cobradas se reparten en las semanas 1 a 4. |
 | Fugas de secretos al grabar el video, al compartir pantalla o en logs. | Revisar el video cuadro por cuadro, llaves redactadas en logs (prueba en D1-19), push protection de GitHub (P-03) y rotar en el proveedor si algo se filtra. |
@@ -317,6 +334,8 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 
 ## Decisiones que faltan (Edgar y Diego)
 
+Varias ya tienen propuesta en [D1-decisiones.md](D1-decisiones.md). Se marcan cuando los dos la aprueben (P-02).
+
 - [ ] **Por confirmar con BAF, por escrito:** (a) que el 100 % de conciliación se mida sobre las órdenes completadas, con las demás publicadas aparte; (b) el día de los dos checkpoints cuando llegue el pago; (c) cuándo se abre el formulario de cierre; (d) solo si se decide no crear la persona de prueba de KYC, que lo acepten.
 - [ ] ¿Se crea la persona de prueba de KYC del SOW en D1-02 (propuesta) o se pide a BAF trabajar sin ella? Se decide en P-02.
 - [ ] ¿Quién lleva D3? Propuesta: Edgar (escribió el esquema y D2 quedó adelantado), con Diego en la conciliación.
@@ -324,7 +343,7 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 - [ ] Secreto de los webhooks salientes: ¿seguir con el whsec derivado del secreto del servidor (no se rota por separado) o usar Supabase Vault como pide el esquema 0001?
 - [ ] Scheduler: propuesta, pg_cron + pg_net de Supabase (GitHub Actions se salta corridas). Afecta los reintentos, el sondeo de respaldo y las sondas de uptime.
 - [ ] ¿Con qué nivel KYC de prueba se crean los clientes del sandbox (1 o 2) y a qué app quedan ligados los desarrolladores externos?
-- [ ] Por confirmar con la llave: el formato exacto del encabezado de autenticación de Etherfuse v2, los límites de peticiones del sandbox, si la orden claimable trae el id del claimable balance y la cuenta de fondeo que firma el fee bump.
+- [ ] Por confirmar con la llave: los límites de peticiones del sandbox y lo que lista la sección 5 de [D1-decisiones.md](D1-decisiones.md). El encabezado de autenticación (la llave, sin `Bearer`) y la cuenta que firma el fee bump ya salieron de la documentación.
 - [ ] ¿Las llaves sk_test_ firmadas de hoy siguen sirviendo junto a las persistentes (mm_test_ en la base) o se migran todas?
 - [ ] ¿En qué cuenta personal del equipo se publica el video (YouTube sin listar, Loom…)?
 - [ ] ¿Cómo se lleva la cuenta de horas de lo que se adelante antes del 4-ene, que no se cobra?

@@ -5,7 +5,9 @@
  * los comentarios. Mantenerlo al día con src/app/api/v1 (campos, encabezados) y con los topes de src/lib/server.
  */
 
-import { PAYMENT_CAPS } from "@/lib/server/payments";
+import { KEYS_PER_HOUR_PER_IP } from "@/lib/server/apikeys";
+import { SETTLEMENTS_PER_HOUR_PER_IP } from "@/lib/server/orders";
+import { MOVEMENTS_PER_HOUR_PER_APP, PAYMENT_CAPS } from "@/lib/server/payments";
 import { SETTLEMENT_CAPS, TESTNET_USDC_ISSUER } from "@/lib/server/settlement";
 import type { Lang } from "@/lib/i18n";
 
@@ -35,7 +37,7 @@ const T = {
     keys: {
       tab: "Keys",
       title: "Create test API keys",
-      body: "Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: it is only needed for payments and claims (step 6). Every block below copies and runs as-is in bash or zsh (it uses python3 to read the JSON); the limit is 5 keys per hour per IP.",
+      body: `Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: it is only needed for payments and claims (step 6). Every block below copies and runs as-is in bash or zsh (it uses python3 to read the JSON); the limit is ${KEYS_PER_HOUR_PER_IP} keys per hour per IP.`,
       c1: `# {"secretKey":"sk_test_…","publishableKey":"pk_test_…", …}`,
     },
     account: {
@@ -84,7 +86,7 @@ const T = {
     keys: {
       tab: "Llaves",
       title: "Crea llaves de prueba",
-      body: "Llaves sk_test / pk_test sin base de datos, firmadas con HMAC, válidas 30 días. Sin registro. Guarda la sk_test en tu máquina: solo se usa para pagos y saldos reclamables (paso 6). Cada bloque se copia y corre tal cual en bash o zsh (usa python3 para leer el JSON); el límite es de 5 llaves por hora por IP.",
+      body: `Llaves sk_test / pk_test sin base de datos, firmadas con HMAC, válidas 30 días. Sin registro. Guarda la sk_test en tu máquina: solo se usa para pagos y saldos reclamables (paso 6). Cada bloque se copia y corre tal cual en bash o zsh (usa python3 para leer el JSON); el límite es de ${KEYS_PER_HOUR_PER_IP} llaves por hora por IP.`,
       c1: `# {"secretKey":"sk_test_…","publishableKey":"pk_test_…", …}`,
     },
     account: {
@@ -222,6 +224,36 @@ ${t.pay.c2}`,
       link: { href: `${pre}/desarrolladores#pagos-testnet-guia`, label: t.pay.link },
     },
   ];
+}
+
+/**
+ * Aviso para talleres: toda la sala sale a internet con la misma IP y comparte los topes por hora. Los números salen de
+ * las constantes del servidor. Los pasos 2 a 4 no usan llave ni gastan estos topes.
+ */
+export function avisoTaller(lang: Lang): { titulo: string; intro: string; puntos: string[] } {
+  return lang === "en"
+    ? {
+        titulo: "Running a workshop on one network?",
+        intro: `Everyone on the same Wi-Fi usually shares one public IP, so the whole room shares these hourly limits: ${KEYS_PER_HOUR_PER_IP} new keys (step 1) and ${SETTLEMENTS_PER_HOUR_PER_IP} settled ramp orders (step 5).`,
+        puntos: [
+          `Work in teams: up to ${KEYS_PER_HOUR_PER_IP} teams per hour on one network, each with one key and one ramp order. Only step 6 needs the key.`,
+          `Creating keys before the session does not raise the ramp limit: step 5 still settles at most ${SETTLEMENTS_PER_HOUR_PER_IP} ramp orders per hour per network, even if every team already has a key. Extra teams use another connection, such as a phone hotspot, or skip step 5: step 6 does not depend on it.`,
+          `If you do create keys in advance, you get ${KEYS_PER_HOUR_PER_IP} per hour at most, and they last 30 days. Hand each team its own sk_test in private: never on the projector, in a group chat or in a repo.`,
+          `Teammates sharing a key must each change the Idempotency-Key in step 6: reusing it with another destination answers 422. A key allows ${MOVEMENTS_PER_HOUR_PER_APP} payments and claims per hour.`,
+          "If step 1 prints key_creation_limited, or step 5 settlement_limited, the room hit the limit: the response says how many minutes to wait. In step 1 you will also see a Python KeyError, because no key came back.",
+        ],
+      }
+    : {
+        titulo: "¿Vas a dar un taller con una sola red?",
+        intro: `Quienes usan el mismo Wi-Fi casi siempre salen con la misma IP pública, así que toda la sala comparte estos topes por hora: ${KEYS_PER_HOUR_PER_IP} llaves nuevas (paso 1) y ${SETTLEMENTS_PER_HOUR_PER_IP} órdenes de rampa liquidadas (paso 5).`,
+        puntos: [
+          `Trabajen en equipos: hasta ${KEYS_PER_HOUR_PER_IP} equipos por hora en una red, cada uno con una llave y una orden de rampa. La llave solo se usa en el paso 6.`,
+          `Crear las llaves antes de la sesión no sube el tope de la rampa: el paso 5 sigue liquidando a lo más ${SETTLEMENTS_PER_HOUR_PER_IP} órdenes por hora por red, aunque cada equipo ya tenga su llave. Los equipos de más usan otra conexión, como los datos de un celular, o se saltan el paso 5: el paso 6 no depende de él.`,
+          `Si de todos modos las preparas, son a lo más ${KEYS_PER_HOUR_PER_IP} por hora y duran 30 días. Dale a cada equipo su sk_test en privado: nunca en el proyector, en un chat de grupo ni en un repo.`,
+          `Quienes comparten llave deben cambiar cada uno la Idempotency-Key del paso 6: repetirla con otro destino responde 422. Cada llave permite ${MOVEMENTS_PER_HOUR_PER_APP} pagos y saldos reclamables por hora.`,
+          "Si el paso 1 muestra key_creation_limited, o el paso 5 settlement_limited, la sala llegó al tope: la respuesta dice cuántos minutos esperar. En el paso 1 también verás un KeyError de Python, porque no llegó ninguna llave.",
+        ],
+      };
 }
 
 /** El de /en (revisores, solo inglés). */

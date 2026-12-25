@@ -26,7 +26,7 @@ const TX = {
   es: {
     eyebrow: "Estado en vivo",
     h1: "Así está la infraestructura ahora mismo",
-    lead: "Nuestro servidor consulta la red de Stellar y el tipo de cambio en cada revisión. Nada aquí es simulado: si algo falla, lo verás en rojo.",
+    lead: "Nuestro servidor consulta la red de Stellar y el tipo de cambio en cada revisión. Nada aquí es simulado: si algo falla, el tablero lo marca.",
     atajos: "Atajos",
     pruebalo: "Pruébalo en testnet ↓",
     evidencia: "Pagos de nuestra cuenta de testnet, con hash →",
@@ -38,7 +38,7 @@ const TX = {
   en: {
     eyebrow: "Live status",
     h1: "How the infrastructure is doing right now",
-    lead: "Our server queries the Stellar network and the exchange rate on every check. Nothing here is simulated: if something fails, you'll see it in red.",
+    lead: "Our server queries the Stellar network and the exchange rate on every check. Nothing here is simulated: if something fails, the board flags it.",
     atajos: "Shortcuts",
     pruebalo: "Try it on testnet ↓",
     evidencia: "Payments from our testnet account, with hash →",

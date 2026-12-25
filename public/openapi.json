@@ -1234,7 +1234,7 @@
       "get": {
         "operationId": "status",
         "summary": "Service status",
-        "description": "Checks every dependency live and returns its latency. Dependencies: Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and two exchange-rate sources. It also checks the balance of the testnet hot account (treasury). ok is true if all of Stellar responds, the hot account is above its 300 XLM floor and at least one exchange-rate source responds.",
+        "description": "Checks every dependency live and returns its latency. Dependencies: Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and two exchange-rate sources. It also checks the balance of the testnet hot account (treasury) and of the account that sponsors fees (sponsor, ok at 1,000 XLM or more). ok is true if all of Stellar responds, the hot account is above its 300 XLM floor, the sponsor can still pay and at least one exchange-rate source responds. A sponsor that is low but still paying is a warning: its component shows ok false without changing the overall ok.",
         "tags": [
           "Network, pricing and status"
         ],
@@ -1300,6 +1300,13 @@
                       "ok": true,
                       "latencyMs": 137,
                       "detail": "9,141 XLM"
+                    },
+                    {
+                      "id": "sponsor",
+                      "name": "Patrocinador de comisiones (testnet)",
+                      "ok": true,
+                      "latencyMs": 142,
+                      "detail": "10,009 XLM"
                     }
                   ]
                 }

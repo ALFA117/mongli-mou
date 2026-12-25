@@ -17,6 +17,8 @@
 | `passkey-sponsor-e2e.mts` | Crear una wallet con una passkey de software y pagar con ella | Sí |
 | `base-url.mjs` | Ayuda de los anteriores: por omisión apuntan al servidor local | No |
 
+Aparte, `tests/reclamar-freighter.e2e.ts` prueba el botón de `/reclamar/{id}`: crea saldos y los reclama de verdad en testnet, con la extensión simulada. Solo corre contra un servidor local y necesita Chrome, Brave o Chromium; las instrucciones están al inicio del archivo.
+
 Los tres que mueven fondos sirven para verificar después de un reinicio (sección 4).
 
 ## 1. Antes del reinicio (cuando salga el aviso)
@@ -43,7 +45,7 @@ Los tres que mueven fondos sirven para verificar después de un reinicio (secci�
 | Liquidación en USDC de prueba | Si el destino no tiene trustline o el DEX de testnet no tiene liquidez, la orden se liquida en XLM de prueba (comportamiento ya existente). Mientras no haya liquidez de USDC después del reinicio, todas las órdenes saldrán en XLM | `settlement.ts` (plan de pago, `pathPaymentStrictReceive`) |
 | Cuenta de comisiones de `/wallets` | Se crea en el navegador con Friendbot en cada sesión; no guarda nada | `src/lib/passkey/fee-payer.ts` |
 | Contrato SAC de XLM (`nativeTokenContract`) | Su dirección se deriva de la red y del activo nativo; no depende de un despliegue | `src/lib/passkey/config.ts` |
-| Páginas de estado (`/estado`, `/api/v1/status`) | Leen Horizon, RPC y Friendbot en vivo | `src/lib/server/status.ts` |
+| Páginas de estado (`/estado`, `/api/v1/status`) | Leen Horizon, RPC, Friendbot, el tipo de cambio y los saldos de las dos cuentas en vivo. Mientras la cuenta patrocinadora no exista, su componente `sponsor` sale en `ok: false`, pero no baja el `ok` general. Se corrige solo después del primer envío patrocinado: el tablero no la crea | `src/lib/server/status.ts` |
 
 ## 3. Qué hay que actualizar a mano
 
@@ -69,15 +71,15 @@ De la misma forma, la idempotencia de la rampa de prueba busca el memo `mongli:<
 
 ### 3.3 Enlaces y ejemplos fijos
 
-- `/reclamar/clm_<hash>` de antes del reinicio responden 404 (el saldo reclamable ya no existe).
+- `/reclamar/clm_<hash>` de antes del reinicio responden 404 (el saldo reclamable ya no existe). El botón «Reclamar con Freighter» no guarda nada: funciona con los saldos nuevos.
 - Los hashes reales de `docs/instawards/EVIDENCE.md` (§2 y §2.1) dejan de abrir en stellar.expert: marcarlos como «antes del reinicio de <fecha>». Las respuestas de ejemplo de `src/components/devdocs/spec.ts` usan la dirección `GDPGQ…` (sigue siendo válida) y **algunos hashes reales** (por ejemplo `5ac9daa1…` y `682e2be7…`, que también están en EVIDENCE.md): esos dejan de abrir y hay que cambiarlos por hashes nuevos o marcarlos como de ejemplo.
-- USDC de prueba de Circle: el emisor fijo es `TESTNET_USDC_ISSUER` (`GBBD47…FLA5`) en `settlement.ts`. **Por confirmar** que Circle conserva ese emisor después de un reinicio; si cambia, actualizar la constante y el paso 3 del quickstart (`--line "USDC:<issuer>"`).
+- USDC de prueba de Circle: el emisor fijo es `TESTNET_USDC_ISSUER` (`GBBD47…FLA5`) en `settlement.ts`. **Por confirmar** que Circle conserva ese emisor después de un reinicio; si cambia, actualizar la constante, `EMISOR_USDC` en `src/lib/reclamar/logica.ts` (una prueba falla si no coinciden) y el paso 3 del quickstart (`--line "USDC:<issuer>"`).
 
 ## 4. Verificación después del reinicio
 
 ```bash
 bash docs/instawards/build/verify_live.sh            # comprobaciones de solo lectura del sitio
-curl -s https://mongli-mou.vercel.app/api/v1/status   # tesorería y redes en vivo
+curl -s https://mongli-mou.vercel.app/api/v1/status   # tesorería, patrocinador y redes en vivo
 curl -s https://mongli-mou.vercel.app/.well-known/stellar.toml
 ```
 
@@ -138,6 +140,9 @@ bash docs/instawards/build/verify_live.sh               # solo GET
 | `horizon_testnet`, `rpc_testnet` o `friendbot` caídos en `/api/v1/status` | Red de Stellar | [status.stellar.org](https://status.stellar.org) y esperar. Si fue un reinicio, sección 1 |
 | `503 treasury_low` o `hot_account_empty` | La cuenta caliente no se pudo recargar | Revisar Friendbot. No revertir |
 | `503 sponsor_low` o `sponsor_unavailable` | La cuenta patrocinadora o el RPC | Ver su saldo en Horizon y esperar la recarga. No revertir |
+| `sponsor` en `ok: false`, con el `ok` general en `true` | Saldo del patrocinador bajo (menos de 1,000 XLM) pero todavía paga, cuenta por crear, o Horizon no dejó leer el saldo. `/estado` lo muestra en amarillo | No es una caída. Leer su `detail`; la cuenta se recarga o se crea en el siguiente envío patrocinado |
+| `sponsor` en `ok: false` y el `ok` general en `false`, sin otra falla | El patrocinador ya no puede pagar: menos de 21 XLM o sin configurar | Con saldo bajo, igual que `sponsor_low`. Sin configurar, revisar `MONGLI_KEY_SECRET` en Vercel. `/wallets` sigue con una cuenta de prueba creada en el navegador |
+| Alguien dice que reclamó en `/reclamar/{id}` y no lo ve | La página estaba abierta desde antes o Horizon falló | Buscar el hash que mostró el botón en stellar.expert (testnet). Un saldo solo se puede cobrar una vez: no hay riesgo de cobro doble |
 | `503 not_configured` | Falta o cambió una variable en Vercel | Corregir la variable y volver a desplegar: un despliegue ya hecho conserva las variables con las que se construyó |
 
 ### 6.4 Volver al despliegue anterior

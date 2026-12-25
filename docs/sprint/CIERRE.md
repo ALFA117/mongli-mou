@@ -37,6 +37,12 @@ Cada cifra lleva un enlace, un comando o un SQL con el que otra persona obtiene 
 | 30 o más transacciones patrocinadas | | | Igual que las wallets | Edgar |
 | La app de ejemplo corre desde el README en menos de 15 minutos | | | [D2-evidencia.md](D2-evidencia.md): tiempo, fecha y hash (D2-05) | Edgar |
 
+Las wallets y las transacciones patrocinadas se cuentan con [`scripts/metricas-cierre.mjs`](../../scripts/metricas-cierre.mjs), que solo lee de Horizon. Con `--json` da cada hash y cada dirección, para guardar la copia:
+
+```bash
+MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/metricas-cierre.mjs --desde 2027-01-04 --hasta 2027-02-02
+```
+
 Las wallets se reportan en tres grupos: equipo, pilotos y creadas con script. Las anteriores al 4 de enero no cuentan.
 
 | Equipo | Pilotos | Script | Total del sprint | Antes del sprint (no cuentan) |

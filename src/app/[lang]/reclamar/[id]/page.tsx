@@ -11,6 +11,8 @@ import { CLAIM_ID_RE, type ClaimState, type ClaimStatus, type Movement } from "@
 import { leerSaldo } from "@/lib/server/reclamar-saldo";
 import { explorerAccount } from "@/lib/server/settlement";
 import { Detalle } from "@/components/compacto/Detalle";
+import { ReclamarConFreighter } from "@/components/reclamar/ReclamarConFreighter";
+import { SaldoEnVivo, SegunEstado } from "@/components/reclamar/SaldoEnVivo";
 import { idioma } from "@/lib/idioma-servidor";
 import { ruta, type Lang } from "@/lib/i18n";
 
@@ -201,24 +203,31 @@ async function ClaimDetail({ params, lang }: { params: Promise<{ id: string }>; 
     );
   }
   const { m, state } = res;
-  const st = { ...STATUS[state.status], ...STATUS_TX[lang][state.status] };
   const r = (href: string, children: React.ReactNode) => (
     <ExtLink href={href} lang={lang}>
       {children}
     </ExtLink>
   );
-  return (
+  const insignia = (s: ClaimStatus) => (
     <>
+      <p className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-semibold ${STATUS[s].tone}`}>
+        {STATUS[s].icon} {STATUS_TX[lang][s].label}
+      </p>
+      <p className="mt-2 text-sm text-muted">{STATUS_TX[lang][s].text}</p>
+    </>
+  );
+  return (
+    <SaldoEnVivo>
       <Encabezado lang={lang} h1={x.h1} lead={x.lead} />
       <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr] lg:gap-6">
         <section aria-labelledby="saldo-title" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
           <h2 id="saldo-title" className="sr-only">
             {x.saldo}
           </h2>
-          <p className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-semibold ${st.tone}`}>
-            {st.icon} {st.label}
-          </p>
-          <p className="mt-2 text-sm text-muted">{st.text}</p>
+          <SegunEstado
+            servidor={state.status}
+            vistas={{ pending: insignia("pending"), expired: insignia("expired"), claimed: insignia("claimed"), reclaimed: insignia("reclaimed") }}
+          />
           <p className="mt-4 font-mono text-4xl font-bold text-ink">
             {Number(m.amount).toLocaleString(LOCALE[lang], { maximumFractionDigits: 7 })} <span className="text-2xl">{m.asset}</span>
           </p>
@@ -230,7 +239,9 @@ async function ClaimDetail({ params, lang }: { params: Promise<{ id: string }>; 
             </div>
             {m.expiresAt && (
               <div>
-                <dt className="text-subtle">{state.status === "pending" ? x.vence : x.vencio}</dt>
+                <dt className="text-subtle">
+                  <SegunEstado servidor={state.status} vistas={{ pending: x.vence, expired: x.vencio, claimed: x.vencio, reclaimed: x.vencio }} />
+                </dt>
                 <dd className="mt-0.5 text-ink">
                   {fmtDate(m.expiresAt, lang)} {x.horaMx}
                 </dd>
@@ -272,63 +283,75 @@ async function ClaimDetail({ params, lang }: { params: Promise<{ id: string }>; 
           <h2 id="como-title" className="text-h3 text-ink">
             {x.como}
           </h2>
-          {state.status === "pending" ? (
-            lang === "es" ? (
-              <ol className="mt-3 list-decimal space-y-2.5 pl-5 text-[15px] text-muted">
-                <li>
-                  Abre <strong className="text-ink">Freighter</strong> y cámbialo a <strong className="text-ink">Testnet</strong>. Usa la
-                  cuenta que termina en <span className="font-mono text-ink">{m.destination.slice(-6)}</span>. Si todavía no existe en
-                  testnet, fondéala primero con Friendbot (desde{" "}
-                  <a href={ruta(lang, "/estado")} className="font-semibold text-ink underline underline-offset-4">
-                    /estado
-                  </a>
-                  ).
-                </li>
-                <li>
-                  En {r(LAB, "Stellar Laboratory")}, elige la red Testnet y arma una transacción con la operación{" "}
-                  <strong className="text-ink">Claim Claimable Balance</strong>. Pega el balanceId de esta página.
-                </li>
-                <li>Fírmala con Freighter y envíala. En unos segundos esta página dirá «Reclamado».</li>
-                {m.asset === "USDC" && (
-                  <li>
-                    Para recibir USDC de prueba tu cuenta necesita trustline al USDC de Circle (emisor{" "}
-                    <span className="break-all font-mono text-[13px] text-ink">GBBD47IF…LFLA5</span>) antes de reclamar.
-                  </li>
-                )}
-              </ol>
-            ) : (
-              <ol className="mt-3 list-decimal space-y-2.5 pl-5 text-[15px] text-muted">
-                <li>
-                  Open <strong className="text-ink">Freighter</strong> and switch it to <strong className="text-ink">Testnet</strong>. Use
-                  the account ending in <span className="font-mono text-ink">{m.destination.slice(-6)}</span>. If it doesn&apos;t exist on
-                  testnet yet, fund it first with Friendbot (from{" "}
-                  <a href={ruta(lang, "/estado")} className="font-semibold text-ink underline underline-offset-4">
-                    /estado
-                  </a>
-                  ).
-                </li>
-                <li>
-                  In {r(LAB, "Stellar Laboratory")}, pick the Testnet network and build a transaction with the{" "}
-                  <strong className="text-ink">Claim Claimable Balance</strong> operation. Paste the balanceId from this page.
-                </li>
-                <li>Sign it with Freighter and submit it. In a few seconds this page will say “Claimed”.</li>
-                {m.asset === "USDC" && (
-                  <li>
-                    To receive test USDC your account needs a trustline to Circle&apos;s USDC (issuer{" "}
-                    <span className="break-all font-mono text-[13px] text-ink">GBBD47IF…LFLA5</span>) before claiming.
-                  </li>
-                )}
-              </ol>
-            )
-          ) : (
-            <p className="mt-4 text-[15px] text-muted">{state.status === "claimed" ? x.yaTexto : x.vencioTexto}</p>
-          )}
+          {/* Después de reclamar no se vuelve a pedir esta página: el resultado y su hash se quedan aunque el servidor o
+              Horizon fallen, y la tarjeta de al lado cambia con lo que confirmó el botón. */}
+          <ReclamarConFreighter
+            saldo={{ balanceId: m.balanceId!, asset: m.asset, amount: m.amount, destination: m.destination, expiresAt: m.expiresAt }}
+            cerrado={state.status === "pending" ? undefined : state.status === "claimed" ? x.yaTexto : x.vencioTexto}
+            aMano={<PasosAMano lang={lang} m={m} />}
+          />
           <p className="mt-4 rounded-xl border border-line bg-surface-2/60 p-3.5 text-sm text-muted">
             {x.llave}
           </p>
         </section>
       </div>
-    </>
+    </SaldoEnVivo>
+  );
+}
+
+/** Los pasos para reclamar sin el botón: con Freighter y Stellar Laboratory. */
+function PasosAMano({ lang, m }: { lang: Lang; m: Movement }) {
+  const lab = (
+    <ExtLink href={LAB} lang={lang}>
+      Stellar Laboratory
+    </ExtLink>
+  );
+  return lang === "es" ? (
+    <ol className="list-decimal space-y-2.5 pl-5">
+      <li>
+        Abre <strong className="text-ink">Freighter</strong> y cámbialo a <strong className="text-ink">Testnet</strong>. Usa la
+        cuenta que termina en <span className="font-mono text-ink">{m.destination.slice(-6)}</span>. Si todavía no existe en
+        testnet, fondéala primero con Friendbot (desde{" "}
+        <a href={ruta(lang, "/estado")} className="font-semibold text-ink underline underline-offset-4">
+          /estado
+        </a>
+        ).
+      </li>
+      <li>
+        En {lab}, elige la red Testnet y arma una transacción con la operación{" "}
+        <strong className="text-ink">Claim Claimable Balance</strong>. Pega el balanceId de esta página.
+      </li>
+      <li>Fírmala con Freighter y envíala. Recarga esta página unos segundos después: dirá «Reclamado».</li>
+      {m.asset === "USDC" && (
+        <li>
+          Para recibir USDC de prueba tu cuenta necesita trustline al USDC de Circle (emisor{" "}
+          <span className="break-all font-mono text-[13px] text-ink">GBBD47IF…LFLA5</span>) antes de reclamar.
+        </li>
+      )}
+    </ol>
+  ) : (
+    <ol className="list-decimal space-y-2.5 pl-5">
+      <li>
+        Open <strong className="text-ink">Freighter</strong> and switch it to <strong className="text-ink">Testnet</strong>. Use
+        the account ending in <span className="font-mono text-ink">{m.destination.slice(-6)}</span>. If it doesn&apos;t exist on
+        testnet yet, fund it first with Friendbot (from{" "}
+        <a href={ruta(lang, "/estado")} className="font-semibold text-ink underline underline-offset-4">
+          /estado
+        </a>
+        ).
+      </li>
+      <li>
+        In {lab}, pick the Testnet network and build a transaction with the{" "}
+        <strong className="text-ink">Claim Claimable Balance</strong> operation. Paste the balanceId from this page.
+      </li>
+      <li>Sign it with Freighter and submit it. Reload this page a few seconds later: it will say “Claimed”.</li>
+      {m.asset === "USDC" && (
+        <li>
+          To receive test USDC your account needs a trustline to Circle&apos;s USDC (issuer{" "}
+          <span className="break-all font-mono text-[13px] text-ink">GBBD47IF…LFLA5</span>) before claiming.
+        </li>
+      )}
+    </ol>
   );
 }
 

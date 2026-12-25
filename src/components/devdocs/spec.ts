@@ -953,7 +953,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/status",
     title: "Estado del servicio",
     summary:
-      "Revisa en el momento cada dependencia y devuelve su latencia. Dependencias: Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio. También revisa el saldo de la cuenta caliente de testnet (treasury). ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM y al menos una fuente de tipo de cambio responde.",
+      "Revisa en el momento cada dependencia y devuelve su latencia. Dependencias: Horizon mainnet y testnet, Stellar RPC testnet, Friendbot y dos fuentes de tipo de cambio. También revisa el saldo de la cuenta caliente de testnet (treasury) y el de la cuenta que patrocina comisiones (sponsor, ok con 1,000 XLM o más). ok es true si todo Stellar responde, la cuenta caliente está arriba de su piso de 300 XLM, el patrocinador todavía puede pagar y al menos una fuente de tipo de cambio responde. Un patrocinador con saldo bajo que aún paga es un aviso: su componente sale con ok false sin cambiar el ok general.",
     status: "live",
     group: "red-y-precios",
     cache: "20 s",
@@ -970,6 +970,7 @@ export const ENDPOINTS: Endpoint[] = [
         { id: "fx_primary", name: "Tipo de cambio (open.er-api.com)", ok: true, latencyMs: 581, detail: "USD/MXN 19.7626" },
         { id: "fx_fallback", name: "Tipo de cambio de respaldo (Frankfurter)", ok: true, latencyMs: 197, detail: "USD/MXN 19.8037" },
         { id: "treasury", name: "Testnet treasury (hot account)", ok: true, latencyMs: 137, detail: "9,141 XLM" },
+        { id: "sponsor", name: "Patrocinador de comisiones (testnet)", ok: true, latencyMs: 142, detail: "10,009 XLM" },
       ],
     },
     tryFields: [],
@@ -2246,7 +2247,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
   status: {
     title: "Service status",
     summary:
-      "Checks every dependency live and returns its latency. Dependencies: Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and two exchange-rate sources. It also checks the balance of the testnet hot account (treasury). ok is true if all of Stellar responds, the hot account is above its 300 XLM floor and at least one exchange-rate source responds.",
+      "Checks every dependency live and returns its latency. Dependencies: Horizon mainnet and testnet, Stellar RPC testnet, Friendbot and two exchange-rate sources. It also checks the balance of the testnet hot account (treasury) and of the account that sponsors fees (sponsor, ok at 1,000 XLM or more). ok is true if all of Stellar responds, the hot account is above its 300 XLM floor, the sponsor can still pay and at least one exchange-rate source responds. A sponsor that is low but still paying is a warning: its component shows ok false without changing the overall ok.",
   },
 
   /* ───────────── Live: test keys and webhooks ───────────── */
