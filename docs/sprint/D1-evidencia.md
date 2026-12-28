@@ -33,7 +33,7 @@ El SOW la incluye en D1. Propuesta: crearla una vez; se decide en P-02.
 
 ### Pruebas previas al sprint: 15 entregas (NO cuentan para la meta)
 
-Las hizo Diego directo contra el sandbox, todavía no por la API de Mongli.mou. Revisadas en Horizon testnet el 28-dic-2026: las 15 son exitosas, son un pago en USDC de Circle y la comisión la pagó la cuenta de fondeo de Etherfuse. Horizon no dice el monto en pesos ni el ID de la orden, así que eso no está revisado.
+Las hizo Diego con su integración, que todavía no está en `main` ni en producción. Revisadas en Horizon testnet el 28-dic-2026: las 15 son exitosas, son un pago en USDC de Circle y la comisión la pagó la cuenta de fondeo de Etherfuse. Horizon no dice el monto en pesos ni el ID de la orden, así que eso no está revisado.
 
 | # | Fecha y hora (UTC) | USDC | Hash |
 |---|---|---|---|
