@@ -28,6 +28,8 @@ const T0 = Date.UTC(2026, 11, 5, 12, 0, 0);
 const TESTNET = "https://horizon-testnet.stellar.org";
 const MAINNET = "https://horizon.stellar.org";
 const HOT = Keypair.random();
+/** Cambia la última letra por otra distinta: si ya era «A», poner «A» dejaría la llave válida (1 de cada 32). */
+const estropeada = (llave: string) => llave.slice(0, -1) + (llave.endsWith("A") ? "B" : "A");
 const DEST = Keypair.random().publicKey();
 const ATTACKER = Keypair.random().publicKey();
 
@@ -536,7 +538,7 @@ describe("Ataque: fugas de la llave secreta", () => {
     const errorPaths: (() => Promise<unknown>)[] = [
       () => settleOrder(newOrder({ dest: Keypair.random().publicKey() }).order, h.deps()), // destino inexistente
       () => getHotAccount(h.deps({ MONGLI_TESTNET_SECRET: HOT.secret(), MONGLI_STELLAR_NETWORK_PASSPHRASE: Networks.PUBLIC, NODE_ENV: "test" })),
-      () => getHotAccount(h.deps({ MONGLI_TESTNET_SECRET: HOT.secret().slice(0, -1) + "A", NODE_ENV: "test" })),
+      () => getHotAccount(h.deps({ MONGLI_TESTNET_SECRET: estropeada(HOT.secret()), NODE_ENV: "test" })),
     ];
     for (const run of errorPaths) {
       resetSettlementState();
@@ -558,7 +560,7 @@ describe("Ataque: fugas de la llave secreta", () => {
   });
 
   it("readSettlementConfig con llave inválida no repite la llave en el mensaje", () => {
-    const almost = HOT.secret().slice(0, -1) + "A";
+    const almost = estropeada(HOT.secret());
     const r = readSettlementConfig({ MONGLI_TESTNET_SECRET: almost });
     assert.equal(r.ok, false);
     if (!r.ok) assert.ok(!r.message.includes(almost.slice(1, 20)));
