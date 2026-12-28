@@ -43,7 +43,7 @@ export function readIdempotencyKey(request: Request): string {
     throw new ApiError(
       400,
       "missing_idempotency_key",
-      "Falta el encabezado Idempotency-Key. Manda un valor único por pago (por ejemplo un UUID): si reintentas con el mismo, no se paga dos veces.",
+      "Falta el encabezado Idempotency-Key. Manda un valor único por operación (por ejemplo un UUID): si reintentas con el mismo, no se repite.",
     );
   }
   const key = raw.trim();
@@ -56,6 +56,12 @@ export function readIdempotencyKey(request: Request): string {
   }
   return key;
 }
+
+/** 409: la primera petición con esa llave no ha terminado. */
+export const idempotencyInProgress = () =>
+  new ApiError(409, "idempotency_in_progress", "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave.", {
+    "Retry-After": "2",
+  });
 
 function subkey(secret: string): Buffer {
   return deriveKey(secret, "payment-idem:v1");

@@ -38,7 +38,7 @@ import {
   type xdr,
 } from "@stellar/stellar-sdk";
 import { ApiError } from "./http";
-import { parseIdempotencyMemo, type Idem, type MovementKind } from "./idempotency";
+import { idempotencyInProgress, parseIdempotencyMemo, type Idem, type MovementKind } from "./idempotency";
 import {
   AMBIGUOUS_GRACE_MS,
   BASE_FEE_STROOPS,
@@ -163,7 +163,7 @@ export function parseMovementBody(kind: MovementKind, body: Record<string, unkno
   if (body.memo !== undefined && body.memo !== null && body.memo !== "") {
     throw bad(
       "memo_not_supported",
-      "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia (no hay base de datos). Llega en la siguiente fase.",
+      "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia. Llega en la siguiente fase.",
     );
   }
 
@@ -807,9 +807,7 @@ async function submitLoop(
         return { movement: other, replayed: false };
       }
       if (other) return replay(other, input, key);
-      throw new ApiError(409, "idempotency_in_progress", "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave.", {
-        "Retry-After": "2",
-      });
+      throw idempotencyInProgress();
     }
     const feeBlocked = result.tx === "tx_insufficient_fee";
     // tx_insufficient_fee solo es un choque de secuencia si hay una transacción propia que pueda seguir en la cola de
@@ -909,9 +907,7 @@ export function sendMovement(
   const key = idem.memo.toString("hex");
   if (inflight.has(key)) {
     return Promise.reject(
-      new ApiError(409, "idempotency_in_progress", "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave.", {
-        "Retry-After": "2",
-      }),
+      idempotencyInProgress(),
     );
   }
   if (inflight.size >= MAX_MOVEMENTS_IN_FLIGHT) {

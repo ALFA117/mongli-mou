@@ -12,6 +12,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { deriveKey } from "./apikeys";
+import type { OrderStatus } from "./settlement";
 import { checkWebhookUrl, safePost, SsrfError, type OutboundResult, type SafeTarget } from "./ssrf";
 
 export const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
@@ -25,7 +26,11 @@ export const WEBHOOK_EXCERPT_BYTES = 300;
 
 export const EVENT_TYPES = [
   "ramp.order.created",
+  "ramp.order.funded",
   "ramp.order.completed",
+  "ramp.order.failed",
+  "ramp.order.expired",
+  "ramp.order.refunded",
   "verification.completed",
   "payment.completed",
   "claim.created",
@@ -178,14 +183,16 @@ function sampleMovement(type: "payment.completed" | "claim.created", at: string)
 
 /**
  * Datos de ramp.order.* con UNA sola forma, la misma en el evento de ejemplo (/webhooks/test) y en el evento
- * real que manda simulate-deposit: un receptor hecho con el ejemplo lee los mismos campos en el real.
- * - `simulated`: el EVENTO entero es de ejemplo (true) o viene de una liquidación real en testnet (false).
+ * real de una orden: un receptor hecho con el ejemplo lee los mismos campos en el real.
+ * - `status`: el de la orden cuando ocurrió el evento, con los nombres de GET /ramp/orders/{id}.
+ * - `simulated`: el EVENTO entero es de ejemplo (true) o viene de una orden real en testnet (false).
  * - `simulatedDeposit`: el SPEI de la beta siempre es simulado.
- * - `settlement`: el pago real en testnet (null si la orden todavía no se liquida).
+ * - `settlement`: el pago real en testnet (null si la orden no se liquidó). `ledger` y `from` son null si el aviso
+ *   salió antes de poder leer la transacción en Horizon.
  */
 export type RampEventInput = {
   id: string;
-  status: "awaiting_deposit" | "completed";
+  status: OrderStatus;
   amountMxn: number;
   /** Lo que se entregó (o se cotizó, si todavía no se liquida). */
   amountOut: string;
@@ -194,7 +201,8 @@ export type RampEventInput = {
   createdAt: string;
   completedAt?: string;
   memo?: string;
-  settlement?: { hash: string; ledger: number | null; explorerUrl: string; from: string; to: string } | null;
+  failureCode?: string;
+  settlement?: { hash: string; ledger: number | null; explorerUrl: string; from: string | null; to: string } | null;
   simulated: boolean;
 };
 
@@ -211,9 +219,19 @@ export function rampOrderEventData(o: RampEventInput) {
     createdAt: o.createdAt,
     ...(o.completedAt ? { completedAt: o.completedAt } : {}),
     ...(o.memo ? { memo: o.memo } : {}),
+    ...(o.failureCode ? { failureCode: o.failureCode } : {}),
     settlement: o.settlement ?? null,
   };
 }
+
+const SAMPLE_STATUS = {
+  "ramp.order.created": "awaiting_deposit",
+  "ramp.order.funded": "sending",
+  "ramp.order.completed": "completed",
+  "ramp.order.failed": "failed",
+  "ramp.order.expired": "expired",
+  "ramp.order.refunded": "refunded",
+} as const satisfies Partial<Record<EventType, OrderStatus>>;
 
 export function buildSampleEvent(type: EventType, app: string, now = Date.now()) {
   const at = new Date(now).toISOString();
@@ -224,18 +242,21 @@ export function buildSampleEvent(type: EventType, app: string, now = Date.now())
   if (type === "verification.completed") {
     return { type, timestamp: at, data: { ...common, id: rid("ver_test"), check: "clabe", result: "valid", completedAt: at } };
   }
-  const completed = type === "ramp.order.completed";
+  const status = SAMPLE_STATUS[type];
+  const completed = status === "completed";
   // Coherente con GET /api/v1/quote?amount=500&to=USDC (5-dic-2026: 19.7626 MXN/USD,
   // comisión 0.70 % = 3.50 MXN → 25.12 USDC). Es un ejemplo fijo: no se recotiza.
   const data = rampOrderEventData({
     id: "onr_test_sampledemo23",
-    status: completed ? "completed" : "awaiting_deposit",
+    status,
     amountMxn: 500,
     amountOut: "25.12",
     asset: "USDC",
     address: SAMPLE_TO,
     createdAt: at,
-    ...(completed ? { completedAt: at, memo: "mongli:onr_test_sampledemo23" } : {}),
+    memo: "mongli:onr_test_sampledemo23",
+    ...(completed ? { completedAt: at } : {}),
+    ...(status === "failed" ? { failureCode: "fulfillmentFailed" } : {}),
     settlement: completed
       ? { hash: SAMPLE_HASH, ledger: 1234567, explorerUrl: `https://stellar.expert/explorer/testnet/tx/${SAMPLE_HASH}`, from: SAMPLE_FROM, to: SAMPLE_TO }
       : null,
@@ -265,7 +286,7 @@ export type DeliveryDeps = {
   now: () => number;
 };
 
-const defaultDeps: DeliveryDeps = {
+export const defaultDeps: DeliveryDeps = {
   post: (t, b, h, o) => safePost(t, b, h, { timeoutMs: o.timeoutMs, maxBytes: 4 * 1024 }),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
@@ -279,13 +300,55 @@ export function excerpt(text: string, maxBytes = WEBHOOK_EXCERPT_BYTES): string 
   return buf.subarray(0, maxBytes).toString("utf8").replace(/�+$/, "") + "…";
 }
 
-/** ¿Vale la pena reintentar? Red/timeout, 408, 429 y 5xx sí; 3xx y otros 4xx no. */
+export type SignedDelivery = { target: SafeTarget; secret: string; id: string; body: string };
+
+/**
+ * Un solo intento, firmado con la hora en que sale. No lanza: lo que falle queda anotado en `attempt`.
+ * `blocked`: código de ssrf.ts si no se llegó a enviar porque la dirección no está permitida o su DNS no contestó.
+ */
+export async function attemptWebhook(
+  input: SignedDelivery,
+  attempt: number,
+  timeoutMs = WEBHOOK_ATTEMPT_TIMEOUT_MS,
+  deps: Pick<DeliveryDeps, "post" | "now"> = defaultDeps,
+): Promise<{ attempt: Attempt; headers: Record<string, string>; blocked?: string }> {
+  const nowMs = deps.now();
+  const timestamp = Math.floor(nowMs / 1000);
+  const headers = {
+    "content-type": "application/json",
+    "user-agent": "Mongli-Webhooks/0.1 (+modo prueba)",
+    "webhook-id": input.id,
+    "webhook-timestamp": String(timestamp),
+    "webhook-signature": signWebhook(input.secret, input.id, timestamp, input.body),
+  };
+  const base = { attempt, sentAt: new Date(nowMs).toISOString() };
+  try {
+    const res = await deps.post(input.target, input.body, headers, { timeoutMs });
+    const ok = res.status >= 200 && res.status < 300;
+    const a: Attempt = { ...base, status: res.status, ok, latencyMs: res.latencyMs, excerpt: excerpt(res.body) };
+    if (res.status >= 300 && res.status < 400) {
+      a.error = `Respondió con una redirección (${res.status}${res.location ? ` → ${excerpt(res.location, 120)}` : ""}). No seguimos redirecciones: usa la URL final.`;
+    } else if (!ok) {
+      a.error = `Tu receptor respondió HTTP ${res.status}.`;
+    }
+    return { attempt: a, headers };
+  } catch (err) {
+    return {
+      attempt: { ...base, status: null, ok: false, latencyMs: deps.now() - nowMs, excerpt: "", error: err instanceof Error ? err.message : "No se pudo enviar." },
+      headers,
+      ...(err instanceof SsrfError ? { blocked: err.code } : {}),
+    };
+  }
+}
+
+/** ¿Vale la pena reintentar en segundos? Red/timeout, 408, 429 y 5xx sí; 3xx y otros 4xx no. */
 function retryable(status: number | null): boolean {
   return status === null || status === 408 || status === 429 || status >= 500;
 }
 
+/** Hasta 3 intentos en unos segundos, sin guardar nada. Los avisos de la rampa se reintentan por días (order-events.ts). */
 export async function deliverWebhook(
-  input: { target: SafeTarget; secret: string; id: string; body: string },
+  input: SignedDelivery,
   deps: DeliveryDeps = defaultDeps,
 ): Promise<{ delivered: boolean; attempts: Attempt[]; lastHeaders: Record<string, string> }> {
   const started = deps.now();
@@ -301,43 +364,12 @@ export async function deliverWebhook(
     const remaining = WEBHOOK_BUDGET_MS - (deps.now() - started);
     if (remaining < 1_000) break;
 
-    const nowMs = deps.now();
-    const timestamp = Math.floor(nowMs / 1000);
-    lastHeaders = {
-      "content-type": "application/json",
-      "user-agent": "Mongli-Webhooks/0.1 (+modo prueba)",
-      "webhook-id": input.id,
-      "webhook-timestamp": String(timestamp),
-      "webhook-signature": signWebhook(input.secret, input.id, timestamp, input.body),
-    };
-    const sentAt = new Date(nowMs).toISOString();
-    try {
-      const res = await deps.post(input.target, input.body, lastHeaders, {
-        timeoutMs: Math.min(WEBHOOK_ATTEMPT_TIMEOUT_MS, remaining),
-      });
-      const ok = res.status >= 200 && res.status < 300;
-      const a: Attempt = { attempt: i + 1, sentAt, status: res.status, ok, latencyMs: res.latencyMs, excerpt: excerpt(res.body) };
-      if (res.status >= 300 && res.status < 400) {
-        a.error = `Respondió con una redirección (${res.status}${res.location ? ` → ${excerpt(res.location, 120)}` : ""}). No seguimos redirecciones: usa la URL final.`;
-      } else if (!ok) {
-        a.error = `Tu receptor respondió HTTP ${res.status}.`;
-      }
-      attempts.push(a);
-      if (ok) return { delivered: true, attempts, lastHeaders };
-      if (!retryable(res.status)) break;
-    } catch (err) {
-      const blocked = err instanceof SsrfError;
-      attempts.push({
-        attempt: i + 1,
-        sentAt,
-        status: null,
-        ok: false,
-        latencyMs: deps.now() - nowMs,
-        excerpt: "",
-        error: err instanceof Error ? err.message : "No se pudo enviar.",
-      });
-      if (blocked) break; // una URL bloqueada no se arregla reintentando
-    }
+    const { attempt, headers, blocked } = await attemptWebhook(input, i + 1, Math.min(WEBHOOK_ATTEMPT_TIMEOUT_MS, remaining), deps);
+    lastHeaders = headers;
+    attempts.push(attempt);
+    if (attempt.ok) return { delivered: true, attempts, lastHeaders };
+    // Una URL bloqueada no se arregla reintentando.
+    if (blocked || !retryable(attempt.status)) break;
   }
   return { delivered: false, attempts, lastHeaders };
 }

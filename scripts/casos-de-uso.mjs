@@ -2,7 +2,7 @@
 // Uso: node scripts/casos-de-uso.mjs                                            (servidor local, http://localhost:3017)
 //      BASE=http://localhost:3000 node scripts/casos-de-uso.mjs                 (otro puerto local)
 //      MONGLI_BASE_URL=https://mongli-mou.vercel.app node scripts/casos-de-uso.mjs   (producción: solo explícito)
-// Mueve fondos de PRUEBA: una orden de rampa (≈10 USDC/XLM de testnet), un pago de 1 XLM y un claim de 1 XLM.
+// Mueve fondos de PRUEBA: una orden de rampa (hasta 50 XLM de testnet), un pago de 1 XLM y un claim de 1 XLM.
 import { randomUUID } from "node:crypto";
 import { Keypair } from "@stellar/stellar-sdk";
 import { resolveBaseUrl } from "./base-url.mjs";
@@ -72,9 +72,10 @@ await safe("UC07", "Cotizar retiro USDC→MXN", async () => {
 });
 
 await safe("UC08", "Rampa: orden + depósito simulado + liquidación real", async () => {
+  // XLM: lo paga nuestra cuenta. El USDC lo entrega Etherfuse a una wallet registrada (scripts/orden-etherfuse.mjs).
   KP = Keypair.random(); DEST = KP.publicKey();
   const fb = await fetch(`https://friendbot.stellar.org?addr=${DEST}`);
-  const o = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amountMxn: 200, asset: "USDC", destination: DEST }) });
+  const o = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 200, asset: "XLM", destination: DEST }) });
   const id = o.body.id, tok = o.body.token;
   const d = await j(`/api/v1/ramp/orders/${id}/simulate-deposit`, { method: "POST", headers: { "X-Order-Token": tok } });
   const d2 = await j(`/api/v1/ramp/orders/${id}/simulate-deposit`, { method: "POST", headers: { "X-Order-Token": tok } });
@@ -86,8 +87,8 @@ await safe("UC08", "Rampa: orden + depósito simulado + liquidación real", asyn
 
 await safe("UC09", "Errores claros de la orden", async () => {
   const noTok = await j(`/api/v1/ramp/orders/${globalThis.ORDER?.id ?? "onr_test_x"}`);
-  const badDest = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amountMxn: 200, asset: "USDC", destination: "GABC" }) });
-  const tooBig = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amountMxn: 99999999, asset: "USDC", destination: DEST }) });
+  const badDest = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 200, asset: "USDC", destination: "GABC" }) });
+  const tooBig = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 99999999, asset: "USDC", destination: DEST }) });
   ok("UC09", "Errores claros de la orden", noTok.status === 401 && badDest.status === 400 && tooBig.status === 400, `sin token ${noTok.status} ${noTok.body?.error?.code ?? JSON.stringify(noTok.body).slice(0, 80)} | destino malo ${badDest.status} ${badDest.body?.error?.code ?? ""} | monto enorme ${tooBig.status} ${tooBig.body?.error?.code ?? JSON.stringify(tooBig.body).slice(0, 80)}`);
 });
 

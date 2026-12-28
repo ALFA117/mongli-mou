@@ -45,12 +45,12 @@ describe("suministro-8 · scripts de humo", () => {
     for (const h of ["mongli-mou.vercel.app", "localhost.evil.com", "10.0.0.1", "test.com"]) assert.equal(isLocalHost(h), false, h);
   });
 
-  it("casos-de-uso.mjs se niega a correr contra producción con BASE (sale antes de cualquier petición)", () => {
+  for (const script of ["casos-de-uso.mjs", "orden-etherfuse.mjs", "app-ejemplo.mjs"]) it(`${script} se niega a correr contra producción con BASE (sale antes de cualquier petición)`, () => {
     const env = { ...process.env, BASE: PROD, MONGLI_BASE_URL: "" };
     let code = 0;
     let stderr = "";
     try {
-      execFileSync(process.execPath, ["scripts/casos-de-uso.mjs"], { env, stdio: "pipe", timeout: 20_000 });
+      execFileSync(process.execPath, [`scripts/${script}`], { env, stdio: "pipe", timeout: 20_000 });
     } catch (e) {
       const err = e as { status: number; stderr: Buffer };
       code = err.status;

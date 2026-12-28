@@ -1,5 +1,5 @@
 /**
- * Órdenes de depósito (on-ramp) de PRUEBA, sin base de datos.
+ * Órdenes de depósito (on-ramp) de PRUEBA y su token. Guardarlas en la base es cosa de order-store.ts.
  *
  * La orden viaja completa dentro de un token firmado con HMAC (mismo patrón que las llaves de apikeys.ts):
  *   ord_<payload>.<firma>
@@ -10,13 +10,15 @@
  * - Vence a los 25 minutos para simular el depósito; el estado se puede seguir consultando después.
  * - Los datos de pago (CLABE y referencia) son SIMULADOS y se derivan del id: banco 999 (no existe) y dígito
  *   verificador inválido a propósito, así que ningún banco aceptaría un SPEI a esa CLABE.
- * - webhookUrl (opcional, con sk_test): la URL y el app viajan firmados en el token (campos «w» y «k»); al liquidar
- *   se manda ramp.order.completed. Los tokens viejos sin «w» siguen sirviendo.
+ * - webhookUrl (opcional, con sk_test): la URL y el app viajan firmados en el token (campos «w» y «k») y ahí llegan los
+ *   avisos ramp.order.* (order-events.ts). Los tokens viejos sin «w» siguen sirviendo.
  * - El payload usa claves de una letra para que el token mida ~260 caracteres (cabe en JSON y en una URL).
  * - Versión del token («v»): 2 desde dic-2026 = la liquidación crea una «cuenta marcador» derivada del id de la orden
  *   (settlement.ts) y la idempotencia se busca SOLO por ese marcador, en O(1). Los tokens v1 (anteriores) siguen
  *   sirviendo y se buscan además recorriendo la historia. Un servidor con el código anterior rechaza los v2 (401):
  *   así, durante un despliegue, una instancia vieja nunca liquida una orden nueva sin su marcador.
+ *   3 = la orden la procesa el sandbox de Etherfuse (provider: "etherfuse_sandbox"): el token lleva además el id de su
+ *   orden («q») y el estado se lee de Etherfuse. Un servidor anterior rechaza los v3 por lo mismo: nunca los paga él.
  *
  * Este archivo no hace red: la ruta valida el destino con Horizon antes de firmar.
  */
@@ -30,6 +32,8 @@ export const ORDER_TTL_MS = 25 * 60_000;
 export const ORDER_READ_GRACE_MS = 30 * 24 * 60 * 60_000;
 export const ORDERS_PER_HOUR_PER_IP = 20;
 export const SETTLEMENTS_PER_HOUR_PER_IP = 6;
+/** Registros de wallets de prueba con Etherfuse (POST /ramp/wallets). */
+export const WALLETS_PER_HOUR_PER_IP = 12;
 /**
  * Global por hora para TODAS las instancias: se cuenta en Horizon (liquidaciones de la cuenta caliente en la última
  * hora, settlement.ts). Con 6 por IP, un abusador necesita 14 IPs para agotarlo durante la evaluación.
@@ -37,6 +41,8 @@ export const SETTLEMENTS_PER_HOUR_PER_IP = 6;
 export const SETTLEMENTS_PER_HOUR_GLOBAL = 80;
 /** Versión con la que se emiten los tokens nuevos (ver arriba). */
 export const ORDER_TOKEN_VERSION = 2;
+/** Versión de los tokens de órdenes que procesa Etherfuse. */
+export const PROVIDER_ORDER_TOKEN_VERSION = 3;
 
 export const MEMO_PREFIX = "mongli:";
 const SIG_BYTES = 16;
@@ -46,8 +52,8 @@ const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 export type OrderAsset = "USDC" | "XLM";
 
 export type OrderPayload = {
-  /** 2 = liquidación con cuenta marcador (búsqueda O(1)); 1 = token anterior (búsqueda también en la historia). */
-  v: 1 | 2;
+  /** 3 = la procesa Etherfuse; 2 = liquidación con cuenta marcador (búsqueda O(1)); 1 = token anterior (búsqueda también en la historia). */
+  v: 1 | 2 | 3;
   /** onr_test_xxxxxxxxxxxx (21 caracteres). */
   id: string;
   /** Segundos Unix. */
@@ -70,7 +76,12 @@ export type OrderPayload = {
   /** Webhook opcional (https, revisado contra SSRF al crear la orden) y el app de la sk_test que lo pidió. */
   webhookUrl?: string;
   app?: string;
+  /** Solo v3: id de la orden en el sandbox de Etherfuse (es también el id de su cotización). */
+  etherfuseOrderId?: string;
 };
+
+/** Quién entrega el activo: nuestra cuenta de testnet o el sandbox de Etherfuse. */
+export type OrderProvider = "self_test" | "etherfuse_sandbox";
 
 /** Aviso que acompaña a la CLABE simulada en las respuestas. */
 export const CLABE_NOTE = "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI";
@@ -85,6 +96,7 @@ export const WEBHOOK_URL_MAX_LENGTH = 320;
 export const ORDER_TOKEN_MAX_LENGTH = 1_200;
 const TOKEN_RE = /^ord_([A-Za-z0-9_-]{40,1150})\.([A-Za-z0-9_-]{22})$/;
 const APP_RE = /^app_[A-Za-z0-9]{6,40}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function isOrderId(v: unknown): v is string {
   return typeof v === "string" && ORDER_ID_RE.test(v);
@@ -122,7 +134,18 @@ function clabeCheckDigit(d17: string): string {
 /* Validación del cuerpo de POST /ramp/orders                          */
 /* ------------------------------------------------------------------ */
 
-export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destination: string; webhookUrl?: string };
+/** `provider` solo viene si se pidió; si no, decide orderProvider(). */
+export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destination: string; webhookUrl?: string; provider?: OrderProvider };
+
+/**
+ * Quién procesa la orden. Sin `provider`, el USDC lo entrega el sandbox de Etherfuse si este servidor tiene su llave, y el
+ * XLM lo paga nuestra cuenta. Etherfuse termina minutos después de responder: sin base no hay dónde guardar el aviso, así
+ * que ahí las órdenes con webhookUrl también las paga nuestra cuenta.
+ */
+export function orderProvider(input: CreateOrderInput, server: { etherfuse: boolean; database: boolean }): OrderProvider {
+  const etherfuse = server.etherfuse && input.asset === "USDC" && (server.database || !input.webhookUrl);
+  return input.provider ?? (etherfuse ? "etherfuse_sandbox" : "self_test");
+}
 
 export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrderInput | OrderFailure {
   const bad = (code: string, message: string): OrderFailure => ({ ok: false, status: 400, code, message });
@@ -135,6 +158,12 @@ export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrder
     }
     if (net !== "testnet") return bad("invalid_network", "El campo «network» solo acepta \"testnet\".");
   }
+
+  const rawProvider = body.provider ?? undefined;
+  if (rawProvider !== undefined && rawProvider !== "self_test" && rawProvider !== "etherfuse_sandbox") {
+    return bad("invalid_provider", "«provider» debe ser \"self_test\" (paga nuestra cuenta de testnet) o \"etherfuse_sandbox\" (entrega Etherfuse).");
+  }
+  const provider: { provider?: OrderProvider } = rawProvider ? { provider: rawProvider } : {};
 
   const rawAmount = body.amountMxn ?? body.amount;
   let amountMxn: number;
@@ -176,9 +205,9 @@ export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrder
     if (typeof rawHook !== "string" || rawHook.trim().length > WEBHOOK_URL_MAX_LENGTH) {
       return bad("invalid_webhook_url", `«webhookUrl» debe ser una URL https de hasta ${WEBHOOK_URL_MAX_LENGTH} caracteres.`);
     }
-    return { amountMxn, asset: rawAsset, destination, webhookUrl: rawHook.trim() };
+    return { amountMxn, asset: rawAsset, destination, webhookUrl: rawHook.trim(), ...provider };
   }
-  return { amountMxn, asset: rawAsset, destination };
+  return { amountMxn, asset: rawAsset, destination, ...provider };
 }
 
 /* ------------------------------------------------------------------ */
@@ -193,7 +222,7 @@ const PREFIX = "ord_";
  * con HMAC, así que tampoco viajan.
  */
 type Compact = {
-  v: 1 | 2;
+  v: 1 | 2 | 3;
   i: string;
   t: number;
   m: number;
@@ -206,6 +235,8 @@ type Compact = {
   /** Opcionales (desde dic-2026): URL del webhook y app que lo firma. */
   w?: string;
   k?: string;
+  /** Solo v3: id de la orden en Etherfuse. */
+  q?: string;
 };
 
 function sign(secret: string, payloadB64: string): string {
@@ -233,6 +264,7 @@ export function encodeOrderToken(secret: string, p: Omit<OrderPayload, "clabe" |
     c.w = p.webhookUrl;
     c.k = p.app;
   }
+  if (p.etherfuseOrderId) c.q = p.etherfuseOrderId;
   const body = Buffer.from(JSON.stringify(c)).toString("base64url");
   return `${PREFIX}${body}.${sign(secret, body)}`;
 }
@@ -242,7 +274,7 @@ export type NewOrder = Omit<OrderPayload, "v" | "id" | "iat" | "exp" | "clabe" |
 export function createOrder(secret: string, data: NewOrder, now = Date.now(), id = newOrderId()) {
   const iat = Math.floor(now / 1000);
   const payload: OrderPayload = {
-    v: ORDER_TOKEN_VERSION,
+    v: data.etherfuseOrderId ? PROVIDER_ORDER_TOKEN_VERSION : ORDER_TOKEN_VERSION,
     id,
     iat,
     exp: iat + ORDER_TTL_MS / 1000,
@@ -283,7 +315,8 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
   }
   if (
     !c ||
-    (c.v !== 1 && c.v !== 2) ||
+    (c.v !== 1 && c.v !== 2 && c.v !== 3) ||
+    (c.v === 3 ? typeof c.q !== "string" || !UUID_RE.test(c.q) || c.a !== "USDC" : c.q !== undefined) ||
     !isOrderId(c.i) ||
     !Number.isInteger(c.t) ||
     !isNum(c.m, 0.01) ||
@@ -322,6 +355,7 @@ export function verifyOrderToken(raw: unknown, secret: string, now = Date.now())
     dest: c.d,
     ...simulatedPaymentData(secret, c.i as string),
     ...(c.w && c.k ? { webhookUrl: c.w, app: c.k } : {}),
+    ...(c.q ? { etherfuseOrderId: c.q } : {}),
   };
   return { ok: true, order, expired: nowSec >= exp };
 }

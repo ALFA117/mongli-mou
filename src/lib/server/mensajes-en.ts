@@ -81,6 +81,9 @@ export const MENSAJES_EN: Record<string, string> = {
   invalid_mode: "Unknown mode.",
   invalid_secret: "The whsec_ secret is not valid.",
   invalid_signature: "The webhook signature does not match.",
+  invalid_event: "The event is signed but does not have the fields we expect.",
+  invalid_clock_secret: "Only this server's own clock can call this route.",
+  event_not_confirmed: "The provider does not show what the event says about the order yet. Send it again.",
   url_scheme: "Webhooks only go to https:// URLs.",
   url_port: "Webhooks only go to port 443 (remove the :port from the URL).",
   url_credentials: "The URL cannot carry a user name or password (user:pass@host).",
@@ -113,11 +116,33 @@ export const MENSAJES_EN: Record<string, string> = {
   settlement_failed: "We could not complete the testnet payment. You can retry: it will not pay twice.",
   settlement_lookup_incomplete: "We cannot confirm the settlement on Horizon testnet yet. Retry in a few seconds.",
 
+  // Órdenes que procesa el sandbox de Etherfuse
+  invalid_provider: "provider must be self_test (our testnet account pays) or etherfuse_sandbox (Etherfuse delivers).",
+  provider_asset_not_supported: "Provider etherfuse_sandbox only supports MXN to USDC deposits.",
+  provider_webhook_not_supported: "This server has no database, so it cannot store the events for webhookUrl with provider etherfuse_sandbox. Poll GET /api/v1/ramp/orders/{id} instead.",
+  destination_not_registered: "That wallet is not registered in our Etherfuse sandbox account, so Etherfuse cannot deliver to it. Create a test wallet on /rampas or register it with POST /api/v1/ramp/wallets. With provider self_test our own account pays, with no registration.",
+  destination_not_ready: "That wallet is registered in the Etherfuse sandbox but cannot receive yet (under review or maintenance).",
+  amount_in_use: "Another order is already waiting for a deposit of the same amount. Use a different amount or wait until it expires.",
+  missing_address: "The address field is missing (a G… account on Stellar testnet).",
+  invalid_address: "The address is not a valid Stellar account: it starts with G and has 56 characters.",
+  invalid_wallet_signature: "signature must be the base64 SEP-53 signature of 'Mongli.mou: registrar wallet de prueba <address>', made with that wallet's key.",
+  mainnet_wallet_rejected: "That address also exists on Stellar mainnet. Use a wallet created only for testing.",
+  wallet_unavailable: "Etherfuse does not allow registering that wallet: another organization holds it or it is disabled. Use a new test wallet.",
+  wallet_limit_reached: "Our Etherfuse sandbox account cannot hold more test wallets right now.",
+  wallet_registration_limited: "Too many wallet registrations from this connection. See Retry-After.",
+  order_not_cancelable: "This order can no longer be canceled: its deposit already arrived or the order already ended.",
+  provider_cancel_not_supported: "Only orders with provider etherfuse_sandbox can be canceled. The others expire on their own after 25 minutes.",
+  amount_out_of_range: "Etherfuse does not accept that amount for this route. Try a different one.",
+  provider_unavailable: "The Etherfuse sandbox did not answer correctly. Try again in a few seconds.",
+  provider_rejected: "The Etherfuse sandbox rejected the operation.",
+  provider_unexpected_response: "The Etherfuse sandbox answered something we did not expect.",
+
   // Pagos y saldos reclamables
   missing_idempotency_key: "This endpoint requires an Idempotency-Key header (any string of yours, up to 255 characters).",
   invalid_idempotency_key: "The Idempotency-Key must be 1–255 printable ASCII characters.",
-  idempotency_mismatch: "That Idempotency-Key was already used with a different body. Use a new key for a different payment.",
+  idempotency_mismatch: "That Idempotency-Key was already used with a different body. Use a new key (a UUID, for example) for a different request.",
   idempotency_in_progress: "Another request with this Idempotency-Key is still running. Wait and retry with the same key.",
+  database_unavailable: "We could not save or read the order right now. Retry in a few seconds with the same Idempotency-Key.",
   idempotency_lookup_incomplete: "We could not check that Idempotency-Key on Horizon testnet. Retry in a few seconds with the same key.",
   memo_not_supported:
     "We do not accept a memo yet: the transaction memo holds the idempotency tag (there is no database). It comes in the next phase.",
@@ -172,15 +197,15 @@ export function mensajeEn(code: string, message: string): string | null {
 }
 
 /**
- * Mensaje para la respuesta y su idioma: el inglés si se pidió inglés y hay traducción; si no, el original en español
- * (y Content-Language dice «es»: nunca «en» con un texto en español).
+ * Mensaje para la respuesta y su idioma: el inglés si se pidió inglés y hay traducción (la del propio error o la de la
+ * tabla); si no, el original en español (y Content-Language dice «es»: nunca «en» con un texto en español).
  */
-export function traduccion(request: Request, code: string, message: string): { texto: string; idioma: "en" | "es" } {
-  const en = quiereIngles(request) ? mensajeEn(code, message) : null;
+export function traduccion(request: Request, code: string, message: string, messageEn?: string): { texto: string; idioma: "en" | "es" } {
+  const en = quiereIngles(request) ? (messageEn ?? mensajeEn(code, message)) : null;
   return en === null ? { texto: message, idioma: "es" } : { texto: en, idioma: "en" };
 }
 
 /** Mensaje para la respuesta: el inglés si se pidió inglés y hay traducción; si no, el original. */
-export function mensajePara(request: Request, code: string, message: string): string {
-  return traduccion(request, code, message).texto;
+export function mensajePara(request: Request, code: string, message: string, messageEn?: string): string {
+  return traduccion(request, code, message, messageEn).texto;
 }

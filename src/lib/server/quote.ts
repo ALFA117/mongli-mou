@@ -106,7 +106,7 @@ function sameNumber(a: string, b: string): boolean {
 }
 
 /** Parámetros que entiende GET /quote. */
-export const QUOTE_PARAMS = ["amount", "amountMxn", "to", "from"] as const;
+export const QUOTE_PARAMS = ["amount", "amountMxn", "to", "from", "provider"] as const;
 
 /**
  * Avisos por parámetros que GET /quote no usa (en lugar de ignorarlos en silencio). No cambian la cotización.

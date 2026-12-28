@@ -166,7 +166,7 @@ await Promise.all([
   ataque("D4", "Orden de rampa: token ajeno y depósito repetido", async () => {
     const otra = Keypair.random().publicKey();
     await fetch(`https://friendbot.stellar.org?addr=${otra}`);
-    const crea = () => pide(api("/ramp/orders"), { n: 10, metodo: "POST", cuerpo: { amountMxn: 50, asset: "XLM", destination: otra } });
+    const crea = () => pide(api("/ramp/orders"), { n: 10, metodo: "POST", headers: { "Idempotency-Key": randomUUID() }, cuerpo: { amountMxn: 50, asset: "XLM", destination: otra } });
     const [a, b] = await Promise.all([crea(), crea()]);
     if (!a.json?.id || !b.json?.token) return `no se creó la orden: ${a.s} ${a.codigo}`;
     const sim = (token) => pide(api(`/ramp/orders/${a.json.id}/simulate-deposit`), { n: 10, metodo: "POST", headers: { "X-Order-Token": token } });
