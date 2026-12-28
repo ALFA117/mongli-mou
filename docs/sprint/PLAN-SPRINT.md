@@ -93,7 +93,7 @@ Cada punto tiene su tarea o su mitigación abajo.
 ## Camino crítico
 
 1. **Sondas de uptime desde el día 1.** El SOW pide 14 días de historial en `/estado`; para tenerlos completos al 1 de febrero deben estar corriendo a más tardar el 18 de enero. Se encienden el 4 de enero con pg_cron en Supabase (el cron de Vercel Hobby corre una vez al día y el de GitHub se atrasa). La tabla y los jobs (D3-03a) se escriben y aprueban antes del 3 de enero, sin esperar a D3-02.
-2. **Supabase en la semana 1** (esquema 0001 + migraciones 0002 a 0004, conexión de mínimo privilegio y llaves persistentes). Sin eso no hay órdenes guardadas, ni `Idempotency-Key`, ni conciliación.
+2. **Supabase en la semana 1** (esquema 0001 + migraciones 0002 a 0005, conexión de mínimo privilegio y llaves persistentes). Sin eso no hay órdenes guardadas, ni `Idempotency-Key`, ni conciliación.
 3. **Llave del sandbox de Etherfuse.** El KYB sigue pendiente; todo el código de D1 se escribe contra fixtures para que el día que llegue la llave solo falte conectarla. Etherfuse apaga la API v1 el 17 de enero: todo va en v2.
 4. **Personas de fuera.** 5 pilotos y 2 desarrolladores externos dependen de terceros: buscarlos desde ya y agendarlos a más tardar el 29 de enero.
 
@@ -295,6 +295,7 @@ Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las
   1. `0002_uptime.sql` (D3-03a, antes del sprint): solo `uptime_probes` y su vista `uptime_daily`.
   2. `0003_operacion.sql` (D3-02, semana 1): rol de login, rol `mongli_worker`, funciones entre apps, `cron_runs`, conciliación y uso del patrocinador.
   3. `0004_etherfuse.sql` (D1-05, semana 1): webhooks entrantes, lo propio del proveedor y el emisor del activo (`crypto_asset_issuer`). Es la única que toca las columnas del activo.
+  4. `0005_…sql` (D1-05, Diego): reservada el 28-dic. Diego separa las órdenes (0004) de los avisos entrantes de Etherfuse, `inbound_webhooks` (0005).
 - **Los jobs no son una migración.** `pg_cron` y `pg_net` no existen en PGlite, y `scripts/test-db.mjs` aplica todos los `.sql` de `supabase/migrations/`, así que romperían la CI. Van en `supabase/jobs/cron.sql`, aplicado a mano en Supabase.
 - **Permisos entre apps.** Con el RLS de 0001, `mongli_api` solo ve la app del contexto y no puede insertar en `apps`. Lo que cruza apps va por funciones `SECURITY DEFINER` estrechas (`mongli_auth_key`, `mongli_issue_key`, `mongli_order_by_provider_ref`, `mongli_pending_orders_count`, `mongli_open_orders`) o por el rol `mongli_worker`. Nunca con `service_role`.
 - `src/lib/server/db.ts` (D3-05) es la base de las órdenes guardadas de D1 (D1-06): va primero, el día 1 o 2. Las llaves persistentes (D3-09) van en la misma semana, como pide el SOW.
