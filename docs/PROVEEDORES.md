@@ -19,7 +19,7 @@
 | 10 | Errores de la API | https://sentry.io/signup/ | Dev |
 | 11 | Monitoreo y página de estado pública | https://betterstack.com/ | Dev |
 | 12 | Cobro CoDi (ya lo usamos en KioPay; sin sandbox) | https://portal.pey.mx | Dev líder |
-| 13 | Base de datos (aplicar `supabase/migrations/0001_mongli_core.sql`) | https://supabase.com/dashboard/sign-up | Dev líder |
+| 13 | Base de datos (aplicar todo `supabase/migrations/`, en orden) | https://supabase.com/dashboard/sign-up | Dev líder |
 | 14 | Apartar dominio .mx | https://www.akky.mx/ | Fundador |
 
 **No registrarse** en Launchtube ni en OpenZeppelin Defender: ya no existen.
@@ -78,7 +78,9 @@ Cuando terminen, contesten "listo + qué cuentas abrieron".
 
 | Variable | De dónde |
 |---|---|
-| `ETHERFUSE_API_KEY` | Etherfuse sandbox → organización → API keys (`api_sand_…`) |
+| `ETHERFUSE_API_KEY` | Etherfuse sandbox → organización → API keys (`api_sand:…`) |
+| `ETHERFUSE_WEBHOOK_SECRET` | Etherfuse lo da una sola vez, al crear la suscripción (abajo) |
+| `CRON_SECRET` | **La genera el equipo** con `openssl rand -base64 32`. Deja que solo el reloj de Vercel pida los reintentos (abajo) |
 | `OZ_CHANNELS_API_KEY` | channels.openzeppelin.com/testnet/gen |
 | `RESEND_API_KEY` | resend.com → API Keys |
 | `DIDIT_API_KEY` | business.didit.me → API |
@@ -87,5 +89,41 @@ Cuando terminen, contesten "listo + qué cuentas abrieron".
 | `MONGLI_KEY_SECRET` | **No es de un proveedor: la genera el equipo** con `openssl rand -base64 32` (mínimo 32 caracteres). Firma las llaves `sk_test`/`pk_test` y deriva los secretos `whsec_` de los webhooks. Sin ella, `/api/v1/keys`, `/me` y `/webhooks/*` responden `503 not_configured` en producción. Si se cambia, todas las llaves y secretos de webhook emitidos dejan de valer |
 
 Se cargan en Vercel (`vercel env add`), nunca en el código ni en el navegador.
+
+### Avisos de Etherfuse (webhooks)
+
+Se conectan una vez, cuando la API ya está publicada con su base de datos: Etherfuse no puede llamar a `localhost`.
+
+1. Crear la suscripción con `POST https://api.sand.etherfuse.com/webhook_subscription` y el cuerpo `{"url": "https://<dominio>/api/v1/webhooks/etherfuse", "eventType": "orderUpdated"}` ([documentación](https://docs.etherfuse.com/webhooks)).
+2. La respuesta trae `secret` **una sola vez**. Guardarlo en el gestor de contraseñas y en Vercel como `ETHERFUSE_WEBHOOK_SECRET` (Sensitive), y volver a desplegar.
+3. Hacer una orden de prueba y no consultarla: a los 2 minutos debe estar en `completed`, y en `ramp_order_events` el último `actor` debe ser `aviso_etherfuse`.
+
+**Entre los pasos 1 y 2** los avisos reciben `503`: Etherfuse los intenta 3 veces, cada 5 segundos, y no los manda después. Esas órdenes se ponen al día cuando alguien las consulta.
+
+**Para cambiar el secreto** hace falta otra suscripción, y Etherfuse no acepta dos con la misma dirección y el mismo evento. Etherfuse pide crear la nueva con otra dirección, por ejemplo la de un segundo dominio del mismo sitio. Para no perder avisos: poner los dos secretos separados por coma, desplegar y borrar la suscripción anterior.
+
+### Reloj de los avisos a las apps
+
+Cada aviso `ramp.order.*` sale en cuanto cambia la orden y, si la app no contesta, otra vez a los 5 segundos. Los demás reintentos, que llegan hasta 3 días después, necesitan que algo llame a `POST /api/v1/webhooks/deliver` cada poco tiempo. Esa llamada también vuelve a leer las órdenes que nadie está consultando, por si se perdió un aviso de Etherfuse.
+
+En tu máquina lo hace `node scripts/db-local.mjs next dev`. **En Vercel todavía no está configurado**; se hace al publicar:
+
+1. Guardar `CRON_SECRET` en Vercel (Sensitive). Vercel lo manda en cada llamada como `Authorization: Bearer …`.
+2. Crear `vercel.json` con un [Schedule](https://vercel.com/docs/schedules):
+
+   ```json
+   {
+     "$schema": "https://openapi.vercel.sh/vercel.json",
+     "schedules": {
+       "avisos-a-las-apps": { "schedule": "* * * * *", "path": "/api/v1/webhooks/deliver" }
+     }
+   }
+   ```
+
+3. Desplegar y correrlo una vez con `vercel schedules invoke avisos-a-las-apps`: la respuesta debe ser `{"ok":true,…}`.
+
+Vercel recomienda que los relojes nuevos llamen a una función privada, sin URL pública. Aquí se usa la ruta porque es la misma que sirve en desarrollo; por eso revisa el secreto en cada llamada.
+
+Cada minuto (`* * * * *`) pide el plan Pro. En Hobby el mínimo es cada 15 minutos (`*/15 * * * *`), con hasta 15 más de diferencia: los reintentos llegan igual, pero más tarde.
 
 La demo de wallets con passkey (`/wallets`) no necesita ninguna variable: usa el RPC público de testnet, los contratos ya desplegados y el indexador Mercury en modo lectura. El relayer de OpenZeppelin (`OZ_CHANNELS_API_KEY`) solo hará falta para patrocinar comisiones desde un servidor propio.

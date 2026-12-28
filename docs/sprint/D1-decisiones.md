@@ -6,6 +6,8 @@
 >
 > **Nada de esto existe todavía:** hoy la rampa no llama a Etherfuse, no usa base de datos y simula el depósito. Los archivos marcados «por crear» son el lugar propuesto, no código del repo. Lo único ya escrito son los tipos y fixtures de la tarea P-06 (`src/lib/etherfuse/tipos.ts` y `tests/fixtures/etherfuse-v2/`), sin cliente ni conexión.
 >
+> **Actualización del 28-dic-2026:** ya hay código, sin publicar, para las órdenes de MXN a USDC con el sandbox de Etherfuse: `src/lib/server/etherfuse.ts`, `db.ts`, `order-store.ts`, `order-events.ts` y las migraciones 0004 a 0006. Donde aquí dice `0004_etherfuse.sql`, lo que falte va en la 0007.
+>
 > Complementa a [D1-diseno.md](D1-diseno.md) (7-dic) y [etherfuse-v1-v2.md](etherfuse-v1-v2.md). Tareas: [PLAN-SPRINT.md](PLAN-SPRINT.md).
 
 ## 1. Resumen
