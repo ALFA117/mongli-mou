@@ -1,7 +1,7 @@
 "use client";
 
 /* Consola de desarrollador en MODO PRUEBA.
-   - Crea un par sk_test / pk_test firmado por el servidor (sin base de datos).
+   - Crea un par sk_test / pk_test firmado por el servidor (no se guarda).
    - La sk_test se muestra completa una sola vez. Solo se guarda en localStorage si el usuario lo elige.
    - Lee /me y el whsec, y manda webhooks de prueba (eventos simulados) a la URL que el usuario escriba.
    Nada de esto mueve dinero: son llaves y eventos de prueba. */
@@ -34,7 +34,11 @@ import { curlSnippet, VERIFY_NODE } from "./snippets";
 const STORAGE_KEY = "mongli.consola.sk_test";
 const EVENT_TYPES = [
   { value: "ramp.order.created", label: { es: "ramp.order.created · orden creada", en: "ramp.order.created · order created" } },
+  { value: "ramp.order.funded", label: { es: "ramp.order.funded · entró el depósito", en: "ramp.order.funded · deposit received" } },
   { value: "ramp.order.completed", label: { es: "ramp.order.completed · orden completada", en: "ramp.order.completed · order completed" } },
+  { value: "ramp.order.failed", label: { es: "ramp.order.failed · la orden falló", en: "ramp.order.failed · order failed" } },
+  { value: "ramp.order.expired", label: { es: "ramp.order.expired · venció sin depósito", en: "ramp.order.expired · expired without a deposit" } },
+  { value: "ramp.order.refunded", label: { es: "ramp.order.refunded · depósito devuelto", en: "ramp.order.refunded · deposit returned" } },
   { value: "verification.completed", label: { es: "verification.completed · verificación lista", en: "verification.completed · verification done" } },
   { value: "payment.completed", label: { es: "payment.completed · pago en testnet", en: "payment.completed · testnet payment" } },
   { value: "claim.created", label: { es: "claim.created · saldo reclamable", en: "claim.created · claimable balance" } },
@@ -61,7 +65,7 @@ const TX = {
       " (secreta, para tu servidor) y ",
       " (pública). Vencen a los 30 días y ",
       "todavía no se pueden revocar",
-      ": no hay base de datos donde anotarlas. Si se filtra una, deja de usarla y crea otra.",
+      ": van firmadas y no las anotamos. Si se filtra una, deja de usarla y crea otra.",
     ],
     creando: "Creando…",
     crear: "Crear llave de prueba",
@@ -152,7 +156,7 @@ const TX = {
       " (secret, for your server) and ",
       " (publishable) pair. They expire after 30 days and ",
       "can't be revoked yet",
-      ": there's no database to record them in. If one leaks, stop using it and create another.",
+      ": they are signed and we don't record them. If one leaks, stop using it and create another.",
     ],
     creando: "Creating…",
     crear: "Create test key",

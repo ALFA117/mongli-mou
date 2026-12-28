@@ -14,9 +14,9 @@ import { useLang } from "@/components/i18n/Idioma";
 const BOXES = [
   { id: "app", x: 20, y: 150, w: 150, h: 64, title: { es: "Tu app", en: "Your app" }, sub: { es: "web · móvil · bot", en: "web · mobile · bot" } },
   { id: "api", x: 250, y: 150, w: 170, h: 64, title: { es: "API Mongli", en: "Mongli API" }, sub: { es: "llaves · idempotencia", en: "keys · idempotency" } },
-  { id: "db", x: 250, y: 290, w: 170, h: 64, title: { es: "Ledger + reglas", en: "Ledger + rules" }, sub: { es: "esquema sin desplegar", en: "schema · not deployed" } },
+  { id: "db", x: 250, y: 290, w: 170, h: 64, title: { es: "Ledger + reglas", en: "Ledger + rules" }, sub: { es: "órdenes · ledger planeado", en: "orders · ledger planned" } },
   { id: "stellar", x: 500, y: 60, w: 180, h: 64, title: { es: "Stellar", en: "Stellar" }, sub: { es: "testnet · Soroban", en: "testnet · Soroban" } },
-  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: { es: "Anclas", en: "Anchors" }, sub: { es: "Etherfuse · planeado", en: "Etherfuse · planned" } },
+  { id: "anchor", x: 500, y: 150, w: 180, h: 64, title: { es: "Anclas", en: "Anchors" }, sub: { es: "Etherfuse · sandbox", en: "Etherfuse · sandbox" } },
   { id: "bank", x: 500, y: 240, w: 180, h: 64, title: { es: "Bancos MX", en: "Mexican banks" }, sub: { es: "SPEI simulado", en: "simulated SPEI" } },
   { id: "hooks", x: 20, y: 290, w: 150, h: 64, title: { es: "Webhooks", en: "Webhooks" }, sub: { es: "firmados · reintentos", en: "signed · retries" } },
 ];
@@ -29,11 +29,11 @@ const TEXTO = {
     flujo: "Flujo de una llamada",
     svgTitle: "Diagrama de arquitectura de Mongli.mou",
     svgDesc:
-      "Tu app llama a la API de Mongli. La API emite webhooks firmados y paga en la testnet de Stellar. Planeado: el ledger con reglas en base de datos, anchors como Etherfuse y bancos mexicanos por SPEI y CoDi.",
+      "Tu app llama a la API de Mongli. La API emite webhooks firmados, paga en la testnet de Stellar y manda los depósitos a USDC al sandbox de Etherfuse. Planeado: el ledger con reglas en base de datos y bancos mexicanos por SPEI y CoDi.",
     reglas: [
-      { t: "Montos en enteros.", d: " En el esquema (aún sin desplegar): centavos y stroops, nunca flotantes, y el ledger rechaza saldos negativos." },
-      { t: "Estados que no se saltan.", d: " En el esquema (sin desplegar), un trigger solo deja pasar transiciones válidas: quote_created → awaiting_deposit → deposit_received." },
-      { t: "Una llave, una vez.", d: " En los pagos y saldos reclamables de testnet, la Idempotency-Key se convierte en una marca dentro de la transacción y la red rechaza un segundo envío: un reintento nunca paga doble." },
+      { t: "Montos en enteros.", d: " La base guarda centavos y stroops, nunca flotantes; el ledger (planeado) rechaza saldos negativos." },
+      { t: "Estados que no se saltan.", d: " En la base, un trigger solo deja pasar transiciones válidas: quote_created → awaiting_deposit → deposit_received." },
+      { t: "Una llave, una vez.", d: " Repetir una Idempotency-Key devuelve la misma orden de la rampa. En los pagos de testnet se convierte en una marca dentro de la transacción y la red rechaza un segundo envío: un reintento nunca paga doble." },
     ],
   },
   en: {
@@ -43,11 +43,11 @@ const TEXTO = {
     flujo: "How a call flows",
     svgTitle: "Mongli.mou architecture diagram",
     svgDesc:
-      "Your app calls the Mongli API. The API emits signed webhooks and pays on Stellar testnet. Planned: the ledger with database rules, anchors such as Etherfuse and Mexican banks through SPEI and CoDi.",
+      "Your app calls the Mongli API. The API emits signed webhooks, pays on Stellar testnet and sends USDC deposits to the Etherfuse sandbox. Planned: the ledger with database rules and Mexican banks through SPEI and CoDi.",
     reglas: [
-      { t: "Amounts as integers.", d: " In the schema (not deployed yet): cents and stroops, never floats, and the ledger rejects negative balances." },
-      { t: "States can't be skipped.", d: " In the schema (not deployed), a trigger only lets valid transitions through: quote_created → awaiting_deposit → deposit_received." },
-      { t: "One key, one time.", d: " In testnet payments and claimable balances, the Idempotency-Key becomes a marker inside the transaction and the network rejects a second submission: a retry never pays twice." },
+      { t: "Amounts as integers.", d: " The database stores cents and stroops, never floats; the ledger (planned) rejects negative balances." },
+      { t: "States can't be skipped.", d: " In the database, a trigger only lets valid transitions through: quote_created → awaiting_deposit → deposit_received." },
+      { t: "One key, one time.", d: " Repeating an Idempotency-Key returns the same ramp order. In testnet payments it becomes a marker inside the transaction and the network rejects a second submission: a retry never pays twice." },
     ],
   },
 };

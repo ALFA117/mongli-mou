@@ -27,8 +27,8 @@ export const COMPARISON: Row[] = [
     mongli: {
       v: "parcial",
       note: {
-        es: "Cotización real de depósito y retiro. Depósito: SPEI simulado y liquidación real en testnet (USDC o XLM de prueba, hash en /evidencia). Retiro: simulado. Planeado: Etherfuse (sin acuerdo firmado) y CoDi",
-        en: "Real deposit and withdrawal quotes. Deposit: simulated SPEI and real testnet settlement (test USDC or XLM, hash on /evidencia). Withdrawal: simulated. Planned: Etherfuse (no signed agreement) and CoDi",
+        es: "Cotización real de depósito y retiro. Depósito: SPEI simulado y entrega real en testnet, con hash en /evidencia (USDC de prueba desde el sandbox de Etherfuse; XLM desde nuestra cuenta). Retiro: simulado. Planeado: producción con Etherfuse (sin acuerdo firmado) y CoDi",
+        en: "Real deposit and withdrawal quotes. Deposit: simulated SPEI and real testnet delivery, with its hash on /evidencia (test USDC from the Etherfuse sandbox; XLM from our account). Withdrawal: simulated. Planned: production with Etherfuse (no signed agreement) and CoDi",
       },
     },
     accesly: { v: "parcial", note: { es: "Solo vía Etherfuse", en: "Only through Etherfuse" } },
@@ -84,8 +84,8 @@ export const COMPARISON: Row[] = [
     mongli: {
       v: "parcial",
       note: {
-        es: "Webhooks firmados (Standard Webhooks) de payment.completed, claim.created y ramp.order.completed en testnet, con reintentos en proceso; sin historial guardado todavía",
-        en: "Signed webhooks (Standard Webhooks) for payment.completed, claim.created and ramp.order.completed on testnet, with in-process retries; no stored history yet",
+        es: "Webhooks firmados (Standard Webhooks) de payment.completed, claim.created y ramp.order.* en testnet; los de la rampa se guardan y se reintentan por 3 días",
+        en: "Signed webhooks (Standard Webhooks) for payment.completed, claim.created and ramp.order.* on testnet; ramp events are stored and retried for 3 days",
       },
     },
     accesly: { v: "si", note: { es: "wallet, tx y kyc", en: "wallet, tx and kyc" } },
@@ -96,8 +96,8 @@ export const COMPARISON: Row[] = [
     mongli: {
       v: "no",
       note: {
-        es: "Planeado: el esquema Postgres (CHECK, triggers y RLS por app) existe y se prueba en CI, pero no está desplegado ni conectado a la API. Hoy no hay ledger",
-        en: "Planned: the Postgres schema (CHECK, triggers and per-app RLS) exists and is tested in CI, but it isn't deployed or connected to the API. There is no ledger today",
+        es: "Las órdenes de prueba de la rampa se guardan en Postgres con CHECK y triggers. El ledger de doble partida es planeado: existe en el esquema, probado en CI",
+        en: "Test ramp orders are stored in Postgres with CHECK and triggers. The double-entry ledger is planned: it exists in the schema, tested in CI",
       },
     },
     accesly: { v: "no", note: { es: "DynamoDB sin esquema relacional", en: "DynamoDB with no relational schema" } },
@@ -161,7 +161,7 @@ export const ROADMAP: FaseRuta[] = [
       when: "5 dic 2026 – inicio del sprint",
       items: [
         "Wallets de testnet desde el navegador (hecho)",
-        "Esquema Postgres con validaciones probadas en CI (hecho; sin desplegar)",
+        "Esquema Postgres con validaciones probadas en CI (hecho)",
         "Wallets con passkey en testnet (hecho; falta un relayer propio que patrocine las comisiones)",
         "Llaves de prueba y webhooks firmados (hecho, modo prueba)",
         "Retiro USDC/XLM → pesos: cotización real (hecho); el resto del retiro es simulado en el navegador",
@@ -177,7 +177,7 @@ export const ROADMAP: FaseRuta[] = [
       when: "Dec 5, 2026 – sprint start",
       items: [
         "Testnet wallets from the browser (done)",
-        "Postgres schema with validations tested in CI (done; not deployed)",
+        "Postgres schema with validations tested in CI (done)",
         "Passkey wallets on testnet (done; still missing our own relayer to sponsor fees)",
         "Test keys and signed webhooks (done, test mode)",
         "USDC/XLM → pesos withdrawal: real quotes (done); the rest of the withdrawal is simulated in the browser",
@@ -197,7 +197,7 @@ export const ROADMAP: FaseRuta[] = [
       when: "Sprint del 4 ene al 2 feb 2027",
       items: [
         "Instaward aprobado el 14 dic 2026: US$5,000 en XLM para un sprint de 30 días",
-        "D1 · Rampa MXN con el sandbox de Etherfuse v2 a través de la API de Mongli.mou (20 o más órdenes con hash)",
+        "D1 · Rampa MXN con el sandbox de Etherfuse v2 a través de la API de Mongli.mou (conexión hecha; faltan las 20 o más órdenes del sprint con hash)",
         "D2 · Módulo de passkey y patrocinador de comisiones en @mongli-mou/sdk (ya adelantado), app de ejemplo y 30 wallets",
         "D3 · Órdenes guardadas en Postgres, conciliación contra Horizon, uptime en /estado y 5 pilotos",
       ],
@@ -208,7 +208,7 @@ export const ROADMAP: FaseRuta[] = [
       when: "Sprint from Jan 4 to Feb 2, 2027",
       items: [
         "Instaward approved on Dec 14, 2026: US$5,000 in XLM for a 30-day sprint",
-        "D1 · Etherfuse v2 sandbox on-ramp through the Mongli.mou API (20+ orders with hashes)",
+        "D1 · Etherfuse v2 sandbox on-ramp through the Mongli.mou API (connection built; the 20+ sprint orders with hashes are still to do)",
         "D2 · Passkey + fee-sponsor module for @mongli-mou/sdk (built early), example app and 30 wallets",
         "D3 · Orders persisted in Postgres, reconciliation against Horizon, uptime on /estado and 5 pilots",
       ],
@@ -334,7 +334,7 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       a: "Entrarán por SPEI o CoDi; hoy el SPEI está simulado.",
       puntos: [
         "El cobro CoDi partirá de lo que ya probamos en KioPay.",
-        "Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar. Todavía no hay acuerdo firmado.",
+        "Para el SPEI y la liquidación planeamos usar Etherfuse, la rampa MXN de referencia en Stellar. Hoy usamos su sandbox en los depósitos a USDC; todavía no hay acuerdo firmado para producción.",
         "La cotización sí es real.",
         "En la beta, el pago en Stellar sale de verdad en testnet, con activos de prueba.",
         "Cada depósito se conciliará contra su referencia antes de acreditar.",
@@ -345,9 +345,9 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       a: "Así lo diseñamos; el flujo completo llega con la rampa real.",
       puntos: [
         "La operación quedará en un estado claro del ledger (planeado).",
-        "Se reembolsará con el proveedor del riel (planeado: la beta no tiene reembolsos ni proveedor).",
+        "Se reembolsará con el proveedor del riel (planeado: en la beta no hay pesos reales que reembolsar).",
         "Tu servidor recibirá un webhook con la causa.",
-        "Las transiciones ya se validan en el esquema SQL (probado en CI, aún sin desplegar).",
+        "La base de datos ya valida cada cambio de estado en las órdenes de prueba.",
         "La firma de webhooks ya se puede probar en /consola.",
       ],
     },
@@ -399,7 +399,7 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       a: "They will come in through SPEI or CoDi; today SPEI is simulated.",
       puntos: [
         "CoDi collection will build on what we already tested in KioPay.",
-        "For SPEI and settlement we plan to use Etherfuse, the reference MXN ramp on Stellar. There is no signed agreement yet.",
+        "For SPEI and settlement we plan to use Etherfuse, the reference MXN ramp on Stellar. Today we use its sandbox for USDC deposits; there is no signed production agreement yet.",
         "The quote is real.",
         "In the beta, the Stellar payment really goes out on testnet, with test assets.",
         "Each deposit will be reconciled against its reference before it's credited.",
@@ -410,9 +410,9 @@ export const FAQ: Record<Lang, Pregunta[]> = {
       a: "Here's the design; the full flow ships with the real ramp.",
       puntos: [
         "The operation will land in a clear ledger state (planned).",
-        "It will be refunded through the rail provider (planned: the beta has no refunds and no provider).",
+        "It will be refunded through the rail provider (planned: the beta has no real pesos to refund).",
         "Your server will get a webhook with the cause.",
-        "The state transitions are already validated in the SQL schema (tested in CI, not deployed yet).",
+        "The database already validates every state change in test orders.",
         "You can already test webhook signing at /consola.",
       ],
     },

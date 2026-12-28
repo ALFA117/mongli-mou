@@ -205,8 +205,8 @@ export const SCENES: Scene[] = [
       },
       {
         pos: "der",
-        en: { kicker: "Beta · Testnet", titulo: "There and back.", texto: "Deposit by SPEI and withdraw to your CLABE. Today the SPEI and the withdrawal are simulated, but the deposit really settles on Stellar testnet, with a public hash on /evidencia. Connecting the Etherfuse sandbox is the next step." },
-        es: { kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI y el retiro son simulados, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. Conectar el sandbox de Etherfuse es el siguiente paso." },
+        en: { kicker: "Beta · Testnet", titulo: "There and back.", texto: "Deposit by SPEI and withdraw to your CLABE. Today the SPEI and the withdrawal are simulated, but the deposit really settles on Stellar testnet, with a public hash on /evidencia. The Etherfuse sandbox delivers the USDC." },
+        es: { kicker: "Beta · Testnet", titulo: "Ida y vuelta.", texto: "Depósito por SPEI y retiro a tu CLABE. Hoy el SPEI y el retiro son simulados, pero el depósito se liquida de verdad en la testnet de Stellar, con hash público en /evidencia. El USDC lo entrega el sandbox de Etherfuse." },
       },
     ],
   },

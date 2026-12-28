@@ -49,6 +49,47 @@ const SIDE: Record<Lang, Salida[]> = {
   ],
 };
 
+/* Lo que cambia cuando el servidor tiene la llave del sandbox de Etherfuse: los depósitos a USDC se procesan allá. */
+const CON_ETHERFUSE: Record<Lang, { estados: Record<string, { who?: string; d: string }>; lead: string; cobertura: string; comision: string; comCaption: string; comCambio: string }> = {
+  en: {
+    estados: {
+      deposit_received: { who: "Etherfuse", d: "In a USDC deposit the Etherfuse sandbox records the simulated SPEI and matches it to the order by its reference and exact amount. In an XLM deposit Mongli simulates it, with no reconciliation." },
+      converting: { who: "Etherfuse", d: "In a USDC deposit the Etherfuse sandbox converts MXN → USDC and doesn't report this step separately: the order goes straight to sending. An XLM deposit doesn't use it." },
+      sending: { who: "Etherfuse", d: "Etherfuse pays the test USDC to the wallet on the Stellar testnet, usually within about 2 minutes. An XLM deposit is sent by Mongli from its own testnet account." },
+      expired: { d: "The payment did not arrive before the deadline, or the order was canceled before the payment. Nothing was charged." },
+      failed: { d: "Etherfuse couldn't complete the order. Only USDC orders use it." },
+      refund_pending: { d: "Planned: the money will be returned (a different amount, a late payment or a failure after it was received). The beta doesn't use this state." },
+      refunded: { d: "The order ended without a delivery and Etherfuse returned the simulated deposit. Only USDC orders use it." },
+    },
+    lead: "the SPEI is simulated and the payment on the Stellar testnet is real; the withdrawal is still simulated. The deposit uses awaiting_deposit, sending, completed and expired; if Etherfuse processes it, also failed and refunded.",
+    cobertura:
+      "The Etherfuse sandbox quotes, processes and delivers the order, up to $500 MXN, to test wallets registered with it. The SPEI is simulated; the delivery is a real payment on the Stellar testnet. No production agreement yet.",
+    comision: "Today, in the sandbox, a USDC deposit only pays Etherfuse's own fee: the widget shows it before you create the order. The table is for an XLM deposit.",
+    comCaption: "Example: you deposit $500.00 MXN and receive XLM",
+    comCambio: "Exchange fee (estimated)",
+  },
+  es: {
+    estados: {
+      deposit_received: { who: "Etherfuse", d: "En un depósito a USDC el sandbox de Etherfuse registra el SPEI simulado y lo asocia a la orden por su referencia y su monto exacto. En uno a XLM lo simula Mongli, sin conciliación." },
+      converting: { who: "Etherfuse", d: "En un depósito a USDC el sandbox de Etherfuse convierte MXN → USDC y no avisa este paso por separado: la orden pasa directo a sending. Un depósito a XLM no lo usa." },
+      sending: { who: "Etherfuse", d: "Etherfuse paga el USDC de prueba a la wallet en la testnet de Stellar, por lo común en unos 2 minutos. Un depósito a XLM lo manda Mongli desde su cuenta de testnet." },
+      expired: { d: "No llegó el pago antes del plazo, o la orden se canceló antes de pagar. No hubo cargo." },
+      failed: { d: "Etherfuse no pudo completar la orden. Solo lo usan las órdenes a USDC." },
+      refund_pending: { d: "Planeado: se devolverá el dinero (monto distinto, pago tardío o una falla después de recibirlo). En la beta este estado no se usa." },
+      refunded: { d: "La orden terminó sin entrega y Etherfuse devolvió el depósito simulado. Solo lo usan las órdenes a USDC." },
+    },
+    lead: "el SPEI es simulado y el pago en la testnet de Stellar es real; el retiro todavía es simulado. El depósito usa awaiting_deposit, sending, completed y expired; si lo procesa Etherfuse, también failed y refunded.",
+    cobertura:
+      "El sandbox de Etherfuse cotiza, procesa y entrega la orden, hasta $500 MXN, a wallets de prueba registradas allá. El SPEI se simula; la entrega es un pago real en la testnet de Stellar. Todavía no hay acuerdo para producción.",
+    comision: "Hoy, en el sandbox, un depósito a USDC solo paga la comisión de Etherfuse: el widget la muestra antes de crear la orden. La tabla es de un depósito a XLM.",
+    comCaption: "Ejemplo: depositas $500.00 MXN y recibes XLM",
+    comCambio: "Comisión de cambio (estimada)",
+  },
+};
+type ConEtherfuse = { etherfuse?: boolean };
+/** Un estado con su descripción de Etherfuse, si aplica. */
+const estadoCon = <T extends { id: string; d: string }>(e: T, lang: Lang, etherfuse: boolean): T => (etherfuse ? { ...e, ...CON_ETHERFUSE[lang].estados[e.id] } : e);
+
 const TX = {
   en: {
     estadosTitulo: "You always know where the money is.",
@@ -59,12 +100,12 @@ const TX = {
     salida: "The 4 exit states",
     comoSeGuardan: "How the states are stored",
     comoSeGuardanTexto:
-      "The names match the status column of ramp_orders in Postgres. Allowed transitions live in a table: any other one is rejected. The withdrawal uses the same states (wait for the crypto, convert and send the SPEI). The schema is tested in CI but not deployed yet: today's test orders live in a signed token.",
+      "The names match the status column of ramp_orders in Postgres. Allowed transitions live in a table: any other one is rejected. The withdrawal uses the same states (wait for the crypto, convert and send the SPEI). Test orders are already stored this way.",
     quienActua: "who acts",
     comEyebrow: "Fees",
     comTitulo: "Everything in plain sight, in pesos.",
     comLead1: "The breakdown always adds up to the total.",
-    comLead2: "A fee that exists but is zero is shown as $0.00, and the database schema (not deployed yet) checks it.",
+    comLead2: "A fee that exists but is zero is shown as $0.00, and the database checks it.",
     comCaption: "Example: you deposit $500.00 MXN",
     comRows: [
       ["Exchange fee (estimated; no provider yet)", "20 bps", "$1.00"],
@@ -79,7 +120,7 @@ const TX = {
     apiLead: "For developers: design of the final v1 ramps API, not public yet.",
     apiDetalle: "The test ramp that already works",
     apiDetalle1: "It's a different one: POST /api/v1/ramp/orders, documented at",
-    apiDetalle2: ". It takes amountMxn as a number and no Idempotency-Key: a per-order marker account prevents paying twice. The Stripe style of the calls below (required Idempotency-Key, decimal-string amounts, prefixed IDs) belongs to the v1 design, not public yet.",
+    apiDetalle2: ". It already requires an Idempotency-Key: repeating the request returns the same order. The other details of the calls below (decimal-string amounts, prefixed IDs) belong to the v1 design, not public yet.",
     llamada: "Call",
     diseno: "v1 design · not live yet. Today use POST /api/v1/ramp/orders",
     real: "Works today",
@@ -100,12 +141,12 @@ const TX = {
     salida: "Los 4 estados de salida",
     comoSeGuardan: "Cómo se guardan los estados",
     comoSeGuardanTexto:
-      "Los nombres son los mismos que la columna status de ramp_orders en Postgres. Las transiciones permitidas viven en una tabla: cualquier otra se rechaza. El retiro usa los mismos estados (esperar la cripto, convertir y mandar el SPEI). El esquema está probado en CI, pero aún no se despliega: las órdenes de prueba viven en un token firmado.",
+      "Los nombres son los mismos que la columna status de ramp_orders en Postgres. Las transiciones permitidas viven en una tabla: cualquier otra se rechaza. El retiro usa los mismos estados (esperar la cripto, convertir y mandar el SPEI). Las órdenes de prueba ya se guardan así.",
     quienActua: "quién actúa",
     comEyebrow: "Comisiones",
     comTitulo: "Todo a la vista, en pesos.",
     comLead1: "La suma del desglose siempre da el total.",
-    comLead2: "Una comisión que existe pero vale cero se muestra como $0.00, y el esquema de la base (aún sin desplegar) lo verifica.",
+    comLead2: "Una comisión que existe pero vale cero se muestra como $0.00, y la base de datos lo verifica.",
     comCaption: "Ejemplo: depositas $500.00 MXN",
     comRows: [
       ["Comisión de cambio (estimada; aún sin proveedor)", "20 bps", "$1.00"],
@@ -120,7 +161,7 @@ const TX = {
     apiLead: "Para desarrolladores: diseño de la API v1 definitiva de rampas, aún no pública.",
     apiDetalle: "La rampa de prueba que ya funciona",
     apiDetalle1: "Es otra: POST /api/v1/ramp/orders, documentada en",
-    apiDetalle2: ". Recibe amountMxn como número y no pide Idempotency-Key: evita pagar dos veces con una cuenta marcador por orden. El estilo Stripe de las llamadas de abajo (Idempotency-Key obligatorio, montos como texto decimal, prefijos en cada ID) es del diseño v1, aún no público.",
+    apiDetalle2: ". Ya pide Idempotency-Key: repetir la petición devuelve la misma orden. Lo demás de las llamadas de abajo (montos como texto decimal, prefijos en cada ID) es del diseño v1, aún no público.",
     llamada: "Llamada",
     diseno: "Diseño v1 · aún no existe. Hoy usa POST /api/v1/ramp/orders",
     real: "Funciona hoy",
@@ -134,18 +175,19 @@ const TX = {
   },
 };
 
-function RampStates() {
+function RampStates({ etherfuse = false }: ConEtherfuse) {
   const [sel, setSel] = useState(1);
-  const x = TX[useLang()];
+  const lang = useLang();
+  const x = TX[lang];
   return (
     <div id="estados" className="scroll-mt-52">
       <PanelHead titulo={x.estadosTitulo}>
-        {x.estadosLead1} <strong className="font-semibold text-ink">{x.enLaBeta}</strong> {x.estadosLead2}
+        {x.estadosLead1} <strong className="font-semibold text-ink">{x.enLaBeta}</strong> {etherfuse ? CON_ETHERFUSE[lang].lead : x.estadosLead2}
       </PanelHead>
-      <EstadosCamino sel={sel} setSel={setSel} />
+      <EstadosCamino sel={sel} setSel={setSel} etherfuse={etherfuse} />
       <div className="mt-3 flex flex-col">
         <Detalle resumen={x.salida}>
-          <EstadosSalida />
+          <EstadosSalida etherfuse={etherfuse} />
         </Detalle>
         <Detalle resumen={x.comoSeGuardan}>{x.comoSeGuardanTexto}</Detalle>
       </div>
@@ -153,10 +195,10 @@ function RampStates() {
   );
 }
 
-function EstadosCamino({ sel, setSel }: { sel: number; setSel: (i: number) => void }) {
+function EstadosCamino({ sel, setSel, etherfuse = false }: { sel: number; setSel: (i: number) => void } & ConEtherfuse) {
   const lang = useLang();
   const estados = STATES[lang];
-  const s = estados[sel];
+  const s = estadoCon(estados[sel], lang, etherfuse);
   return (
     <>
       <div className="overflow-x-auto pb-2 code-scroll">
@@ -200,11 +242,11 @@ function EstadosCamino({ sel, setSel }: { sel: number; setSel: (i: number) => vo
   );
 }
 
-function EstadosSalida() {
+function EstadosSalida({ etherfuse = false }: ConEtherfuse) {
   const lang = useLang();
   return (
     <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-      {SIDE[lang].map((x) => (
+      {SIDE[lang].map((s) => estadoCon(s, lang, etherfuse)).map((x) => (
         <div key={x.id} className="rounded-xl border border-dashed border-line-strong p-3.5">
           <p className="font-mono text-[12px] text-subtle">{x.id}</p>
           <p className="text-sm font-medium text-ink">{x.t}</p>
@@ -217,9 +259,10 @@ function EstadosSalida() {
 
 /* ─────────── Comisiones con ejemplo de $500 ─────────── */
 
-export function RampFees() {
-  const x = TX[useLang()];
-  const rows = x.comRows;
+export function RampFees({ etherfuse = false }: ConEtherfuse) {
+  const lang = useLang();
+  const x = TX[lang];
+  const rows = etherfuse ? x.comRows.map(([a, ...resto], i) => [i === 0 ? CON_ETHERFUSE[lang].comCambio : a, ...resto]) : x.comRows;
   return (
     <Section id="comisiones">
       <div className="grid lg:grid-cols-[1fr_1.1fr] lg:items-start lg:gap-10">
@@ -228,13 +271,13 @@ export function RampFees() {
           title={x.comTitulo}
           lead={
             <>
-              {x.comLead1} <span className="text-muted">{x.comLead2}</span>
+              {x.comLead1} <span className="text-muted">{x.comLead2}{etherfuse && ` ${CON_ETHERFUSE[lang].comision}`}</span>
             </>
           }
         />
         <Reveal className="overflow-hidden rounded-2xl border border-line bg-surface/85">
           <table className="w-full text-left text-sm">
-            <caption className="border-b border-line px-4 py-2.5 text-left sm:px-5 text-xs text-subtle">{x.comCaption}</caption>
+            <caption className="border-b border-line px-4 py-2.5 text-left sm:px-5 text-xs text-subtle">{etherfuse ? CON_ETHERFUSE[lang].comCaption : x.comCaption}</caption>
             <tbody>
               {rows.map(([a, b, c]) => (
                 <tr key={a} className="border-b border-line">
@@ -419,14 +462,14 @@ const COVER: Record<Lang, [string, string, string, Tono, string?][]> = {
   ],
 };
 
-function RampCoverage() {
+function RampCoverage({ etherfuse = false }: ConEtherfuse) {
   const lang = useLang();
   const x = TX[lang];
   return (
     <div id="cobertura" className="scroll-mt-52">
       <PanelHead titulo={x.cobTitulo} />
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface/85">
-        {COVER[lang].map(([t, s, d, tono, aviso]) => (
+        {COVER[lang].map(([t, s, propia, tono, aviso]) => [t, s, etherfuse && t === "SPEI → USDC" ? CON_ETHERFUSE[lang].cobertura : propia, tono, aviso] as const).map(([t, s, d, tono, aviso]) => (
           <li key={t}>
             {/* Fila plegable: nombre y estado siempre a la vista; la explicación se abre al tocar. */}
             <details className="group">
@@ -479,7 +522,7 @@ function PanelHead({ titulo, children }: { titulo: string; children?: React.Reac
 /* Los paneles llevan scroll-mt-52 (no 32): al saltar por #ancla queda a la vista la fila de pestañas, que va
    ~70 px arriba del panel, debajo de la barra y del índice fijo. */
 
-export function RampDetails() {
+export function RampDetails({ etherfuse = false }: ConEtherfuse) {
   const x = TX[useLang()];
   return (
     <Section id="como-funciona">
@@ -487,8 +530,8 @@ export function RampDetails() {
       <Pestanas
         etiqueta={x.comoEyebrow}
         tabs={[
-          { id: "t-cobertura", label: x.tabs[0], contenido: <RampCoverage /> },
-          { id: "t-estados", label: x.tabs[1], contenido: <RampStates /> },
+          { id: "t-cobertura", label: x.tabs[0], contenido: <RampCoverage etherfuse={etherfuse} /> },
+          { id: "t-estados", label: x.tabs[1], contenido: <RampStates etherfuse={etherfuse} /> },
           { id: "t-api", label: x.tabs[2], contenido: <RampDev /> },
         ]}
       />
