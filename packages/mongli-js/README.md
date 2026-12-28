@@ -77,7 +77,8 @@ stellar tx new change-trust --source-account prueba --network testnet \
 export TEST_WALLET_SECRET="$(stellar keys secret prueba)"
 ```
 
-Regístrala una sola vez. La llave no se manda: firma un texto (SEP-53) que prueba que la wallet es tuya.
+Regístrala una sola vez, con tu `sk_test_`. La llave de la wallet no se manda: firma un texto (SEP-53) que prueba que
+la wallet es tuya.
 
 ```ts
 import { Keypair } from "@stellar/stellar-sdk";
@@ -134,6 +135,8 @@ Errores que conviene manejar al crear la orden:
 | `no_trustline` | Agrega la trustline al USDC de prueba de Circle |
 | `amount_in_use` | Hay otra orden en espera por ese mismo monto y Etherfuse no aceptó la tuya: cambia los centavos (`"200.01"`) o cancela la otra con `ramp.orders.cancel()` |
 | `amount_too_high` | El sandbox acepta hasta 500 MXN por orden |
+| `missing_api_key` | Las órdenes de Etherfuse necesitan tu `sk_test_` |
+| `pending_orders_limit` | Ya hay 3 órdenes sin depósito de tu app, o 20 entre todas: simula el depósito de una, cancélala o espera lo que diga `err.retryAfter` |
 
 #### Sin Etherfuse: XLM o `provider: "self_test"`
 
@@ -241,8 +244,8 @@ del futuro) y compara las firmas en tiempo constante.
 | `webhooks.test({ url, type })` | `POST /webhooks/test` | `sk_test` |
 | `webhooks.deliveries({ order? })` | `GET /webhooks/deliveries` | `sk_test` |
 | `webhooks.verify(payload, headers, whsec)` | local | no |
-| `ramp.wallets.register({ address, signature })` | `POST /ramp/wallets` | no |
-| `ramp.orders.create({ amountMxn, asset?, destination, provider?, webhookUrl? })` | `POST /ramp/orders` | opcional; con `webhookUrl`, `sk_test` |
+| `ramp.wallets.register({ address, signature })` | `POST /ramp/wallets` | `sk_test` |
+| `ramp.orders.create({ amountMxn, asset?, destination, provider?, webhookUrl? })` | `POST /ramp/orders` | `sk_test` con Etherfuse o con `webhookUrl`; si no, opcional |
 | `ramp.orders.get(id, token)` | `GET /ramp/orders/{id}` | no (token `ord_`) |
 | `ramp.orders.simulateDeposit(id, token)` | `POST /ramp/orders/{id}/simulate-deposit` | no (token `ord_`) |
 | `ramp.orders.cancel(id, token)` | `POST /ramp/orders/{id}/cancel` (solo Etherfuse, sin depósito) | no (token `ord_`) |
@@ -458,8 +461,8 @@ reintenta solo con la misma llave y, si sigue en curso, lanza el error para que 
 > estable** (`` idempotencyKey: `pedido-${id}` ``) o reusa `err.idempotencyKey`. Volver a llamar sin llave genera
 > una nueva y **paga dos veces** (o crea otra orden).
 
-En `ramp.orders.create`, una orden creada sin tu `sk_test_` comparte espacio de llaves con las de cualquiera:
-usa un UUID, o crea el cliente con tu llave de API para que las tuyas sean solo de tu app.
+En `ramp.orders.create`, una orden en XLM o con `self_test` creada sin tu `sk_test_` comparte espacio de llaves
+con las de cualquiera: usa un UUID, o crea el cliente con tu llave de API para que las tuyas sean solo de tu app.
 
 En los demás `POST` (`keys.create`, `ramp.orders.cancel`, `ramp.wallets.register`, `webhooks.test`,
 `verify.*`) la `idempotencyKey` se envía, pero el servidor la ignora, así que el SDK no los reintenta.

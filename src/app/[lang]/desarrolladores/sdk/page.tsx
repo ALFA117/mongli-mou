@@ -317,7 +317,7 @@ export default async function SdkPage() {
                     <p>
                       The <strong>Etherfuse sandbox</strong> quotes, processes and delivers USDC orders. It only delivers to registered
                       wallets: fund a testnet <code>G…</code> account with Friendbot, add a trustline to Circle&apos;s test USDC and
-                      register it once.
+                      register it once. Orders and registration use your <code>sk_test_</code>.
                     </p>
                     <p>
                       Amounts always go as decimal strings: a number is rejected before it reaches the network.
@@ -332,7 +332,7 @@ export default async function SdkPage() {
                     <p>
                       El <strong>sandbox de Etherfuse</strong> cotiza, procesa y entrega las órdenes en USDC. Solo entrega a wallets
                       registradas: fondea una cuenta <code>G…</code> de testnet con Friendbot, agrégale trustline al USDC de prueba de
-                      Circle y regístrala una vez.
+                      Circle y regístrala una vez. El registro y las órdenes usan tu <code>sk_test_</code>.
                     </p>
                     <p>
                       Los montos van siempre como texto decimal: un número se rechaza antes de salir a la red.

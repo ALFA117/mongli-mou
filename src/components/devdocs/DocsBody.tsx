@@ -74,19 +74,23 @@ curl "${API_BASE}/me" \\
 };
 
 const RAMP_FLOW: Record<Lang, string> = {
-  es: `# 0. Una sola vez: tu wallet de prueba, con trustline al USDC de Circle y registrada en Etherfuse
+  es: `# Las órdenes de Etherfuse piden tu sk_test_ (gratis en /consola): export MONGLI_SECRET_KEY=sk_test_…
+
+# 0. Una sola vez: tu wallet de prueba, con trustline al USDC de Circle y registrada en Etherfuse
 stellar keys generate prueba --network testnet --fund
 export MI_CUENTA_G="$(stellar keys address prueba)"
 stellar tx new change-trust --source-account prueba --network testnet \\
   --line "USDC:${TESTNET_USDC_ISSUER}"
 FIRMA=$(stellar message sign "${walletProofText("$MI_CUENTA_G")}" --sign-with-key prueba)
 curl -X POST "${API_BASE}/ramp/wallets" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"address":"'$MI_CUENTA_G'","signature":"'$FIRMA'"}'
 # → 201 {"provider":"etherfuse_sandbox","registered":true,"ready":true,…}
 
 # 1. Orden de prueba en USDC: la cotiza y la procesa el sandbox de Etherfuse
 curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"'$MI_CUENTA_G'"}'
@@ -106,20 +110,24 @@ curl "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw" -H "X-Order-Token: ord_…"
 # → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.0057647",
 #        "hash":"9c5c7851…286bc1","ledger":6392201,"signedByEtherfuse":true,…}}
 
-# Sin wallet registrada: con "asset":"XLM" paga nuestra cuenta y el paso 2 ya responde "completed".`,
-  en: `# 0. Once: your test wallet, with a trustline to the USDC from Circle and registered with Etherfuse
+# Sin wallet registrada ni llave: con "asset":"XLM" paga nuestra cuenta y el paso 2 ya responde "completed".`,
+  en: `# Etherfuse orders need your sk_test_ (free at /consola): export MONGLI_SECRET_KEY=sk_test_…
+
+# 0. Once: your test wallet, with a trustline to the USDC from Circle and registered with Etherfuse
 stellar keys generate tester --network testnet --fund
 export MY_G_ACCOUNT="$(stellar keys address tester)"
 stellar tx new change-trust --source-account tester --network testnet \\
   --line "USDC:${TESTNET_USDC_ISSUER}"
 SIGNATURE=$(stellar message sign "${walletProofText("$MY_G_ACCOUNT")}" --sign-with-key tester)
 curl -X POST "${API_BASE}/ramp/wallets" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"address":"'$MY_G_ACCOUNT'","signature":"'$SIGNATURE'"}'
 # → 201 {"provider":"etherfuse_sandbox","registered":true,"ready":true,…}
 
 # 1. Test order in USDC: the Etherfuse sandbox quotes it and processes it
 curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"'$MY_G_ACCOUNT'"}'
@@ -139,7 +147,7 @@ curl "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw" -H "X-Order-Token: ord_…"
 # → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.0057647",
 #        "hash":"9c5c7851…286bc1","ledger":6392201,"signedByEtherfuse":true,…}}
 
-# No registered wallet? With "asset":"XLM" our account pays and step 2 already returns "completed".`,
+# No registered wallet or key? With "asset":"XLM" our account pays and step 2 already returns "completed".`,
 };
 
 const RAMP_CONFIRM: Record<Lang, string> = {
@@ -158,7 +166,7 @@ export async function liquidar(id: string, token: string) {
 
   let res = await simular();
   let pausa = 2_000;
-  for (let intento = 0; intento < 12; intento++) {
+  for (let intento = 0; intento < 24; intento++) { // unos 7 minutos
     const data = await res.json();
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
     if (res.ok && ["expired", "failed", "refunded"].includes(data.status)) throw new Error(\`La orden terminó sin entrega: \${data.status}\`);
@@ -191,7 +199,7 @@ export async function settle(id: string, token: string) {
 
   let res = await simulate();
   let pause = 2_000;
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 24; attempt++) { // about 7 minutes
     const data = await res.json();
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
     if (res.ok && ["expired", "failed", "refunded"].includes(data.status)) throw new Error(\`The order ended without a delivery: \${data.status}\`);
@@ -701,7 +709,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
                       <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secret</Badge>
                       <p className="mt-1">
-                        Server only. It unlocks <code>/me</code> and <code>/webhooks/*</code>, and on <code>/verify/*</code> and{" "}
+                        Server only. It unlocks <code>/me</code>, <code>/webhooks/*</code>, <code>/payments</code>, <code>/claims</code>{" "}
+                        and the ramp&apos;s Etherfuse orders, and on <code>/verify/*</code> and{" "}
                         <code>/quote</code> it raises your limit to 300 per minute. Never in the browser, a mobile app or a repository.
                       </p>
                     </li>
@@ -732,7 +741,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
                       <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
                       <p className="mt-1">
-                        Solo en tu servidor. Abre <code>/me</code> y <code>/webhooks/*</code>, y en <code>/verify/*</code> y{" "}
+                        Solo en tu servidor. Abre <code>/me</code>, <code>/webhooks/*</code>, <code>/payments</code>, <code>/claims</code> y
+                        las órdenes de Etherfuse de la rampa, y en <code>/verify/*</code> y{" "}
                         <code>/quote</code> sube tu límite a 300 por minuto. Nunca en el navegador, una app móvil ni un repositorio.
                       </p>
                     </li>
@@ -988,7 +998,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                   <ol className="list-decimal space-y-1.5 pl-5">
                     <li>
                       <code>POST /ramp/wallets</code> registers your test wallet, once. It needs a trustline to Circle&apos;s test USDC
-                      and signs a text to prove it is yours. On{" "}
+                      and signs a text to prove it is yours. This call and the next one need your <code>sk_test_</code>. On{" "}
                       <Link href={r("/rampas")} className={LINK_TINTA}>
                         /rampas
                       </Link>{" "}
@@ -998,7 +1008,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       <code>POST /ramp/orders</code> creates the order (<strong>
                         {QUOTE_LIMITS.minMxn} to {ETHERFUSE_SANDBOX_MAX_MXN} MXN
                       </strong>) and returns a signed <code>token</code>. Keep it: it is the only way to check or settle the order. It
-                      expires after 25 minutes.
+                      expires after 25 minutes. Up to 3 orders per app can wait for their deposit (20 across every app); one more
+                      returns <code>429 pending_orders_limit</code>.
                     </li>
                     <li>
                       <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> simulates the SPEI and returns <code>sending</code>:
@@ -1015,7 +1026,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <strong>Without Etherfuse:</strong> orders in XLM or with{" "}
                     <code>provider: &quot;self_test&quot;</code> are paid by our public testnet account as soon as you simulate the
                     deposit, with the memo <code>mongli:onr_test_…</code>. They accept up to {num(QUOTE_LIMITS.maxMxn)} MXN, need no
-                    registration, and pay out up to {SETTLEMENT_CAPS.USDC} USDC or {SETTLEMENT_CAPS.XLM} XLM.
+                    registration or key, and pay out up to {SETTLEMENT_CAPS.USDC} USDC or {SETTLEMENT_CAPS.XLM} XLM.
                   </p>
                 </>
               ) : (
@@ -1028,7 +1039,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                   <ol className="list-decimal space-y-1.5 pl-5">
                     <li>
                       <code>POST /ramp/wallets</code> registra tu wallet de prueba, una sola vez. Necesita trustline al USDC de prueba de
-                      Circle y firma un texto para probar que es tuya. En{" "}
+                      Circle y firma un texto para probar que es tuya. Esta llamada y la siguiente piden tu <code>sk_test_</code>. En{" "}
                       <Link href={r("/rampas")} className={LINK_TINTA}>
                         /rampas
                       </Link>{" "}
@@ -1038,7 +1049,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       <code>POST /ramp/orders</code> crea la orden (<strong>
                         de {QUOTE_LIMITS.minMxn} a {ETHERFUSE_SANDBOX_MAX_MXN} MXN
                       </strong>) y te devuelve un <code>token</code> firmado. Guárdalo: es la única forma de consultar o liquidar la
-                      orden. Vence a los 25 minutos.
+                      orden. Vence a los 25 minutos. Cada app puede tener 3 órdenes sin depósito (20 entre todas); una más
+                      responde <code>429 pending_orders_limit</code>.
                     </li>
                     <li>
                       <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> simula el SPEI y responde <code>sending</code>: Etherfuse
@@ -1055,7 +1067,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <strong>Sin Etherfuse:</strong> las órdenes en XLM o con{" "}
                     <code>provider: &quot;self_test&quot;</code> las paga nuestra cuenta pública de testnet en cuanto simulas el
                     depósito, con el memo <code>mongli:onr_test_…</code>. Aceptan hasta {num(QUOTE_LIMITS.maxMxn)} MXN, no piden
-                    registro y entregan como máximo {SETTLEMENT_CAPS.USDC} USDC o {SETTLEMENT_CAPS.XLM} XLM.
+                    registro ni llave y entregan como máximo {SETTLEMENT_CAPS.USDC} USDC o {SETTLEMENT_CAPS.XLM} XLM.
                   </p>
                 </>
               )}

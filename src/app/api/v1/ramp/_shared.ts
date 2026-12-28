@@ -1,7 +1,8 @@
 /* Piezas compartidas por las rutas /api/v1/ramp/*. No es una ruta (no se llama route.ts). */
 
-import { getServerSecret, isProduction, NOT_CONFIGURED } from "@/lib/server/apikeys";
-import { ApiError, clientIp, releaseRateLimit, takeRateLimit, takeStatusLookup } from "@/lib/server/http";
+import { createHmac } from "node:crypto";
+import { authenticateSecretKey, deriveKey, getServerSecret, isProduction, NOT_CONFIGURED, readBearer } from "@/lib/server/apikeys";
+import { ApiError, clientIp, isOwnPageRequest, releaseRateLimit, takeRateLimit, takeStatusLookup } from "@/lib/server/http";
 import { rampOrderEventData } from "@/lib/server/webhooks";
 import { database } from "@/lib/server/db";
 import type { StoredOrder, StoredQuote } from "@/lib/server/order-store";
@@ -27,6 +28,30 @@ export function requireServerSecret(): string {
   const server = getServerSecret();
   if (!server) throw new ApiError(NOT_CONFIGURED.status, NOT_CONFIGURED.code, NOT_CONFIGURED.message);
   return server.value;
+}
+
+/**
+ * A nombre de quién queda lo que se pide a Etherfuse con nuestra cuenta: la app de la sk_test_ o, desde nuestra página,
+ * que no lleva llave, un código de la conexión. Sin una de las dos, 401.
+ */
+export function requireClientApp(request: Request, secret: string): string {
+  // Con un secreto y no un hash simple: hay tan pocas IPv4 que se podrían probar todas.
+  const visitor = () => `app_web${createHmac("sha256", deriveKey(secret, "ramp-visitor:v1")).update(clientIp(request)).digest("hex").slice(0, 24)}`;
+  if (readBearer(request) === null && isOwnPageRequest(request)) return visitor();
+  const auth = authenticateSecretKey(request);
+  if (auth.ok) return auth.app;
+  const missing = auth.code === "missing_api_key";
+  throw new ApiError(
+    auth.status,
+    auth.code,
+    missing
+      ? "Lo que procesa el sandbox de Etherfuse pide tu llave de prueba: envía el encabezado Authorization: Bearer sk_test_…. Crea una gratis con POST /api/v1/keys o en /consola. Una orden con provider \"self_test\" no la necesita."
+      : auth.message,
+    auth.status === 401 ? { "WWW-Authenticate": "Bearer" } : undefined,
+    missing
+      ? "Anything the Etherfuse sandbox processes needs your test key: send the header Authorization: Bearer sk_test_…. Create one for free with POST /api/v1/keys or at /consola. An order with provider \"self_test\" does not need it."
+      : undefined,
+  );
 }
 
 /** Verifica el token y que corresponda al id de la URL. */

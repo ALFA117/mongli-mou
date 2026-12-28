@@ -86,7 +86,9 @@ beforeEach(async () => {
   clearCache();
   // Lo que dejó pendiente la prueba anterior no se manda en esta.
   await db.sql("update webhook_deliveries set status = 'dead' where status = 'pending'");
-  await owner("update ramp_orders set webhook_url = null where status in ('awaiting_deposit', 'deposit_received', 'converting', 'sending')");
+  await owner("update ramp_orders set webhook_url = null where status in ('awaiting_deposit', 'deposit_received', 'converting', 'sending', 'failed')");
+  // Ni ocupa un lugar entre las que esperan su depósito.
+  await db.sql("update ramp_orders set status = 'failed', failure_code = 'prueba_terminada' where status = 'awaiting_deposit'");
   setDatabase(db);
   mock.method(globalThis, "fetch", ef.fetch);
   mock.method(console, "error", (line: unknown) => errors.push(String(line)));
@@ -430,11 +432,17 @@ describe("Reintentos", () => {
     assert.deepEqual([d.status, d.attempts, d.last_response_code], ["succeeded", 2, 200]);
   });
 
+  /** Con el depósito hecho: una app solo puede tener 3 esperándolo. */
+  const deposited = async (amountMxn: number) => {
+    const o = await newOrder(amountMxn);
+    await deposit(o);
+    return o;
+  };
+
   it("una app que contesta un código HTTP imposible no detiene a las demás, y su intento queda anotado", async () => {
     const odd: Order[] = [];
-    for (let i = 0; i < 4; i++) odd.push(await newOrder(140 + i));
-    const healthy = await newOrder(144);
-    for (const o of [...odd, healthy]) await deposit(o);
+    for (let i = 0; i < 4; i++) odd.push(await deposited(140 + i));
+    const healthy = await deposited(144);
     reply = (e) => (e.data.id === healthy.id ? 200 : 999);
     assert.deepEqual(await sendNow(), { delivered: 1, failed: 4 });
     for (const o of odd) {
@@ -445,10 +453,17 @@ describe("Reintentos", () => {
     assert.deepEqual(errors, []);
   });
 
+  it("un código menor que 100 tampoco: queda anotado como sin respuesta", async () => {
+    const o = await deposited(145);
+    assert.deepEqual(await sendNow({ post: async () => ({ status: 99, latencyMs: 1, body: "", location: null }) }), { delivered: 0, failed: 1 });
+    const [d] = (await list(`?order=${o.id}`)).items;
+    assert.deepEqual([d.status, d.attempts.length, d.attempts[0].status], ["pending", 1, null]);
+    assert.deepEqual(errors, []);
+  });
+
   it("con muchos avisos pendientes, los reintentos de 5 s no se pierden por otro que espera más", async () => {
     const orders: Order[] = [];
-    for (let i = 0; i < 8; i++) orders.push(await newOrder(150 + i));
-    for (const o of orders) await deposit(o);
+    for (let i = 0; i < 8; i++) orders.push(await deposited(150 + i));
     // Los cuatro últimos ya van en su segundo intento: si vuelve a fallar, esperan 5 minutos.
     await owner(
       "update webhook_deliveries set attempts = 1, next_attempt_at = clock_timestamp() where ramp_order_id in (select id from ramp_orders where public_id = any($1))",
@@ -482,10 +497,11 @@ describe("Reintentos", () => {
 
   it("varios envíos a la vez no mandan el mismo aviso dos veces", async () => {
     const orders = [];
-    for (let i = 0; i < 6; i++) orders.push(await newOrder(131 + i));
-    for (const o of orders) {
+    for (let i = 0; i < 6; i++) {
+      const o = await newOrder(131 + i);
       complete(o);
       await get(o);
+      orders.push(o);
     }
     await Promise.all([sendNow(), sendNow(), sendNow()]);
     await runAfter();
@@ -540,6 +556,24 @@ describe("El reloj", () => {
     assert.deepEqual(types(), ["ramp.order.funded", "ramp.order.completed"]);
     const [move] = await db.sql("select actor from ramp_order_events e join ramp_orders o on o.id = e.ramp_order_id where o.public_id = $1 order by e.id desc limit 1", [o.id]);
     assert.equal(move.actor, "reloj");
+  });
+
+  it("una que Etherfuse dio por fallida se sigue mirando cada 10 minutos: si devuelve el depósito, la app se entera", async () => {
+    const o = await newOrder(143);
+    ef.advance(o.ref, "failed", { failure: { code: "fulfillmentFailed", message: "x" } });
+    await get(o);
+    await runAfter();
+    await minuteAgo(o);
+    assert.equal((await tick()).body.checked, 0);
+    const tenMinutes = () => owner("update ramp_orders set updated_at = now() - interval '601 seconds' where public_id = $1", [o.id]);
+    await tenMinutes();
+    assert.deepEqual((await tick()).body, { ok: true, checked: 1, delivered: 0, failed: 0 }, "sigue fallida: no se avisa otra vez");
+    ef.advance(o.ref, "refunded");
+    await tenMinutes();
+    assert.equal((await tick()).body.delivered, 1);
+    assert.deepEqual(types(), ["ramp.order.failed", "ramp.order.refunded"]);
+    await tenMinutes();
+    assert.equal((await tick()).body.checked, 0);
   });
 
   it("dos relojes a la vez no miran la misma orden, y las de hace más de un día se dejan", async () => {

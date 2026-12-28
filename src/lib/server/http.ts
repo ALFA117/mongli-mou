@@ -61,6 +61,7 @@ const RETRY_AFTER_503: Record<string, string> = {
   hot_account_empty: "60",
   rpc_busy: "5",
   treasury_low: "300",
+  provider_asset_unavailable: "300",
 };
 /**
  * Los 503 que no se arreglan esperando no llevan Retry-After: falta configurar el servidor (not_configured), la llave
@@ -225,6 +226,19 @@ export function bucketIp(ip: string): string {
  */
 export function isCrossSiteBrowserRequest(request: Request): boolean {
   return request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site";
+}
+
+/**
+ * true si la mandó el navegador desde una de nuestras páginas, que no llevan llave. No es un control de seguridad: curl
+ * puede mandar los mismos encabezados. Solo distingue a quien usa /rampas de quien llama a la API.
+ */
+export function isOwnPageRequest(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site.trim().toLowerCase() === "same-origin";
+  // Un navegador viejo, o por http en la red local, no lo manda; Origin sí va en todo POST.
+  const host = request.headers.get("host");
+  const origin = request.headers.get("origin");
+  return !!host && !!origin && URL.canParse(origin) && new URL(origin).host === host;
 }
 
 /** ¿Queda cupo en la cubeta? No la gasta (para revisar varios límites antes de gastar alguno). */

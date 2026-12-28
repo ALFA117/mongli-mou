@@ -7,7 +7,8 @@
  *   BASE=http://localhost:3001 node scripts/orden-etherfuse.mjs G… 101
  *
  * La wallet G… tiene que estar registrada en la organización de Etherfuse de este servidor y tener trustline de USDC.
- * Este script no lee ninguna llave: la de Etherfuse solo la usa el servidor. Tampoco imprime el token de la orden.
+ * Este script no lee la llave de Etherfuse: solo la usa el servidor. Las órdenes piden una sk_test_: pasa la tuya en
+ * MONGLI_SECRET_KEY o el script crea una (hasta 5 por hora). No imprime ninguna llave ni el token de la orden.
  */
 
 import { randomUUID } from "node:crypto";
@@ -67,9 +68,10 @@ async function request(url, init = {}) {
 }
 const api = (path, init) => request(`${BASE}${path}`, init);
 
+const key = process.env.MONGLI_SECRET_KEY || (await api("/api/v1/keys", { method: "POST" })).secretKey;
 const create = {
   method: "POST",
-  headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
   body: JSON.stringify({ amountMxn: Number(amount), asset: "USDC", destination, provider: "etherfuse_sandbox" }),
 };
 const order = await api("/api/v1/ramp/orders", create);

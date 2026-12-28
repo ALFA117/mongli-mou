@@ -27,12 +27,12 @@ Quienes usan el mismo Wi-Fi casi siempre salen con la misma IP, así que **toda 
 
 Qué hacer:
 
-1. **Hasta 5 equipos por hora en la red**, cada uno con una llave y una orden. La llave solo hace falta para el paso 6 del [inicio rápido](https://mongli-mou.vercel.app/es/desarrolladores/inicio-rapido).
+1. **Hasta 5 equipos por hora en la red**, cada uno con una llave y una orden. En el [inicio rápido](https://mongli-mou.vercel.app/es/desarrolladores/inicio-rapido), la llave hace falta para el paso 3, el paso 5 en USDC y el paso 6; el paso 5 en XLM no la pide.
 2. **Si son más, repartir conexiones:** unos equipos en el Wi-Fi y otros con los datos de su celular. Conviene probarlo antes, porque varios celulares de la misma compañía también pueden compartir IP.
-3. **Preparar las llaves antes no sube el tope de la rampa.** Quita la espera del paso 1, pero en la red siguen siendo 6 órdenes liquidadas por hora en XLM: del séptimo equipo en adelante falla el paso 5. Los equipos de más hacen el paso 3 para pedirla en USDC, usan otra conexión o **se saltan el paso 5**; el paso 6 no depende de él.
+3. **Preparar las llaves antes no sube el tope de la rampa.** Quita la espera del paso 1, pero en la red siguen siendo 6 órdenes liquidadas por hora en XLM: del séptimo equipo en adelante falla el paso 5. Los equipos de más que tengan llave hacen el paso 3 para pedirla en USDC; los demás usan otra conexión o **se saltan el paso 5**; el paso 6 no depende de él.
 4. **Si aun así se preparan**, son a lo más 5 por hora desde tu red. Duran 30 días y todavía no se pueden anular. A cada equipo se le da la suya en privado: nunca en el proyector, en un chat de grupo ni en el repo.
 5. **Quienes comparten llave** cambian cada uno el `Idempotency-Key`. Si lo repiten con otro destino, la API responde 422.
-6. **Si ya salió el error**, la respuesta dice cuántos minutos esperar. Mientras tanto, los pasos 2, 3 y 4 no usan llave.
+6. **Si ya salió el error**, la respuesta dice cuántos minutos esperar. Mientras tanto, los pasos 2 y 4 no usan llave, y el 5 tampoco si la orden es en XLM.
 7. **No proyectar el paso 1:** imprime la `sk_test`.
 
 Los topes viven en la memoria de cada servidor y a veces dejan pasar de más. No hay que contar con eso.

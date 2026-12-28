@@ -1169,10 +1169,10 @@ test('QA apps: live sin habilitar, app suspendida o sandbox en live no mueven di
     'live_mode_disabled',
   );
   const liveB = await newCustomer(3, S.appB, 'live'); // la app B sí tiene live
-  await expectError(
-    () => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider: 'sandbox' }),
-    'ramp_orders_sandbox_only_test',
-  );
+  for (const provider of ['sandbox', 'etherfuse_sandbox']) {
+    await expectError(() => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider }), 'ramp_orders_sandbox_only_test');
+  }
+  await expectError(() => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider: 'inventado' }), 'ramp_orders_provider_check');
   await insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live' });
   const c = await newCustomer(3);
   await q(`update apps set status = 'suspended' where id = $1`, [S.appA]);
@@ -1843,7 +1843,7 @@ const insertTestRamp = async (over = {}) => {
     crypto_asset: 'USDC',
     crypto_amount_minor: 50029225,
     destination_address: gAddress(),
-    provider: 'etherfuse',
+    provider: 'etherfuse_sandbox',
     quote_expires_at: new Date(Date.now() + 25 * 60_000).toISOString(),
     public_id: publicId(),
     client_app: 'app_prueba01',

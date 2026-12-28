@@ -87,8 +87,8 @@ await safe("UC08", "Rampa: orden + depósito simulado + liquidación real", asyn
 
 await safe("UC09", "Errores claros de la orden", async () => {
   const noTok = await j(`/api/v1/ramp/orders/${globalThis.ORDER?.id ?? "onr_test_x"}`);
-  const badDest = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 200, asset: "USDC", destination: "GABC" }) });
-  const tooBig = await j("/api/v1/ramp/orders", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 99999999, asset: "USDC", destination: DEST }) });
+  const badDest = await j("/api/v1/ramp/orders", { method: "POST", headers: { Authorization: `Bearer ${SK}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 200, asset: "USDC", destination: "GABC" }) });
+  const tooBig = await j("/api/v1/ramp/orders", { method: "POST", headers: { Authorization: `Bearer ${SK}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, body: JSON.stringify({ amountMxn: 99999999, asset: "USDC", destination: DEST }) });
   ok("UC09", "Errores claros de la orden", noTok.status === 401 && badDest.status === 400 && tooBig.status === 400, `sin token ${noTok.status} ${noTok.body?.error?.code ?? JSON.stringify(noTok.body).slice(0, 80)} | destino malo ${badDest.status} ${badDest.body?.error?.code ?? ""} | monto enorme ${tooBig.status} ${tooBig.body?.error?.code ?? JSON.stringify(tooBig.body).slice(0, 80)}`);
 });
 

@@ -431,8 +431,8 @@ export type CreateRampOrderParams = {
    */
   destination: string;
   /**
-   * Si no lo pasas decide la API: el USDC lo entrega el sandbox de Etherfuse y el XLM lo paga la cuenta de Mongli.mou
-   * (también el USDC, si ese servidor no tiene llave de Etherfuse).
+   * Si no lo pasas decide la API: el USDC lo entrega el sandbox de Etherfuse (necesita tu sk_test_) y el XLM lo paga la
+   * cuenta de Mongli.mou. Con "self_test", esa cuenta paga también el USDC.
    */
   provider?: RampProvider | undefined;
   /**
@@ -511,25 +511,31 @@ export type AllEvidence = {
   etherfuse?: EtherfuseEvidence | null;
 };
 
+export type EtherfuseEvidenceItem = {
+  /** onr_test_… */
+  id: string;
+  providerOrderId: string;
+  at: string;
+  amountMxn: DecimalString;
+  amountUsdc: DecimalString;
+  /** Primeras y últimas letras de la wallet, como las da Etherfuse. */
+  destination: string | null;
+  hash: string;
+  ledger: number | null;
+  /** true = la firmó Etherfuse; false = la transacción no es suya; null = Horizon todavía no la muestra. */
+  verified: boolean | null;
+  explorerUrl: string;
+};
+
 export type EtherfuseEvidence = {
   provider: "etherfuse_sandbox";
-  /** completed: según Etherfuse. verified: además, su entrega se revisó en Horizon. */
-  counts: { created: number; completed: number; verified: number };
-  items: {
-    /** onr_test_… */
-    id: string;
-    providerOrderId: string;
-    at: string;
-    amountMxn: DecimalString;
-    amountUsdc: DecimalString;
-    /** Primeras y últimas letras de la wallet, como las da Etherfuse. */
-    destination: string | null;
-    hash: string;
-    ledger: number | null;
-    /** true = la firmó Etherfuse; false = la transacción no es suya; null = Horizon todavía no la muestra. */
-    verified: boolean | null;
-    explorerUrl: string;
-  }[];
+  /** Qué órdenes cuentan: creadas desde `from` y antes de `to`, de `minMxn` a `maxMxn`. */
+  window: { from: string; to: string; minMxn: number; maxMxn: number };
+  /** completed: según Etherfuse. verified: además, su entrega se revisó en Horizon. outside: completadas que no cuentan. */
+  counts: { created: number; completed: number; verified: number; outside: number };
+  items: EtherfuseEvidenceItem[];
+  /** Completadas que no cuentan, por su fecha o su monto: las 50 más recientes. */
+  outside: EtherfuseEvidenceItem[];
   fetchedAt: string;
   truncated: boolean;
 };

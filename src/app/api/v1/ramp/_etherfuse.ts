@@ -19,7 +19,7 @@ import {
   type EtherfuseOrder,
 } from "@/lib/server/etherfuse";
 import type { Draft, SavedOrder, StoredQuote } from "@/lib/server/order-store";
-import { createOrder, orderIdFromMemo, orderMemo, ORDERS_PER_HOUR_PER_IP, WALLETS_PER_HOUR_PER_IP, type CreateOrderInput, type OrderPayload } from "@/lib/server/orders";
+import { createOrder, orderMemo, ORDERS_PER_HOUR_PER_IP, WALLETS_PER_HOUR_PER_IP, type CreateOrderInput, type OrderPayload } from "@/lib/server/orders";
 import { parseQuoteParams } from "@/lib/server/quote";
 import {
   defaultSettlementDeps,
@@ -140,8 +140,6 @@ const noTrustline = () =>
 /* Órdenes                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Una orden sin depósito que lleva este tiempo se da por abandonada si alguien más necesita su monto. */
-const ABANDONED_AFTER_MS = 10 * 60_000;
 const CANCEL_CHECKS = 6;
 const CANCEL_CHECK_MS = 1_000;
 
@@ -217,13 +215,9 @@ export async function createEtherfuseOrder(secret: string, input: CreateOrderInp
 
 /** Crea en Etherfuse una orden ya guardada y la confirma. */
 async function placeOrder(secret: string, client: EtherfuseClient, order: ProviderOrder, quote: StoredQuote, draft: Draft) {
-  const create = () => client.createOrder({ quoteId: order.etherfuseOrderId, memo: orderMemo(order.id) });
   let remote: EtherfuseOrder;
   try {
-    remote = await create().catch(async (err) => {
-      if (!(err instanceof ApiError) || err.code !== "amount_in_use" || !(await releaseAbandoned(client, order.amountMxn))) throw err;
-      return create();
-    });
+    remote = await client.createOrder({ quoteId: order.etherfuseOrderId, memo: orderMemo(order.id) });
   } catch (err) {
     if (wasRejected(err)) await draft.discard(err.slug ?? err.code).catch(() => {}); // si no se pudo, el reintento la retoma
     throw err;
@@ -265,51 +259,39 @@ export async function replayEtherfuseOrder(secret: string, saved: SavedOrder) {
 }
 
 /**
- * Etherfuse acepta una sola orden en espera por monto. Si la que estorba es nuestra, no tiene depósito y lleva más de
- * 10 minutos, la cancela. Devuelve true cuando ese monto quedó libre. Nunca lanza: si algo falla, sigue ocupado.
+ * Órdenes cuyo depósito ya aceptó Etherfuse en este proceso, pero que todavía muestra como creadas. Tarda unos segundos,
+ * y mientras tanto la orden no debe regresar a «esperando depósito».
  */
-async function releaseAbandoned(client: EtherfuseClient, amountMxn: number): Promise<boolean> {
-  try {
-    const { orders } = await client.listOrders(1);
-    const abandoned = orders.find(
-      (o) =>
-        o.status === "created" &&
-        !o.fundingTransactionId &&
-        orderIdFromMemo(o.memo) !== null &&
-        Number(o.sourceAmount) === amountMxn &&
-        o.createdAt !== null &&
-        Date.now() - Date.parse(o.createdAt) > ABANDONED_AFTER_MS,
-    );
-    if (!abandoned) return false;
-    await client.cancelOrder(abandoned.id);
-    for (let i = 0; i < CANCEL_CHECKS; i++) {
-      const { status } = await client.getOrder(abandoned.id);
-      if (status !== "created") return status === "canceled";
-      await defaultSettlementDeps.sleep(CANCEL_CHECK_MS);
-    }
-    return false;
-  } catch (err) {
-    if (err instanceof ApiError) return false;
-    throw err;
-  }
+const deposited = new Set<string>();
+
+function currentStatus(order: ProviderOrder, remote: EtherfuseOrder): OrderStatus {
+  if (remote.status !== "created" || remote.fundingTransactionId) deposited.delete(order.id); // ya lo muestra
+  return deriveEtherfuseStatus(order, remote, Date.now(), deposited.has(order.id));
 }
 
-/** Cancela una orden sin depósito para liberar su monto. Etherfuse tarda unos segundos en marcarla. */
+/** Cancela una orden sin depósito para liberar su monto y su lugar entre las pendientes. */
 export async function cancelEtherfuseOrder(order: ProviderOrder) {
   const client = etherfuseClient();
   const before = await client.getOrder(order.etherfuseOrderId);
-  const status = deriveEtherfuseStatus(order, before, Date.now());
+  const status = currentStatus(order, before);
   if (before.status === "canceled") return etherfuseOrderView(order, before, status, { cancelRequested: false });
   // Con el depósito hecho la orden ya se está entregando, aunque Etherfuse todavía la muestre como creada.
-  if (before.status !== "created" || before.fundingTransactionId) throw new ApiError(409, "order_not_cancelable", "Esta orden ya no se puede cancelar: su depósito ya llegó o la orden ya terminó.");
+  if (before.status !== "created" || status === "sending") throw new ApiError(409, "order_not_cancelable", "Esta orden ya no se puede cancelar: su depósito ya llegó o la orden ya terminó.");
   await client.cancelOrder(order.etherfuseOrderId);
-  return etherfuseOrderView(order, before, status, { cancelRequested: true });
+  // Etherfuse la cancela segundos después. Se espera a verlo para responder y anotar el estado real; si tarda más, la
+  // siguiente consulta lo dirá.
+  let remote = before;
+  for (let i = 0; i < CANCEL_CHECKS && remote.status === "created"; i++) {
+    if (i > 0) await defaultSettlementDeps.sleep(CANCEL_CHECK_MS);
+    remote = await client.getOrder(order.etherfuseOrderId).catch(() => remote);
+  }
+  return etherfuseOrderView(order, remote, currentStatus(order, remote), { cancelRequested: true });
 }
 
 /** Estado actual, leído de Etherfuse. */
 export async function readEtherfuseOrder(order: ProviderOrder, extra: Record<string, unknown> = {}) {
   const remote = await etherfuseClient().getOrder(order.etherfuseOrderId);
-  return etherfuseOrderView(order, remote, deriveEtherfuseStatus(order, remote, Date.now()), extra);
+  return etherfuseOrderView(order, remote, currentStatus(order, remote), extra);
 }
 
 /** Depósitos en curso en este proceso: dos clics seguidos comparten la misma llamada. */
@@ -322,7 +304,7 @@ const depositing = new Map<string, Promise<void>>();
 export async function simulateEtherfuseDeposit(request: Request, order: ProviderOrder) {
   const client = etherfuseClient();
   const before = await client.getOrder(order.etherfuseOrderId);
-  const status = deriveEtherfuseStatus(order, before, Date.now());
+  const status = currentStatus(order, before);
   if (status === "expired") throw new ApiError(410, "order_expired", "La orden venció (25 minutos) o se canceló sin depósito simulado. Crea una nueva.");
   if (status !== "awaiting_deposit") return etherfuseOrderView(order, before, status, { spei: { simulated: true }, reused: true });
 
@@ -343,7 +325,7 @@ export async function simulateEtherfuseDeposit(request: Request, order: Provider
   }
   // El depósito ya quedó: si esta lectura falla, respondemos «sending» con lo que ya sabíamos.
   const after = await client.getOrder(order.etherfuseOrderId).catch(() => before);
-  return etherfuseOrderView(order, after, deriveEtherfuseStatus(order, after, Date.now(), true), {
+  return etherfuseOrderView(order, after, currentStatus(order, after), {
     spei: { simulated: true, ...(running ? {} : { receivedAt: new Date().toISOString() }) },
     reused: running !== undefined,
   });
@@ -357,6 +339,7 @@ export async function simulateEtherfuseDeposit(request: Request, order: Provider
       const now = await client.getOrder(order.etherfuseOrderId).catch(() => null);
       if (!now || now.status === "canceled" || (now.status === "created" && !now.fundingTransactionId)) throw err;
     }
+    deposited.add(order.id);
   }
 }
 

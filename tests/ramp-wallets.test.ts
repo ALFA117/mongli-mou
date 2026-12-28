@@ -1,5 +1,5 @@
 /*
- * Lo que rodea a una orden de Etherfuse: registrar la wallet de prueba, liberar montos ocupados, cotizar y mostrar la
+ * Lo que rodea a una orden de Etherfuse: registrar la wallet de prueba, cancelar para liberar un monto, cotizar y mostrar la
  * evidencia. Con las rutas de verdad y la red simulada (globalThis.fetch).
  */
 import assert from "node:assert/strict";
@@ -14,19 +14,22 @@ import { POST as simulate } from "../src/app/api/v1/ramp/orders/[id]/simulate-de
 import { POST as create } from "../src/app/api/v1/ramp/orders/route";
 import { POST as register } from "../src/app/api/v1/ramp/wallets/route";
 import { walletProofText } from "../src/lib/ramp-wallet";
+import { createKeyPair } from "../src/lib/server/apikeys";
 import { clearCache } from "../src/lib/server/cache";
-import { collectEtherfuseEvidence, getEtherfuseEvidence } from "../src/lib/server/etherfuse-evidence";
+import { collectEtherfuseEvidence, getEtherfuseEvidence, SPRINT_WINDOW } from "../src/lib/server/etherfuse-evidence";
 import { MENSAJES_EN } from "../src/lib/server/mensajes-en";
 import { createOrder } from "../src/lib/server/orders";
 import { defaultSettlementDeps } from "../src/lib/server/settlement";
 import { accountExists, MAINNET_VERIFY_BURST, resetDexStateForTests } from "../src/lib/server/stellar";
+import { FIN_SPRINT, INICIO_SPRINT } from "../scripts/metricas-cierre.mjs";
 import { FakeEtherfuse, HASH, KEY, USDC } from "./etherfuse-fake";
 
 const SECRET = "secreto-de-prueba-0123456789abcdefghij";
 const DEST = "GBLQIMWNJZ7TRVDMFGSC6OYUSUKYD774QZWN3GA3NJHZM7AU3UVGWDVJ";
 const ENV = ["MONGLI_KEY_SECRET", "ETHERFUSE_API_KEY", "VERCEL_ENV"] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
-const MIN = 60_000;
+/** Un navegador en nuestra página, que no lleva llave. */
+const PAGE = { "sec-fetch-site": "same-origin" };
 
 type Body = Record<string, unknown> & { error?: { code: string; message: string } };
 let ef: FakeEtherfuse;
@@ -54,7 +57,7 @@ afterEach(() => {
 
 const read = async (r: Response) => ({ http: r.status, headers: r.headers, body: (await r.json()) as Body });
 const req = (path: string, body: unknown, extra: Record<string, string> = {}) =>
-  new Request(`http://localhost/api/v1/ramp/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": `198.51.100.${ip}`, ...extra }, body: JSON.stringify(body) });
+  new Request(`http://localhost/api/v1/ramp/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": `198.51.100.${ip}`, ...PAGE, ...extra }, body: JSON.stringify(body) });
 const ctx = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
 
 const trusted = () => [
@@ -197,6 +200,23 @@ describe("POST /ramp/wallets", () => {
     assert.equal(r.headers.get("retry-after"), null, "esperar no libera espacio");
   });
 
+  it("con una sk_test_ también, desde cualquier servidor; sin ella, solo desde nuestra página", async () => {
+    const { secretKey, publishableKey } = createKeyPair(SECRET);
+    const kp = fresh();
+    const body = { address: kp.publicKey(), signature: sign(kp) };
+    const server = { "sec-fetch-site": "" };
+    for (const [headers, http, code] of [
+      [server, 401, "missing_api_key"],
+      [{ ...server, authorization: "Bearer sk_test_inventada" }, 401, "invalid_api_key"],
+      [{ ...server, authorization: `Bearer ${publishableKey}` }, 403, "publishable_key_not_allowed"],
+    ] as const) {
+      const r = await registerWallet(body, headers);
+      assert.deepEqual([r.http, r.body.error?.code], [http, code]);
+    }
+    assert.equal(ef.calls.length, 0);
+    assert.equal((await registerWallet(body, { ...server, authorization: `Bearer ${secretKey}` })).http, 201);
+  });
+
   it("no se llama desde otra página web, y sin llave de Etherfuse responde 503", async () => {
     const kp = fresh();
     assert.equal((await registerWallet({ address: kp.publicKey(), signature: sign(kp) }, { "sec-fetch-site": "cross-site" })).http, 403);
@@ -206,49 +226,17 @@ describe("POST /ramp/wallets", () => {
 });
 
 describe("Montos ocupados", () => {
-  const age = (b: Body, ms: number) => {
-    const o = ef.orders.get(String(b.providerOrderId));
-    assert.ok(o);
-    o.createdAt = Date.now() - ms;
-    return o;
-  };
-
-  it("una orden nuestra sin depósito y con más de 10 min cede su monto", async () => {
+  it("una orden sin depósito guarda su monto: la segunda recibe 409 y no se cancela la primera", async () => {
     const old = (await order()).body;
-    age(old, 11 * MIN);
+    const o = ef.orders.get(String(old.providerOrderId));
+    assert.ok(o);
+    o.createdAt = Date.now() - 20 * 60_000;
     const next = await order();
-    assert.equal(next.http, 201, JSON.stringify(next.body));
-    assert.notEqual(next.body.providerOrderId, old.providerOrderId);
-    const after = (await get(old)).body;
-    assert.equal(after.status, "expired");
-    assert.match(String(after.statusText), /canceló/);
-    const dep = await act(simulate, "simulate-deposit", old);
-    assert.equal(dep.http, 410, "la orden cancelada ya no acepta el depósito");
-    assert.equal((await get(next.body)).body.status, "awaiting_deposit");
-  });
-
-  it("no toca una reciente, una con depósito, una de otro monto ni una que no es nuestra", async () => {
-    const conflict = async () => {
-      const r = await order();
-      assert.equal(r.http, 409, JSON.stringify(r.body));
-      assert.equal(r.body.error?.code, "amount_in_use");
-      assert.equal(ef.count("/cancel"), 0);
-    };
-    const recent = (await order()).body;
-    age(recent, 9 * MIN);
-    age((await order({ amountMxn: 101 })).body, 20 * MIN);
-    await conflict();
-    const o = age(recent, 20 * MIN);
-    o.memo = null; // hecha a mano en el panel de Etherfuse
-    await conflict();
-  });
-
-  it("si no se puede cancelar o leer la lista, contesta amount_in_use", async () => {
-    age((await order()).body, 20 * MIN);
-    ef.forced.push({ match: "/cancel", reply: { status: 409, slug: "order-not-cancelable" } });
-    assert.equal((await order()).body.error?.code, "amount_in_use");
-    ef.forced.push({ match: "GET /orders", reply: "timeout" });
-    assert.equal((await order()).body.error?.code, "amount_in_use");
+    assert.equal(next.http, 409, JSON.stringify(next.body));
+    assert.equal(next.body.error?.code, "amount_in_use");
+    assert.equal(ef.count("/cancel"), 0);
+    assert.equal(ef.count("GET /orders"), 0);
+    assert.equal((await act(simulate, "simulate-deposit", old)).body.status, "sending", "quien la creó todavía puede pagarla");
   });
 
   it("cancelar libera el monto; con el depósito hecho ya no se puede", async () => {
@@ -256,6 +244,7 @@ describe("Montos ocupados", () => {
     const c = await act(cancel, "cancel", a);
     assert.equal(c.http, 200, JSON.stringify(c.body));
     assert.equal(c.body.cancelRequested, true);
+    assert.equal(c.body.status, "expired", "espera a que Etherfuse la muestre cancelada");
     assert.equal((await get(a)).body.status, "expired");
     const again = await act(cancel, "cancel", a);
     assert.equal(again.http, 200, "repetirlo no falla");
@@ -268,6 +257,21 @@ describe("Montos ocupados", () => {
     assert.equal(late.http, 409);
     assert.equal(late.body.error?.code, "order_not_cancelable");
     assert.equal(ef.count("/cancel"), 1, "con el depósito hecho ni siquiera se le pide a Etherfuse");
+  });
+
+  it("un depósito recién aceptado no regresa a «esperando» ni se cancela, aunque Etherfuse tarde en mostrarlo", async () => {
+    const a = (await order()).body;
+    ef.slowDeposit = true;
+    assert.equal((await act(simulate, "simulate-deposit", a)).body.status, "sending");
+    assert.equal(ef.orders.get(String(a.providerOrderId))?.funding, undefined);
+    assert.equal((await get(a)).body.status, "sending");
+    assert.equal((await act(cancel, "cancel", a)).body.error?.code, "order_not_cancelable");
+    const again = await act(simulate, "simulate-deposit", a);
+    assert.deepEqual([again.body.status, again.body.reused], ["sending", true]);
+    assert.equal(ef.count("fiat_received"), 1);
+    assert.equal(ef.count("/cancel"), 0);
+    ef.advance(String(a.providerOrderId), "canceled", { cancelReason: "fundingDeadlinePassed" });
+    assert.equal((await get(a)).body.status, "expired", "manda lo que diga Etherfuse");
   });
 
   it("cancelar pide el token de esa orden, desde nuestro sitio y solo si es de Etherfuse", async () => {
@@ -316,9 +320,10 @@ describe("Evidencia de Etherfuse", () => {
   const deps = () => ef.deps();
   const put = (n: number, o: Partial<Parameters<FakeEtherfuse["orders"]["set"]>[1]>) => {
     const id = `42d1e6c3-d853-453f-ab56-${String(n).padStart(12, "0")}`;
-    ef.orders.set(id, { id, status: "completed", memo: `mongli:onr_test_${"abcdefghjkmn".slice(0, 11)}${"23456789"[n % 8]}`, amount: "100", out: "5.0029225", hash: n.toString(16).padStart(64, "0"), extra: {}, ...o });
+    ef.orders.set(id, { id, status: "completed", memo: `mongli:onr_test_${"abcdefghjkmn".slice(0, 11)}${"23456789"[n % 8]}`, amount: "100", out: "5.0029225", hash: n.toString(16).padStart(64, "0"), extra: {}, createdAt: IN_SPRINT + n, ...o });
     return id;
   };
+  const IN_SPRINT = Date.parse("2027-01-15T18:00:00Z");
 
   it("cuenta solo las órdenes de nuestra API y revisa cada entrega en Horizon", async () => {
     put(1, { hash: HASH });
@@ -327,7 +332,7 @@ describe("Evidencia de Etherfuse", () => {
     put(4, { status: "completed", hash: null });
     put(5, { hash: HASH, extra: { destination: { amount: "48.91", asset: "MXN", rail: "spei" } } }); // venta
     const e = await collectEtherfuseEvidence(deps());
-    assert.deepEqual(e.counts, { created: 3, completed: 1, verified: 1 });
+    assert.deepEqual(e.counts, { created: 3, completed: 1, verified: 1, outside: 0 });
     assert.equal(e.items.length, 1);
     assert.deepEqual(
       { hash: e.items[0].hash, ledger: e.items[0].ledger, verified: e.items[0].verified, mxn: e.items[0].amountMxn, usdc: e.items[0].amountUsdc, to: e.items[0].destination },
@@ -348,11 +353,22 @@ describe("Evidencia de Etherfuse", () => {
     }) as typeof fetch };
     const down = await collectEtherfuseEvidence(d);
     assert.equal(down.items[0].verified, null);
-    assert.deepEqual(down.counts, { created: 1, completed: 1, verified: 0 });
+    assert.deepEqual(down.counts, { created: 1, completed: 1, verified: 0, outside: 0 });
     feeAccount = DEST;
     const claimed = await collectEtherfuseEvidence(d);
     assert.equal(claimed.items[0].verified, false);
     assert.equal(claimed.counts.verified, 0);
+  });
+
+  it("si alguien crea una orden mientras se leen las páginas, ninguna se cuenta dos veces", async () => {
+    for (let n = 1; n <= 150; n++) put(n, { hash: HASH });
+    const next = ef.fetch;
+    const d = { ...deps(), fetch: (async (input: string, init?: RequestInit) => {
+      const response = await next(input, init);
+      if (input.includes("pageNumber=0")) put(151, { hash: HASH }); // la última de la página 0 pasa a la página 1
+      return response;
+    }) as typeof fetch };
+    assert.equal((await collectEtherfuseEvidence(d)).counts.completed, 150);
   });
 
   it("una orden con un estado nuevo no tira la lista", async () => {
@@ -361,12 +377,44 @@ describe("Evidencia de Etherfuse", () => {
     assert.equal((await collectEtherfuseEvidence(deps())).counts.created, 1);
   });
 
-  it("recorre las páginas con tope y avisa si faltó", async () => {
-    for (let n = 1; n <= 501; n++) put(n, { status: "created", hash: null });
+  it("solo cuentan las creadas en el sprint, de 100 a 500 MXN; las demás completadas van aparte", async () => {
+    const from = Date.parse(SPRINT_WINDOW.from);
+    const to = Date.parse(SPRINT_WINDOW.to);
+    const yes = [put(1, { hash: HASH, createdAt: from, amount: "100" }), put(2, { hash: HASH, createdAt: to - 1, amount: "500" })];
+    const no = [
+      put(3, { hash: HASH, createdAt: from - 1 }),
+      put(4, { hash: HASH, createdAt: to }),
+      put(5, { hash: HASH, amount: "99.99" }),
+      put(6, { hash: HASH, amount: "500.01" }),
+      put(7, { hash: HASH, extra: { createdAt: null } }),
+    ];
+    put(8, { status: "created", hash: null });
+    put(9, { status: "created", hash: null, createdAt: from - 1 });
     const e = await collectEtherfuseEvidence(deps());
-    assert.equal(e.counts.created, 500);
+    assert.deepEqual(e.counts, { created: 3, completed: 2, verified: 2, outside: 5 });
+    assert.deepEqual(e.items.map((i) => i.providerOrderId).sort(), yes.sort());
+    assert.deepEqual(e.outside.map((i) => i.providerOrderId).sort(), no.sort());
+    assert.ok(e.outside.every((i) => i.verified));
+    assert.deepEqual(e.window, { from: "2027-01-04T06:00:00Z", to: "2027-02-03T06:00:00Z", minMxn: 100, maxMxn: 500 });
+    assert.deepEqual([SPRINT_WINDOW.from, SPRINT_WINDOW.to], [INICIO_SPRINT, FIN_SPRINT], "el mismo rango que scripts/metricas-cierre.mjs");
+  });
+
+  it("muestra hasta 100 que cuentan y 50 que no; solo las primeras vuelven un mínimo los conteos", async () => {
+    for (let n = 1; n <= 51; n++) put(n, { hash: HASH, createdAt: Date.parse(SPRINT_WINDOW.from) - n });
+    for (let n = 101; n <= 200; n++) put(n, { hash: HASH });
+    const e = await collectEtherfuseEvidence(deps());
+    assert.deepEqual([e.counts.completed, e.items.length, e.counts.outside, e.outside.length, e.truncated], [100, 100, 51, 50, false]);
+    put(201, { hash: HASH });
+    const more = await collectEtherfuseEvidence(deps());
+    assert.deepEqual([more.counts.completed, more.items.length, more.truncated], [101, 100, true]);
+  });
+
+  it("recorre las páginas con tope y avisa si faltó", async () => {
+    for (let n = 1; n <= 5001; n++) put(n, { status: "created", hash: null });
+    const e = await collectEtherfuseEvidence(deps());
+    assert.equal(e.counts.created, 5000);
     assert.equal(e.truncated, true);
-    assert.equal(ef.count("GET /orders"), 5);
+    assert.equal(ef.count("GET /orders"), 50);
   });
 
   it("sin llave no hay evidencia que mostrar", async () => {

@@ -10,6 +10,8 @@ export const KEY = `api_sand:llave-de-mentira-0001:${ORG}`;
 export const BANK_ID = "aaaaaaaa-0000-4000-8000-000000000001";
 export const WALLET_ID = "bbbbbbbb-0000-4000-8000-000000000002";
 export const USDC = "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+/** El otro USDC del catálogo real: lo emite Etherfuse y no es el nuestro. */
+export const ETHERFUSE_TEST_USDC = "USDC:GC3CW7EDYRTWQ635VDIGY6S4ZUF5L6TQ7AA4MWS7LEQDBLUSZXV7UPS4";
 export const FUNDING_ACCOUNT = "GAVBH3HAEZDPYJLN3SFTOTXQFF7WTV2SLDQSBNY6DH4PBQVB7D66SFKK";
 export const HASH = "c".repeat(64);
 export const T0 = Date.parse("2026-12-22T22:35:00.000Z");
@@ -57,6 +59,8 @@ export class FakeEtherfuse {
   /** Datos bancarios del depósito. En la orden real capturada no vinieron en ningún estado; en otra sí. */
   bankDetails = false;
   txSuccessful = true;
+  /** Lo que ofrece hoy en Stellar. */
+  catalog = [ETHERFUSE_TEST_USDC, USDC];
   /** Wallets registradas además de la primera. */
   wallets: Wallet[] = [];
   /** Consultas que tarda en quedar lista una wallet nueva. El sandbox real tarda segundos. */
@@ -168,6 +172,9 @@ export class FakeEtherfuse {
 
   private async route(method: string, path: string, body: Rec | null): Promise<Response> {
     const org = `/organization/${ORG}`;
+    if (method === "GET" && path === "/supported_assets?chain=stellar") {
+      return this.json(200, { markets: [], tokens: this.catalog.map((asset) => ({ asset, chain: "stellar", currency: "USD", symbol: asset.split(":")[0], name: "USD Coin" })) });
+    }
     if (method === "POST" && path === `${org}/payment_account`) {
       const { address } = body?.accountDetails as { address: string };
       if (this.taken.has(address)) return this.json(409, problem(409, "payment-account-unavailable"));

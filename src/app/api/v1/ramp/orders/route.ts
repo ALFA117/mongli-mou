@@ -1,7 +1,6 @@
 import { connection } from "next/server";
 import { authenticateSecretKey, readBearer } from "@/lib/server/apikeys";
 import { database } from "@/lib/server/db";
-import { readEtherfuseConfig } from "@/lib/server/etherfuse";
 import { ApiError, clientIp, handle, isCrossSiteBrowserRequest, methodNotAllowed, peekRateLimit, readStringField, takeRateLimit } from "@/lib/server/http";
 import { readIdempotencyKey } from "@/lib/server/idempotency";
 import { checkWebhookTarget } from "@/lib/server/movement-route";
@@ -17,7 +16,7 @@ import {
 import { buildQuote, parseQuoteParams } from "@/lib/server/quote";
 import { getHotAccount, loadAccount, defaultSettlementDeps } from "@/lib/server/settlement";
 import { createEtherfuseOrder, replayEtherfuseOrder, resumeEtherfuseOrder } from "../_etherfuse";
-import { createdExtra, orderView, readSelfTestOrder, requireServerSecret, requireTokenFits, withPaymentData, type Webhook } from "../_shared";
+import { createdExtra, orderView, readSelfTestOrder, requireClientApp, requireServerSecret, requireTokenFits, withPaymentData, type Webhook } from "../_shared";
 
 /**
  * POST /api/v1/ramp/orders — crea una orden de depósito de PRUEBA (MXN → USDC/XLM) a partir de una cotización real.
@@ -26,14 +25,17 @@ import { createdExtra, orderView, readSelfTestOrder, requireServerSecret, requir
  * Cuerpo: { amountMxn: 500, asset: "USDC" | "XLM", destination: "G…" (cuenta que exista en testnet), webhookUrl?: "https://…" }
  * Devuelve 201 con un token firmado y datos de pago SPEI SIMULADOS. La orden queda guardada (order-store.ts) si este
  * servidor tiene DATABASE_URL; sin ella la crea igual, pero no puede reconocer una llave repetida.
- * Authorization: Bearer sk_test_… es opcional: la orden queda a nombre de esa app, que tiene sus propias Idempotency-Key.
- * webhookUrl es opcional y sí la pide (los avisos se firman con el whsec_ de ese app): ahí llegan los eventos ramp.order.*
- * cuando la orden cambia, con reintentos si este servidor tiene base (order-events.ts).
+ * Authorization: Bearer sk_test_… es obligatorio en las órdenes de Etherfuse, salvo desde nuestra página: la orden queda a
+ * nombre de esa app, que tiene sus propias Idempotency-Key y hasta 3 órdenes esperando su depósito (20 entre todas; 429
+ * pending_orders_limit). En las que paga nuestra cuenta es opcional.
+ * webhookUrl es opcional y siempre la pide (los avisos se firman con el whsec_ de ese app): ahí llegan los eventos
+ * ramp.order.* cuando la orden cambia, con reintentos si este servidor tiene base (order-events.ts).
  * Con POST /api/v1/ramp/orders/{id}/simulate-deposit la liquidación sale de verdad en la testnet de Stellar.
  *
  * provider (opcional): "etherfuse_sandbox" = cotiza, procesa y entrega el sandbox de Etherfuse (../_etherfuse.ts): solo
  * USDC, hasta 500 MXN y a wallets registradas con POST /api/v1/ramp/wallets. "self_test" = paga nuestra cuenta de testnet.
- * Sin provider decide orderProvider(): USDC va a Etherfuse y XLM a nuestra cuenta.
+ * Sin provider decide orderProvider(): USDC va a Etherfuse (503 not_configured si este servidor no tiene su llave) y XLM a
+ * nuestra cuenta.
  */
 export const POST = handle(async (request) => {
   await connection();
@@ -46,9 +48,10 @@ export const POST = handle(async (request) => {
   const input = parseCreateOrderBody(body);
   if ("ok" in input) throw new ApiError(input.status, input.code, input.message);
   const db = database();
-  const viaEtherfuse = orderProvider(input, { etherfuse: readEtherfuseConfig(process.env).ok, database: db !== null }) === "etherfuse_sandbox";
+  const viaEtherfuse = orderProvider(input) === "etherfuse_sandbox";
   // El webhook lo firma el whsec_ de un app.
   const app = readApp(request, input.webhookUrl !== undefined);
+  const clientApp = viaEtherfuse ? requireClientApp(request, secret) : app;
 
   const create = async (draft: Draft) => {
     takeCreationSlot(request);
@@ -58,7 +61,7 @@ export const POST = handle(async (request) => {
   if (!db) return Response.json(await create(NO_DRAFT), { status: 201 });
 
   const allowNew = peekRateLimit(slotKey(request), ORDERS_PER_HOUR_PER_IP).allowed;
-  const result = await createOnce<Awaited<ReturnType<typeof create>>>(db, { key, input, app, allowNew }, {
+  const result = await createOnce<Awaited<ReturnType<typeof create>>>(db, { key, input, app, clientApp, allowNew }, {
     fresh: create,
     resume: (saved, draft) => (saved.order.etherfuseOrderId ? resumeEtherfuseOrder(secret, saved, draft) : resumeSelfTestOrder(request, secret, saved, draft)),
     replay: async (saved) => recordStatus(await (saved.order.etherfuseOrderId ? replayEtherfuseOrder(secret, saved) : replaySelfTestOrder(request, secret, saved))),

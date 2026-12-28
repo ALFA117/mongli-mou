@@ -15,8 +15,9 @@ import { POST as create } from "../src/app/api/v1/ramp/orders/route";
 import { createKeyPair } from "../src/lib/server/apikeys";
 import { clearCache } from "../src/lib/server/cache";
 import { setDatabase, type Database, type Row } from "../src/lib/server/db";
+import { PENDING_ORDERS_PER_APP, PENDING_ORDERS_TOTAL } from "../src/lib/server/order-store";
 import { ORDER_TTL_MS, ORDERS_PER_HOUR_PER_IP } from "../src/lib/server/orders";
-import { resetSettlementState } from "../src/lib/server/settlement";
+import { defaultSettlementDeps, resetSettlementState } from "../src/lib/server/settlement";
 import { FakeEtherfuse, HASH, KEY } from "./etherfuse-fake";
 import { testDatabase, type TestDatabase } from "./test-db";
 
@@ -29,6 +30,8 @@ type Body = Record<string, unknown> & { error?: { code: string; message: string 
 let db: TestDatabase;
 let ef: FakeEtherfuse;
 let ip = 0;
+/** La app de esta prueba. */
+let app = createKeyPair(SECRET);
 let errors: string[] = [];
 
 before(async () => {
@@ -36,7 +39,10 @@ before(async () => {
 });
 after(() => db.close());
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Las de la prueba anterior no ocupan lugar entre las que esperan su depósito.
+  await db.sql("update ramp_orders set status = 'failed', failure_code = 'prueba_terminada' where status in ('quote_created', 'awaiting_deposit')");
+  app = createKeyPair(SECRET);
   process.env.MONGLI_KEY_SECRET = SECRET;
   process.env.ETHERFUSE_API_KEY = KEY;
   process.env.MONGLI_TESTNET_SECRET = Keypair.random().secret();
@@ -48,6 +54,7 @@ beforeEach(() => {
   clearCache();
   setDatabase(db);
   mock.method(globalThis, "fetch", net);
+  mock.method(defaultSettlementDeps, "sleep", async () => {});
   mock.method(console, "error", (line: unknown) => errors.push(String(line)));
 });
 afterEach(() => {
@@ -68,7 +75,12 @@ const net = (async (input: string | URL | Request, init?: RequestInit) => {
   return ef.fetch(input, init);
 }) as typeof fetch;
 
-const headers = (extra: Record<string, string> = {}) => ({ "x-real-ip": `198.51.100.${ip}`, "content-type": "application/json", ...extra });
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+/** Un navegador en nuestra página: sin llave. */
+const PAGE = { authorization: "", "sec-fetch-site": "same-origin" };
+const ANON = { authorization: "" };
+const headers = (extra: Record<string, string> = {}): Record<string, string> =>
+  Object.fromEntries(Object.entries({ "x-real-ip": `198.51.100.${ip}`, "content-type": "application/json", ...bearer(app.secretKey), ...extra }).filter(([, v]) => v !== ""));
 const read = async (r: Response) => ({ http: r.status, headers: r.headers, body: (await r.json()) as Body, replayed: r.headers.get("idempotent-replayed") === "true" });
 const send = async (key: string | null, body: Record<string, unknown> = {}, extra: Record<string, string> = {}) =>
   read(
@@ -83,7 +95,7 @@ const send = async (key: string | null, body: Record<string, unknown> = {}, extr
     ),
   );
 const on = async (route: typeof simulate, b: Body, path: string, method: string) =>
-  read(await inRequest(() => route(new Request(`http://localhost/api/v1/ramp/orders/${b.id}${path}`, { method, headers: { ...headers({ "x-order-token": String(b.token) }), "content-type": "" } }), { params: Promise.resolve({ id: String(b.id) }) })));
+  read(await inRequest(() => route(new Request(`http://localhost/api/v1/ramp/orders/${b.id}${path}`, { method, headers: headers({ ...ANON, "x-order-token": String(b.token), "content-type": "" }) }), { params: Promise.resolve({ id: String(b.id) }) })));
 const get = (b: Body) => on(status, b, "", "GET");
 const deposit = (b: Body) => on(simulate, b, "/simulate-deposit", "POST");
 
@@ -129,11 +141,11 @@ describe("La misma Idempotency-Key devuelve la misma orden", () => {
     const r = await row(b);
     assert.equal(Number(r.fiat_amount_minor), 13750);
     assert.equal(Number(r.crypto_amount_minor), Math.round(Number(b.amountOut) * 1e7));
-    assert.equal(r.provider, "etherfuse");
+    assert.equal(r.provider, "etherfuse_sandbox");
     assert.equal(r.provider_ref, b.providerOrderId);
     assert.equal(r.destination_address, DEST);
     assert.equal(r.customer_id, null);
-    assert.equal(r.client_app, null);
+    assert.equal(r.client_app, app.app);
     assert.equal(r.mode, "test");
     assert.equal((r.quote_expires_at as Date).toISOString(), b.expiresAt);
     assert.deepEqual(await history(b), ["quote_created", "awaiting_deposit"]);
@@ -207,12 +219,13 @@ describe("La misma Idempotency-Key devuelve la misma orden", () => {
 
   it("una orden self_test también: mismo token, sin volver a cotizar, y cada app tiene sus llaves", async () => {
     const key = "pedido-1";
-    const sk = [createKeyPair(SECRET), createKeyPair(SECRET)].map((k) => ({ app: k.app, auth: { authorization: `Bearer ${k.secretKey}` } }));
+    const sk = [createKeyPair(SECRET), createKeyPair(SECRET)].map((k) => ({ app: k.app, auth: bearer(k.secretKey) }));
     const body = { amountMxn: 5000, asset: "XLM" };
-    const anon = await send(key, body);
+    const anon = await send(key, body, ANON);
     assert.equal(anon.http, 201, JSON.stringify(anon.body));
     assert.equal(anon.body.provider, "self_test");
-    assert.deepEqual((await send(key, body)).body, anon.body);
+    assert.equal((await row(anon.body)).client_app, null);
+    assert.deepEqual((await send(key, body, ANON)).body, anon.body);
     const a = await send(key, body, sk[0].auth);
     const b = await send(key, { ...body, amountMxn: 600 }, sk[1].auth);
     assert.deepEqual([a.http, b.http], [201, 201]);
@@ -222,13 +235,17 @@ describe("La misma Idempotency-Key devuelve la misma orden", () => {
     assert.equal((await send(key, body, sk[0].auth)).body.id, a.body.id);
   });
 
-  it("una sk_test inválida se rechaza en lugar de ignorarse; una pk_test cuenta como sin llave", async () => {
-    const r = await send(randomUUID(), {}, { authorization: "Bearer sk_test_no-es-una-llave" });
-    assert.equal(r.http, 401);
+  it("una sk_test inválida se rechaza en lugar de ignorarse; una pk_test cuenta como sin llave si paga nuestra cuenta", async () => {
+    for (const body of [{}, { asset: "XLM" }]) {
+      const r = await send(randomUUID(), body, bearer("sk_test_no-es-una-llave"));
+      assert.equal(r.http, 401);
+    }
+    const pk = bearer(app.publishableKey);
+    assert.equal((await send(randomUUID(), { amountMxn: 106 }, pk)).body.error?.code, "publishable_key_not_allowed");
     assert.equal(ef.calls.length, 0);
-    const pk = await send(randomUUID(), { amountMxn: 106 }, { authorization: `Bearer ${createKeyPair(SECRET).publishableKey}` });
-    assert.equal(pk.http, 201, JSON.stringify(pk.body));
-    assert.equal((await row(pk.body)).client_app, null);
+    const own = await send(randomUUID(), { amountMxn: 106, asset: "XLM" }, pk);
+    assert.equal(own.http, 201, JSON.stringify(own.body));
+    assert.equal((await row(own.body)).client_app, null);
   });
 
   it("repetir no gasta cupo, y sigue funcionando con el cupo agotado", async () => {
@@ -244,6 +261,112 @@ describe("La misma Idempotency-Key devuelve la misma orden", () => {
     assert.ok(Number(over.headers.get("retry-after")) > 3000);
     assert.equal((await send(key, body)).body.id, first.body.id);
     assert.equal(await count(), n);
+  });
+});
+
+describe("Tope de órdenes que esperan su depósito", () => {
+  const full = async (n: number, amountMxn: number, extra?: Record<string, string>) => {
+    const out: Body[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = await send(randomUUID(), { amountMxn: amountMxn + i }, extra);
+      assert.equal(r.http, 201, JSON.stringify(r.body));
+      out.push(r.body);
+    }
+    return out;
+  };
+  const refused = (r: Awaited<ReturnType<typeof send>>) => {
+    assert.equal(r.http, 429, JSON.stringify(r.body));
+    assert.equal(r.body.error?.code, "pending_orders_limit");
+    const wait = Number(r.headers.get("retry-after"));
+    assert.ok(wait > 23 * 60 && wait <= 25 * 60, `Retry-After: ${wait}`);
+  };
+
+  it("3 por app: la cuarta espera, otra app no, y repetir una llave sigue funcionando", async () => {
+    const key = randomUUID();
+    const first = (await send(key, { amountMxn: 150 })).body;
+    await full(PENDING_ORDERS_PER_APP - 1, 151);
+    const fourth = randomUUID();
+    const over = await send(fourth, { amountMxn: 153 });
+    refused(over);
+    assert.match(String(over.body.error?.message), /3 órdenes esperando su depósito/);
+    assert.match(String((await send(fourth, { amountMxn: 153 }, { "accept-language": "en" })).body.error?.message), /^There are already 3 orders/);
+    assert.equal(ef.orders.size, 3, "no se creó en Etherfuse");
+    assert.equal(await count("fiat_amount_minor = 15300"), 0);
+    assert.equal((await send(key, { amountMxn: 150 })).body.id, first.id);
+    assert.equal((await send(randomUUID(), { amountMxn: 154 }, bearer(createKeyPair(SECRET).secretKey))).http, 201);
+    assert.equal((await send(randomUUID(), { amountMxn: 153, asset: "XLM" })).http, 201, "las que paga nuestra cuenta no cuentan");
+    await deposit(first);
+    assert.equal((await send(fourth, { amountMxn: 153 })).http, 201, "la misma llave sirve cuando hay lugar");
+  });
+
+  it("dejan de contar con el depósito hecho, canceladas o vencidas", async () => {
+    const [a, b, c] = await full(3, 160);
+    refused(await send(randomUUID(), { amountMxn: 163 }));
+    assert.equal((await deposit(a)).body.status, "sending");
+    await full(1, 163);
+
+    refused(await send(randomUUID(), { amountMxn: 164 }));
+    const canceled = await on(cancel, b, "/cancel", "POST");
+    assert.deepEqual([canceled.http, canceled.body.status], [200, "expired"], "responde cuando Etherfuse ya la canceló");
+    assert.equal((await row(b)).status, "expired");
+    await full(1, 164);
+
+    refused(await send(randomUUID(), { amountMxn: 165 }));
+    await db.sql("alter table ramp_orders disable trigger user");
+    await db.sql("update ramp_orders set created_at = created_at - interval '26 minutes', quote_expires_at = quote_expires_at - interval '26 minutes' where public_id = $1", [c.id]);
+    await db.sql("alter table ramp_orders enable trigger user");
+    assert.equal((await row(c)).status, "awaiting_deposit", "nadie ha vuelto a leerla");
+    await full(1, 165);
+  });
+
+  it("si Etherfuse tarda en cancelarla, la orden sigue ocupando su lugar hasta que de verdad lo esté", async () => {
+    const [a] = await full(3, 170);
+    const real = ef.orders.get(String(a.providerOrderId));
+    assert.ok(real);
+    mock.method(globalThis, "fetch", (async (input: string, init?: RequestInit) => {
+      const r = await net(input, init);
+      if (input.endsWith("/cancel")) real.canceling = 100;
+      return r;
+    }) as typeof fetch);
+    const r = await on(cancel, a, "/cancel", "POST");
+    assert.deepEqual([r.http, r.body.status, r.body.cancelRequested], [200, "awaiting_deposit", true]);
+    refused(await send(randomUUID(), { amountMxn: 173 }));
+    real.canceling = 0;
+    assert.equal((await get(a)).body.status, "expired");
+    await full(1, 173);
+  });
+
+  it("20 entre todas", async () => {
+    let amount = 200;
+    for (let left = PENDING_ORDERS_TOTAL; left > 0; left -= PENDING_ORDERS_PER_APP) {
+      ip = 100 + left; // el cupo por hora es aparte
+      await full(Math.min(left, PENDING_ORDERS_PER_APP), amount, bearer(createKeyPair(SECRET).secretKey));
+      amount += PENDING_ORDERS_PER_APP;
+    }
+    const over = await send(randomUUID(), { amountMxn: amount });
+    refused(over);
+    assert.match(String(over.body.error?.message), /20 órdenes de prueba/);
+    refused(await send(randomUUID(), { amountMxn: amount }, PAGE));
+    assert.equal(ef.orders.size, PENDING_ORDERS_TOTAL);
+  });
+
+  it("varias al mismo tiempo no se cuelan", async () => {
+    const all = await Promise.all(Array.from({ length: 6 }, (_, i) => send(randomUUID(), { amountMxn: 230 + i })));
+    assert.deepEqual(all.map((r) => r.http).sort(), [201, 201, 201, 429, 429, 429]);
+    assert.equal(ef.orders.size, 3);
+  });
+
+  it("desde nuestra página cuentan por conexión, y la IP no se guarda", async () => {
+    const from = (host: number) => ({ ...PAGE, "x-real-ip": `203.0.113.${host}` });
+    const one = await full(3, 240, from(7));
+    refused(await send(randomUUID(), { amountMxn: 243 }, from(7)));
+    const [other] = await full(1, 244, from(8));
+    const [a, b, c] = [(await row(one[0])).client_app, (await row(one[2])).client_app, (await row(other)).client_app];
+    assert.match(String(a), /^app_web[0-9a-f]{24}$/);
+    assert.equal(a, b);
+    assert.notEqual(a, c);
+    const everything = JSON.stringify(await Promise.all(["ramp_orders", "idempotency_keys", "ramp_order_events"].map((t) => db.sql(`select * from ${t}`))));
+    assert.ok(!everything.includes("203.0.113."), "ninguna tabla tiene la IP");
   });
 });
 
@@ -332,7 +455,7 @@ describe("Si algo falla a la mitad, el reintento no duplica", () => {
 
   it("la base se cae al confirmar: 503, y al volver sigue siendo la misma orden", async () => {
     const key = randomUUID();
-    setDatabase(failing((sql) => sql.includes("'awaiting_deposit'")));
+    setDatabase(failing((sql) => sql.includes("set status = 'awaiting_deposit'")));
     const lost = await send(key, { amountMxn: 116 });
     assert.equal(lost.http, 503);
     assert.equal(lost.body.error?.code, "database_unavailable");
@@ -374,7 +497,7 @@ describe("Si algo falla a la mitad, el reintento no duplica", () => {
   it("el proceso que la apartó se cayó: mientras no vence, 409; después, el reintento la retoma", async () => {
     const key = randomUUID();
     // Se cae justo después de crearla en Etherfuse: no confirma ni suelta el apartado.
-    setDatabase(failing((sql) => sql.includes("'awaiting_deposit'") || sql.includes("locked_at = null")));
+    setDatabase(failing((sql) => sql.includes("set status = 'awaiting_deposit'") || sql.includes("locked_at = null")));
     assert.equal((await send(key, { amountMxn: 120 })).http, 503);
     setDatabase(db);
     assert.equal((await send(key, { amountMxn: 120 })).body.error?.code, "idempotency_in_progress");

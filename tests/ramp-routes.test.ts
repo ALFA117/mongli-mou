@@ -46,10 +46,14 @@ afterEach(() => {
 });
 
 const headers = (extra: Record<string, string> = {}) => ({ "x-real-ip": `192.0.2.${ip}`, ...extra });
+const APP = createKeyPair(SECRET);
+/** Lo que manda un navegador desde nuestra propia página. */
+const PAGE = { "sec-fetch-site": "same-origin" };
 const read = async (r: Response) => ({ http: r.status, headers: r.headers, body: (await r.json()) as Body });
 const post = async (body: Record<string, unknown>, extra: Record<string, string> = {}) =>
   read(await inRequest(() => create(new Request("http://localhost/api/v1/ramp/orders", { method: "POST", headers: headers({ "content-type": "application/json", "idempotency-key": randomUUID(), ...extra }), body: JSON.stringify(body) }))));
-const order = (extra: Record<string, unknown> = {}, headers?: Record<string, string>) => post({ amountMxn: 100, destination: DEST, provider: "etherfuse_sandbox", ...extra }, headers);
+const order = (extra: Record<string, unknown> = {}, headers: Record<string, string> = { authorization: `Bearer ${APP.secretKey}` }) =>
+  post({ amountMxn: 100, destination: DEST, provider: "etherfuse_sandbox", ...extra }, headers);
 const ctx = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
 const get = async (b: Body) => read(await inRequest(() => status(new Request(`http://localhost/api/v1/ramp/orders/${b.id}`, { headers: headers({ "x-order-token": String(b.token) }) }), ctx(b.id))));
 const deposit = async (b: Body, extra: Record<string, string> = {}) =>
@@ -282,7 +286,7 @@ describe("Crear una orden de Etherfuse: lo que se rechaza", () => {
     await rejects({ asset: "XLM" }, 400, "provider_asset_not_supported");
     const key = { authorization: `Bearer ${createKeyPair(SECRET).secretKey}` };
     await rejects({ webhookUrl: "http://localhost:9/x" }, 400, "provider_webhook_not_supported", key); // sin base
-    await rejects({ webhookUrl: "http://localhost:9/x" }, 401, "missing_api_key");
+    await rejects({ webhookUrl: "http://localhost:9/x" }, 401, "missing_api_key", PAGE);
     await rejects({ amountMxn: 500.01 }, 400, "amount_too_high");
     await rejects({ amountMxn: 49 }, 400, "amount_too_low");
     await rejects({ provider: "otro" }, 400, "invalid_provider");
@@ -314,7 +318,7 @@ describe("Crear una orden de Etherfuse: lo que se rechaza", () => {
 
   it("mismo monto en espera: 409 amount_in_use, también en inglés", async () => {
     assert.equal((await order()).http, 201);
-    const second = await post({ amountMxn: 100, destination: DEST, provider: "etherfuse_sandbox" }, { "accept-language": "en" });
+    const second = await order({}, { authorization: `Bearer ${APP.secretKey}`, "accept-language": "en" });
     assert.equal(second.http, 409);
     assert.equal(second.body.error?.code, "amount_in_use");
     assert.match(String(second.body.error?.message), /^Another order/);
@@ -334,18 +338,53 @@ describe("Las órdenes de siempre no tocan Etherfuse", () => {
   }) as typeof fetch;
 
   it("sin provider, un depósito a USDC lo procesa Etherfuse y dice por qué si no puede", async () => {
-    const r = await post({ amountMxn: 100, destination: DEST });
+    const r = await post({ amountMxn: 100, destination: DEST }, PAGE);
     assert.equal(r.http, 201, JSON.stringify(r.body));
     assert.equal(r.body.provider, "etherfuse_sandbox");
     assert.equal(ef.orders.size, 1);
-    const big = await post({ amountMxn: 5000, destination: DEST });
+    const big = await post({ amountMxn: 5000, destination: DEST }, PAGE);
     assert.equal(big.body.error?.code, "amount_too_high");
     assert.match(String(big.body.error?.message), /self_test/);
   });
 
-  it("nuestra cuenta: con provider self_test, con XLM o si no hay llave de Etherfuse", async () => {
+  it("sin llave de Etherfuse, un depósito a USDC da error: nuestra cuenta no lo paga sin que se le pida", async () => {
+    delete process.env.ETHERFUSE_API_KEY;
     mock.method(globalThis, "fetch", withQuotes);
-    for (const [key, extra] of [[KEY, { provider: "self_test" }], [KEY, { asset: "XLM" }], [undefined, {}]] as const) {
+    for (const headers of [PAGE, { authorization: `Bearer ${APP.secretKey}` }] as Record<string, string>[]) {
+      const r = await post({ amountMxn: 100, destination: DEST }, headers);
+      assert.equal(r.http, 503, JSON.stringify(r.body));
+      assert.equal(r.body.error?.code, "not_configured");
+      assert.equal(r.headers.get("retry-after"), null, "esperar no lo arregla");
+    }
+    assert.equal(ef.calls.length, 0);
+  });
+
+  it("una orden de Etherfuse pide una sk_test_, salvo desde nuestra página", async () => {
+    const pk = { authorization: `Bearer ${APP.publishableKey}` };
+    for (const [headers, http, code] of [
+      [{}, 401, "missing_api_key"],
+      [{ "sec-fetch-site": "same-site" }, 401, "missing_api_key"], // otro subdominio
+      [{ "sec-fetch-site": "none", origin: "http://localhost", host: "localhost" }, 401, "missing_api_key"], // con el encabezado, manda el encabezado
+      [{ origin: "https://otra.example", host: "localhost" }, 401, "missing_api_key"],
+      [{ authorization: "Bearer sk_test_inventada" }, 401, "invalid_api_key"],
+      [{ authorization: "Bearer sk_test_inventada", ...PAGE }, 401, "invalid_api_key"],
+      [pk, 403, "publishable_key_not_allowed"],
+      [{ ...pk, ...PAGE }, 403, "publishable_key_not_allowed"],
+    ] as [Record<string, string>, number, string][]) {
+      const r = await order({}, headers);
+      assert.deepEqual([r.http, r.body.error?.code], [http, code], JSON.stringify(headers));
+      if (http === 401) assert.equal(r.headers.get("www-authenticate"), "Bearer");
+    }
+    assert.equal(ef.calls.length, 0, "ni se le pregunta a Etherfuse");
+    const why = await order({}, { "accept-language": "en" });
+    assert.match(String(why.body.error?.message), /sk_test_.*self_test/);
+    assert.equal((await order({}, PAGE)).http, 201);
+    assert.equal((await order({ amountMxn: 101 }, { origin: "http://localhost:3000", host: "localhost:3000" })).http, 201, "un navegador que no manda Sec-Fetch-Site");
+  });
+
+  it("nuestra cuenta: con provider self_test o con XLM, y sin llave de nadie", async () => {
+    mock.method(globalThis, "fetch", withQuotes);
+    for (const [key, extra] of [[KEY, { provider: "self_test" }], [KEY, { asset: "XLM" }], [undefined, { provider: "self_test" }], [undefined, { asset: "XLM" }]] as const) {
       if (key) process.env.ETHERFUSE_API_KEY = key;
       else delete process.env.ETHERFUSE_API_KEY;
       const r = await post({ amountMxn: 5000, destination: DEST, ...extra });

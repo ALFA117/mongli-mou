@@ -133,6 +133,8 @@ export const MENSAJES_EN: Record<string, string> = {
   order_not_cancelable: "This order can no longer be canceled: its deposit already arrived or the order already ended.",
   provider_cancel_not_supported: "Only orders with provider etherfuse_sandbox can be canceled. The others expire on their own after 25 minutes.",
   amount_out_of_range: "Etherfuse does not accept that amount for this route. Try a different one.",
+  pending_orders_limit: "Too many orders are waiting for their deposit: up to 3 per app (or per connection on our page) and 20 across everyone. See Retry-After.",
+  provider_asset_unavailable: "The Etherfuse sandbox no longer offers Circle's test USDC, so we cannot quote or create this order. We do not use another USDC instead.",
   provider_unavailable: "The Etherfuse sandbox did not answer correctly. Try again in a few seconds.",
   provider_rejected: "The Etherfuse sandbox rejected the operation.",
   provider_unexpected_response: "The Etherfuse sandbox answered something we did not expect.",

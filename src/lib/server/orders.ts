@@ -138,13 +138,12 @@ function clabeCheckDigit(d17: string): string {
 export type CreateOrderInput = { amountMxn: number; asset: OrderAsset; destination: string; webhookUrl?: string; provider?: OrderProvider };
 
 /**
- * Quién procesa la orden. Sin `provider`, el USDC lo entrega el sandbox de Etherfuse si este servidor tiene su llave, y el
- * XLM lo paga nuestra cuenta. Etherfuse termina minutos después de responder: sin base no hay dónde guardar el aviso, así
- * que ahí las órdenes con webhookUrl también las paga nuestra cuenta.
+ * Quién procesa la orden. Sin `provider`, el USDC lo entrega el sandbox de Etherfuse y el XLM lo paga nuestra cuenta.
+ * Nuestra cuenta solo paga USDC si se pide "self_test": si a este servidor le falta la llave de Etherfuse, la orden se
+ * rechaza en lugar de cambiar de proveedor sin avisar.
  */
-export function orderProvider(input: CreateOrderInput, server: { etherfuse: boolean; database: boolean }): OrderProvider {
-  const etherfuse = server.etherfuse && input.asset === "USDC" && (server.database || !input.webhookUrl);
-  return input.provider ?? (etherfuse ? "etherfuse_sandbox" : "self_test");
+export function orderProvider(input: CreateOrderInput): OrderProvider {
+  return input.provider ?? (input.asset === "USDC" ? "etherfuse_sandbox" : "self_test");
 }
 
 export function parseCreateOrderBody(body: Record<string, unknown>): CreateOrderInput | OrderFailure {

@@ -54,6 +54,9 @@ const fmtDate = (lang: Lang, iso: string) =>
     second: "2-digit",
   });
 
+const fmtDay = (lang: Lang, t: number) =>
+  new Date(t).toLocaleDateString(LOCALE[lang], { timeZone: "America/Mexico_City", day: "numeric", month: "long", year: "numeric" });
+
 const TEXTO = {
   es: {
     newTab: "(se abre en otra pestaña)",
@@ -91,18 +94,23 @@ const TEXTO = {
     moreLabel: "Más movimientos en testnet",
     loading: "Cargando evidencia",
     ef: {
-      title: "Órdenes que procesa Etherfuse (sandbox)",
+      title: "Órdenes del sprint que procesa Etherfuse (sandbox)",
       lead: "Etherfuse cotizó la orden, recibió el depósito SPEI simulado y mandó el USDC de prueba. La lista sale de su API y cada hash se revisa en Horizon: la comisión de la transacción la paga su cuenta de fondeo.",
       verified: "Entregas revisadas en Horizon",
       completed: "Completadas según Etherfuse",
-      created: "Órdenes creadas",
+      created: "Órdenes creadas en el sprint",
+      window: (desde: string, hasta: string, min: number, max: number) => `Cuentan las creadas del ${desde} al ${hasta} (hora de la Ciudad de México), de ${min} a ${max} MXN.`,
+      starts: (desde: string) => `El conteo empieza el ${desde}.`,
+      outside: (n: number) => `Órdenes de prueba fuera del conteo (${n})`,
+      outsideNote: "También las completó Etherfuse, pero se hicieron en otra fecha o por otro monto, así que no suman. Se muestran las 50 más recientes.",
       ours: "Movimientos de nuestra cuenta",
+      oursNote: "Son pagos de prueba que salen de nuestra propia cuenta de testnet, sin Etherfuse: no cuentan para las 20 órdenes del sprint.",
       list: "Órdenes completadas por Etherfuse",
       moreList: "Más órdenes completadas por Etherfuse",
       ok: "Entrega de Etherfuse, revisada en Horizon",
       no: "La transacción no lleva la firma de Etherfuse",
       unknown: "Sin revisar: Horizon no la mostró en esta carga",
-      empty: "Todavía no hay órdenes completadas. Haz una en",
+      empty: "Todavía no hay órdenes del sprint completadas. Haz una en",
       error: "El sandbox de Etherfuse no respondió. Sus órdenes no se muestran en esta carga.",
       heroDetail:
         "Cada pago, cada saldo reclamable y cada orden de la rampa que paga nuestra cuenta terminan en una transacción verificable desde ella. Los depósitos a USDC de la página de rampas los entrega el sandbox de Etherfuse desde su propia cuenta y van en su propia lista. Todo se lee en vivo de Horizon y de Etherfuse, no de nuestra base de datos.",
@@ -137,15 +145,27 @@ const TEXTO = {
     s3b: "o con la API, y mira tu pago aparecer aquí.",
     s4: "Repetir «simular depósito» no paga dos veces: antes de enviar buscamos el memo en Horizon.",
     withApi: "Con la API",
-    curl: `# 1. Orden de prueba (SPEI simulado). El USDC lo entrega Etherfuse:
+    curl: (etherfuse: boolean) => `${
+      etherfuse
+        ? `# 1. Orden de prueba (SPEI simulado). El USDC lo entrega Etherfuse:
 #    antes crea una wallet de prueba en /rampas (queda registrada) o registra la tuya con
-#    POST /api/v1/ramp/wallets. Con "asset":"XLM" paga nuestra cuenta, sin registro.
+#    POST /api/v1/ramp/wallets. Pide tu llave gratis de /consola en MONGLI_SECRET_KEY.
+#    Con "asset":"XLM" paga nuestra cuenta, sin registro ni llave.
 curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"G…"}'
 
-# 2. Simular el SPEI → entrega REAL en testnet (Etherfuse tarda unos 2 minutos)
+# 2. Simular el SPEI → entrega REAL en testnet (Etherfuse tarda unos 2 minutos)`
+        : `# 1. Orden de prueba (SPEI simulado). Es una simulación: paga nuestra cuenta, sin Etherfuse
+curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders \\
+  -H "Idempotency-Key: $(uuidgen)" \\
+  -H "Content-Type: application/json" \\
+  -d '{"amountMxn":200,"asset":"USDC","destination":"G…","provider":"self_test"}'
+
+# 2. Simular el SPEI → pago REAL en testnet`
+    }
 curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders/onr_test_…/simulate-deposit \\
   -H "Content-Type: application/json" \\
   -d '{"token":"ord_…"}'
@@ -207,18 +227,23 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     moreLabel: "More testnet transactions",
     loading: "Loading evidence",
     ef: {
-      title: "Orders processed by Etherfuse (sandbox)",
+      title: "Sprint orders processed by Etherfuse (sandbox)",
       lead: "Etherfuse quoted the order, received the simulated SPEI deposit and sent the test USDC. The list comes from its API and each hash is checked on Horizon: its funding account pays the transaction fee.",
       verified: "Deliveries checked on Horizon",
       completed: "Completed per Etherfuse",
-      created: "Orders created",
+      created: "Orders created in the sprint",
+      window: (desde: string, hasta: string, min: number, max: number) => `Orders created from ${desde} to ${hasta} (Mexico City time), for ${min} to ${max} MXN, count.`,
+      starts: (desde: string) => `The count starts on ${desde}.`,
+      outside: (n: number) => `Test orders outside the count (${n})`,
+      outsideNote: "Etherfuse completed these too, but they were made on another date or for another amount, so they don't add up. The 50 most recent are shown.",
       ours: "Transactions from our account",
+      oursNote: "These are test payments from our own testnet account, without Etherfuse: they don't count toward the 20 sprint orders.",
       list: "Orders completed by Etherfuse",
       moreList: "More orders completed by Etherfuse",
       ok: "Delivered by Etherfuse, checked on Horizon",
       no: "The transaction is not signed by Etherfuse",
       unknown: "Not checked: Horizon didn't show it in this load",
-      empty: "No completed orders yet. Create one on",
+      empty: "No completed sprint orders yet. Create one on",
       error: "The Etherfuse sandbox didn't respond. Its orders aren't shown in this load.",
       heroDetail:
         "Every payment, every claimable balance and every ramp order paid by our account ends in a verifiable transaction from it. Deposits to USDC on the ramps page are delivered by the Etherfuse sandbox from its own account and have their own list. Everything is read live from Horizon and Etherfuse, not from our database.",
@@ -253,15 +278,27 @@ curl https://mongli-mou.vercel.app/api/v1/ramp/evidence`,
     s3b: "or with the API, and watch your payment show up here.",
     s4: "Repeating “simulate deposit” never pays twice: before sending we look up the memo on Horizon.",
     withApi: "With the API",
-    curl: `# 1. Test order (simulated SPEI). Etherfuse delivers the USDC:
+    curl: (etherfuse: boolean) => `${
+      etherfuse
+        ? `# 1. Test order (simulated SPEI). Etherfuse delivers the USDC:
 #    first create a test wallet on /rampas (it gets registered) or register yours with
-#    POST /api/v1/ramp/wallets. With "asset":"XLM" our account pays, no registration.
+#    POST /api/v1/ramp/wallets. It needs your free key from /consola in MONGLI_SECRET_KEY.
+#    With "asset":"XLM" our account pays, with no registration or key.
 curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"G…"}'
 
-# 2. Simulate the SPEI deposit → REAL delivery on testnet (Etherfuse takes about 2 minutes)
+# 2. Simulate the SPEI deposit → REAL delivery on testnet (Etherfuse takes about 2 minutes)`
+        : `# 1. Test order (simulated SPEI). This is a simulation: our account pays, without Etherfuse
+curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders \\
+  -H "Idempotency-Key: $(uuidgen)" \\
+  -H "Content-Type: application/json" \\
+  -d '{"amountMxn":200,"asset":"USDC","destination":"G…","provider":"self_test"}'
+
+# 2. Simulate the SPEI deposit → REAL payment on testnet`
+    }
 curl -X POST https://mongli-mou.vercel.app/api/v1/ramp/orders/onr_test_…/simulate-deposit \\
   -H "Content-Type: application/json" \\
   -d '{"token":"ord_…"}'
@@ -537,8 +574,15 @@ async function EtherfuseBlock({ lang }: { lang: Lang }) {
   if (!e) return null;
   const fila = (o: EtherfuseEvidenceItem) => <EtherfuseRow key={o.providerOrderId} o={o} lang={lang} />;
   const resto = e.items.slice(VISIBLES);
+  const { from, to, minMxn, maxMxn } = e.window;
+  const empieza = Date.parse(from);
+  const desde = fmtDay(lang, empieza);
   return (
     <div className="grid gap-4">
+      <p className="text-sm text-muted">
+        {x.ef.window(desde, fmtDay(lang, Date.parse(to) - 1), minMxn, maxMxn)}
+        {Date.parse(e.fetchedAt) < empieza && <strong className="font-semibold text-ink"> {x.ef.starts(desde)}</strong>}
+      </p>
       <dl className="grid grid-cols-3 gap-2.5">
         <Counter label={x.ef.verified} value={e.counts.verified} plus={e.truncated} big lang={lang} />
         <Counter label={x.ef.completed} value={e.counts.completed} plus={e.truncated} lang={lang} />
@@ -565,6 +609,14 @@ async function EtherfuseBlock({ lang }: { lang: Lang }) {
             </Detalle>
           )}
         </div>
+      )}
+      {e.outside.length > 0 && (
+        <Detalle resumen={x.ef.outside(e.counts.outside)}>
+          <p className="mb-3">{x.ef.outsideNote}</p>
+          <ol className="grid gap-2" aria-label={x.ef.outside(e.counts.outside)}>
+            {e.outside.map(fila)}
+          </ol>
+        </Detalle>
       )}
     </div>
   );
@@ -710,6 +762,7 @@ export default async function EvidenciaPage() {
                 <EtherfuseBlock lang={lang} />
               </Suspense>
               <h3 className="mt-10 text-lg font-semibold text-ink">{x.ef.ours}</h3>
+              <p className="mt-1 max-w-3xl text-sm text-muted">{x.ef.oursNote}</p>
             </div>
           )}
           <Suspense fallback={<LiveSkeleton label={x.loading} />}>
@@ -761,7 +814,7 @@ export default async function EvidenciaPage() {
                 contenido: (
                   <div className="min-w-0 max-w-3xl">
                     {/* CodeBlock: al copiar agrega la marca de agua con el contacto del equipo. */}
-                    <CodeBlock code={x.curl} lang="bash" title="curl" />
+                    <CodeBlock code={x.curl(conEtherfuse)} lang="bash" title="curl" />
                     <p className="mt-3 text-sm text-muted">
                       {x.quickA}{" "}
                       <Link href={ruta(lang, "/desarrolladores/inicio-rapido")} prefetch={false} className="font-semibold text-banana-fg underline underline-offset-4">

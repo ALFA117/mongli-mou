@@ -447,14 +447,14 @@ function RampDev() {
 type Tono = "beta" | "no" | "neutro";
 const COVER: Record<Lang, [string, string, string, Tono, string?][]> = {
   en: [
-    ["SPEI → USDC", "Testnet (simulated SPEI)", "Designed on the Etherfuse API; no agreement or test keys yet. The SPEI is simulated; settlement is a real payment on the Stellar testnet (test USDC with a trustline; otherwise, test XLM).", "beta"],
+    ["SPEI → USDC", "Testnet (simulated SPEI)", "This server isn't connected to the Etherfuse sandbox, so this is a simulation: our own account pays, with a real payment on the Stellar testnet (test USDC with a trustline; otherwise, test XLM).", "beta"],
     ["USDC/XLM → SPEI", "Simulated (real quote)", "Real price and a validated CLABE. The crypto transfer, the SPEI and the settlement are simulated.", "beta"],
     ["MXN → XLM", "Testnet (simulated SPEI)", "In the beta, real test XLM arrives on testnet, with a symbolic equivalence. In production: a path payment through the Stellar DEX.", "beta", "Beta: test XLM with a symbolic equivalence, no value."],
     ["CoDi", "Planned", "QR payment collection, based on what we tested in KioPay. No code in Mongli.mou yet.", "neutro"],
     ["Cash", "Not available", "We did not find a partner with coverage in Mexico.", "no"],
   ],
   es: [
-    ["SPEI → USDC", "Testnet (SPEI simulado)", "Diseñado sobre la API de Etherfuse; aún sin acuerdo ni llaves de prueba. El SPEI se simula; la liquidación es un pago real en la testnet de Stellar (USDC de prueba con trustline; si no, XLM de prueba).", "beta"],
+    ["SPEI → USDC", "Testnet (SPEI simulado)", "Este servidor no está conectado al sandbox de Etherfuse, así que es una simulación: paga nuestra propia cuenta, con un pago real en la testnet de Stellar (USDC de prueba con trustline; si no, XLM de prueba).", "beta"],
     ["USDC/XLM → SPEI", "Simulado (cotización real)", "Precio real y CLABE validada. El envío de cripto, el SPEI y la liquidación se simulan.", "beta"],
     ["MXN → XLM", "Testnet (SPEI simulado)", "En la beta llega XLM de prueba real en testnet, con equivalencia simbólica. En producción: path payment por el DEX de Stellar.", "beta", "Beta: XLM de prueba con equivalencia simbólica, sin valor."],
     ["CoDi", "Planeado", "Cobro con QR, basado en lo que probamos en KioPay. Aún no hay código en Mongli.mou.", "neutro"],

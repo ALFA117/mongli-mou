@@ -38,7 +38,8 @@ const TEXTOS = {
     titulo: "Pesos ↔ USDC in minutes, via SPEI (simulated today) and with no surprises.",
     lead: "A real quote with a time limit, fees in plain sight and tracking at every step.",
     betaFuerte: "Testnet beta.",
-    beta: "SPEI is simulated and so is the withdrawal; the deposit settles for real on the Stellar testnet with test assets that have no value. Etherfuse as the SPEI counterparty is planned, with no signed agreement yet.",
+    simulacionFuerte: "Simulation, without Etherfuse.",
+    simulacion: "This server isn't connected to the Etherfuse sandbox: SPEI and the withdrawal are simulated, and the test payment comes from our own account on the Stellar testnet, with assets that have no value. These orders don't count as Etherfuse deliveries.",
     betaEf: "SPEI is simulated and so is the withdrawal. Deposits to USDC are quoted, processed and delivered by the Etherfuse sandbox on the Stellar testnet; deposits to XLM settle from our own account. Test assets with no value, and no production agreement yet.",
     cifras: [
       ["2 min", "real quote lifetime"],
@@ -60,7 +61,8 @@ const TEXTOS = {
     titulo: "Pesos ↔ USDC en minutos, con SPEI (hoy simulado) y sin sorpresas.",
     lead: "Cotización real con tiempo límite, comisiones a la vista y seguimiento en cada paso.",
     betaFuerte: "Beta en testnet.",
-    beta: "El SPEI es simulado y el retiro también; el depósito se liquida de verdad en la testnet de Stellar con activos de prueba sin valor. Etherfuse como contraparte del SPEI está planeado, todavía sin acuerdo firmado.",
+    simulacionFuerte: "Simulación, sin Etherfuse.",
+    simulacion: "Este servidor no está conectado al sandbox de Etherfuse: el SPEI y el retiro son simulados, y el pago de prueba sale de nuestra propia cuenta en la testnet de Stellar, con activos sin valor. Estas órdenes no cuentan como entregas de Etherfuse.",
     betaEf: "El SPEI es simulado y el retiro también. Los depósitos a USDC los cotiza, procesa y entrega el sandbox de Etherfuse en la testnet de Stellar; los de XLM salen de nuestra cuenta. Son activos de prueba sin valor, y todavía no hay acuerdo para producción.",
     cifras: [
       ["2 min", "dura la cotización real"],
@@ -75,7 +77,7 @@ const TEXTOS = {
 export default async function RampasPage() {
   const lang = await idioma();
   const x = TEXTOS[lang];
-  // Con la llave del sandbox, los depósitos a USDC los procesa Etherfuse. Sin ella, todo queda como siempre.
+  // Con la llave del sandbox, los depósitos a USDC los procesa Etherfuse. Sin ella son una simulación nuestra, y se dice.
   const etherfuse = readEtherfuseConfig(process.env).ok;
   const cifras = etherfuse ? [...x.cifras.slice(0, 2), x.cifraEf] : x.cifras;
   return (
@@ -92,9 +94,9 @@ export default async function RampasPage() {
           </p>
           <h1 className="text-h2 text-ink md:text-[2.9rem]">{x.titulo}</h1>
           <p className="text-lead mt-3 max-w-xl">{x.lead}</p>
-          {/* Aviso de beta: siempre a la vista. */}
+          {/* Aviso de beta o de simulación: siempre a la vista. */}
           <p className="mt-4 max-w-xl rounded-xl border border-banana/40 bg-banana-soft px-3.5 py-2.5 text-sm text-ink">
-            <strong className="font-semibold">{x.betaFuerte}</strong> {etherfuse ? x.betaEf : x.beta}
+            <strong className="font-semibold">{etherfuse ? x.betaFuerte : x.simulacionFuerte}</strong> {etherfuse ? x.betaEf : x.simulacion}
           </p>
         </header>
         {/* id="retirar": los enlaces a /rampas#retirar llegan aquí y abren la pestaña de retiro.

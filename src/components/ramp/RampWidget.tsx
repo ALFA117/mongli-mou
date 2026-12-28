@@ -22,6 +22,7 @@ import { borrarOrden, comoRetomar, guardarOrden, leerOrden } from "./orden-guard
      manda un pago real en la testnet de Stellar (USDC de prueba si hay trustline y liquidez; si no, XLM de prueba) con hash verificable.
      Con el sandbox de Etherfuse (prop `etherfuse`), el depósito a USDC lo cotiza, procesa y entrega Etherfuse: hasta 500 MXN,
      a una wallet registrada allá (se crea aquí mismo) y con el hash unos 2 minutos después. XLM sigue saliendo de nuestra cuenta.
+     Sin esa llave, un depósito a USDC se pide con provider "self_test": lo paga nuestra cuenta y /rampas avisa que es una simulación.
    Retiro (USDC/XLM → MXN por SPEI)
      Real: cotización inversa (/api/v1/quote?from=USDC|XLM&to=MXN) y validación de la CLABE (/api/v1/verify/clabe).
      Simulado y marcado así: dirección de depósito, memo, recepción de la cripto, SPEI y clave de rastreo. */
@@ -135,6 +136,7 @@ function apiEn(code: string, apiMessage?: string): string | undefined {
     invalid_address: "That is not a valid Stellar address.",
     cross_site_forbidden: "Create orders from Mongli.mou or with curl from your server, not from another website.",
     order_creation_limited: "Too many test orders from your connection. Try again in a little while.",
+    pending_orders_limit: "Too many orders are waiting for their deposit: up to 3 per connection and 20 in total. Cancel one, simulate its deposit or wait until it expires (25 minutes at most).",
     idempotency_in_progress: "We're still creating your order. Try again in a few seconds.",
     database_unavailable: "We couldn't save your order right now. Try again in a few seconds: it won't be created twice.",
     settlement_limited: "Too many test settlements right now. Try again in a little while.",
@@ -163,6 +165,7 @@ function apiEn(code: string, apiMessage?: string): string | undefined {
     no_trustline: "That account has no trustline to Circle's test USDC. Create a test wallet here, or add the trustline and try again.",
     trustline_full: "That account's USDC trustline has no room for this amount.",
     provider_unavailable: "The Etherfuse sandbox didn't respond correctly. Try again in a few seconds.",
+    provider_asset_unavailable: "The Etherfuse sandbox no longer offers Circle's test USDC. Choose XLM for now.",
     provider_rejected: "The Etherfuse sandbox rejected the operation.",
     provider_unexpected_response: "The Etherfuse sandbox answered something we didn't expect.",
     wallet_limit_reached: "Our Etherfuse sandbox account can't hold more test wallets right now.",
@@ -1554,7 +1557,7 @@ const TXT_ON = {
     toastTitulo: "New order",
     toastTexto: "We requested a fresh quote.",
     otra: "Make another order",
-    pieOn: "Test mode · testnet. Quote, wallet and testnet settlement: real (test assets, no value). SPEI: simulated. No real money moves.",
+    pieOn: "Test mode · testnet. Etherfuse doesn't take part in this order: SPEI is simulated and our own testnet account pays, with test assets that have no value. No real money moves.",
     pieOff: "Test mode · testnet. Quote and CLABE: real. Crypto transfer, SPEI and settlement: simulated. No real money moves.",
   },
   es: {
@@ -1649,7 +1652,7 @@ const TXT_ON = {
     toastTitulo: "Nueva orden",
     toastTexto: "Pedimos una cotización nueva.",
     otra: "Hacer otra orden",
-    pieOn: "Modo prueba · testnet. Cotización, wallet y liquidación en testnet: reales (activos de prueba, sin valor). SPEI: simulado. No se mueve dinero real.",
+    pieOn: "Modo prueba · testnet. Etherfuse no participa en esta orden: el SPEI es simulado y paga nuestra cuenta de testnet, con activos de prueba sin valor. No se mueve dinero real.",
     pieOff: "Modo prueba · testnet. Cotización y CLABE: reales. Envío de cripto, SPEI y liquidación: simulados. No se mueve dinero real.",
   },
 };
@@ -1932,7 +1935,8 @@ export function RampWidget({ etherfuse = false }: { etherfuse?: boolean }) {
         amountMxn,
         asset: quote.to,
         destination: addr.trim().toUpperCase(),
-        ...(viaEf ? { provider: "etherfuse_sandbox" } : {}),
+        // Explícito: sin provider, un USDC siempre va a Etherfuse, y un servidor sin su llave lo rechaza.
+        provider: viaEf ? "etherfuse_sandbox" : "self_test",
       });
       // getRandomValues y no randomUUID, que solo existe en https o localhost.
       if (intento.current?.body !== body) {

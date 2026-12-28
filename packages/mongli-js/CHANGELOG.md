@@ -11,7 +11,8 @@ compatibilidad; lo anotamos siempre aquí.
 - Órdenes de rampa con el sandbox de Etherfuse: `provider` en `ramp.orders.create` y en `quote`,
   `ramp.wallets.register` (`POST /ramp/wallets`), `ramp.orders.cancel` (`POST /ramp/orders/{id}/cancel`)
   y `walletProofText`, el texto que firma la wallet para registrarse.
-- `etherfuse` en la respuesta de `evidence()`: las órdenes que entregó Etherfuse.
+- `etherfuse` en la respuesta de `evidence()`: las órdenes que entregó Etherfuse. Cuenta las del rango de fechas y montos
+  de `window`; las demás completadas van en `outside`.
 - `replayed` en la respuesta de `ramp.orders.create`: la `Idempotency-Key` ya había creado esa orden.
 - Eventos `ramp.order.funded`, `failed`, `expired` y `refunded`, además de `completed`, en las órdenes con
   `webhookUrl`, y `webhooks.deliveries()` (`GET /webhooks/deliveries`) con cada intento de entrega.
@@ -43,8 +44,9 @@ compatibilidad; lo anotamos siempre aquí.
 - `ramp.orders.create` lleva `Idempotency-Key` automática (la API ya la exige) y se reintenta igual que un pago:
   repetir la misma llave devuelve la misma orden. Si el cliente tiene llave de API, ahora la envía.
 - **Puede romper:** sin `provider`, la API manda los depósitos a USDC al sandbox de Etherfuse: de 50 a 500 MXN y solo a
-  wallets registradas. Las órdenes en XLM las sigue pagando la cuenta de Mongli.mou; para pedirlo también
-  en USDC, usa `provider: "self_test"`.
+  wallets registradas. Esas órdenes y el registro de wallets necesitan tu `sk_test_`, y cada app puede tener 3 órdenes
+  sin depósito (20 entre todas): una más responde `429 pending_orders_limit`. Las órdenes en XLM las sigue pagando la
+  cuenta de Mongli.mou; para pedirlo también en USDC, usa `provider: "self_test"`.
 - En `RampOrderEventData`, `status` puede ser cualquier estado de la orden, y `settlement.from` puede ser `null`.
 - **Puede romper** en TypeScript: `RampOrder` es una unión que se distingue por `provider`. En las de Etherfuse, `payment.clabe` y
   `payment.reference` pueden ser `null`, y `status` también puede ser `failed` o `refunded`.

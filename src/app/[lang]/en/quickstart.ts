@@ -38,7 +38,7 @@ const T = {
     keys: {
       tab: "Keys",
       title: "Create test API keys",
-      body: `Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: it is only needed for payments and claims (step 6). Every block below copies and runs as-is in bash or zsh (it uses python3 to read the JSON; the first line only lets zsh accept comments); the limit is ${KEYS_PER_HOUR_PER_IP} keys per hour per IP.`,
+      body: `Stateless sk_test / pk_test keys, HMAC-signed, valid for 30 days. No sign-up. Keep the sk_test on your machine: USDC ramp orders (steps 3 and 5) and payments and claims (step 6) need it. Every block below copies and runs as-is in bash or zsh (it uses python3 to read the JSON; the first line only lets zsh accept comments); the limit is ${KEYS_PER_HOUR_PER_IP} keys per hour per IP.`,
     },
     account: {
       tab: "Account",
@@ -90,7 +90,7 @@ const T = {
     keys: {
       tab: "Llaves",
       title: "Crea llaves de prueba",
-      body: `Llaves sk_test / pk_test sin base de datos, firmadas con HMAC, válidas 30 días. Sin registro. Guarda la sk_test en tu máquina: solo se usa para pagos y saldos reclamables (paso 6). Cada bloque se copia y corre tal cual en bash o zsh (usa python3 para leer el JSON; la primera línea solo hace que zsh acepte comentarios); el límite es de ${KEYS_PER_HOUR_PER_IP} llaves por hora por IP.`,
+      body: `Llaves sk_test / pk_test sin base de datos, firmadas con HMAC, válidas 30 días. Sin registro. Guarda la sk_test en tu máquina: la piden las órdenes de rampa en USDC (pasos 3 y 5) y los pagos y saldos reclamables (paso 6). Cada bloque se copia y corre tal cual en bash o zsh (usa python3 para leer el JSON; la primera línea solo hace que zsh acepte comentarios); el límite es de ${KEYS_PER_HOUR_PER_IP} llaves por hora por IP.`,
     },
     account: {
       tab: "Cuenta",
@@ -184,6 +184,7 @@ stellar tx new change-trust --source-account ${t.name} --network testnet \\
 ${t.trust.b}
 SIGNATURE=$(stellar message sign "${walletProofText("$DEST")}" --sign-with-key ${t.name})
 WALLET=$(curl -s -X POST ${API_BASE}/api/v1/ramp/wallets \\
+  -H "Authorization: Bearer $MONGLI_SK" \\
   -H "Content-Type: application/json" \\
   -d "{\\"address\\":\\"$DEST\\",\\"signature\\":\\"$SIGNATURE\\"}")
 echo "$WALLET"
@@ -208,6 +209,7 @@ ${t.trust.c}`,
 AMOUNT=$((100 + RANDOM % 400))
 KEY=$(python3 -c 'import uuid; print(uuid.uuid4())')
 ORDER=$(curl -s -X POST ${API_BASE}/api/v1/ramp/orders \\
+  \${MONGLI_SK:+-H} \${MONGLI_SK:+"Authorization: Bearer $MONGLI_SK"} \\
   -H "Idempotency-Key: $KEY" \\
   -H "Content-Type: application/json" \\
   -d "{\\"amountMxn\\":$AMOUNT,\\"asset\\":\\"\${ASSET:-XLM}\\",\\"destination\\":\\"$DEST\\"}")
@@ -253,7 +255,7 @@ ${t.pay.c2}`,
 
 /**
  * Aviso para talleres: toda la sala sale a internet con la misma IP y comparte los topes por hora. Los números salen de
- * las constantes del servidor. Los pasos 2 a 4 no usan llave; de ellos, solo el 3 tiene tope.
+ * las constantes del servidor. Usan llave el paso 3, el 5 en USDC y el 6.
  */
 export function avisoTaller(lang: Lang): { titulo: string; intro: string; puntos: string[] } {
   return lang === "en"
@@ -261,8 +263,8 @@ export function avisoTaller(lang: Lang): { titulo: string; intro: string; puntos
         titulo: "Running a workshop on one network?",
         intro: `Everyone on the same Wi-Fi usually shares one public IP, so the whole room shares these hourly limits: ${KEYS_PER_HOUR_PER_IP} new keys (step 1), ${WALLETS_PER_HOUR_PER_IP} wallet registrations (step 3), and in step 5 ${SETTLEMENTS_PER_HOUR_PER_IP} settled orders in XLM or ${ORDERS_PER_HOUR_PER_IP} in USDC.`,
         puntos: [
-          `Work in teams: up to ${KEYS_PER_HOUR_PER_IP} teams per hour on one network, each with one key and one ramp order. Only step 6 needs the key.`,
-          `Creating keys before the session does not raise the ramp limit: in XLM, step 5 still settles at most ${SETTLEMENTS_PER_HOUR_PER_IP} ramp orders per hour per network, even if every team already has a key. Extra teams do step 3 to order in USDC, use another connection, such as a phone hotspot, or skip step 5: step 6 does not depend on it.`,
+          `Work in teams: up to ${KEYS_PER_HOUR_PER_IP} teams per hour on one network, each with one key and one ramp order. Step 3, step 5 in USDC and step 6 need the key; step 5 in XLM does not.`,
+          `Creating keys before the session does not raise the ramp limit: in XLM, step 5 still settles at most ${SETTLEMENTS_PER_HOUR_PER_IP} ramp orders per hour per network, even if every team already has a key. Extra teams with a key do step 3 to order in USDC; the others use another connection, such as a phone hotspot, or skip step 5: step 6 does not depend on it.`,
           `If you do create keys in advance, you get ${KEYS_PER_HOUR_PER_IP} per hour at most, and they last 30 days. Hand each team its own sk_test in private: never on the projector, in a group chat or in a repo.`,
           `Teammates sharing a key must each change the Idempotency-Key in step 6: reusing it with another destination answers 422. A key allows ${MOVEMENTS_PER_HOUR_PER_APP} payments and claims per hour.`,
           "If step 1 prints key_creation_limited, step 3 wallet_registration_limited, or step 5 settlement_limited, the room hit the limit: the response says how many minutes to wait. In step 1 you will also see a Python KeyError, because no key came back.",
@@ -272,8 +274,8 @@ export function avisoTaller(lang: Lang): { titulo: string; intro: string; puntos
         titulo: "¿Vas a dar un taller con una sola red?",
         intro: `Quienes usan el mismo Wi-Fi casi siempre salen con la misma IP pública, así que toda la sala comparte estos topes por hora: ${KEYS_PER_HOUR_PER_IP} llaves nuevas (paso 1), ${WALLETS_PER_HOUR_PER_IP} registros de wallets (paso 3) y, en el paso 5, ${SETTLEMENTS_PER_HOUR_PER_IP} órdenes liquidadas en XLM o ${ORDERS_PER_HOUR_PER_IP} en USDC.`,
         puntos: [
-          `Trabajen en equipos: hasta ${KEYS_PER_HOUR_PER_IP} equipos por hora en una red, cada uno con una llave y una orden de rampa. La llave solo se usa en el paso 6.`,
-          `Crear las llaves antes de la sesión no sube el tope de la rampa: en XLM, el paso 5 sigue liquidando a lo más ${SETTLEMENTS_PER_HOUR_PER_IP} órdenes por hora por red, aunque cada equipo ya tenga su llave. Los equipos de más hacen el paso 3 para pedirla en USDC, usan otra conexión, como los datos de un celular, o se saltan el paso 5: el paso 6 no depende de él.`,
+          `Trabajen en equipos: hasta ${KEYS_PER_HOUR_PER_IP} equipos por hora en una red, cada uno con una llave y una orden de rampa. La piden el paso 3, el paso 5 en USDC y el paso 6; el paso 5 en XLM no.`,
+          `Crear las llaves antes de la sesión no sube el tope de la rampa: en XLM, el paso 5 sigue liquidando a lo más ${SETTLEMENTS_PER_HOUR_PER_IP} órdenes por hora por red, aunque cada equipo ya tenga su llave. Los equipos de más que tengan llave hacen el paso 3 para pedirla en USDC; los demás usan otra conexión, como los datos de un celular, o se saltan el paso 5: el paso 6 no depende de él.`,
           `Si de todos modos las preparas, son a lo más ${KEYS_PER_HOUR_PER_IP} por hora y duran 30 días. Dale a cada equipo su sk_test en privado: nunca en el proyector, en un chat de grupo ni en un repo.`,
           `Quienes comparten llave deben cambiar cada uno la Idempotency-Key del paso 6: repetirla con otro destino responde 422. Cada llave permite ${MOVEMENTS_PER_HOUR_PER_APP} pagos y saldos reclamables por hora.`,
           "Si el paso 1 muestra key_creation_limited, el paso 3 wallet_registration_limited o el paso 5 settlement_limited, la sala llegó al tope: la respuesta dice cuántos minutos esperar. En el paso 1 también verás un KeyError de Python, porque no llegó ninguna llave.",

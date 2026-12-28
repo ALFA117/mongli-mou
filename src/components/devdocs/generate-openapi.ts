@@ -686,36 +686,50 @@ const schemas: Record<string, object> = {
       reused: { type: "boolean" },
     },
   },
+  EtherfuseEvidenceItem: {
+    type: "object",
+    required: ["id", "providerOrderId", "at", "amountMxn", "amountUsdc", "destination", "hash", "ledger", "verified", "explorerUrl"],
+    properties: {
+      id: ref("OrderId"),
+      providerOrderId: { type: "string", format: "uuid" },
+      at: { type: "string", format: "date-time" },
+      amountMxn: { type: "string" },
+      amountUsdc: { type: "string" },
+      destination: { type: ["string", "null"], description: "First and last characters of the wallet, as Etherfuse gives it." },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      verified: { type: ["boolean", "null"], description: "true = Etherfuse's funding account signed it; false = the transaction isn't theirs; null = Horizon doesn't show it yet." },
+      explorerUrl: { type: "string", format: "uri" },
+    },
+  },
   EtherfuseEvidence: {
     type: ["object", "null"],
     description: "Orders delivered by the Etherfuse sandbox: they don't come from account. null = no Etherfuse key on the server, or its sandbox didn't respond.",
-    required: ["provider", "counts", "items", "fetchedAt", "truncated"],
+    required: ["provider", "window", "counts", "items", "outside", "fetchedAt", "truncated"],
     properties: {
       provider: { const: "etherfuse_sandbox" },
+      window: {
+        type: "object",
+        description: "Which orders count: created from `from` up to, but not including, `to`, for minMxn to maxMxn pesos.",
+        required: ["from", "to", "minMxn", "maxMxn"],
+        properties: {
+          from: { type: "string", format: "date-time" },
+          to: { type: "string", format: "date-time" },
+          minMxn: { type: "number" },
+          maxMxn: { type: "number" },
+        },
+      },
       counts: {
         type: "object",
-        description: "created and completed as reported by Etherfuse; verified = also checked on Horizon.",
-        required: ["created", "completed", "verified"],
-        properties: { created: { type: "integer" }, completed: { type: "integer" }, verified: { type: "integer" } },
+        description: "Orders in window: created and completed as reported by Etherfuse; verified = also checked on Horizon. outside = completed orders that don't count.",
+        required: ["created", "completed", "verified", "outside"],
+        properties: { created: { type: "integer" }, completed: { type: "integer" }, verified: { type: "integer" }, outside: { type: "integer" } },
       },
-      items: {
+      items: { type: "array", description: "Completed orders in window.", items: ref("EtherfuseEvidenceItem") },
+      outside: {
         type: "array",
-        items: {
-          type: "object",
-          required: ["id", "providerOrderId", "at", "amountMxn", "amountUsdc", "destination", "hash", "ledger", "verified", "explorerUrl"],
-          properties: {
-            id: ref("OrderId"),
-            providerOrderId: { type: "string", format: "uuid" },
-            at: { type: "string", format: "date-time" },
-            amountMxn: { type: "string" },
-            amountUsdc: { type: "string" },
-            destination: { type: ["string", "null"], description: "First and last characters of the wallet, as Etherfuse gives it." },
-            hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
-            ledger: { type: ["integer", "null"] },
-            verified: { type: ["boolean", "null"], description: "true = Etherfuse's funding account signed it; false = the transaction isn't theirs; null = Horizon doesn't show it yet." },
-            explorerUrl: { type: "string", format: "uri" },
-          },
-        },
+        description: "Completed orders that don't count because of their date or amount: the 50 most recent.",
+        items: ref("EtherfuseEvidenceItem"),
       },
       fetchedAt: { type: "string", format: "date-time" },
       truncated: { type: "boolean" },
@@ -875,9 +889,11 @@ function errorResponses(errors: ErrorSpec[]): Record<string, object> {
     const retry = list.filter((e) => e.retryAfter !== undefined);
     const fixed = [...new Set(retry.filter((e) => typeof e.retryAfter === "number").map((e) => `${e.code}: ${e.retryAfter} s`))];
     const variable = [...new Set(retry.filter((e) => e.retryAfter === "variable").map((e) => e.code))];
+    const windowed = variable.filter((code) => code !== "pending_orders_limit");
     const retryText = [
       fixed.length ? fixed.join(", ") : "",
-      variable.length ? `${variable.join(", ")}: time until the window resets` : "",
+      windowed.length ? `${windowed.join(", ")}: time until the window resets` : "",
+      windowed.length < variable.length ? "pending_orders_limit: time until the oldest unpaid order expires" : "",
     ]
       .filter(Boolean)
       .join("; ");
@@ -1028,7 +1044,7 @@ for (const ep of ENDPOINTS) {
   if (ep.auth === "optional" || ep.group === "verificacion") {
     responses["401"] = errorResp(
       ep.id === "ramp-orders-create-test"
-        ? "You sent Authorization with an invalid key (invalid_api_key, expired_api_key), or webhookUrl without a key (missing_api_key). Without either, no key is needed."
+        ? "An Etherfuse order (the default in USDC) or webhookUrl without a key (missing_api_key), or an invalid key (invalid_api_key, expired_api_key). Orders in XLM or with provider self_test need no key."
         : "You sent Authorization with an invalid key (invalid_api_key, expired_api_key). Without Authorization no key is needed.",
     );
     responses["503"] ??= errorResp("You sent Authorization but the server has no keys configured (not_configured).");
@@ -1064,7 +1080,7 @@ for (const ep of ENDPOINTS) {
   if (ep.id === "quote")
     responses["503"] = {
       ...errorResp(
-        "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). provider_unavailable: with provider=etherfuse_sandbox, its sandbox didn't respond (Retry-After). Also not_configured if that provider has no key on this server, or if you sent Authorization and the server has no keys configured (no Retry-After).",
+        "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). provider_unavailable: with provider=etherfuse_sandbox, its sandbox didn't respond (Retry-After). provider_asset_unavailable: its sandbox no longer offers Circle's test USDC (Retry-After: 300). Also not_configured if that provider has no key on this server, or if you sent Authorization and the server has no keys configured (no Retry-After).",
       ),
       headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: "Seconds to wait (not on not_configured)." } },
     };
@@ -1087,7 +1103,7 @@ const doc = {
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     summary: "Mexican peso money infrastructure on Stellar.",
     description:
-      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, /webhooks/test events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles for real on the Stellar testnet. The Etherfuse sandbox quotes, processes and delivers USDC orders to wallets registered with POST /ramp/wallets (poll GET /ramp/orders/{id} until it's no longer sending); orders in XLM or with provider self_test are paid by our own testnet account (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances, and the orders Etherfuse delivered. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
+      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, /webhooks/test events are simulated). The test ramp (/ramp/*) creates an order with a signed token, simulates the SPEI transfer and settles for real on the Stellar testnet. The Etherfuse sandbox quotes, processes and delivers USDC orders to wallets registered with POST /ramp/wallets; both calls need Bearer sk_test_, with up to 3 unpaid orders per app and 20 overall (429 pending_orders_limit) (poll GET /ramp/orders/{id} until it's no longer sending); orders in XLM or with provider self_test need no key and are paid by our own testnet account (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances, and the orders Etherfuse delivered. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
       CONTACTO.linea.en +
       ".",
     contact: { name: "Mongli.mou team", url: "https://t.me/alfa_edg" },

@@ -12,6 +12,7 @@ import { GET as status } from "../src/app/api/v1/ramp/orders/[id]/route";
 import { POST as simulate } from "../src/app/api/v1/ramp/orders/[id]/simulate-deposit/route";
 import { POST as create } from "../src/app/api/v1/ramp/orders/route";
 import { GET as notAllowed, POST as receive } from "../src/app/api/v1/webhooks/etherfuse/route";
+import { createKeyPair } from "../src/lib/server/apikeys";
 import { clearCache } from "../src/lib/server/cache";
 import { setDatabase, type Database, type Row } from "../src/lib/server/db";
 import { canonicalJson, signatureIsValid, webhookSecrets } from "../src/lib/server/etherfuse-webhook";
@@ -37,7 +38,9 @@ before(async () => {
 });
 after(() => db.close());
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Las de la prueba anterior no ocupan lugar entre las que esperan su depósito.
+  await db.sql("update ramp_orders set status = 'failed', failure_code = 'prueba_terminada' where status in ('quote_created', 'awaiting_deposit')");
   process.env.MONGLI_KEY_SECRET = "secreto-de-prueba-0123456789abcdefghij";
   process.env.ETHERFUSE_API_KEY = KEY;
   process.env.ETHERFUSE_WEBHOOK_SECRET = SECRET;
@@ -94,7 +97,7 @@ const deliver = (event: Json, signature: string | null = sign(event)) => post(JS
 /* Lo que hace quien usa la rampa                                      */
 /* ------------------------------------------------------------------ */
 
-const rampHeaders = { "content-type": "application/json", get "x-real-ip"() { return `198.51.100.${n}`; } };
+const rampHeaders = { "content-type": "application/json", authorization: `Bearer ${createKeyPair("secreto-de-prueba-0123456789abcdefghij").secretKey}`, get "x-real-ip"() { return `198.51.100.${n}`; } };
 
 async function newOrder(amountMxn: number): Promise<{ id: string; ref: string; token: string }> {
   const r = await inRequest(() =>

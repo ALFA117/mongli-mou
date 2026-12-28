@@ -10,7 +10,7 @@
  * comprueba que uno con la firma mala da 401 y que uno repetido no se aplica dos veces.
  *
  * La llave de Etherfuse se lee de .env.local y solo viaja a su sandbox; el secreto de los avisos es el inventado que
- * guarda db-local.mjs. No se imprime ninguno. La wallet G… tiene que estar registrada, como en orden-etherfuse.mjs.
+ * guarda db-local.mjs. La orden pide una sk_test_: pasa la tuya en MONGLI_SECRET_KEY o el script crea una. No se imprime ninguno. La wallet G… tiene que estar registrada, como en orden-etherfuse.mjs.
  */
 
 import { createHmac, randomUUID } from "node:crypto";
@@ -103,8 +103,9 @@ async function atEtherfuse(id) {
 const ready = await send({ event: "prueba" });
 if (ready.http !== 200) fail(`el servidor no acepta avisos firmados (HTTP ${ready.http} ${ready.body.error?.code ?? ""}): reinícialo con node scripts/db-local.mjs next dev`);
 
+const key = process.env.MONGLI_SECRET_KEY || (await api("/api/v1/keys")).secretKey;
 const order = await api("/api/v1/ramp/orders", {
-  headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
   body: JSON.stringify({ amountMxn: Number(amount), asset: "USDC", destination, provider: "etherfuse_sandbox" }),
 });
 say(`Orden ${order.id}: ${order.amountMxn} MXN → ${order.amountOut} USDC`);

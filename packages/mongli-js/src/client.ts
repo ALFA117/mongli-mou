@@ -625,7 +625,8 @@ export class RampOrdersResource {
    * Orden de depósito de PRUEBA: cotización real, SPEI SIMULADO. Guarda `token`: es la única forma de consultarla o
    * liquidarla. Lleva Idempotency-Key automática; si pasas la tuya, repetir la llamada devuelve la misma orden y el mismo
    * token (`replayed: true`) en lugar de crear otra. Con tu sk_test_, la orden y la llave quedan a nombre de tu app.
-   * El USDC lo entrega el sandbox de Etherfuse: antes registra `destination` con `ramp.wallets.register()`.
+   * El USDC lo entrega el sandbox de Etherfuse: necesita tu sk_test_ y antes registrar `destination` con
+   * `ramp.wallets.register()`. En XLM o con `provider: "self_test"` la llave es opcional.
    */
   async create(params: CreateRampOrderParams, options?: RequestOptions): Promise<CreatedRampOrder> {
     const p = (params ?? {}) as Partial<CreateRampOrderParams>;
@@ -685,7 +686,7 @@ export class RampWalletsResource {
 
   /**
    * Registra una wallet de PRUEBA para que el sandbox de Etherfuse pueda entregarle USDC. Se hace una vez por wallet;
-   * repetirlo devuelve la misma con `reused: true`.
+   * repetirlo devuelve la misma con `reused: true`. Necesita tu sk_test_.
    *
    *   const signature = Buffer.from(keypair.signMessage(walletProofText(address))).toString("base64"); // @stellar/stellar-sdk
    */
@@ -696,7 +697,7 @@ export class RampWalletsResource {
     const signature = requireText(p.signature, "signature", "firma SEP-53 en base64 de walletProofText(address)");
     // Aquí el error típico es mandar la llave en lugar de la firma.
     rejectSecretSeed(signature);
-    return this.request({ method: "POST", path: "/ramp/wallets", auth: "none", body: { address, signature } }, options);
+    return this.request({ method: "POST", path: "/ramp/wallets", auth: "optional", body: { address, signature } }, options);
   }
 }
 

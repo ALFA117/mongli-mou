@@ -168,7 +168,7 @@ async function send(job: Job, serverSecret: string, deps: DeliveryDeps): Promise
     );
     if (attempt.ok) return { status: attempt.status, error: null, giveUp: false };
     // La base solo guarda códigos HTTP válidos; uno como 999 queda en el texto del error.
-    const status = attempt.status !== null && attempt.status <= 599 ? attempt.status : null;
+    const status = attempt.status !== null && attempt.status >= 100 && attempt.status <= 599 ? attempt.status : null;
     // Un error del receptor (también 4xx) se arregla mientras reintentamos. Con 410 pide que ya no le mandemos.
     return { status, error: attempt.error ?? "No se pudo enviar.", giveUp: status === 410 || (blocked !== undefined && !blocked.startsWith("dns_")) };
   } catch (err) {

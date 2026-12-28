@@ -116,7 +116,7 @@ Todas las tablas de negocio llevan `app_id` y `mode` (`test` | `live`). Las rela
 | `ledger_transactions` | Encabezado de cada movimiento | Nace en `pending`; solo `pending → posted|archived`; `posted_at` lo pone la base; idempotente por `(app, modo, llave)`; no se borra; una reversa (`reverses_id`) es espejo exacto de una `posted` y solo hay una por transacción |
 | `ledger_entries` | Asientos | `amount > 0` con `direction` (check de signo); `signed_amount` derivado; activo = activo de la cuenta; solo se agregan a transacciones `pending`; inmutables |
 | `idempotency_keys` | `Idempotency-Key` de la API | Única por `(app_id, mode, key)`; `api_key_id` de la misma app y modo; hash sha256 del cuerpo; solo guarda respuestas 2xx/4xx; la respuesta guardada no cambia; llave, ruta y hash inmutables; caduca a los 7 días |
-| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` solo en test; topes KYC al crear y otra vez al convertir si la cotización ya venció, aunque nadie haya marcado `expired`; no se borran ni truncan |
+| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` y `etherfuse_sandbox` solo en test; topes KYC al crear y otra vez al convertir si la cotización ya venció, aunque nadie haya marcado `expired`; no se borran ni truncan |
 | `ramp_order_events` | Historial de estados | Append-only y sin TRUNCATE; solo lo llena el trigger (la API solo lo lee) |
 | `etherfuse_events` | Avisos de Etherfuse sobre una orden | Uno por `eventId`; ligado a una orden de la misma app y modo; lo que dijo el aviso no se edita ni se borra; no se confirma sin el estado que dio Etherfuse al consultarle |
 | `verifications` | Resultados de Mongli Verify | Nunca el dato en claro (hash + máscara); `pass` no puede traer un check en `false`; no se editan (sí se pueden borrar por derecho ARCO) |
@@ -199,7 +199,7 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 | 31 | Los topes KYC no se esquivan | `created_at := now()` en el trigger; vigencia máxima de 1 h; nueva revisión al convertir si `now() > quote_expires_at` o si hubo evento `expired` | `created_at` de hace 31 días se ignora; cotización de 2 h falla; pago tardío que rebasa el tope diario no se convierte (va a `refund_pending`), lo haya marcado `expired` el sondeo o no |
 | 32 | Lo que ya vio el cliente no cambia | trigger de guarda | cambiar o borrar `deposit_clabe`, `deposit_memo`, `provider_ref`, `provider`, hash o `completed_at` falla |
 | 33 | El historial no se falsifica | sin INSERT para `mongli_api`; trigger `SECURITY DEFINER` que la API no puede ejecutar ni colgar de otra tabla; TRUNCATE bloqueado | insertar un evento falso, colgar el trigger de una tabla temporal o truncar `ramp_orders`, `ramp_order_events` o `api_keys` falla |
-| 34 | Sin dinero en live sin habilitar | trigger `mongli_app_can_operate_guard` | rampa o transacción live de una app sin live falla; `sandbox` en live falla; app suspendida no abre rampas |
+| 34 | Sin dinero en live sin habilitar | trigger `mongli_app_can_operate_guard` | rampa o transacción live de una app sin live falla; `sandbox` o `etherfuse_sandbox` en live falla; app suspendida no abre rampas |
 | 35 | La API verifica su bitácora aunque mezcle test y live | `mongli_audit_verify` `SECURITY DEFINER` limitada a la app del contexto | antes daba falso "alterado" en `seq 2`; verificar otra app da `forbidden_app` |
 | 36 | Webhooks sin SSRF disfrazado | `mongli_is_safe_webhook_url()` | 20 URLs (entero, hex, octal, `127.1`, `.localhost`, `.internal`, `[::1]`, 100.64/10, 198.18/15, multicast, puerto > 65535…) fallan |
 | 37 | Nada sensible abierto en Supabase | revocaciones para `anon`/`authenticated` y PUBLIC | `anon` y `authenticated` no leen tablas ni llaman funciones; ninguna función `mongli_*`, ni las de trigger, es ejecutable por PUBLIC |
@@ -301,7 +301,7 @@ Se intentó romper cada invariante. Estos huecos estaban abiertos y quedaron cer
 | Vigencia de cotización sin tope | `quote_expires_at` a 10 años: la cotización nunca vencía | CHECK de 1 h como máximo |
 | Pago tardío fuera de los topes | Una orden vencida deja de contar; si después llegaba el depósito tardío, se convertía aunque el cliente ya hubiera llenado su tope con otras órdenes | Al pasar de `deposit_received` a `converting`, si la orden estuvo vencida se vuelven a revisar los topes; si no cabe, solo puede ir a `refund_pending` |
 | Datos de depósito editables | Se podía cambiar la CLABE de depósito, el memo o la referencia del proveedor después de mostrárselos al cliente, y también el proveedor o `completed_at` | Se fijan una sola vez |
-| Live sin habilitar | Una app sin `live_enabled` podía crear rampas y transacciones de ledger en live (solo las llaves estaban protegidas) | Trigger `mongli_app_can_operate_guard`; además, `sandbox` solo en test y una app suspendida no abre rampas |
+| Live sin habilitar | Una app sin `live_enabled` podía crear rampas y transacciones de ledger en live (solo las llaves estaban protegidas) | Trigger `mongli_app_can_operate_guard`; además, `sandbox` y `etherfuse_sandbox` solo en test y una app suspendida no abre rampas |
 | Historial falsificable | `mongli_api` tenía INSERT en `ramp_order_events` y podía inventar un `sending → completed` | Sin INSERT; el trigger que lo escribe es `SECURITY DEFINER`; TRUNCATE bloqueado en `ramp_orders`, `ramp_order_events` y `api_keys` |
 | Cuentas de cliente sin control de saldo | Una cuenta de cliente tipo `clearing` o con `allow_negative` se saltaba `insufficient_funds`, y la API podía prender `allow_negative` | CHECK `ledger_accounts_customer_is_liability`; la API ya no tiene UPDATE en `allow_negative` |
 | Reversas sin reglas | `reverses_id` aceptaba cualquier asiento, una `pending`, a sí misma o una segunda reversa (doble devolución) | Espejo exacto, solo de una `posted`, una sola vez |
@@ -361,14 +361,17 @@ PostgREST no publica `net`, así que no se puede explotar desde fuera por sí so
 
 `POST /api/v1/ramp/orders` guarda cada orden en `ramp_orders` y su `Idempotency-Key` en `idempotency_keys` (`src/lib/server/order-store.ts`).
 
-- **Una sola app.** Las llaves `sk_test_` de hoy no tienen estado, así que todas las órdenes de prueba cuelgan de la app fija `rampa-testnet`; `client_app` guarda qué `sk_test_` la pidió.
+- **Una sola app.** Las llaves `sk_test_` de hoy no tienen estado, así que todas las órdenes de prueba cuelgan de la app fija `rampa-testnet`; `client_app` guarda quién la pidió: la app de su `sk_test_` o, si salió de nuestra página, `app_web…`.
+- **La IP no se guarda.** `app_web…` es un HMAC de la conexión con un secreto del servidor: sirve para contar, no para saber de quién es.
+- **Quién paga.** `provider` es `etherfuse_sandbox` (entrega el sandbox de Etherfuse) o `sandbox` (nuestra cuenta de testnet, `self_test` en la API). Los dos existen solo en `test`; `etherfuse` queda para una rampa real.
+- **Tope de órdenes sin depósito.** Hasta 3 por `client_app` y 20 entre todas las de Etherfuse; una más recibe `429 pending_orders_limit`. Se cuentan dentro de la transacción que guarda la orden, con un candado (`pg_advisory_xact_lock`) para que dos peticiones a la vez no usen el mismo lugar. Dejan de contar con el depósito hecho, cuando Etherfuse las cancela (unos segundos después de pedirlo) o al vencer.
 - **Sin cliente, solo en test.** `customer_id` puede ir vacío en modo `test`; en `live` sigue siendo obligatorio (`ramp_orders_live_needs_customer`).
 - **Lo que no se guarda.** El token `ord_…` es la credencial de la orden: se vuelve a firmar con sus datos. De la `Idempotency-Key` solo queda su sha256, junto con el sha256 del cuerpo.
 - **Orden de los pasos.** Se aparta la llave, se guarda la orden con el id que tendrá en Etherfuse, se crea allá y se confirma. Si el proceso se cae a la mitad, el reintento encuentra la orden guardada y sigue con esa. El apartado vence a los 2 minutos, y quien lo pierde ya no puede escribir.
 - **Estados.** Cada lectura (`GET`, simular, cancelar, repetir la llave) anota el estado que dio Etherfuse o Horizon, paso por paso según `status_transitions`. Si la base no responde, la lectura funciona igual.
 - **Una llave que no creó nada queda libre.** Si Etherfuse dijo que no (por ejemplo, `amount_in_use`), la misma llave acepta el cuerpo corregido. Con una orden guardada, otro cuerpo da `422`.
 - **Si la base no responde al apartar la llave**, la API contesta `503 database_unavailable` antes de llamar a Etherfuse. Si se cae después, también contesta `503`, y el reintento con la misma llave retoma esa orden.
-- **Sin `DATABASE_URL`** la rampa funciona, pero no guarda nada ni reconoce una llave repetida: solo sirve para desarrollar.
+- **Sin `DATABASE_URL`** la rampa funciona, pero no guarda nada, no reconoce una llave repetida ni cuenta las órdenes sin depósito: solo sirve para desarrollar.
 
 ## 15. Avisos de Etherfuse (0005)
 
@@ -395,7 +398,7 @@ Si la orden se creó con `webhookUrl`, la app recibe `ramp.order.funded`, `compl
 - **10 intentos en unos 3 días**, con el mismo id y el mismo cuerpo: a los 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h del anterior. Con `410`, o si la URL apunta a una red interna, no hay más.
 - **Un intento cortado se retoma.** Si lleva 60 segundos en `delivering`, el proceso se cayó: cuenta como fallido y se manda otra vez. Por eso un aviso puede llegar repetido, y la app lo reconoce por su `webhook-id`.
 - **Cada intento queda en `webhook_attempts`**, con lo que contestó la app. Se consulta con `GET /api/v1/webhooks/deliveries`.
-- **El reloj también lee órdenes.** Las que tienen `webhookUrl`, siguen abiertas y nadie ha consultado se vuelven a leer en Etherfuse o en Horizon. Ahí `actor` dice `reloj`.
+- **El reloj también lee órdenes.** Las que tienen `webhookUrl`, siguen abiertas y nadie ha consultado se vuelven a leer en Etherfuse o en Horizon; las que Etherfuse dio por fallidas, cada 10 minutos durante un día, por si después devuelve el depósito. Ahí `actor` dice `reloj`.
 
 Para verlo en tu máquina, con `node scripts/db-local.mjs next dev` corriendo en otra terminal:
 

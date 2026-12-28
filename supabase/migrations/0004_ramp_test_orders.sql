@@ -5,7 +5,7 @@
 --
 -- Las llaves sk_test_ de hoy no tienen estado: no hay una app ni un
 -- cliente por cada quien. Todas las órdenes de prueba cuelgan de una sola
--- app fija, y client_app guarda qué sk_test_ la pidió (si mandó una).
+-- app fija, y client_app guarda quién la pidió.
 -- =====================================================================
 
 insert into apps (id, slug, name) values
@@ -53,6 +53,15 @@ begin
 end
 $$;
 
+-- El sandbox de Etherfuse tiene su propio nombre y, como «sandbox» (nuestra cuenta de testnet), solo existe en test.
+-- «etherfuse» queda para una rampa real.
+alter table ramp_orders drop constraint ramp_orders_provider_check;
+alter table ramp_orders add constraint ramp_orders_provider_check
+  check (provider in ('etherfuse', 'etherfuse_sandbox', 'pey', 'sandbox', 'manual'));
+alter table ramp_orders drop constraint ramp_orders_sandbox_only_test;
+alter table ramp_orders add constraint ramp_orders_sandbox_only_test
+  check (mode = 'test' or provider not in ('sandbox', 'etherfuse_sandbox'));
+
 -- ---------------------------------------------------------------------
 -- 2. Lo que hace falta para volver a armar la respuesta de una orden
 -- ---------------------------------------------------------------------
@@ -71,10 +80,13 @@ alter table ramp_orders
     constraint ramp_orders_quote_object check (jsonb_typeof(quote) = 'object' and pg_column_size(quote) <= 4096);
 
 comment on column ramp_orders.public_id is 'Id que ve el cliente (onr_test_…). También va en el memo: mongli:<public_id>.';
-comment on column ramp_orders.client_app is 'App de la sk_test_ que pidió la orden; null si se pidió sin llave.';
+comment on column ramp_orders.client_app is
+  'Quién pidió la orden: la app de su sk_test_, o app_web… si salió de nuestra página (un código de la conexión hecho con un secreto; la IP no se guarda). null: orden de nuestra cuenta de testnet pedida sin llave.';
 comment on column ramp_orders.quote is 'Cotización que vio el cliente: fx, dex, fees, amountOut.';
 
 create index ramp_orders_client_app_idx on ramp_orders (client_app, created_at desc) where client_app is not null;
+-- Al crear una orden se cuentan las que esperan su depósito.
+create index ramp_orders_pending_idx on ramp_orders (quote_expires_at) where status in ('quote_created', 'awaiting_deposit');
 
 create trigger trg_ramp_orders_25_public_fields before update on ramp_orders
   for each row

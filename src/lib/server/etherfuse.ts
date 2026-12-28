@@ -40,6 +40,7 @@ const CREATE_ATTEMPTS = 3;
 const MAX_ACCOUNT_PAGES = 20;
 const PAGE_SIZE = 100;
 const RETRY_DELAY_MS = 500;
+const CATALOG_TTL_MS = 60 * 60_000;
 const PROBLEM_PREFIX = "https://docs.etherfuse.com/ramp/v2/errors/";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export const UUID_RE = new RegExp(`^${UUID}$`);
@@ -320,6 +321,24 @@ export function etherfuseClient(deps: SettlementDeps = defaultSettlementDeps) {
     }
   }
 
+  /**
+   * Confirma que Etherfuse todavía entrega el USDC de Circle, por su emisor: el otro «USDC» de su catálogo no lo sustituye.
+   * Un «sí» vale una hora; un «no» o una falla se vuelven a preguntar.
+   */
+  const requireCircleUsdc = () =>
+    cached("etherfuse-circle-usdc", CATALOG_TTL_MS, async () => {
+      const { tokens } = obj(await call("GET", "/supported_assets?chain=stellar"));
+      if (!Array.isArray(tokens)) throw unexpected("tokens");
+      if (tokens.some((t) => obj(t).asset === ETHERFUSE_USDC)) return true;
+      throw new EtherfuseError(
+        503,
+        "provider_asset_unavailable",
+        "El sandbox de Etherfuse ya no ofrece el USDC de prueba de Circle, así que no podemos cotizar ni crear esta orden. No usamos otro USDC en su lugar.",
+        null,
+        false,
+      );
+    });
+
   return {
     /** Cuentas de nuestra organización: la CLABE de origen y las wallets de destino. */
     async listAccounts(): Promise<EtherfuseAccount[]> {
@@ -357,6 +376,7 @@ export function etherfuseClient(deps: SettlementDeps = defaultSettlementDeps) {
     },
 
     async createQuote(input: { sourceAccountId: string; destinationAccountId: string; amountMxn: string }): Promise<EtherfuseQuote> {
+      await requireCircleUsdc();
       return parseQuote(
         await call("POST", `${org}/quote`, {
           source: { type: "stored", id: input.sourceAccountId },
@@ -403,22 +423,24 @@ export function etherfuseClient(deps: SettlementDeps = defaultSettlementDeps) {
     /**
      * Órdenes de nuestra organización, las más nuevas primero. Una que no entendemos (otro tipo de orden, un estado
      * nuevo) se salta en lugar de tirar toda la lista. `complete` es false si quedaron páginas sin leer.
+     * Una orden creada mientras se leen recorre a las demás: la que se repite en dos páginas se guarda una vez.
      */
     async listOrders(maxPages: number): Promise<{ orders: EtherfuseOrder[]; complete: boolean }> {
-      const orders: EtherfuseOrder[] = [];
+      const orders = new Map<string, EtherfuseOrder>();
       for (let page = 0; page < maxPages; page++) {
         const data = obj(await call("GET", `/orders?organizationId=${cfg.organizationId}&pageSize=${PAGE_SIZE}&pageNumber=${page}`));
         if (!Array.isArray(data.items)) throw unexpected("items");
         for (const raw of data.items) {
           try {
-            orders.push(parseOrder(raw));
+            const order = parseOrder(raw);
+            orders.set(order.id, order);
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
           }
         }
-        if (!(Number(data.totalPages) > page + 1)) return { orders, complete: true };
+        if (!(Number(data.totalPages) > page + 1)) return { orders: [...orders.values()], complete: true };
       }
-      return { orders, complete: false };
+      return { orders: [...orders.values()], complete: false };
     },
 
     /** Pide cancelar una orden sin depósito. Etherfuse la pasa a «canceled» unos segundos después, por su cuenta. */

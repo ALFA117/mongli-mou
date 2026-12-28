@@ -105,10 +105,12 @@ grant select on webhook_attempts to mongli_api;
 -- 3. Órdenes que hay que volver a mirar
 -- ---------------------------------------------------------------------
 -- Si nadie consulta una orden y Etherfuse no avisa, nadie se entera de que
--- terminó o venció. El reloj del servidor las busca por aquí.
+-- terminó o venció. El reloj del servidor las busca por aquí. Las que Etherfuse
+-- dio por fallidas también: después puede devolver el depósito.
 
 create index ramp_orders_open_with_webhook_idx on ramp_orders (updated_at)
-  where webhook_url is not null and status in ('awaiting_deposit', 'deposit_received', 'converting', 'sending');
+  where webhook_url is not null
+    and (status in ('awaiting_deposit', 'deposit_received', 'converting', 'sending') or (status = 'failed' and provider_status = 'failed'));
 
 -- Supabase concede a anon y authenticated toda tabla y función nueva de public (igual que en 0001).
 do $$

@@ -3,12 +3,13 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { clearCache } from "../src/lib/server/cache";
 import { deriveEtherfuseStatus, ETHERFUSE_FUNDING_ACCOUNT, EtherfuseError, etherfuseClient, readDelivery, readEtherfuseConfig, type EtherfuseOrder } from "../src/lib/server/etherfuse";
 import { ApiError } from "../src/lib/server/http";
 import { MENSAJES_EN } from "../src/lib/server/mensajes-en";
 import { createOrder, encodeOrderToken, ORDER_TOKEN_MAX_LENGTH, orderProvider, parseCreateOrderBody, verifyOrderToken, type CreateOrderInput } from "../src/lib/server/orders";
 import { settleOrder } from "../src/lib/server/settlement";
-import { BANK_ID, FakeEtherfuse, FUNDING_ACCOUNT, HASH, KEY, ORG, T0, USDC, WALLET_ID } from "./etherfuse-fake";
+import { BANK_ID, ETHERFUSE_TEST_USDC, FakeEtherfuse, FUNDING_ACCOUNT, HASH, KEY, ORG, T0, USDC, WALLET_ID } from "./etherfuse-fake";
 
 const SECRET = "secreto-de-prueba-0123456789abcdefghij";
 const DEST = "GBLQIMWNJZ7TRVDMFGSC6OYUSUKYD774QZWN3GA3NJHZM7AU3UVGWDVJ";
@@ -18,6 +19,7 @@ const code = (c: string) => (err: unknown) => err instanceof ApiError && err.cod
 let logs: string[] = [];
 beforeEach(() => {
   logs = [];
+  clearCache();
   mock.method(console, "error", (...args: unknown[]) => void logs.push(args.map(String).join(" ")));
 });
 afterEach(() => mock.restoreAll());
@@ -80,7 +82,8 @@ describe("Cliente de Etherfuse", () => {
     const quote = await client.createQuote(QUOTE);
     assert.equal(quote.destinationAmount, "5.0029225");
     assert.equal(quote.feeAmount, "0.20");
-    assert.deepEqual(ef.calls[0].body, {
+    assert.deepEqual(ef.calls.map((c) => `${c.method} ${c.path}`), ["GET /supported_assets?chain=stellar", `POST /organization/${ORG}/quote`]);
+    assert.deepEqual(ef.calls[1].body, {
       source: { type: "stored", id: BANK_ID },
       destination: { type: "stored", id: WALLET_ID },
       sourceAmount: "100",
@@ -92,6 +95,61 @@ describe("Cliente de Etherfuse", () => {
     assert.equal(order.status, "created");
     assert.deepEqual(order.payment, { reference: "1000599", clabe: null, bankName: null, beneficiary: null });
     assert.equal(ef.orders.get(order.id)?.memo, "mongli:onr_test_aqgdrf2b7zqf");
+  });
+
+  it("solo cotiza si Etherfuse todavía ofrece el USDC de Circle, en cualquier lugar de la lista", async () => {
+    for (const catalog of [[USDC, ETHERFUSE_TEST_USDC], [ETHERFUSE_TEST_USDC, "CETES:GC3CW7EDYRTWQ635VDIGY6S4ZUF5L6TQ7AA4MWS7LEQDBLUSZXV7UPS4", USDC]]) {
+      clearCache();
+      const ef = new FakeEtherfuse(DEST);
+      ef.catalog = catalog;
+      await etherfuseClient(ef.deps()).createQuote(QUOTE);
+      assert.equal(ef.calls[1].body?.destinationAsset, USDC);
+    }
+  });
+
+  it("sin el USDC de Circle no cotiza ni usa el otro USDC, y lo vuelve a preguntar", async () => {
+    const ef = new FakeEtherfuse(DEST);
+    const client = etherfuseClient(ef.deps());
+    ef.catalog = [ETHERFUSE_TEST_USDC];
+    for (let i = 1; i <= 2; i++) {
+      await assert.rejects(client.createQuote(QUOTE), (e: unknown) => code("provider_asset_unavailable")(e) && (e as ApiError).status === 503);
+      assert.equal(ef.count("GET /supported_assets"), i, "un «no» no se guarda");
+    }
+    assert.equal(ef.count("POST"), 0);
+    ef.catalog = [ETHERFUSE_TEST_USDC, USDC];
+    await client.createQuote(QUOTE);
+  });
+
+  it("un «sí» del catálogo vale una hora", async () => {
+    mock.timers.enable({ apis: ["Date"], now: T0 });
+    try {
+      const ef = new FakeEtherfuse(DEST);
+      const client = etherfuseClient(ef.deps());
+      await client.createQuote(QUOTE);
+      mock.timers.tick(59 * 60_000);
+      await client.createQuote(QUOTE);
+      assert.equal(ef.count("GET /supported_assets"), 1);
+      mock.timers.tick(61_000);
+      ef.catalog = [];
+      await assert.rejects(client.createQuote(QUOTE), code("provider_asset_unavailable"));
+      assert.equal(ef.count("GET /supported_assets"), 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("si el catálogo no responde o cambió de forma, no cotiza a ciegas", async () => {
+    for (const [reply, expected, status] of [
+      ["timeout", "provider_unavailable", 503],
+      [{ status: 500, slug: "internal-error" }, "provider_unavailable", 503],
+      [{ status: 200, raw: "{}" }, "provider_unexpected_response", 502],
+      [{ status: 200, raw: '{"tokens":{}}' }, "provider_unexpected_response", 502],
+    ] as const) {
+      const ef = new FakeEtherfuse(DEST);
+      for (let i = 0; i < 3; i++) ef.forced.push({ match: "/supported_assets", reply });
+      await assert.rejects(etherfuseClient(ef.deps()).createQuote(QUOTE), (e: unknown) => code(expected)(e) && (e as ApiError).status === status, JSON.stringify(reply));
+      assert.equal(ef.count("POST"), 0);
+    }
   });
 
   it("si la respuesta de crear se pierde, reintenta con la misma cotización y no duplica", async () => {
@@ -130,7 +188,7 @@ describe("Cliente de Etherfuse", () => {
       const { quoteId } = await client.createQuote(QUOTE);
       ef.forced.push({ match: "POST /organization/", reply: "lands" }, { match: "POST /organization/", reply: last }, { match: "POST /organization/", reply: "timeout" });
       assert.equal((await client.createOrder({ quoteId, memo: "m" })).id, quoteId);
-      assert.equal(ef.count("GET"), 1);
+      assert.equal(ef.count(`GET /organization/${ORG}/order/`), 1);
     }
   });
 
@@ -288,23 +346,16 @@ describe("Token de una orden de Etherfuse", () => {
     assert.ok("ok" in bad && bad.code === "invalid_provider");
   });
 
-  it("sin «provider», Etherfuse procesa el USDC si hay llave; con webhookUrl, además hace falta la base", () => {
+  it("sin «provider», el USDC siempre es de Etherfuse: nuestra cuenta solo lo paga si se le pide", () => {
     const usdc = { amountMxn: 100, asset: "USDC" as const, destination: DEST };
-    const hook = { ...usdc, webhookUrl: "https://hooks.example.com/x" };
-    const all = { etherfuse: true, database: true };
-    const noKey = { etherfuse: false, database: true };
-    const noDatabase = { etherfuse: true, database: false };
-    const cases: [CreateOrderInput, typeof all, string][] = [
-      [usdc, all, "etherfuse_sandbox"],
-      [usdc, noKey, "self_test"],
-      [usdc, noDatabase, "etherfuse_sandbox"],
-      [{ ...usdc, asset: "XLM" }, all, "self_test"],
-      [hook, all, "etherfuse_sandbox"],
-      [hook, noDatabase, "self_test"],
-      [{ ...usdc, provider: "self_test" }, all, "self_test"],
-      [{ ...usdc, provider: "etherfuse_sandbox" }, noKey, "etherfuse_sandbox"], // y la ruta responde 503 not_configured
-      [{ ...usdc, asset: "XLM", provider: "etherfuse_sandbox" }, all, "etherfuse_sandbox"], // y la ruta responde 400
+    const cases: [CreateOrderInput, string][] = [
+      [usdc, "etherfuse_sandbox"], // sin llave o sin base, la ruta responde el error: nunca cambia de proveedor sola
+      [{ ...usdc, webhookUrl: "https://hooks.example.com/x" }, "etherfuse_sandbox"],
+      [{ ...usdc, asset: "XLM" }, "self_test"],
+      [{ ...usdc, provider: "self_test" }, "self_test"],
+      [{ ...usdc, provider: "etherfuse_sandbox" }, "etherfuse_sandbox"],
+      [{ ...usdc, asset: "XLM", provider: "etherfuse_sandbox" }, "etherfuse_sandbox"], // y la ruta responde 400
     ];
-    for (const [input, server, expected] of cases) assert.equal(orderProvider(input, server), expected, JSON.stringify([input, server]));
+    for (const [input, expected] of cases) assert.equal(orderProvider(input), expected, JSON.stringify(input));
   });
 });

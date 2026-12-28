@@ -65,7 +65,7 @@ export const SDK_FIRST_ORDER: Record<Lang, string> = {
   es: `import { Keypair } from "@stellar/stellar-sdk";
 import { Mongli, walletProofText } from "${SDK_PACKAGE}";
 
-const mongli = new Mongli(); // la rampa no necesita llave
+const mongli = new Mongli(); // lee MONGLI_SECRET_KEY del entorno
 
 // 1. Una sola vez por wallet: regístrala para que el sandbox de Etherfuse le pueda entregar USDC.
 //    Debe existir solo en testnet y tener trustline al USDC de prueba de Circle. Su llave no se manda: firma un texto.
@@ -88,7 +88,7 @@ if (estado.settlement.hash) console.log(estado.settlement.explorerUrl);`,
   en: `import { Keypair } from "@stellar/stellar-sdk";
 import { Mongli, walletProofText } from "${SDK_PACKAGE}";
 
-const mongli = new Mongli(); // the ramp needs no key
+const mongli = new Mongli(); // reads MONGLI_SECRET_KEY from the environment
 
 // 1. Once per wallet: register it so the Etherfuse sandbox can deliver USDC to it.
 //    It must exist only on testnet and have a trustline to Circle's test USDC. Its key is never sent: it signs a text.
@@ -196,8 +196,9 @@ export const SDK_METHODS: SdkMethod[] = [
   { method: "webhooks.secret() · webhooks.test()", endpoint: "GET /webhooks/secret · POST /webhooks/test", auth: SK },
   { method: "webhooks.deliveries({ order? })", endpoint: "GET /webhooks/deliveries", auth: SK },
   { method: "webhooks.verify() · verifyWebhook()", endpoint: "local (WebCrypto)", auth: { es: "whsec_", en: "whsec_" } },
-  { method: "ramp.wallets.register()", endpoint: "POST /ramp/wallets", auth: NO },
-  { method: "ramp.orders.create · get · simulateDeposit · cancel", endpoint: "/ramp/orders…", auth: { es: "token ord_", en: "ord_ token" } },
+  { method: "ramp.wallets.register()", endpoint: "POST /ramp/wallets", auth: SK },
+  { method: "ramp.orders.create()", endpoint: "POST /ramp/orders", auth: { es: "sk_test (opcional con self_test)", en: "sk_test (optional with self_test)" } },
+  { method: "ramp.orders.get · simulateDeposit · cancel", endpoint: "/ramp/orders/{id}…", auth: { es: "token ord_", en: "ord_ token" } },
   { method: "ramp.evidence()", endpoint: "GET /ramp/evidence", auth: NO },
   { method: "payments.create · get", endpoint: "POST /payments · GET /payments/{id}", auth: SK },
   { method: "claims.create · get", endpoint: "POST /claims · GET /claims/{id}", auth: SK },

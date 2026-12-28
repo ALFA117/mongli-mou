@@ -312,8 +312,8 @@ describe("SDK · cabeceras y rutas", () => {
     assert.deepEqual(wallet.body, { address: G, signature: "ZmlybWE=" });
     assert.equal(new URL(cancel.url).pathname, "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/cancel");
     assert.deepEqual(cancel.body, { token: "ord_abc" });
-    for (const c of [sinProvider, conProvider]) assert.equal(c.headers.authorization, `Bearer ${SK}`, "la orden queda a nombre de su app");
-    for (const c of [wallet, cancel]) assert.equal(c.headers.authorization, undefined);
+    for (const c of [sinProvider, conProvider, wallet]) assert.equal(c.headers.authorization, `Bearer ${SK}`, "Etherfuse pide la llave de la app");
+    assert.equal(cancel.headers.authorization, undefined, "cancelar solo usa el token de la orden");
     assert.deepEqual(Object.fromEntries(new URL(quote.url).searchParams), { amount: "200", to: "USDC", provider: "etherfuse_sandbox" });
 
     const enviadas = f.calls.length;

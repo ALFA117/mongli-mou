@@ -47,8 +47,10 @@ export const NO_DRAFT: Draft = { save: async () => {}, confirm: async () => {}, 
 export type OrderRequest = {
   key: string;
   input: CreateOrderInput;
-  /** App de la sk_test_ que mandó la petición; null si llegó sin llave. */
+  /** App de la sk_test_ que mandó la petición; null si llegó sin llave. Cada una tiene sus propias Idempotency-Key. */
   app: string | null;
+  /** A nombre de quién queda la orden: esa app o, desde nuestra página, el código de la conexión. */
+  clientApp: string | null;
   /** false = ya no hay cupo: solo se atiende una llave que ya tenga orden. */
   allowNew: boolean;
 };
@@ -67,7 +69,7 @@ export async function createOnce<T>(db: Database, request: OrderRequest, steps: 
   if (!claim) return null;
   if (claim.done) return { value: await steps.replay(claim.saved), replayed: true };
 
-  const draft = openDraft(db, actor, request.app, claim);
+  const draft = openDraft(db, actor, request.clientApp, claim);
   try {
     const resumed = claim.saved ? await steps.resume(claim.saved, draft) : null;
     return { value: resumed ?? (await steps.fresh(draft)), replayed: false };
@@ -137,12 +139,49 @@ async function claimKey(q: Query, request: OrderRequest): Promise<Claim | null> 
 /* La orden                                                            */
 /* ------------------------------------------------------------------ */
 
-function openDraft(db: Database, actor: string, app: string | null, claim: Claim & { done: false }): Draft & { release: () => Promise<void> } {
+/** Órdenes de Etherfuse que pueden esperar su depósito a la vez: por app o visitante de la página, y entre todos. */
+export const PENDING_ORDERS_PER_APP = 3;
+export const PENDING_ORDERS_TOTAL = 20;
+
+/**
+ * Lanza 429 si no hay lugar para otra orden sin depósito. Etherfuse acepta una sola por monto y todas usan nuestra CLABE:
+ * sin tope, alguien podría ocuparlos todos. Una que venció ya no cuenta, aunque nadie haya vuelto a leer su estado.
+ */
+async function requirePendingSlot(q: Query, clientApp: string | null): Promise<void> {
+  // De una en una hasta que termine la transacción: dos peticiones a la vez no pueden ver el mismo lugar libre.
+  await q("select pg_advisory_xact_lock(hashtextextended('mongli_ramp_pending', 0))");
+  const [row] = await q(
+    `select count(*)::int as total, count(*) filter (where client_app = $1)::int as own,
+            extract(epoch from min(quote_expires_at) - clock_timestamp())::float8 as next_total,
+            extract(epoch from min(quote_expires_at) filter (where client_app = $1) - clock_timestamp())::float8 as next_own
+     from ramp_orders
+     where provider = 'etherfuse_sandbox' and status in ('quote_created', 'awaiting_deposit') and quote_expires_at > clock_timestamp()`,
+    [clientApp],
+  );
+  const own = Number(row.own) >= PENDING_ORDERS_PER_APP;
+  if (!own && Number(row.total) < PENDING_ORDERS_TOTAL) return;
+  const seconds = Math.max(1, Math.ceil(Number(own ? row.next_own : row.next_total)));
+  const minutes = Math.ceil(seconds / 60);
+  throw new ApiError(
+    429,
+    "pending_orders_limit",
+    own
+      ? `Con tu llave o desde tu conexión ya hay ${PENDING_ORDERS_PER_APP} órdenes esperando su depósito. Simula el depósito de una, cancélala o espera ${minutes} min a que venza la más antigua.`
+      : `Hay ${PENDING_ORDERS_TOTAL} órdenes de prueba esperando su depósito, el máximo entre todos los que usan este sandbox. Intenta de nuevo en ${minutes} min.`,
+    { "Retry-After": String(seconds) },
+    own
+      ? `There are already ${PENDING_ORDERS_PER_APP} orders waiting for their deposit with your key or from your connection. Simulate the deposit of one, cancel it or wait ${minutes} min until the oldest one expires.`
+      : `There are ${PENDING_ORDERS_TOTAL} test orders waiting for their deposit, the maximum across everyone using this sandbox. Try again in ${minutes} min.`,
+  );
+}
+
+function openDraft(db: Database, actor: string, clientApp: string | null, claim: Claim & { done: false }): Draft & { release: () => Promise<void> } {
   const { keyId, lockedAt } = claim;
   let { orderId } = claim;
   return {
     async save(order, quote) {
       orderId = await tx(db, actor, async (q) => {
+        if (order.etherfuseOrderId) await requirePendingSlot(q, clientApp);
         const [row] = await q(
           `insert into ramp_orders (app_id, mode, direction, fiat_amount_minor, crypto_asset, crypto_amount_minor, fee_mxn_minor, fx_usd_mxn,
                                     destination_address, provider, provider_ref, quote_expires_at, public_id, client_app, webhook_url, quote)
@@ -156,12 +195,12 @@ function openDraft(db: Database, actor: string, app: string | null, claim: Claim
             Math.round(order.feesMxn * 100),
             order.usdMxn,
             order.dest,
-            // En la base, «sandbox» es nuestra propia cuenta de testnet; el sandbox de Etherfuse es «etherfuse» en modo test.
-            order.etherfuseOrderId ? "etherfuse" : "sandbox",
+            // En la base, «sandbox» es nuestra propia cuenta de testnet (self_test).
+            order.etherfuseOrderId ? "etherfuse_sandbox" : "sandbox",
             order.etherfuseOrderId ?? null,
             order.exp,
             order.id,
-            app,
+            clientApp,
             order.webhookUrl ?? null,
             JSON.stringify(quote),
           ],
@@ -281,10 +320,13 @@ const ENDED = ["completed", "expired", "failed", "refunded"];
 async function applyStatus(q: Query, reading: StatusReading): Promise<QueuedEvent[] | null> {
   const { id, status, providerStatus = null, failureCode: code } = reading;
   const { hash = null } = reading.settlement;
-  // Etherfuse puede dar por completada una orden antes de dar su hash; aquí se completa cuando lo hay.
-  const target = NEXT[status === "completed" && !hash ? "sending" : status];
   const [row] = await q(`select o.status, o.provider_status, now() > o.quote_expires_at as overdue, ${ORDER_COLUMNS} from ramp_orders o where o.public_id = $1 for update`, [id]);
   if (!row) return null;
+  // Etherfuse puede dar por completada una orden antes de dar su hash; aquí se completa cuando lo hay.
+  const reached = status === "completed" && !hash ? "sending" : status;
+  // «sending» de una orden que paga nuestra cuenta es solo un intento: si no sale, la orden vuelve a esperar su depósito.
+  // No se anota hasta que el pago está en la red.
+  const target = reached === "sending" && !row.provider_ref ? {} : NEXT[reached];
   const events: QueuedEvent[] = [];
   const next = (from: string) => {
     // Una vencida que Etherfuse canceló nunca recibió su depósito: se queda como vencida.
@@ -348,6 +390,7 @@ const CHECK_UNTIL_HOURS = 24;
 /**
  * Hasta `limit` órdenes con webhookUrl que siguen abiertas y llevan un minuto sin novedad: las que ya se están entregando
  * y las que vencieron sin depósito. Quedan apartadas otro minuto, así que dos relojes a la vez no miran la misma.
+ * Una que Etherfuse dio por fallida se mira cada 10 minutos, por si después devuelve el depósito.
  */
 export async function takeUnwatched(db: Database, limit: number): Promise<SavedOrder[]> {
   const rows = await tx(db, CLOCK_ACTOR, (q) =>
@@ -356,7 +399,8 @@ export async function takeUnwatched(db: Database, limit: number): Promise<SavedO
        where o.id in (
          select id from ramp_orders
          where webhook_url is not null and updated_at < now() - interval '1 minute' and quote_expires_at > now() - make_interval(hours => $1)
-           and (status in ('deposit_received', 'converting', 'sending') or (status = 'awaiting_deposit' and quote_expires_at < now()))
+           and (status in ('deposit_received', 'converting', 'sending') or (status = 'awaiting_deposit' and quote_expires_at < now())
+                or (status = 'failed' and provider_status = 'failed' and updated_at < now() - interval '10 minutes'))
          order by updated_at
          limit $2
          for update skip locked)
@@ -385,7 +429,7 @@ const EVENT_ACTOR = "aviso_etherfuse";
 export async function receiveEvent(db: Database, event: OrderEvent): Promise<{ order: Pick<StoredOrder, "id" | "exp">; confirmed: boolean } | null> {
   return tx(db, EVENT_ACTOR, async (q) => {
     const [order] = await q(
-      "select id::text, public_id, extract(epoch from quote_expires_at)::bigint::text as exp from ramp_orders where provider = 'etherfuse' and provider_ref = $1",
+      "select id::text, public_id, extract(epoch from quote_expires_at)::bigint::text as exp from ramp_orders where provider = 'etherfuse_sandbox' and provider_ref = $1",
       [event.orderId],
     );
     if (!order) return null;
