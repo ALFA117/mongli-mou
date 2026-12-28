@@ -143,7 +143,7 @@ El guion **se niega a correr contra un servidor remoto**. Reglas: nunca atacar p
 - [ ] Nombres de 2 desarrolladores externos y 5 pilotos, con 2 de reserva (P-07)
 - [ ] Aprobar entre los dos el borrador de [D1-decisiones.md](D1-decisiones.md) (P-02)
 - [ ] Aprobar entre los dos la migración 0002 y los jobs de las sondas, antes del 3 de enero (D3-03a)
-- [ ] Preguntas a BAF por escrito: regla del 100 %, días de los checkpoints y apertura del formulario
+- [ ] Preguntas a BAF por escrito: regla del 100 %, saldos reclamables, días de los checkpoints y apertura del formulario. **Mandadas el 28-dic; falta la respuesta** (BAF regresa el 4 de enero)
 
 ### Lista para cada despliegue
 

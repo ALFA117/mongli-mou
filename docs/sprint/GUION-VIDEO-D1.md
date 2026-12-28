@@ -13,7 +13,7 @@
 | # | Tiempo | Pantalla | Qué se hace | Voz |
 |---|---|---|---|---|
 | 1 | 0:00–0:12 | Inicio rápido en el sitio | Se ve el título y se baja al primer comando | «Esto es Mongli.mou, una API para pasar de pesos a activos en Stellar. Hoy vas a ver una orden completa en el sandbox de Etherfuse. Es una prueba: no hay dinero real.» |
-| 2 | 0:12–0:32 | Terminal | `POST /api/v1/ramp/orders` por 200 MXN, con `Idempotency-Key`. Sale el ID de la orden | «Creo una orden de doscientos pesos por CETES. Si repito la petición con la misma llave de idempotencia, me regresa la misma orden.» Se repite y se ve el mismo ID |
+| 2 | 0:12–0:32 | Terminal | `POST /api/v1/ramp/orders` por 200 MXN, con `Idempotency-Key`. Sale el ID de la orden | «Creo una orden de doscientos pesos por USDC de prueba. Si repito la petición con la misma llave de idempotencia, me regresa la misma orden.» Se repite y se ve el mismo ID |
 | 3 | 0:32–0:50 | Terminal | Se simula el depósito con el evento `fiat_received` del sandbox | «El depósito lo simula el sandbox de Etherfuse: aquí nadie transfirió pesos.» |
 | 4 | 0:50–1:10 | Terminal del ejemplo de webhook | Llega `ramp.order.completed` y el ejemplo escribe «firma válida» | «Cuando la orden se completa, mi servidor recibe un webhook firmado y revisa la firma antes de creerle.» |
 | 5 | 1:10–1:28 | stellar.expert, testnet | Se abre el hash de esa orden | «Esta es la entrega en la testnet de Stellar. El hash es público: lo puede abrir cualquiera.» |

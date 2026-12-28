@@ -14,7 +14,7 @@ Reglas para llenarla:
 | Dato | Valor | Fecha |
 |---|---|---|
 | ID de nuestra organización (`GET /me`) | | |
-| Identificador de CETES (`GET /supported_assets?chain=stellar`) | | |
+| Identificador y emisor de USDC (`GET /supported_assets?chain=stellar`) | | |
 | ID de la cuenta de pago CLABE | | |
 | ID de la cuenta de pago wallet | | |
 | Cuenta de fondeo de Etherfuse que firma el fee bump (se ve en la primera entrega) | | |
@@ -69,7 +69,7 @@ Cuotas internas: 1 al 17 de enero, 10 al 24 de enero y 20 a más tardar el 29 de
 | Un `Idempotency-Key` repetido devuelve la misma orden (D1-06) | El mismo `curl` dos veces: mismo ID | | | Diego |
 | Una firma inválida responde 401 (D1-09) | `curl` al webhook con una firma falsa | | | Diego |
 | Eventos `ramp.order.*` con reintentos guardados (D1-12) | Bitácora de entregas de una orden, con un reintento | | | Diego |
-| Entrega como claimable balance en `/reclamar` (D1-13) | Una orden a una wallet sin trustline de CETES | | | Diego |
+| Entrega como claimable balance en `/reclamar` (D1-13) | Una orden a una wallet sin trustline del USDC del catálogo | | | Diego |
 | Widget con la etiqueta «Etherfuse sandbox · testnet» (D1-14) | `verify_live.sh` y captura en es y en | | | Diego |
 
 ## 5. Desarrolladores externos (meta: 2)
