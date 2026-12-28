@@ -2,15 +2,15 @@
  * Cliente tipado de la API de Mongli.mou (/api/v1). Solo testnet.
  *
  *   const mongli = new Mongli({ apiKey: process.env.MONGLI_SECRET_KEY });
- *   const orden = await mongli.ramp.orders.create({ amountMxn: "200", asset: "XLM", destination: "G…" });
+ *   const orden = await mongli.ramp.orders.create({ amountMxn: "200", destination: "G…" }); // USDC, lo entrega Etherfuse
  *
  * - fetch nativo, sin dependencias.
  * - Montos siempre como texto decimal ("25.00").
- * - Idempotency-Key automática (crypto.randomUUID) en los POST que mueven dinero; puedes pasar la tuya.
+ * - Idempotency-Key automática (crypto.randomUUID) en los POST que crean una orden o mueven dinero; puedes pasar la tuya.
  * - Reintentos con espera exponencial ante 429, 5xx, red caída o tiempo agotado (este último una sola vez), y solo si
- *   la petición es segura de repetir: un GET, o un POST que mueve dinero con Idempotency-Key (el servidor solo la
- *   respeta en esos). Ahí también se reintenta 409 idempotency_in_progress, respetando Retry-After.
- * - Tiempo máximo por intento con AbortSignal (130 s en los que mueven dinero, 60 s en los demás).
+ *   la petición es segura de repetir: un GET, o uno de esos POST con Idempotency-Key (el servidor solo la respeta en
+ *   esos). Ahí también se reintenta 409 idempotency_in_progress, respetando Retry-After.
+ * - Tiempo máximo por intento con AbortSignal (130 s en los que llevan Idempotency-Key, 60 s en los demás).
  * - La sk_test nunca debe ir al navegador, a un Web Worker ni a una app (React Native, Expo, Electron): ahí solo acepta pk_test.
  */
 
@@ -27,7 +27,10 @@ import type {
   CreatePaymentParams,
   CreateRampOrderParams,
   CurpVerification,
+  DecimalString,
   EmailVerification,
+  EtherfuseQuote,
+  EtherfuseQuoteParams,
   KeyPair,
   Me,
   NetworkInfo,
@@ -38,12 +41,16 @@ import type {
   Payment,
   Quote,
   RampEvidence,
+  RampProvider,
   AllEvidence,
   RampOrder,
+  RegisteredRampWallet,
+  RegisterRampWalletParams,
   RfcVerification,
   ServiceStatus,
   StellarNetwork,
   StellarVerification,
+  WebhookDeliveries,
   WebhookEvent,
   WebhookEventType,
   WebhookSecret,
@@ -55,7 +62,7 @@ export const SDK_VERSION = "0.2.0";
 export const DEFAULT_BASE_URL = "https://mongli-mou.vercel.app/api/v1";
 export const DEFAULT_TIMEOUT_MS = 60_000;
 /**
- * Por omisión en los métodos que mueven dinero: el servidor puede tardar ~30 s de ventana de la transacción más
+ * Por omisión en los métodos con Idempotency-Key: el servidor puede tardar ~30 s de ventana de la transacción más
  * 90 s de gracia antes de responder con certeza. Con menos, recibirías `timeout` en vez del resultado.
  */
 export const DEFAULT_MOVEMENT_TIMEOUT_MS = 130_000;
@@ -73,7 +80,7 @@ export type MongliOptions = {
   apiKey?: string | undefined;
   /** Por omisión https://mongli-mou.vercel.app/api/v1. Acepta la raíz del sitio o la ruta /api/v1. */
   baseUrl?: string | undefined;
-  /** Tiempo máximo de cada intento, en ms (por omisión 60 000, y 130 000 en los métodos que mueven dinero). */
+  /** Tiempo máximo de cada intento, en ms (por omisión 60 000, y 130 000 en los métodos con Idempotency-Key). */
   timeoutMs?: number | undefined;
   /** Reintentos ante 429, 5xx, red caída o tiempo agotado, solo donde repetir es seguro (por omisión 2; 0 los apaga). */
   maxRetries?: number | undefined;
@@ -89,8 +96,8 @@ export type MongliOptions = {
 
 export type RequestOptions = {
   /**
-   * Idempotency-Key propia. En los POST que mueven dinero (`ramp.orders.simulateDeposit`, `payments.create`,
-   * `claims.create`) se genera una si no la pasas. En los demás POST se envía, pero el servidor la ignora y el SDK
+   * Idempotency-Key propia. En `ramp.orders.create`, `ramp.orders.simulateDeposit`, `payments.create` y
+   * `claims.create` se genera una si no la pasas. En los demás POST se envía, pero el servidor la ignora y el SDK
    * no reintenta.
    */
   idempotencyKey?: string | undefined;
@@ -108,8 +115,8 @@ type RequestSpec = {
   query?: Record<string, string | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
-  /** Mueve dinero: lleva Idempotency-Key aunque no la pases. */
-  movesMoney?: boolean;
+  /** El servidor respeta su Idempotency-Key: la lleva aunque no la pases, y se puede repetir. */
+  idempotent?: boolean;
   /** Copia el encabezado Idempotent-Replayed al campo `replayed` de la respuesta. */
   readReplayed?: boolean;
 };
@@ -320,18 +327,26 @@ export class Mongli {
     return this.#keyKind ?? null;
   }
 
-  /** Cotización en vivo. Depósito: `{ amount: "500", to: "USDC" }`. Retiro: `{ amount: "25", from: "USDC" }`. */
+  /**
+   * Cotización en vivo. Depósito: `{ amount: "500", to: "USDC" }`. Retiro: `{ amount: "25", from: "USDC" }`.
+   * Con `provider: "etherfuse_sandbox"`, el precio y la comisión son los de una orden de Etherfuse.
+   */
+  quote(params: EtherfuseQuoteParams, options?: RequestOptions): Promise<EtherfuseQuote>;
   quote(params: OnrampQuoteParams, options?: RequestOptions): Promise<OnrampQuote>;
   quote(params: OfframpQuoteParams, options?: RequestOptions): Promise<OfframpQuote>;
-  async quote(params: OnrampQuoteParams | OfframpQuoteParams, options?: RequestOptions): Promise<Quote> {
-    const p = (params ?? {}) as { amount?: unknown; to?: unknown; from?: unknown };
+  /** Con el proveedor en una variable: sirve para los dos, solo de MXN a USDC. */
+  quote(params: { amount: DecimalString; to?: "USDC" | undefined; from?: "MXN" | undefined; provider?: RampProvider | undefined }, options?: RequestOptions): Promise<OnrampQuote | EtherfuseQuote>;
+  async quote(params: OnrampQuoteParams | EtherfuseQuoteParams | OfframpQuoteParams, options?: RequestOptions): Promise<Quote> {
+    const p = (params ?? {}) as { amount?: unknown; to?: unknown; from?: unknown; provider?: unknown };
     const from = p.from === undefined ? "MXN" : typeof p.from === "string" ? p.from.trim().toUpperCase() : p.from;
+    const provider = p.provider === undefined ? undefined : requireProvider(p.provider);
     if (from === "MXN") {
       const amount = requireAmount(p.amount, "amount", 2, "500");
       const to = p.to === undefined ? "USDC" : requireAsset(p.to);
-      return this.#request<Quote>({ method: "GET", path: "/quote", auth: "optional", query: { amount, to } }, options);
+      return this.#request<Quote>({ method: "GET", path: "/quote", auth: "optional", query: { amount, to, provider } }, options);
     }
     const asset = requireAsset(from);
+    if (provider === "etherfuse_sandbox") throw clientError("provider_asset_not_supported", "El sandbox de Etherfuse solo cotiza depósitos de MXN a USDC.");
     if (p.to !== undefined && p.to !== "MXN") throw clientError("invalid_pair", `Para retirar ${asset} el destino debe ser MXN.`);
     // Igual que el servidor: USDC con hasta 2 decimales, XLM con hasta 7.
     const amount = requireAmount(p.amount, "amount", asset === "USDC" ? 2 : 7, asset === "USDC" ? "25.50" : "250");
@@ -344,8 +359,8 @@ export class Mongli {
   }
 
   /**
-   * Evidencia on-chain completa: liquidaciones de la rampa, pagos y saldos reclamables reales en testnet
-   * (GET /api/v1/evidence). `limit` de 1 a 200 (por omisión 50).
+   * Evidencia on-chain completa: liquidaciones de la rampa, pagos y saldos reclamables reales en testnet, y las órdenes
+   * que entregó Etherfuse (GET /api/v1/evidence). `limit` de 1 a 200 (por omisión 50).
    */
   async evidence(params: { limit?: number } = {}, options?: RequestOptions): Promise<AllEvidence> {
     const limit = params?.limit;
@@ -388,7 +403,7 @@ export class Mongli {
         throw clientError("invalid_idempotency_key", "La Idempotency-Key debe tener de 1 a 255 caracteres ASCII visibles (un UUID funciona).");
       }
       idempotencyKey = options.idempotencyKey;
-    } else if (spec.movesMoney) {
+    } else if (spec.idempotent) {
       idempotencyKey = newIdempotencyKey();
     }
 
@@ -408,12 +423,11 @@ export class Mongli {
     }
     if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
 
-    const fallbackTimeout = spec.movesMoney && !this.#timeoutExplicit ? Math.max(this.timeoutMs, DEFAULT_MOVEMENT_TIMEOUT_MS) : this.timeoutMs;
+    const fallbackTimeout = spec.idempotent && !this.#timeoutExplicit ? Math.max(this.timeoutMs, DEFAULT_MOVEMENT_TIMEOUT_MS) : this.timeoutMs;
     const timeoutMs = timeout(options.timeoutMs, fallbackTimeout);
     const maxRetries = Math.min(10, Math.floor(nonNegative(options.maxRetries, this.maxRetries, "maxRetries")));
-    // Repetir es seguro en un GET, o en un POST que mueve dinero con Idempotency-Key: el servidor solo respeta la
-    // llave en esos (en /keys, /ramp/orders, /webhooks/test o /verify/* repetir crearía otra llave, orden o envío).
-    const canRetry = spec.method === "GET" || (spec.movesMoney === true && idempotencyKey !== undefined);
+    // El servidor solo respeta la llave en los POST marcados: en /keys o /webhooks/test repetir crearía otra llave u otro envío.
+    const canRetry = spec.method === "GET" || spec.idempotent === true;
     const fetchImpl = this.#fetch ?? (globalThis.fetch as typeof fetch | undefined);
     if (typeof fetchImpl !== "function") throw clientError("fetch_unavailable", "No hay fetch global: usa Node 20 o más reciente, o pasa `fetch` en las opciones.");
 
@@ -519,7 +533,7 @@ export class Mongli {
       const text = await response.text();
       return { response, text };
     } catch (cause) {
-      const retryHint = idempotencyKey ? ` Para reintentar sin mover dinero dos veces, usa la misma idempotencyKey (${idempotencyKey}).` : "";
+      const retryHint = idempotencyKey ? ` Para reintentar sin duplicar, usa la misma idempotencyKey (${idempotencyKey}).` : "";
       if (timedOut) {
         throw new MongliError({
           status: 0,
@@ -608,8 +622,10 @@ export class RampOrdersResource {
   constructor(private readonly request: Requester) {}
 
   /**
-   * Orden de depósito de PRUEBA: cotización real, SPEI SIMULADO. Guarda `token`: es la única forma
-   * de consultarla o liquidarla (no hay base de datos).
+   * Orden de depósito de PRUEBA: cotización real, SPEI SIMULADO. Guarda `token`: es la única forma de consultarla o
+   * liquidarla. Lleva Idempotency-Key automática; si pasas la tuya, repetir la llamada devuelve la misma orden y el mismo
+   * token (`replayed: true`) en lugar de crear otra. Con tu sk_test_, la orden y la llave quedan a nombre de tu app.
+   * El USDC lo entrega el sandbox de Etherfuse: antes registra `destination` con `ramp.wallets.register()`.
    */
   async create(params: CreateRampOrderParams, options?: RequestOptions): Promise<CreatedRampOrder> {
     const p = (params ?? {}) as Partial<CreateRampOrderParams>;
@@ -618,15 +634,14 @@ export class RampOrdersResource {
     const destination = requireText(p.destination, "destination", "cuenta G… de la testnet de Stellar");
     rejectSecretSeed(destination);
     const body: Record<string, unknown> = { amountMxn, asset, destination };
-    // Con webhookUrl la API pide la sk_test_ (su whsec_ firma el evento); sin webhookUrl la orden no lleva llave.
-    if (p.webhookUrl !== undefined) {
-      body.webhookUrl = requireText(p.webhookUrl, "webhookUrl", "URL https de tu receptor");
-      return this.request({ method: "POST", path: "/ramp/orders", auth: "secret", body }, options);
-    }
-    return this.request({ method: "POST", path: "/ramp/orders", auth: "none", body }, options);
+    if (p.provider !== undefined) body.provider = requireProvider(p.provider);
+    if (p.webhookUrl !== undefined) body.webhookUrl = requireText(p.webhookUrl, "webhookUrl", "URL https de tu receptor");
+    // Con webhookUrl la API exige la sk_test_: el evento se firma con el whsec_ de esa app.
+    const auth = p.webhookUrl === undefined ? "optional" : "secret";
+    return this.request({ method: "POST", path: "/ramp/orders", auth, body, idempotent: true, readReplayed: true }, options);
   }
 
-  /** Estado derivado de Horizon de testnet: awaiting_deposit · sending · completed · expired. */
+  /** Estado al momento: awaiting_deposit · sending · completed · expired (y failed · refunded con Etherfuse). */
   async get(id: string, token: string, options?: RequestOptions): Promise<RampOrder> {
     const orderId = requireText(id, "id", "id de la orden, onr_test_…");
     const t = requireOrderToken(token);
@@ -638,17 +653,56 @@ export class RampOrdersResource {
   }
 
   /**
-   * Simula el SPEI y liquida DE VERDAD en la testnet de Stellar. Es idempotente: si ya se pagó,
-   * devuelve el mismo hash con `reused: true`. Lleva Idempotency-Key automática.
+   * Simula el SPEI y liquida DE VERDAD en la testnet de Stellar. Es idempotente: repetirlo no paga dos veces y
+   * responde con `reused: true`. Lleva Idempotency-Key automática.
+   * Con Etherfuse responde `sending`: el hash sale en `get()` unos 2 minutos después.
    */
   async simulateDeposit(id: string, token: string, options?: RequestOptions): Promise<RampOrder> {
     const orderId = requireText(id, "id", "id de la orden, onr_test_…");
     const t = requireOrderToken(token);
     return this.request(
-      { method: "POST", path: `/ramp/orders/${encodeURIComponent(orderId)}/simulate-deposit`, auth: "none", body: { token: t }, movesMoney: true },
+      { method: "POST", path: `/ramp/orders/${encodeURIComponent(orderId)}/simulate-deposit`, auth: "none", body: { token: t }, idempotent: true },
       options,
     );
   }
+
+  /**
+   * Cancela una orden de Etherfuse que todavía no tiene depósito, por si su monto estorba a otra (`amount_in_use`).
+   * Las de `self_test` no se cancelan: vencen solas a los 25 minutos.
+   */
+  async cancel(id: string, token: string, options?: RequestOptions): Promise<RampOrder> {
+    const orderId = requireText(id, "id", "id de la orden, onr_test_…");
+    const t = requireOrderToken(token);
+    return this.request({ method: "POST", path: `/ramp/orders/${encodeURIComponent(orderId)}/cancel`, auth: "none", body: { token: t } }, options);
+  }
+}
+
+/** Texto que firma la wallet (SEP-53) para `ramp.wallets.register()`. Fírmalo tal cual, sin traducirlo. */
+export const walletProofText = (address: string): string => `Mongli.mou: registrar wallet de prueba ${address}`;
+
+export class RampWalletsResource {
+  constructor(private readonly request: Requester) {}
+
+  /**
+   * Registra una wallet de PRUEBA para que el sandbox de Etherfuse pueda entregarle USDC. Se hace una vez por wallet;
+   * repetirlo devuelve la misma con `reused: true`.
+   *
+   *   const signature = Buffer.from(keypair.signMessage(walletProofText(address))).toString("base64"); // @stellar/stellar-sdk
+   */
+  async register(params: RegisterRampWalletParams, options?: RequestOptions): Promise<RegisteredRampWallet> {
+    const p = (params ?? {}) as Partial<RegisterRampWalletParams>;
+    const address = requireText(p.address, "address", "cuenta G… de la testnet de Stellar");
+    rejectSecretSeed(address);
+    const signature = requireText(p.signature, "signature", "firma SEP-53 en base64 de walletProofText(address)");
+    // Aquí el error típico es mandar la llave en lugar de la firma.
+    rejectSecretSeed(signature);
+    return this.request({ method: "POST", path: "/ramp/wallets", auth: "none", body: { address, signature } }, options);
+  }
+}
+
+function requireProvider(value: unknown): RampProvider {
+  if (value === "etherfuse_sandbox" || value === "self_test") return value;
+  throw clientError("invalid_provider", "«provider» debe ser \"etherfuse_sandbox\" o \"self_test\".");
 }
 
 function requireOrderToken(token: unknown): string {
@@ -659,11 +713,13 @@ function requireOrderToken(token: unknown): string {
 
 export class RampResource {
   readonly orders: RampOrdersResource;
+  readonly wallets: RampWalletsResource;
   constructor(private readonly request: Requester) {
     this.orders = new RampOrdersResource(request);
+    this.wallets = new RampWalletsResource(request);
   }
 
-  /** Liquidaciones reales de la rampa de prueba en testnet, leídas de Horizon. */
+  /** Liquidaciones que pagó la cuenta de Mongli.mou en testnet. Las de Etherfuse van en `mongli.evidence()`. */
   async evidence(options?: RequestOptions): Promise<RampEvidence> {
     return this.request({ method: "GET", path: "/ramp/evidence", auth: "none" }, options);
   }
@@ -720,6 +776,12 @@ export class WebhooksResource {
     return this.request({ method: "POST", path: "/webhooks/test", auth: "secret", body }, options);
   }
 
+  /** Los eventos ramp.order.* de tus órdenes con `webhookUrl` y cada intento de entrega; con `order`, solo los de esa orden. */
+  async deliveries(params: { order?: string | undefined } = {}, options?: RequestOptions): Promise<WebhookDeliveries> {
+    const path = params.order === undefined ? "/webhooks/deliveries" : `/webhooks/deliveries?order=${encodeURIComponent(requireText(params.order, "order", "id de la orden, onr_test_…"))}`;
+    return this.request({ method: "GET", path, auth: "secret" }, options);
+  }
+
   /**
    * Verifica un webhook entrante (Standard Webhooks v1) y devuelve el evento.
    * `payload` es el cuerpo CRUDO (`await request.text()`); el secreto es tu whsec_….
@@ -755,7 +817,7 @@ export class PaymentsResource {
    */
   async create(params: CreatePaymentParams, options?: RequestOptions): Promise<Payment> {
     const body = movementBody((params ?? {}) as Partial<CreatePaymentParams>, "2.50");
-    return this.request({ method: "POST", path: "/payments", auth: "secret", body, movesMoney: true, readReplayed: true }, options);
+    return this.request({ method: "POST", path: "/payments", auth: "secret", body, idempotent: true, readReplayed: true }, options);
   }
 
   /** Reconstruye el pago desde Horizon de testnet. Solo ve los pagos de tu app. */
@@ -781,7 +843,7 @@ export class ClaimsResource {
       }
       body.expiresInDays = p.expiresInDays;
     }
-    return this.request({ method: "POST", path: "/claims", auth: "secret", body, movesMoney: true, readReplayed: true }, options);
+    return this.request({ method: "POST", path: "/claims", auth: "secret", body, idempotent: true, readReplayed: true }, options);
   }
 
   /** Estado del saldo (pending · claimed · expired · reclaimed), leído de Horizon de testnet. */

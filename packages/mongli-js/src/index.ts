@@ -15,6 +15,8 @@ export {
   VerifyResource,
   RampResource,
   RampOrdersResource,
+  RampWalletsResource,
+  walletProofText,
   KeysResource,
   WebhooksResource,
   PaymentsResource,

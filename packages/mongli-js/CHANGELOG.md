@@ -8,6 +8,13 @@ compatibilidad; lo anotamos siempre aquí.
 
 ### Agregado
 
+- Órdenes de rampa con el sandbox de Etherfuse: `provider` en `ramp.orders.create` y en `quote`,
+  `ramp.wallets.register` (`POST /ramp/wallets`), `ramp.orders.cancel` (`POST /ramp/orders/{id}/cancel`)
+  y `walletProofText`, el texto que firma la wallet para registrarse.
+- `etherfuse` en la respuesta de `evidence()`: las órdenes que entregó Etherfuse.
+- `replayed` en la respuesta de `ramp.orders.create`: la `Idempotency-Key` ya había creado esa orden.
+- Eventos `ramp.order.funded`, `failed`, `expired` y `refunded`, además de `completed`, en las órdenes con
+  `webhookUrl`, y `webhooks.deliveries()` (`GET /webhooks/deliveries`) con cada intento de entrega.
 - `claimPageEs` (opcional) en los saldos reclamables: la página para reclamar en español (`/es/reclamar/…`).
 - `MongliError.requestId`: el `X-Request-Id` de la respuesta, para reportar una falla.
 - Los campos opcionales de entrada aceptan `undefined` explícito (`exactOptionalPropertyTypes`).
@@ -33,10 +40,18 @@ compatibilidad; lo anotamos siempre aquí.
 
 - **Puede romper:** el paquete se llama ahora `@mongli-mou/sdk` (antes `@mongli/sdk`, que nunca se publicó en npm: ese
   scope tiene otro dueño). Cambia los imports a `@mongli-mou/sdk` y `@mongli-mou/sdk/passkey`; la API es la misma.
+- `ramp.orders.create` lleva `Idempotency-Key` automática (la API ya la exige) y se reintenta igual que un pago:
+  repetir la misma llave devuelve la misma orden. Si el cliente tiene llave de API, ahora la envía.
+- **Puede romper:** sin `provider`, la API manda los depósitos a USDC al sandbox de Etherfuse: de 50 a 500 MXN y solo a
+  wallets registradas. Las órdenes en XLM las sigue pagando la cuenta de Mongli.mou; para pedirlo también
+  en USDC, usa `provider: "self_test"`.
+- En `RampOrderEventData`, `status` puede ser cualquier estado de la orden, y `settlement.from` puede ser `null`.
+- **Puede romper** en TypeScript: `RampOrder` es una unión que se distingue por `provider`. En las de Etherfuse, `payment.clabe` y
+  `payment.reference` pueden ser `null`, y `status` también puede ser `failed` o `refunded`.
 - Reintentos: con la misma `Idempotency-Key`, el SDK también reintenta ante una red caída (`network_error`), un tiempo
   agotado (`timeout`, una sola vez) y `409 idempotency_in_progress` (respeta su `Retry-After`), siempre dentro de
   `maxRetries`. Antes un timeout llegaba al integrador, y si volvía a llamar sin llave propia pagaba dos veces. Los
-  `POST` que no mueven dinero siguen sin reintentarse.
+  `POST` que no crean una orden ni mueven dinero siguen sin reintentarse.
 - `secret_key_in_browser` también se lanza en React Native y Expo (`navigator.product === "ReactNative"`) y en la
   ventana de Electron (`process.type === "renderer"`); ahí tampoco se lee `MONGLI_SECRET_KEY` del entorno.
 - `smart-account-kit` como dependencia opcional: `>=0.11.1 <0.12.0` en vez de exactamente `0.11.0`. 0.11.1 siempre

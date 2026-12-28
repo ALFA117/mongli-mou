@@ -4,15 +4,15 @@ SDK oficial de TypeScript para la API de [Mongli.mou](https://mongli-mou.vercel.
 Verifica datos mexicanos (correo, CLABE, RFC, CURP), cotiza pesos contra USDC y XLM, crea órdenes de
 rampa, paga en la testnet de Stellar y verifica webhooks firmados.
 
-> **Todo es testnet.** Los datos SPEI de la rampa son **simulados** (la CLABE no existe; no
-> transfieras dinero). Las liquidaciones y los pagos son **reales en la testnet de Stellar**: se ven
+> **Todo es testnet.** Los datos SPEI de la rampa son **de prueba** (no transfieras dinero) y el
+> depósito se simula. Las liquidaciones y los pagos son **reales en la testnet de Stellar**: se ven
 > en el explorador, pero no tienen valor. Las llaves `*_live_` no existen y el SDK las rechaza.
 
 - Sin dependencias: usa `fetch` y WebCrypto nativos. Node 20 o más reciente, Deno, Bun, Vercel Edge y
   Cloudflare Workers.
 - Tipado completo de cada respuesta.
 - Montos siempre como texto decimal (`"25.00"`), nunca como número.
-- `Idempotency-Key` automática en los POST que mueven dinero.
+- `Idempotency-Key` automática en los POST que crean una orden o mueven dinero.
 - Reintentos con espera exponencial (también ante red caída o tiempo agotado) solo cuando repetir es seguro.
 - Errores con `status`, `code` estable y mensaje en español (RFC 9457).
 - Licencia Apache-2.0.
@@ -33,6 +33,8 @@ cd packages/mongli-js && pnpm pack   # compila dist/ desde cero y genera mongli-
 npm pkg set type=module   # los ejemplos usan import y await de nivel superior
 pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-0.2.0.tgz
 # o con npm: npm install /ruta/a/…/mongli-mou-sdk-0.2.0.tgz
+# Solo para firmar el registro de tu wallet en el paso 3; la raíz del SDK no lo necesita
+pnpm add @stellar/stellar-sdk
 ```
 
 ¿Sin el repositorio a mano? Todo lo que hace el SDK es la API REST: el quickstart con curl de
@@ -61,51 +63,96 @@ const { secretKey, publishableKey, expiresAt } = await new Mongli().keys.create(
 Las llaves de prueba vencen a los 30 días y todavía no se pueden revocar. Si se filtra una, deja de
 usarla y crea otra.
 
-### 3. Una cuenta de la testnet de Stellar (1 min)
+### 3. Una wallet de la testnet de Stellar (3 min)
 
-La rampa paga a una cuenta `G…` que ya exista en testnet. Fondéala con Friendbot (XLM de prueba):
+El USDC de la rampa lo entrega el **sandbox de Etherfuse**, y solo a wallets de prueba registradas. La
+tuya tiene que existir en testnet, no existir en la red principal y tener trustline al USDC de prueba de
+Circle. Con la [CLI de Stellar](https://developers.stellar.org/docs/tools/cli):
 
 ```bash
-curl "https://friendbot.stellar.org/?addr=TU_CUENTA_G"
+stellar keys generate prueba --network testnet --fund
+stellar tx new change-trust --source-account prueba --network testnet \
+  --line "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+# Solo en tu máquina, nunca en el repositorio
+export TEST_WALLET_SECRET="$(stellar keys secret prueba)"
+```
+
+Regístrala una sola vez. La llave no se manda: firma un texto (SEP-53) que prueba que la wallet es tuya.
+
+```ts
+import { Keypair } from "@stellar/stellar-sdk";
+import { Mongli, MongliError, walletProofText } from "@mongli-mou/sdk";
+
+// Sin apiKey, el SDK lee MONGLI_SECRET_KEY del entorno.
+const mongli = new Mongli();
+const wallet = Keypair.fromSecret(process.env.TEST_WALLET_SECRET!);
+const address = wallet.publicKey();
+
+const { ready } = await mongli.ramp.wallets.register({
+  address,
+  signature: Buffer.from(wallet.signMessage(walletProofText(address))).toString("base64"),
+});
 ```
 
 ### 4. Tu primera orden de rampa (5 min)
 
+Sigue en el mismo archivo del paso 3:
+
 ```ts
-import { Mongli, MongliError } from "@mongli-mou/sdk";
-
-// Sin apiKey, el SDK lee MONGLI_SECRET_KEY del entorno.
-const mongli = new Mongli();
-
-// 1. Orden de PRUEBA: cotización real, SPEI simulado. Montos como texto.
+// 1. Orden de PRUEBA en USDC: Etherfuse la cotiza y la procesa. Montos como texto, de 50 a 500 MXN.
 const orden = await mongli.ramp.orders.create({
-  amountMxn: "100.00", // tope de la beta por orden: 50 XLM o 25 USDC; si cotizas más, llega el tope
-  asset: "XLM", // o "USDC": sin trustline al USDC de prueba de Circle, llega XLM de prueba
-  destination: "TU_CUENTA_G",
+  amountMxn: "200.00",
+  destination: address, // la wallet que registraste
 });
-console.log(orden.id, orden.status); // onr_test_…  awaiting_deposit
-console.log(orden.payment.note); // «Datos de pago SIMULADOS…»
+console.log(orden.id, orden.provider, orden.status); // onr_test_…  etherfuse_sandbox  awaiting_deposit
+console.log(orden.payment.note); // «Datos del sandbox de Etherfuse: no transfieras dinero…»
 
-// Guarda orden.token: sin base de datos, es la única forma de consultar o liquidar la orden.
+// Guarda orden.token: es la única forma de consultar o liquidar la orden.
+// ¿Reintentas tú, por ejemplo desde una cola? Pasa siempre la misma llave y recibes la misma orden, no otra:
+//   mongli.ramp.orders.create({ … }, { idempotencyKey: `pedido-${pedido.id}` })
 
-// 2. Simula el SPEI: sale un pago REAL en la testnet de Stellar.
-//    Lleva Idempotency-Key automática y el servidor nunca paga dos veces la misma orden.
+// 2. Simula el SPEI. Etherfuse entrega USDC de prueba en la testnet de Stellar unos 2 minutos después.
+//    Repetirlo no paga dos veces: cada orden acepta un solo depósito.
+let estado = await mongli.ramp.orders.simulateDeposit(orden.id, orden.token);
+while (estado.status === "sending" || estado.status === "awaiting_deposit") {
+  await new Promise((listo) => setTimeout(listo, 5_000));
+  estado = await mongli.ramp.orders.get(orden.id, orden.token);
+}
+
+if (estado.settlement.hash) {
+  console.log(estado.settlement.amount, estado.settlement.asset); // 10.0057647 USDC
+  console.log(estado.settlement.explorerUrl); // stellar.expert, testnet
+}
+```
+
+Errores que conviene manejar al crear la orden:
+
+| `code` | Qué hacer |
+|---|---|
+| `destination_not_registered` | Registra la wallet con `ramp.wallets.register()` |
+| `destination_not_ready` | Etherfuse todavía la está revisando: espera unos segundos |
+| `no_trustline` | Agrega la trustline al USDC de prueba de Circle |
+| `amount_in_use` | Hay otra orden en espera por ese mismo monto y Etherfuse no aceptó la tuya: cambia los centavos (`"200.01"`) o cancela la otra con `ramp.orders.cancel()` |
+| `amount_too_high` | El sandbox acepta hasta 500 MXN por orden |
+
+#### Sin Etherfuse: XLM o `provider: "self_test"`
+
+Las órdenes en XLM y las que piden `provider: "self_test"` las paga la cuenta de testnet de
+Mongli.mou, hasta 20,000 MXN por orden (llegan como máximo 25 USDC o 50 XLM de prueba). La wallet solo
+necesita existir en testnet, y `simulateDeposit` ya responde con el hash:
+
+```ts
+const xlm = await mongli.ramp.orders.create({ amountMxn: "200.00", asset: "XLM", destination: address });
 try {
-  const liquidada = await mongli.ramp.orders.simulateDeposit(orden.id, orden.token);
-  if (liquidada.settlement.hash) {
-    console.log(liquidada.settlement.amount, liquidada.settlement.asset);
-    console.log(liquidada.settlement.explorerUrl); // stellar.expert, testnet
-  }
+  const pagada = await mongli.ramp.orders.simulateDeposit(xlm.id, xlm.token);
+  console.log(pagada.status, pagada.settlement.hash); // completed  …
 } catch (err) {
-  if (err instanceof MongliError && err.code === "settlement_pending") {
-    // Horizon de testnet todavía no confirma. Consulta en un momento: no se pagará dos veces.
-    const estado = await mongli.ramp.orders.get(orden.id, orden.token);
-    // awaiting_deposit con depositAccepted: true → puedes volver a simular (no paga dos veces).
-    // depositAccepted: false → la orden ya venció: consulta hasta ver completed o expired (definitivo).
-    console.log(estado.status, estado.depositAccepted);
-  } else {
-    throw err;
-  }
+  if (!(err instanceof MongliError && err.code === "settlement_pending")) throw err;
+  // Horizon de testnet todavía no confirma. Consulta en un momento: no se pagará dos veces.
+  const consulta = await mongli.ramp.orders.get(xlm.id, xlm.token);
+  // awaiting_deposit con depositAccepted: true → puedes volver a simular (no paga dos veces).
+  // depositAccepted: false → la orden ya venció: consulta hasta ver completed o expired (definitivo).
+  console.log(consulta.status, consulta.depositAccepted);
 }
 ```
 
@@ -144,6 +191,23 @@ const prueba = await mongli.webhooks.test({ url: "https://tuapp.mx/webhooks/mong
 console.log(prueba.delivered, prueba.attempts);
 ```
 
+Para recibir los de tus órdenes, créalas con `webhookUrl`: así no tienes que consultar el estado. Llegan
+`ramp.order.funded` (entró el depósito), `ramp.order.completed` (con el hash), `ramp.order.failed`,
+`ramp.order.expired` y `ramp.order.refunded`:
+
+```ts
+const orden = await mongli.ramp.orders.create({ amountMxn: "200.00", destination: address, webhookUrl: "https://tuapp.mx/webhooks/mongli" });
+```
+
+Si tu receptor no contesta `2xx` en 5 segundos, se reintenta 10 veces en unos 3 días: a los 5 s, 5 min, 30 min, 2 h,
+5 h, 10 h, 14 h, 20 h y 24 h del intento anterior, siempre con el mismo `webhook-id`. Con `410` dejamos de intentar.
+Los reintentos pueden llegar después de un evento más nuevo: guíate por `data.status`. Para ver qué contestó:
+
+```ts
+const { deliveries } = await mongli.webhooks.deliveries({ order: orden.id });
+console.log(deliveries[0]?.status, deliveries[0]?.attempts); // delivered  [{ attempt: 1, status: 204, … }]
+```
+
 Para probar tu receptor sin red, firma tú mismo un evento con el mismo algoritmo:
 
 ```ts
@@ -168,19 +232,22 @@ del futuro) y compara las firmas en tiempo constante.
 | `verify.rfc(rfc)` | `POST /verify/rfc` | opcional |
 | `verify.curp(curp)` | `POST /verify/curp` | opcional |
 | `verify.stellar(address, { network })` | `POST /verify/stellar` | opcional |
-| `quote({ amount, to })` · `quote({ amount, from })` | `GET /quote` | opcional |
+| `quote({ amount, to, provider? })` · `quote({ amount, from })` | `GET /quote` | opcional |
 | `status()` | `GET /status` | no |
 | `network()` | `GET /network` | no |
 | `keys.create()` | `POST /keys` | no |
 | `me()` | `GET /me` | `sk_test` |
 | `webhooks.secret()` | `GET /webhooks/secret` | `sk_test` |
 | `webhooks.test({ url, type })` | `POST /webhooks/test` | `sk_test` |
+| `webhooks.deliveries({ order? })` | `GET /webhooks/deliveries` | `sk_test` |
 | `webhooks.verify(payload, headers, whsec)` | local | no |
-| `ramp.orders.create({ amountMxn, asset, destination, webhookUrl? })` | `POST /ramp/orders` | no (token `ord_`); con `webhookUrl`, `sk_test` |
+| `ramp.wallets.register({ address, signature })` | `POST /ramp/wallets` | no |
+| `ramp.orders.create({ amountMxn, asset?, destination, provider?, webhookUrl? })` | `POST /ramp/orders` | opcional; con `webhookUrl`, `sk_test` |
 | `ramp.orders.get(id, token)` | `GET /ramp/orders/{id}` | no (token `ord_`) |
 | `ramp.orders.simulateDeposit(id, token)` | `POST /ramp/orders/{id}/simulate-deposit` | no (token `ord_`) |
-| `ramp.evidence()` | `GET /ramp/evidence` | no |
-| `evidence({ limit? })` | `GET /evidence` (rampa, pagos y saldos reclamables) | no |
+| `ramp.orders.cancel(id, token)` | `POST /ramp/orders/{id}/cancel` (solo Etherfuse, sin depósito) | no (token `ord_`) |
+| `ramp.evidence()` | `GET /ramp/evidence` (órdenes que pagó nuestra cuenta) | no |
+| `evidence({ limit? })` | `GET /evidence` (rampa, pagos, saldos reclamables y, en `etherfuse`, las entregas de Etherfuse) | no |
 | `payments.create({ destination, asset, amount, webhookUrl })` | `POST /payments` | `sk_test` |
 | `payments.get(id)` | `GET /payments/{id}` | `sk_test` |
 | `claims.create({ destination, asset, amount, expiresInDays, webhookUrl })` | `POST /claims` | `sk_test` |
@@ -211,7 +278,7 @@ await mongli.claims.get(saldo.id); // pending · claimed · expired · reclaimed
 - En USDC, el destino necesita trustline al USDC de prueba de Circle. Si no la tiene, la API responde `no_trustline`
   (o `trustline_full` si no le cabe el monto): `400` cuando lo detecta antes de enviar y `409` cuando la red rechaza
   el envío (por ejemplo, si quitaron la trustline en ese momento). Compara solo `err.code`, no el `status`.
-- Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. En la rampa, `ramp.orders.create({ …, webhookUrl })` manda tu `sk_test` y al liquidar llega `ramp.order.completed`, con la misma forma que el ejemplo de `webhooks.test()` (`simulated: false`, `simulatedDeposit: true` y el hash real).
+- Con `webhookUrl` recibes `payment.completed` o `claim.created`, firmado con tu `whsec_`. Estos dos se intentan 3 veces en unos 15 segundos y no quedan registrados; los de la rampa sí (ver «Verifica un webhook»).
 - Por ahora solo cuentas `G…`: los contratos `C…` y las cuentas `M…` responden `400 unsupported_destination`.
 
 ### Wallets con passkey y comisiones patrocinadas (`@mongli-mou/sdk/passkey`)
@@ -357,7 +424,7 @@ try {
 const mongli = new Mongli({
   apiKey: process.env.MONGLI_SECRET_KEY, // sk_test_… o pk_test_…
   baseUrl: "http://localhost:3000",      // por omisión https://mongli-mou.vercel.app/api/v1
-  timeoutMs: 90_000,                      // por intento; sin él: 130 s al mover dinero, 60 s lo demás
+  timeoutMs: 90_000,                      // por intento; sin él: 130 s con Idempotency-Key, 60 s lo demás
   maxRetries: 2,                          // 0 los apaga
   webhookSecret: process.env.MONGLI_WEBHOOK_SECRET,
   fetch: miFetch,                         // opcional: pruebas o proxies
@@ -369,7 +436,7 @@ const mongli = new Mongli({
 
 ### Idempotencia
 
-`ramp.orders.simulateDeposit`, `payments.create` y `claims.create` mandan una `Idempotency-Key`
+`ramp.orders.create`, `ramp.orders.simulateDeposit`, `payments.create` y `claims.create` mandan una `Idempotency-Key`
 nueva (`crypto.randomUUID()`) en cada llamada y la reutilizan en sus reintentos. Si quieres poder
 reintentar más tarde (por ejemplo, después de que se cayó tu proceso), pasa la tuya:
 
@@ -381,19 +448,21 @@ const pago = await mongli.payments.create(
 pago.replayed; // true si esa llave ya había pagado: no se volvió a pagar
 ```
 
-Reusar una llave con el **mismo** cuerpo devuelve el movimiento original (`replayed: true`). Con otro
+Reusar una llave con el **mismo** cuerpo devuelve la orden o el movimiento original (`replayed: true`). Con otro
 destino, activo, monto o días (en saldos reclamables), la API responde `422 idempotency_mismatch` y el
-SDK lanza un `MongliError` con ese `code`: usa una llave nueva por cada pago distinto. Mientras la
+SDK lanza un `MongliError` con ese `code`: usa una llave nueva por cada orden o pago distinto. Mientras la
 primera petición sigue en curso, la API responde `409 idempotency_in_progress` (con `Retry-After: 2`); el SDK lo
 reintenta solo con la misma llave y, si sigue en curso, lanza el error para que repitas más tarde con esa llave.
 
 > **Si reintentas por tu cuenta** (una cola de trabajos, un `catch` que vuelve a llamar), pasa **tu propia llave
 > estable** (`` idempotencyKey: `pedido-${id}` ``) o reusa `err.idempotencyKey`. Volver a llamar sin llave genera
-> una nueva y **paga dos veces**.
+> una nueva y **paga dos veces** (o crea otra orden).
 
-La `idempotencyKey` solo protege los métodos que mueven dinero (`payments.create`, `claims.create` y
-`ramp.orders.simulateDeposit`). En los demás `POST` (`keys.create`, `ramp.orders.create`,
-`webhooks.test`, `verify.*`) se envía, pero el servidor la ignora, así que el SDK no los reintenta.
+En `ramp.orders.create`, una orden creada sin tu `sk_test_` comparte espacio de llaves con las de cualquiera:
+usa un UUID, o crea el cliente con tu llave de API para que las tuyas sean solo de tu app.
+
+En los demás `POST` (`keys.create`, `ramp.orders.cancel`, `ramp.wallets.register`, `webhooks.test`,
+`verify.*`) la `idempotencyKey` se envía, pero el servidor la ignora, así que el SDK no los reintenta.
 
 ### Errores
 
@@ -408,7 +477,7 @@ try {
     err.code;           // "invalid_clabe_format": estable, compáralo en tu código
     err.message;        // "La CLABE debe tener exactamente 18 dígitos (solo números)."
     err.retryAfter;     // segundos de Retry-After, o null
-    err.idempotencyKey; // la llave que se usó, para reintentar sin mover dinero dos veces
+    err.idempotencyKey; // la llave que se usó, para reintentar sin duplicar
     err.toProblem();    // { type, title, status, detail, code } (RFC 9457)
   }
 }
@@ -419,7 +488,7 @@ El SDK entiende el formato actual de la API (`{ "error": { "code", "message" } }
 
 Errores del cliente (`status: 0`): `missing_api_key`, `publishable_key_not_allowed`,
 `secret_key_in_browser`, `live_key_rejected`, `invalid_api_key`, `invalid_amount`, `invalid_asset`,
-`invalid_pair`, `invalid_network`, `invalid_order_token`, `invalid_expires_in_days`,
+`invalid_pair`, `invalid_provider`, `provider_asset_not_supported`, `invalid_network`, `invalid_order_token`, `invalid_expires_in_days`,
 `secret_key_detected`, `invalid_idempotency_key`, `invalid_option`, `invalid_base_url`,
 `insecure_base_url`, `fetch_unavailable`, `webcrypto_unavailable`, `invalid_response`, `timeout`,
 `aborted`, `network_error` y `missing_<campo>` (por ejemplo `missing_destination`, `missing_amount`,
@@ -435,15 +504,15 @@ puede llegar con distinto `status`: decide con `err.code`.
 
 ### Reintentos
 
-Solo se reintenta si repetir es seguro: un `GET`, o un `POST` que mueve dinero con su `Idempotency-Key`
-(siempre la misma en todos los intentos). En esos casos se reintenta ante `429`, `5xx`,
+Solo se reintenta si repetir es seguro: un `GET`, o un `POST` que crea una orden o mueve dinero con su
+`Idempotency-Key` (siempre la misma en todos los intentos). En esos casos se reintenta ante `429`, `5xx`,
 `409 idempotency_in_progress`, una red caída y un tiempo agotado (este último una sola vez, porque cada intento
 puede durar hasta 130 s), hasta `maxRetries` veces (2 por omisión). La espera es exponencial (0.5 s, 1 s, 2 s…
 con variación aleatoria) y respeta `Retry-After`. Si el servidor pide esperar más de 30 s (por ejemplo, un límite
 por hora), el SDK no espera: lanza el error con `retryAfter` para que decidas. Si se agotan los intentos, el error
 trae la `idempotencyKey` para que repitas más tarde sin riesgo.
 
-Cada intento tiene un tiempo máximo: 130 s en los métodos que mueven dinero (el servidor puede tardar
+Cada intento tiene un tiempo máximo: 130 s en los métodos con `Idempotency-Key` (el servidor puede tardar
 hasta ~2 min en confirmar un envío ambiguo) y 60 s en los demás. `timeoutMs` lo cambia para todos
 (de 1 ms a 2,147,483,647 ms).
 

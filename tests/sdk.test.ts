@@ -17,9 +17,11 @@ import {
   parseErrorBody,
   signWebhook as sdkSign,
   verifyWebhook as sdkVerify,
+  walletProofText as sdkProofText,
   WebhookVerificationError,
 } from "../packages/mongli-js/src/index";
 import { SDK_VERSION as DOCS_SDK_VERSION } from "../src/components/devdocs/sdk/snippets";
+import { walletProofText } from "../src/lib/ramp-wallet";
 import { deriveWebhookSecret, signWebhook as serverSign, verifyWebhook as serverVerify } from "../src/lib/server/webhooks";
 import { errorCodes } from "../src/components/devdocs/spec";
 
@@ -264,12 +266,16 @@ describe("SDK · cabeceras y rutas", () => {
     );
   });
 
-  it("me, webhooks.secret y webhooks.test llevan la sk_test", async () => {
+  it("me y webhooks.secret, test y deliveries llevan la sk_test", async () => {
     const f = fakeFetch([ok()]);
     const m = new Mongli({ apiKey: SK, fetch: f.fetch });
     await m.me();
     await m.webhooks.secret();
     await m.webhooks.test({ url: "https://tuapp.mx/webhooks", type: "ramp.order.completed" });
+    await m.webhooks.deliveries();
+    await m.webhooks.deliveries({ order: "onr_test_aqgdrf2b7zqf" });
+    assert.match(f.calls[3].url, /\/webhooks\/deliveries$/);
+    assert.match(f.calls[4].url, /\/webhooks\/deliveries\?order=onr_test_aqgdrf2b7zqf$/);
     for (const c of f.calls) assert.equal(c.headers.authorization, `Bearer ${SK}`);
     assert.deepEqual(f.calls[2].body, { url: "https://tuapp.mx/webhooks", type: "ramp.order.completed" });
   });
@@ -282,13 +288,45 @@ describe("SDK · cabeceras y rutas", () => {
     await m.ramp.orders.simulateDeposit("onr_test_aqgdrf2b7zqf", "ord_abc");
     const [create, get, simulate] = f.calls;
     assert.deepEqual(create.body, { amountMxn: "200.00", asset: "XLM", destination: G });
-    assert.equal(create.headers["idempotency-key"], undefined, "crear la orden no mueve dinero");
+    assert.match(create.headers["idempotency-key"], /^[0-9a-f-]{36}$/, "repetir la creación no debe crear otra orden");
     assert.equal(new URL(get.url).pathname, "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf");
     assert.equal(new URL(get.url).search, "");
     assert.equal(get.headers["x-order-token"], "ord_abc");
     assert.equal(new URL(simulate.url).pathname, "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit");
     assert.deepEqual(simulate.body, { token: "ord_abc" });
     assert.match(simulate.headers["idempotency-key"], /^[0-9a-f-]{36}$/, "simular liquida en testnet: lleva Idempotency-Key");
+  });
+
+  it("Etherfuse: provider, registro de wallet, cancelar y cotizar", async () => {
+    const f = fakeFetch([ok({ ok: true, id: "onr_test_aqgdrf2b7zqf", token: "ord_x" })]);
+    const m = new Mongli({ apiKey: SK, fetch: f.fetch });
+    await m.ramp.orders.create({ amountMxn: "200", destination: G });
+    await m.ramp.orders.create({ amountMxn: "200", destination: G, provider: "etherfuse_sandbox" });
+    await m.ramp.wallets.register({ address: G, signature: "ZmlybWE=" });
+    await m.ramp.orders.cancel("onr_test_aqgdrf2b7zqf", "ord_abc");
+    await m.quote({ amount: "200", provider: "etherfuse_sandbox" });
+    const [sinProvider, conProvider, wallet, cancel, quote] = f.calls;
+    assert.deepEqual(sinProvider.body, { amountMxn: "200", asset: "USDC", destination: G }, "sin provider decide la API");
+    assert.deepEqual(conProvider.body, { amountMxn: "200", asset: "USDC", destination: G, provider: "etherfuse_sandbox" });
+    assert.equal(new URL(wallet.url).pathname, "/api/v1/ramp/wallets");
+    assert.deepEqual(wallet.body, { address: G, signature: "ZmlybWE=" });
+    assert.equal(new URL(cancel.url).pathname, "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/cancel");
+    assert.deepEqual(cancel.body, { token: "ord_abc" });
+    for (const c of [sinProvider, conProvider]) assert.equal(c.headers.authorization, `Bearer ${SK}`, "la orden queda a nombre de su app");
+    for (const c of [wallet, cancel]) assert.equal(c.headers.authorization, undefined);
+    assert.deepEqual(Object.fromEntries(new URL(quote.url).searchParams), { amount: "200", to: "USDC", provider: "etherfuse_sandbox" });
+
+    const enviadas = f.calls.length;
+    const semilla = "S".padEnd(56, "A");
+    await rejects(m.ramp.wallets.register({ address: semilla, signature: "x" }), (e) => assert.equal(e.code, "secret_key_detected"));
+    await rejects(m.ramp.wallets.register({ address: G, signature: semilla }), (e) => assert.equal(e.code, "secret_key_detected"));
+    await rejects(m.ramp.orders.create({ amountMxn: "200", destination: G, provider: "etherfuse" as "self_test" }), (e) => assert.equal(e.code, "invalid_provider"));
+    await rejects(m.quote({ amount: "20", from: "USDC", provider: "etherfuse_sandbox" } as never), (e) => assert.equal(e.code, "provider_asset_not_supported"));
+    assert.equal(f.calls.length, enviadas);
+  });
+
+  it("walletProofText es el mismo texto que comprueba el servidor", () => {
+    assert.equal(sdkProofText(G), walletProofText(G));
   });
 
   it("valida antes de salir a la red", async () => {
@@ -507,20 +545,19 @@ describe("SDK · reintentos", () => {
     assert.equal(f.calls.length, 2);
   });
 
-  it("no reintenta un POST sin Idempotency-Key (crear orden)", async () => {
-    const f = fakeFetch([apiError(503, "horizon_unavailable", "x"), ok()]);
-    await rejects(new Mongli({ fetch: f.fetch, ...fast }).ramp.orders.create({ amountMxn: "200", destination: G }), (e) => {
-      assert.equal(e.code, "horizon_unavailable");
-      assert.equal(e.attempts, 1);
-    });
-    assert.equal(f.calls.length, 1);
+  it("ramp.orders.create dice en replayed si la orden ya existía", async () => {
+    const f = fakeFetch([ok({ ok: true, id: "onr_test_aqgdrf2b7zqf" }), { ...ok({ ok: true, id: "onr_test_aqgdrf2b7zqf" }), headers: { "Idempotent-Replayed": "true" } }]);
+    const m = new Mongli({ fetch: f.fetch });
+    const crear = () => m.ramp.orders.create({ amountMxn: "200", destination: G }, { idempotencyKey: "pedido-1" });
+    assert.equal((await crear()).replayed, false);
+    assert.equal((await crear()).replayed, true);
+    assert.deepEqual(f.calls.map((c) => c.headers["idempotency-key"]), ["pedido-1", "pedido-1"]);
   });
 
-  it("ni aunque le pases una Idempotency-Key: el servidor solo la respeta en los POST que mueven dinero", async () => {
+  it("no reintenta los POST en los que el servidor ignora la Idempotency-Key, aunque se la pases", async () => {
     // Revisión: con 503, 503, 200 cada uno llamaba 3 veces (llaves, órdenes y webhooks de prueba duplicados).
     const cases: [string, (m: Mongli) => Promise<unknown>][] = [
       ["keys.create", (m) => m.keys.create({ idempotencyKey: "k1" })],
-      ["ramp.orders.create", (m) => m.ramp.orders.create({ amountMxn: "200", destination: G }, { idempotencyKey: "k1" })],
       ["webhooks.test", (m) => m.webhooks.test({ url: "https://example.com/wh" }, { idempotencyKey: "k1" })],
       ["verify.email", (m) => m.verify.email("ana@example.com", { idempotencyKey: "k1" })],
     ];
@@ -531,8 +568,9 @@ describe("SDK · reintentos", () => {
     }
   });
 
-  it("simulateDeposit, payments.create y claims.create sí se reintentan con su llave", async () => {
+  it("ramp.orders.create, simulateDeposit, payments.create y claims.create sí se reintentan con su llave", async () => {
     const calls: [string, (m: Mongli) => Promise<unknown>][] = [
+      ["ramp.orders.create", (m) => m.ramp.orders.create({ amountMxn: "200", destination: G })],
       ["simulateDeposit", (m) => m.ramp.orders.simulateDeposit("onr_test_aqgdrf2b7zqf", "ord_x", { idempotencyKey: "k1" })],
       ["payments.create", (m) => m.payments.create({ destination: G, asset: "XLM", amount: "1" }, { idempotencyKey: "k1" })],
       ["claims.create", (m) => m.claims.create({ destination: G, asset: "XLM", amount: "1" })],
@@ -685,12 +723,14 @@ describe("SDK · tiempo máximo y cancelación", () => {
     assert.equal(f.calls[0].headers["idempotency-key"], f.calls[1].headers["idempotency-key"]);
   });
 
-  it("un timeout en un POST que no mueve dinero no se reintenta", async () => {
+  it("un timeout al crear una orden se reintenta una vez con la misma llave; en los demás POST no se reintenta", async () => {
     const f = fakeFetch([hang]);
-    await rejects(new Mongli({ fetch: f.fetch, timeoutMs: 20, retryBaseDelayMs: 1 }).ramp.orders.create({ amountMxn: "200", destination: G }), (e) =>
-      assert.equal(e.code, "timeout"),
-    );
-    assert.equal(f.calls.length, 1);
+    const mongli = new Mongli({ fetch: f.fetch, timeoutMs: 20, retryBaseDelayMs: 1 });
+    await rejects(mongli.ramp.orders.create({ amountMxn: "200", destination: G }), (e) => assert.equal(e.code, "timeout"));
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.calls[0].headers["idempotency-key"], f.calls[1].headers["idempotency-key"]);
+    await rejects(mongli.keys.create(), (e) => assert.equal(e.code, "timeout"));
+    assert.equal(f.calls.length, 3);
   });
 
   it("cancelar durante la espera entre reintentos lanza aborted", async () => {

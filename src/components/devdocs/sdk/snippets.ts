@@ -12,13 +12,15 @@ const BUILD: Record<Lang, string> = {
   es: `pnpm install
 cd packages/mongli-js && pnpm pack        # → mongli-mou-sdk-${SDK_VERSION}.tgz
 
-# En tu proyecto
-pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-${SDK_VERSION}.tgz`,
+# En tu proyecto. El segundo paquete solo firma el registro de tu wallet en la rampa
+pnpm add /ruta/a/mongli-mou/packages/mongli-js/mongli-mou-sdk-${SDK_VERSION}.tgz
+pnpm add @stellar/stellar-sdk`,
   en: `pnpm install
 cd packages/mongli-js && pnpm pack        # → mongli-mou-sdk-${SDK_VERSION}.tgz
 
-# In your project
-pnpm add /path/to/mongli-mou/packages/mongli-js/mongli-mou-sdk-${SDK_VERSION}.tgz`,
+# In your project. The second package only signs your wallet registration for the ramp
+pnpm add /path/to/mongli-mou/packages/mongli-js/mongli-mou-sdk-${SDK_VERSION}.tgz
+pnpm add @stellar/stellar-sdk`,
 };
 
 // Sin REPO_URL no se muestra ningún «git clone» con un marcador: solo los pasos desde una copia del código.
@@ -58,37 +60,54 @@ MONGLI_SECRET_KEY=sk_test_...
 MONGLI_WEBHOOK_SECRET=whsec_...`,
 };
 
+/* Con Etherfuse de principio a fin: es lo que hace la API con USDC si no pides otro provider. */
 export const SDK_FIRST_ORDER: Record<Lang, string> = {
-  es: `import { Mongli } from "${SDK_PACKAGE}";
+  es: `import { Keypair } from "@stellar/stellar-sdk";
+import { Mongli, walletProofText } from "${SDK_PACKAGE}";
 
-const mongli = new Mongli(); // lee MONGLI_SECRET_KEY del entorno
+const mongli = new Mongli(); // la rampa no necesita llave
 
-// Orden de PRUEBA: cotización real, SPEI simulado. Montos como texto.
-const orden = await mongli.ramp.orders.create({
-  amountMxn: "200.00",
-  asset: "XLM",
-  destination: "TU_CUENTA_G", // fondéala antes con Friendbot
-});
+// 1. Una sola vez por wallet: regístrala para que el sandbox de Etherfuse le pueda entregar USDC.
+//    Debe existir solo en testnet y tener trustline al USDC de prueba de Circle. Su llave no se manda: firma un texto.
+const wallet = Keypair.fromSecret(process.env.TEST_WALLET_SECRET!);
+const address = wallet.publicKey();
+const signature = Buffer.from(wallet.signMessage(walletProofText(address))).toString("base64");
+await mongli.ramp.wallets.register({ address, signature });
 
-// Simula el SPEI: sale un pago REAL en la testnet de Stellar.
-// Lleva Idempotency-Key automática; repetirlo nunca paga dos veces.
-const liquidada = await mongli.ramp.orders.simulateDeposit(orden.id, orden.token);
-console.log(liquidada.settlement.explorerUrl);`,
-  en: `import { Mongli } from "${SDK_PACKAGE}";
+// 2. Orden de PRUEBA de 50 a 500 MXN: la cotiza y la procesa Etherfuse. Montos como texto.
+const orden = await mongli.ramp.orders.create({ amountMxn: "200.00", destination: address });
 
-const mongli = new Mongli(); // reads MONGLI_SECRET_KEY from the environment
+// 3. Simula el SPEI: Etherfuse entrega USDC de prueba en la testnet de Stellar unos 2 minutos después.
+let estado = await mongli.ramp.orders.simulateDeposit(orden.id, orden.token);
+while (estado.status === "sending" || estado.status === "awaiting_deposit") {
+  await new Promise((listo) => setTimeout(listo, 5_000));
+  estado = await mongli.ramp.orders.get(orden.id, orden.token);
+}
+console.log(estado.status); // completed
+if (estado.settlement.hash) console.log(estado.settlement.explorerUrl);`,
+  en: `import { Keypair } from "@stellar/stellar-sdk";
+import { Mongli, walletProofText } from "${SDK_PACKAGE}";
 
-// TEST order: real quote, simulated SPEI. Amounts as strings.
-const order = await mongli.ramp.orders.create({
-  amountMxn: "200.00",
-  asset: "XLM",
-  destination: "YOUR_G_ACCOUNT", // fund it first with Friendbot
-});
+const mongli = new Mongli(); // the ramp needs no key
 
-// Simulate the SPEI: a REAL payment goes out on the Stellar testnet.
-// It carries an automatic Idempotency-Key; repeating it never pays twice.
-const settled = await mongli.ramp.orders.simulateDeposit(order.id, order.token);
-console.log(settled.settlement.explorerUrl);`,
+// 1. Once per wallet: register it so the Etherfuse sandbox can deliver USDC to it.
+//    It must exist only on testnet and have a trustline to Circle's test USDC. Its key is never sent: it signs a text.
+const wallet = Keypair.fromSecret(process.env.TEST_WALLET_SECRET!);
+const address = wallet.publicKey();
+const signature = Buffer.from(wallet.signMessage(walletProofText(address))).toString("base64");
+await mongli.ramp.wallets.register({ address, signature });
+
+// 2. TEST order from 50 to 500 MXN: Etherfuse quotes it and processes it. Amounts as strings.
+const order = await mongli.ramp.orders.create({ amountMxn: "200.00", destination: address });
+
+// 3. Simulate the SPEI: Etherfuse delivers test USDC on the Stellar testnet about 2 minutes later.
+let state = await mongli.ramp.orders.simulateDeposit(order.id, order.token);
+while (state.status === "sending" || state.status === "awaiting_deposit") {
+  await new Promise((done) => setTimeout(done, 5_000));
+  state = await mongli.ramp.orders.get(order.id, order.token);
+}
+console.log(state.status); // completed
+if (state.settlement.hash) console.log(state.settlement.explorerUrl);`,
 };
 
 export const SDK_WEBHOOK: Record<Lang, string> = {
@@ -175,8 +194,10 @@ export const SDK_METHODS: SdkMethod[] = [
   { method: "keys.create()", endpoint: "POST /keys", auth: NO },
   { method: "me()", endpoint: "GET /me", auth: SK },
   { method: "webhooks.secret() · webhooks.test()", endpoint: "GET /webhooks/secret · POST /webhooks/test", auth: SK },
+  { method: "webhooks.deliveries({ order? })", endpoint: "GET /webhooks/deliveries", auth: SK },
   { method: "webhooks.verify() · verifyWebhook()", endpoint: "local (WebCrypto)", auth: { es: "whsec_", en: "whsec_" } },
-  { method: "ramp.orders.create · get · simulateDeposit", endpoint: "/ramp/orders…", auth: { es: "token ord_", en: "ord_ token" } },
+  { method: "ramp.wallets.register()", endpoint: "POST /ramp/wallets", auth: NO },
+  { method: "ramp.orders.create · get · simulateDeposit · cancel", endpoint: "/ramp/orders…", auth: { es: "token ord_", en: "ord_ token" } },
   { method: "ramp.evidence()", endpoint: "GET /ramp/evidence", auth: NO },
   { method: "payments.create · get", endpoint: "POST /payments · GET /payments/{id}", auth: SK },
   { method: "claims.create · get", endpoint: "POST /claims · GET /claims/{id}", auth: SK },
