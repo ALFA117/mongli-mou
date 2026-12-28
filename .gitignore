@@ -57,3 +57,6 @@ __pycache__/
 
 # versiones de la solicitud con datos reales del equipo (no van al repo)
 docs/instawards/private/
+
+# base local (scripts/db-local.mjs)
+/.data/
