@@ -4,6 +4,8 @@
 >
 > **Todas las decisiones son una PROPUESTA.** Las aprueban o las cambian Edgar y Diego (tarea P-02). Las que además dependen de BAF llevan la marca **BAF**.
 >
+> **Cambio del 28-dic-2026:** el activo pasa de CETES a **USDC** (decisión 5, y con ella la 4, 9, 20 y 21). El SOW aprobado no nombra ningún activo para D1, y Diego avisa que ya tiene órdenes del sandbox entregadas en USDC. El mismo día confirmó USDC y mandó 15 hashes, revisados en Horizon ([D1-evidencia.md](D1-evidencia.md)). Falta que apruebe esta redacción.
+>
 > **Nada de esto existe todavía:** hoy la rampa no llama a Etherfuse, no usa base de datos y simula el depósito. Los archivos marcados «por crear» son el lugar propuesto, no código del repo. Lo único ya escrito son los tipos y fixtures de la tarea P-06 (`src/lib/etherfuse/tipos.ts` y `tests/fixtures/etherfuse-v2/`), sin cliente ni conexión.
 >
 > **Actualización del 28-dic-2026:** ya hay código, sin publicar, para las órdenes de MXN a USDC con el sandbox de Etherfuse: `src/lib/server/etherfuse.ts`, `db.ts`, `order-store.ts`, `order-events.ts` y las migraciones 0004 a 0006. Donde aquí dice `0004_etherfuse.sql`, lo que falte va en la 0007.
@@ -18,7 +20,7 @@
 | 2 | Órdenes bajo nuestra organización de Etherfuse | Igual; el KYC pasa a la 19 | No |
 | 3 | El estado vive en Supabase; Etherfuse confirma | **Cambia** (antes, sin base); la 0004 debe ajustar una guarda de la 0001 | No |
 | 4 | Entrega directa con trustline previa | Igual | No |
-| 5 | Activo `CETES`, emisor leído del proveedor | Igual, con una corrección sobre USDC | No |
+| 5 | Activo `USDC` entregado por Etherfuse, emisor leído del proveedor | **Cambia** (antes, `CETES`) | No |
 | 6 | Mismo monto en espera | **Cambia**: Etherfuse cancela sola y cancelar no es inmediato | No |
 | 7 | Mapa de estados | **Cambia**: `cancelReason`, saltos y vencimiento | No |
 | 8 | Webhook `orderUpdated` obligatorio desde la semana 2 | **Cambia** (antes, «si hay tiempo») | No |
@@ -58,7 +60,7 @@ No son cambios de Etherfuse: ya estaba así y la nota lo decía mal o lo omitía
 |---|---|---|
 | «57 operaciones» | 57 **rutas** y 64 operaciones (método + ruta) | OpenAPI |
 | La cuenta que firma el fee bump «se anota con la primera orden» | **Está publicada.** Sandbox, Stellar: `GAVBH3HAEZDPYJLN3SFTOTXQFF7WTV2SLDQSBNY6DH4PBQVB7D66SFKK`. Existe en Horizon testnet y hoy aparece como `fee_account` en pagos de CETES. Los cambios se avisan en su changelog. La wallet que entrega sí cambia en cada orden | Guía de onramps |
-| «No hay USDC directo en Stellar» | La documentación **no es consistente**: la guía de Stellar dice que el USDC del sandbox se consigue con CETES y un swap; la de onramps trae un ejemplo MXN → USDC en Stellar. Lo decide `GET /supported_assets`, con llave | Guías de Stellar y de onramps |
+| «No hay USDC directo en Stellar» | La documentación **no es consistente**: la guía de Stellar dice que el USDC del sandbox se consigue con CETES y un swap; la de onramps trae un ejemplo MXN → USDC en Stellar. Lo decide `GET /supported_assets`, con llave. **28-dic:** en Horizon testnet sí hay pagos de USDC cuyo `fee_account` es la cuenta publicada de Etherfuse | Guías de Stellar y de onramps; Horizon testnet |
 | Activos: CETES, USTRY, TESOURO, GILTS «y KTB» | KTB llegó a su fin de vida el 16-nov-2026: ya no se compra | `GET /lookup/stablebonds` del sandbox |
 | Falta | `deliveryTransactionId` **puede quedar null en una orden completada**; piden no leerlo como «no entregada» | OpenAPI y changelog (decisión 21) |
 | Falta | El `201` de crear la orden **no trae la CLABE de depósito**: llega segundos después, por webhook o con GET. Crear la orden no manda webhook | Guía de onramps |
@@ -76,6 +78,7 @@ No son cambios de Etherfuse: ya estaba así y la nota lo decía mal o lo omitía
 - Webhooks: `eventId` único que se repite en el reintento; firma HMAC-SHA256 sobre el JSON canonizado (RFC 8785); hasta 3 intentos separados 5 s; sin reintento tras un 401; lo abandonado no se reenvía; pueden llegar desordenados.
 - CLABE de prueba: 18 dígitos con dígito verificador válido. RFC genérico del titular: `XAXX010101000`.
 - Emisor de CETES en el sandbox hoy: `GC3CW7EDYRTWQ635VDIGY6S4ZUF5L6TQ7AA4MWS7LEQDBLUSZXV7UPS4`, igual que el 17-dic. **No se escribe en el código**, solo aquí como referencia.
+- USDC en testnet, visto en Horizon el 28-dic-2026 en pagos cuya comisión cubre Etherfuse: hay **dos emisores**. Casi todos usan `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, el mismo USDC de prueba que ya usa nuestra ruta `self_test`; unos pocos usan la cuenta emisora de CETES de arriba. `GET /supported_assets` devuelve los dos (dato de Diego): «USD Coin», de Circle, y «Etherfuse Test USDC». Se usa el de Circle (decisión 5).
 - Límites de peticiones: no están publicados. Existe el error `429 rate-limit-exceeded` con `Retry-After`.
 
 **Trampa para las pruebas:** el campo `type` de los errores v2 es `https://docs.etherfuse.com/ramp/v2/errors/…`. Una prueba que prohíba la cadena `/ramp/` a secas rechaza código correcto. La de P-06 perdona solo ese prefijo exacto, que vive en `tipos.ts`; D1-01 debe importarlo de ahí.
@@ -138,7 +141,7 @@ La base no puede preguntarle a Etherfuse: comprueba que vengan los datos de la o
 
 ### 4 · Entrega directa · PROPUESTA
 
-La wallet que crea el widget agrega la trustline de CETES antes de cotizar. A una wallet sin trustline no se le niega la orden: se avisa que recibirá un saldo reclamable y que se descuenta `walletSponsor`.
+La wallet que crea el widget agrega la trustline del USDC del catálogo antes de cotizar. A una wallet sin trustline no se le niega la orden: se avisa que recibirá un saldo reclamable y que se descuenta `walletSponsor`.
 
 - **Por qué:** con trustline, `deliveryTransactionId` es el hash de la entrega de Etherfuse.
 - **Archivo:** `src/components/ramp/RampWidget.tsx` (D1-14) y la ruta de órdenes (D1-06).
@@ -146,11 +149,14 @@ La wallet que crea el widget agrega la trustline de CETES antes de cotizar. A un
 
 ### 5 · Activo y cotización · PROPUESTA
 
-El alias público es `"CETES"`, resuelto contra `GET /supported_assets?chain=stellar` y guardado en memoria una hora. Se muestra la cotización de Etherfuse, no la nuestra. `USDC` y `XLM` siguen solo en `self_test`, aunque el sandbox resulte ofrecer USDC en Stellar.
+El activo de las órdenes del sandbox es el `"USDC"` **de Circle**. Como el catálogo trae dos USDC, no basta con buscar el código ni con tomar el primero: se compara con `TESTNET_USDC_ISSUER`, que ya existe en `src/lib/server/settlement.ts`, y se confirma que ese emisor siga en `GET /supported_assets?chain=stellar` (guardado en memoria una hora). Si no está, `503` y no se cae al otro USDC. Se muestra la cotización de Etherfuse, no la nuestra, con las comisiones que traiga en `fees`: pasar de MXN a USDC cruza monedas, así que puede haberlas.
 
-- **Por qué:** Etherfuse pide no escribir el emisor en el código, y un solo activo basta para la meta del SOW.
+**Las dos rutas entregan USDC, así que el activo ya no las distingue.** Lo hace `provider`, siempre explícito en la cotización, la orden y la base: `etherfuse_sandbox` (entrega Etherfuse) o `self_test` (depósito simulado, liquida nuestra cuenta de testnet). `XLM` sigue solo en `self_test`. Nunca se cambia de una ruta a otra en silencio: si Etherfuse falla, la orden falla.
+
+- **Por qué:** el SOW pide órdenes del sandbox de Etherfuse con hash, no un activo concreto; un solo activo basta para la meta, y USDC ya cabe en el esquema 0001. Etherfuse pide no fijar los identificadores en el código; aquí la constante solo elige entre los dos y el catálogo tiene la última palabra. Con el de Circle, la misma trustline sirve en las dos rutas.
+- **Antes (25-dic):** se proponía `CETES` porque no sabíamos si el sandbox entregaba USDC en Stellar.
 - **Archivo:** `src/lib/server/etherfuse-activos.ts` (por crear, D1-03) y `src/lib/server/quote.ts` (D1-04).
-- **Prueba:** `tests/etherfuse-activos.test.ts` (por crear) con `identidad.activosStellar` e `identidad.CETES_FALSO`. La prueba de P-06, `tests/etherfuse-fixtures.test.ts` (**ya existe**), falla si el emisor real aparece en los tipos o fixtures.
+- **Prueba:** `tests/etherfuse-activos.test.ts` (por crear) con los dos USDC en cualquier orden (elige el de Circle) y con el de Circle ausente (`503`). Los fixtures de P-06 se escribieron con CETES: hay que agregarles el caso USDC (catálogo, cotización con `fees` y orden). La prueba de P-06, `tests/etherfuse-fixtures.test.ts` (**ya existe**), falla si el emisor real aparece en los tipos o fixtures.
 
 ### 6 · Mismo monto en espera · PROPUESTA (cambia)
 
@@ -198,7 +204,7 @@ La suscripción a `orderUpdated` es **obligatoria desde la semana 2**. Pasos: to
 
 ### 9 · Evidencia · PROPUESTA (cambia)
 
-La meta es **20 órdenes completadas** de 100 a 500 MXN, creadas del 4-ene al 2-feb. Sección propia en `/evidencia`, separada de las liquidaciones `self_test`: ID de Etherfuse, monto, `CETES:G…`, hash en stellar.expert, tipo de entrega y si el fee bump lo pagó la cuenta publicada de Etherfuse. Las órdenes de prueba anteriores al sprint no cuentan. Si no se llega a 20, el reporte dice cuántas hubo.
+La meta es **20 órdenes completadas** de 100 a 500 MXN, creadas del 4-ene al 2-feb. Sección propia en `/evidencia`, separada de las liquidaciones `self_test`: ID de Etherfuse, monto, `USDC:G…`, hash en stellar.expert, tipo de entrega y si el fee bump lo pagó la cuenta publicada de Etherfuse. Las órdenes de prueba anteriores al sprint no cuentan. Si no se llega a 20, el reporte dice cuántas hubo.
 
 - **Archivo:** `src/lib/server/evidence.ts` y la página `/evidencia` (D1-15); plantilla en [D1-evidencia.md](D1-evidencia.md).
 - **Prueba:** `tests/etherfuse-evidencia.test.ts` (por crear): el conteo excluye `self_test`, lo no completado y lo anterior al sprint.
@@ -297,7 +303,7 @@ Tres órdenes pendientes por app y 20 globales, contadas en la base; al pasarse,
 
 ### 20 · Conciliación · PROPUESTA (nueva) · BAF
 
-El 100 % se mide sobre las órdenes **completadas**. Vencidas, fallidas, devueltas y abiertas se publican aparte, con su número y sus IDs. Una orden concilia si la transacción fue exitosa y coinciden destino, `CETES:EMISOR` y monto, su fecha es posterior a la orden y el `fee_account` es la cuenta publicada de Etherfuse. En una reclamable, eso se revisa en la transacción que creó el saldo; el reclamo lo paga el cliente.
+El 100 % se mide sobre las órdenes **completadas**. Vencidas, fallidas, devueltas y abiertas se publican aparte, con su número y sus IDs. Una orden concilia si la transacción fue exitosa y coinciden destino, `USDC:EMISOR` y monto, su fecha es posterior a la orden y el `fee_account` es la cuenta publicada de Etherfuse. Como `self_test` también paga USDC, revisar el `fee_account` es lo que prueba quién entregó. En una reclamable, eso se revisa en la transacción que creó el saldo; el reclamo lo paga el cliente.
 
 - **Con BAF:** el SOW dice «100 % of sprint orders matched», y una orden abandonada nunca tendrá hash. Confirmar la regla **por escrito**, a más tardar en el checkpoint 1. Si no la aceptan, se publica también el porcentaje sobre todas las órdenes.
 - **Archivo:** `scripts/conciliar-orden.mjs` (D3-08a) y `supabase/sql/conciliacion.sql` (D3-08), los dos por crear.
@@ -305,7 +311,7 @@ El 100 % se mide sobre las órdenes **completadas**. Vencidas, fallidas, devuelt
 
 ### 21 · Orden completada sin hash · PROPUESTA (nueva)
 
-Si Etherfuse dice `completed` y `deliveryTransactionId` viene null, la orden **se queda en `sending`** con `provider_status = 'completed'` y se busca la entrega en Horizon: pago de CETES del emisor correcto, a la wallet de la orden, por el monto exacto y después de `fundedAt`. Con una sola coincidencia se guarda su hash y pasa a `completed`. Con cero o más de una, no se adivina: queda como sin pareja y se le pregunta a Etherfuse.
+Si Etherfuse dice `completed` y `deliveryTransactionId` viene null, la orden **se queda en `sending`** con `provider_status = 'completed'` y se busca la entrega en Horizon: pago de USDC del emisor correcto y con la comisión pagada por Etherfuse, a la wallet de la orden, por el monto exacto y después de `fundedAt`. Con una sola coincidencia se guarda su hash y pasa a `completed`. Con cero o más de una, no se adivina: queda como sin pareja y se le pregunta a Etherfuse.
 
 - **Por qué:** la base prohíbe completar una compra sin hash, así que aplicar el mapa a ciegas fallaría. La documentación dice que el caso existe.
 - **Archivo:** `src/lib/server/etherfuse-estados.ts` (D1-07) y el sondeo (D1-10).
@@ -313,7 +319,7 @@ Si Etherfuse dice `completed` y `deliveryTransactionId` viene null, la orden **s
 
 ## 4. Para preguntar a BAF, por escrito
 
-BAF está de vacaciones hasta el 4 de enero de 2027. Ninguna respuesta bloquea empezar.
+BAF está de vacaciones hasta el 4 de enero de 2027. Ninguna respuesta bloquea empezar. **Las preguntas 1 y 2 se mandaron al grupo el 28-dic-2026; sin respuesta todavía.**
 
 1. **Decisión 20:** ¿el 100 % de conciliación se mide sobre las órdenes completadas, con las demás publicadas aparte?
 2. **Decisión 17:** ¿una entrega por saldo reclamable, ya reclamada por el cliente, cuenta como orden completada con hash?
@@ -324,8 +330,8 @@ BAF está de vacaciones hasta el 4 de enero de 2027. Ninguna respuesta bloquea e
 | Dato | Valor | Fecha |
 |---|---|---|
 | ID de nuestra organización (`GET /me`) | pendiente | |
-| Identificador de CETES (`GET /supported_assets?chain=stellar`) | pendiente; se espera el emisor de la sección 2.3 | |
-| ¿El sandbox ofrece USDC en Stellar? | pendiente | |
+| Identificador y emisor de USDC (`GET /supported_assets?chain=stellar`) | «USD Coin», emisor de Circle `GBBD47IF…` | 28-dic-2026 |
+| Hashes de las órdenes de prueba en USDC, con `fee_account` de Etherfuse | 15 de 15 revisados, en [D1-evidencia.md](D1-evidencia.md) | 28-dic-2026 |
 
 Con las primeras órdenes: cuánto tarda en llegar la CLABE de depósito, cuánto tarda la entrega, si `deliveryTransactionId` es el hash del fee bump o el de la transacción interna, qué límite de peticiones aplica y si el webhook llega a Vercel.
 
