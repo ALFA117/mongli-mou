@@ -18,7 +18,8 @@ import { StrKey } from "@stellar/stellar-sdk";
 /** Cada patrón captura el valor en el grupo 1. `valido` descarta lo que solo se parece. */
 const PATRONES = [
   { tipo: "semilla de Stellar (S…)", re: /(?<![A-Z0-9])(S[A-Z2-7]{55})(?![A-Z0-9])/g, valido: (v) => StrKey.isValidEd25519SecretSeed(v) },
-  { tipo: "Etherfuse api_sand_", re: /(api_(?:sand|prod|live)_[A-Za-z0-9_-]{8,})/g },
+  // Las llaves reales llevan dos puntos: api_sand:<llave>:<organización>.
+  { tipo: "Etherfuse api_sand:", re: /(api_(?:sand|prod|live)[_:][A-Za-z0-9_-]{8,})/g },
   { tipo: "webhook whsec_", re: /(whsec_[A-Za-z0-9+/=_-]{16,})/g },
   { tipo: "llave sk_test_ / sk_live_", re: /(sk_(?:test|live)_[A-Za-z0-9._-]{16,})/g },
   { tipo: "JWT (eyJ…)", re: /(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g },
@@ -45,6 +46,9 @@ const EJEMPLOS = new Map([
   ["0ce66151cebf", "sk_test_ falsa de una prueba: letras repetidas"],
   ["a7944f199c3c", "sk_test_ de muestra de /demo: texto legible, sin firma"],
   ["db949e03c9b7", "nombre de una constante en una prueba (MONGLI_KEY_SECRET: CONSTANTE), no un valor"],
+  ["a6c8079dd57e", "llave de Etherfuse inventada para las pruebas: dice «llave-de-mentira»"],
+  ["3b192cac5600", "secreto de servidor inventado para las pruebas: dice «secreto-de-prueba»"],
+  ["303d6cd0c322", "secreto de servidor inventado para las pruebas: dice «prueba-estado-patrocinador»"],
 ]);
 
 /** Archivos comprimidos o binarios: el texto de adentro no se ve con estos patrones. */

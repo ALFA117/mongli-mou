@@ -138,7 +138,7 @@ describe("Etherfuse v2: fixtures sin red", () => {
 
   it("no hay datos reales: ni llaves, ni correos, ni el emisor del sandbox", () => {
     const patrones: [string, RegExp][] = [
-      ["llave de Etherfuse", /api_(sand|prod)_[A-Za-z0-9]{6,}/],
+      ["llave de Etherfuse", /api_(sand|prod)[_:][A-Za-z0-9]{6,}/],
       ["secreto de Stellar", /\bS[A-Z2-7]{55}\b/],
       ["secreto de webhook o llave", /\b(whsec_|sk_)[A-Za-z0-9]/],
       ["correo", CORREO_REAL],
