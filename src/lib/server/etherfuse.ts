@@ -46,7 +46,7 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export const UUID_RE = new RegExp(`^${UUID}$`);
 const KEY_RE = new RegExp(`^api_sand:[A-Za-z0-9_-]+:(${UUID})$`);
 const DECIMAL_RE = /^\d+(\.\d+)?$/;
-export const HASH_RE = /^[0-9a-f]{64}$/;
+const HASH_RE = /^[0-9a-f]{64}$/;
 
 /* ------------------------------------------------------------------ */
 /* Configuración                                                       */

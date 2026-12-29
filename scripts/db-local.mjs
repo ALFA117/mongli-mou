@@ -6,8 +6,8 @@
 //   node scripts/db-local.mjs next dev -p 3000   además corre ese comando con DATABASE_URL puesta
 // También le pone un ETHERFUSE_WEBHOOK_SECRET inventado, que solo sirve en esta máquina, para probar los avisos de
 // Etherfuse con scripts/avisos-etherfuse.mjs.
-// Con «next» hace además de reloj: cada 10 s pide que salgan los avisos a las apps que ya tocan (publicado, eso lo hace
-// un Schedule de Vercel). Se prueba con scripts/app-ejemplo.mjs.
+// Con «next» hace además de reloj: cada 10 s pide que se revisen las órdenes abiertas y que salgan los avisos a las apps
+// que ya tocan (publicado lo hará un programa: docs/PROVEEDORES.md). Se prueba con scripts/app-ejemplo.mjs.
 // Si una migración que ya estaba aplicada cambió o ya no existe, aparta la base (la renombra, no la borra) y abre otra.
 // Para empezar de cero, borra la carpeta .data/pg con la base cerrada.
 
@@ -102,7 +102,7 @@ const child = command
     })
   : null;
 
-/** Llama a la misma ruta que llamará el reloj de Vercel. Mientras el servidor arranca no contesta, y eso no es un error. */
+/** Llama a la misma ruta que llamará el reloj publicado. Mientras el servidor arranca no contesta, y eso no es un error. */
 async function runClock() {
   const flag = args.findIndex((a) => a === '-p' || a === '--port');
   const port = flag >= 0 ? args[flag + 1] : (process.env.PORT ?? '3000');
@@ -110,7 +110,7 @@ async function runClock() {
   while (!closing) {
     await new Promise((resolve) => setTimeout(resolve, CLOCK_MS));
     const r = await fetch(`http://localhost:${port}/api/v1/webhooks/deliver`, { method: 'POST', headers: { Authorization: `Bearer ${clockSecret}` } }).catch(() => null);
-    if (r && r.status !== 200 && r.status !== last) console.error(`[db] El reloj de los avisos recibió HTTP ${r.status}`);
+    if (r && r.status !== 200 && r.status !== last) console.error(`[db] El reloj recibió HTTP ${r.status}`);
     last = r?.status ?? last;
   }
 }

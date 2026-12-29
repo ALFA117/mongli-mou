@@ -98,7 +98,7 @@ export class FakeEtherfuse {
   }
 
   /** Lo que el sandbox hace solo después del depósito: created → funded → completed. */
-  advance(id: string, status: "funded" | "completed" | "claimable" | "failed" | "canceled" | "refunded" | "sourcingLiquidity", extra: Rec = {}) {
+  advance(id: string, status: "created" | "funded" | "completed" | "claimable" | "failed" | "canceled" | "refunded" | "sourcingLiquidity", extra: Rec = {}) {
     const o = this.orders.get(id);
     if (!o) throw new Error(`no existe la orden ${id}`);
     o.status = status;

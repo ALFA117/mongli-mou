@@ -305,8 +305,9 @@ const NEXT: Record<OrderStatus, Record<string, string>> = {
   refunded: { ...DEPOSITED, deposit_received: "refund_pending", converting: "refund_pending", sending: "failed", failed: "refund_pending", refund_pending: "refunded" },
 };
 
-/** Quién movió la orden, en su historial: «lectura» es alguien que la consultó y EVENT_ACTOR, un aviso de Etherfuse. */
-const CLOCK_ACTOR = "reloj";
+/** Quién movió la orden, en su historial. Si fue alguien que la consultó, dice «lectura». */
+export const CLOCK_ACTOR = "reloj";
+export const EVENT_ACTOR = "aviso_etherfuse";
 
 export type StatusReading = { id: string; status: OrderStatus; providerStatus?: string; failureCode?: string; settlement: SettlementReading };
 
@@ -387,68 +388,101 @@ export async function recordEvents(reading: StatusReading): Promise<QueuedEvent[
 /** Después de un día sin terminar, ya no se vuelve a mirar sola. */
 const CHECK_UNTIL_HOURS = 24;
 
+/** Una orden por la que hay que preguntar. `askedAt`: la hora de la base antes de preguntar. */
+export type DueOrder = SavedOrder & { askedAt: string };
+
+const toDueOrder = (row: Row): DueOrder => ({ ...toSavedOrder(row), askedAt: String(row.asked_at) });
+
 /**
- * Hasta `limit` órdenes con webhookUrl que siguen abiertas y llevan un minuto sin novedad: las que ya se están entregando
- * y las que vencieron sin depósito. Quedan apartadas otro minuto, así que dos relojes a la vez no miran la misma.
- * Una que Etherfuse dio por fallida se mira cada 10 minutos, por si después devuelve el depósito.
+ * Hasta `limit` órdenes por las que hay que preguntar porque nadie lo está haciendo. En este orden:
+ *   0. Las que tienen un aviso de Etherfuse sin confirmar. Ya se le respondió 200, así que no lo vuelve a mandar.
+ *   1. Las que se están entregando.
+ *   2. Las que vencieron sin depósito. Cada 5 minutos, las que lo esperan en Etherfuse. Cada 10, las que pueden tardar:
+ *      una sin reclamar, una que Etherfuse dio por fallida (puede devolver el depósito) y una que aquí ya venció, pero
+ *      allá sigue abierta (un depósito tardío la revive).
+ *
+ * De las que paga nuestra cuenta, solo las que avisan a una app: las demás no cambian sin que alguien las consulte.
+ * Todas llevan al menos un minuto sin novedad y quedan apartadas otro: dos relojes a la vez no preguntan por la misma.
  */
-export async function takeUnwatched(db: Database, limit: number): Promise<SavedOrder[]> {
+export async function takeUnwatched(db: Database, limit: number): Promise<DueOrder[]> {
   const rows = await tx(db, CLOCK_ACTOR, (q) =>
     q(
-      `update ramp_orders o set updated_at = now()
-       where o.id in (
-         select id from ramp_orders
-         where webhook_url is not null and updated_at < now() - interval '1 minute' and quote_expires_at > now() - make_interval(hours => $1)
-           and (status in ('deposit_received', 'converting', 'sending') or (status = 'awaiting_deposit' and quote_expires_at < now())
-                or (status = 'failed' and provider_status = 'failed' and updated_at < now() - interval '10 minutes'))
-         order by updated_at
+      // Con «id in (select … limit …)» Postgres puede repetir la subconsulta por fila y pasarse del límite.
+      `with due as materialized (
+         select o.id from ramp_orders o
+         join (
+           select id, min(turn) as turn from (
+             select ramp_order_id as id, 0 as turn from etherfuse_events
+             where confirmed_at is null and received_at > now() - make_interval(hours => $1)
+             union all
+             select id, case when status in ('deposit_received', 'converting', 'sending') and provider_status is distinct from 'claimable' then 1 else 2 end
+             from ramp_orders
+             where (provider = 'etherfuse_sandbox' or webhook_url is not null) and quote_expires_at > now() - make_interval(hours => $1)
+               and ((status in ('deposit_received', 'converting', 'sending') and provider_status is distinct from 'claimable')
+                    or (status = 'awaiting_deposit' and quote_expires_at < now())
+                    or (status = 'awaiting_deposit' and provider = 'etherfuse_sandbox' and updated_at < now() - interval '5 minutes')
+                    or ((status, provider_status) in (('sending', 'claimable'), ('failed', 'failed'), ('expired', 'created')) and updated_at < now() - interval '10 minutes'))
+           ) every_reason group by id
+         ) reason on reason.id = o.id
+         where o.updated_at < now() - interval '1 minute'
+         order by reason.turn, o.updated_at
          limit $2
-         for update skip locked)
-       returning ${ORDER_COLUMNS}`,
+         for update of o skip locked)
+       update ramp_orders o set updated_at = now() from due where o.id = due.id
+       returning ${ORDER_COLUMNS}, now()::text as asked_at`,
       [CHECK_UNTIL_HOURS, limit],
     ),
   );
-  return rows.map(toSavedOrder);
+  return rows.map(toDueOrder);
 }
 
-/** Anota lo que leyó el reloj. A diferencia de recordStatus, no manda los avisos: el reloj los manda al terminar. */
-export async function recordChecked(db: Database, reading: StatusReading): Promise<void> {
-  await tx(db, CLOCK_ACTOR, (q) => applyStatus(q, reading));
+/** Qué tan avanzada va una orden en Etherfuse. Lo que no está aquí va a la mitad: con depósito y sin terminar. */
+const STAGES: Record<string, number | undefined> = { created: 0, completed: 2, failed: 2, canceled: 2, refunded: 3 };
+const stage = (providerStatus: string) => STAGES[providerStatus] ?? 1;
+
+/**
+ * Anota lo que se leyó de una orden y da por confirmados sus avisos de Etherfuse recibidos antes de preguntar: las dos
+ * cosas o ninguna. Si la lectura va atrás de lo que decía un aviso, ese queda sin confirmar y el reloj vuelve a preguntar.
+ * Una completada sin su hash todavía va atrás: aquí la orden no se completa hasta tenerlo.
+ * Devuelve los avisos para la app que quedaron guardados; los manda quien llama.
+ */
+export async function recordChecked(db: Database, actor: string, reading: StatusReading, askedAt: string): Promise<QueuedEvent[]> {
+  return tx(db, actor, async (q) => {
+    const queued = await applyStatus(q, reading);
+    const { providerStatus } = reading;
+    if (providerStatus) {
+      const reached = providerStatus === "completed" && !reading.settlement.hash ? stage("funded") : stage(providerStatus);
+      const pending = await q(
+        `select e.event_id::text, e.reported_status from etherfuse_events e join ramp_orders o on o.id = e.ramp_order_id
+         where o.public_id = $1 and e.confirmed_at is null and e.received_at <= $2::timestamptz`,
+        [reading.id, askedAt],
+      );
+      for (const event of pending.filter((e) => stage(String(e.reported_status)) <= reached)) {
+        await q("update etherfuse_events set confirmed_at = now(), confirmed_status = $2 where event_id = $1 and confirmed_at is null", [event.event_id, providerStatus]);
+      }
+    }
+    return queued ?? [];
+  });
 }
 
 /* ------------------------------------------------------------------ */
 /* Avisos de Etherfuse                                                 */
 /* ------------------------------------------------------------------ */
 
-const EVENT_ACTOR = "aviso_etherfuse";
-
 /**
  * Guarda un aviso ya verificado, o cuenta una entrega más si ya estaba. `confirmed`: ya se aplicó, no hay nada que hacer.
  * null = esa orden no está en esta base. No puede ser una nuestra que falte: se guarda antes de crearla en Etherfuse.
  */
-export async function receiveEvent(db: Database, event: OrderEvent): Promise<{ order: Pick<StoredOrder, "id" | "exp">; confirmed: boolean } | null> {
+export async function receiveEvent(db: Database, event: OrderEvent): Promise<(DueOrder & { confirmed: boolean }) | null> {
   return tx(db, EVENT_ACTOR, async (q) => {
-    const [order] = await q(
-      "select id::text, public_id, extract(epoch from quote_expires_at)::bigint::text as exp from ramp_orders where provider = 'etherfuse_sandbox' and provider_ref = $1",
-      [event.orderId],
-    );
+    const [order] = await q(`select ${ORDER_COLUMNS} from ramp_orders o where o.provider = 'etherfuse_sandbox' and o.provider_ref = $1`, [event.orderId]);
     if (!order) return null;
     const [saved] = await q(
       `insert into etherfuse_events (event_id, app_id, mode, ramp_order_id, reported_status, occurred_at) values ($1, $2, 'test', $3, $4, $5)
        on conflict (event_id) do update set deliveries = etherfuse_events.deliveries + 1
-       returning confirmed_at is not null as confirmed`,
-      [event.eventId, TEST_RAMP_APP_ID, order.id, event.status, event.occurredAt],
+       returning confirmed_at is not null as confirmed, clock_timestamp()::text as asked_at`,
+      [event.eventId, TEST_RAMP_APP_ID, order.order_id, event.status, event.occurredAt],
     );
-    return { order: { id: String(order.public_id), exp: Number(order.exp) }, confirmed: saved.confirmed === true };
+    return { ...toDueOrder({ ...order, asked_at: saved.asked_at }), confirmed: saved.confirmed === true };
   });
-}
-
-/** Aplica lo que respondió Etherfuse y da el aviso por confirmado: las dos cosas o ninguna. */
-export async function confirmEvent(db: Database, eventId: string, reading: StatusReading): Promise<void> {
-  const events = await tx(db, EVENT_ACTOR, async (q) => {
-    const queued = await applyStatus(q, reading);
-    await q("update etherfuse_events set confirmed_at = now(), confirmed_status = $2 where event_id = $1 and confirmed_at is null", [eventId, reading.providerStatus]);
-    return queued;
-  });
-  if (events?.length) sendSoon(db);
 }

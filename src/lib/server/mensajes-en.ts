@@ -83,7 +83,6 @@ export const MENSAJES_EN: Record<string, string> = {
   invalid_signature: "The webhook signature does not match.",
   invalid_event: "The event is signed but does not have the fields we expect.",
   invalid_clock_secret: "Only this server's own clock can call this route.",
-  event_not_confirmed: "The provider does not show what the event says about the order yet. Send it again.",
   url_scheme: "Webhooks only go to https:// URLs.",
   url_port: "Webhooks only go to port 443 (remove the :port from the URL).",
   url_credentials: "The URL cannot carry a user name or password (user:pass@host).",

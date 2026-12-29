@@ -30,7 +30,7 @@ const MAX_ATTEMPTS = RETRY_SECONDS.length + 1;
 /** Un intento dura segundos: si lleva esto sin terminar, el proceso que lo hacía se cayó. */
 const INTERRUPTED_AFTER_SECONDS = 60;
 /** Alcanza para el primer intento, la espera de 5 s y el segundo. */
-const AFTER_RESPONSE_MS = 20_000;
+export const AFTER_RESPONSE_MS = 20_000;
 /** Un receptor lento ocupa a uno, no a todos. */
 const WORKERS = 4;
 

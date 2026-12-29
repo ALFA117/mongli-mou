@@ -19,6 +19,11 @@ export async function runAfter(): Promise<void> {
   while (pending.length > 0) await pending.shift()?.();
 }
 
+/** Como si el proceso se cayera después de responder: lo pendiente se pierde. */
+export function dropAfter(): void {
+  pending.length = 0;
+}
+
 /** Corre `fn` como si Next atendiera una petición. */
 export function inRequest<T>(fn: () => T): T {
   const load = createRequire(import.meta.url);

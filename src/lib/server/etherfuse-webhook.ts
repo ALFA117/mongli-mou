@@ -4,14 +4,14 @@
  * - X-Signature es «sha256=<hex>»: HMAC-SHA256 del cuerpo en JSON canónico (RFC 8785), no del cuerpo tal como llegó.
  * - El secreto lo da Etherfuse una sola vez, al crear la suscripción, en base64 URL-safe. Cada suscripción tiene el suyo:
  *   ETHERFUSE_WEBHOOK_SECRET acepta varios separados por comas, y así se cambia uno sin perder avisos.
- * - Un aviso solo dice que algo cambió. El estado que se guarda es el que Etherfuse da al consultarle la orden
- *   (api/v1/webhooks/etherfuse), porque los avisos pueden llegar tarde o en desorden.
+ * - Un aviso solo dice que algo cambió. Se guarda, se responde 200 y después se consulta la orden: el estado que vale es
+ *   el que Etherfuse da ahí (api/v1/webhooks/etherfuse), porque los avisos pueden llegar tarde o en desorden.
  *
  * Solo para el servidor. No tiene que ver con webhooks.ts, que son los que mandamos nosotros.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { HASH_RE, UUID_RE } from "./etherfuse";
+import { UUID_RE } from "./etherfuse";
 import { ApiError } from "./http";
 
 /** 32 bytes en base64 URL-safe. */
@@ -51,16 +51,16 @@ export function signatureIsValid(body: unknown, signature: string, secrets: stri
   });
 }
 
-export type OrderEvent = { eventId: string; occurredAt: string; /** Id de la orden en Etherfuse. */ orderId: string; status: string; /** Trae el hash de la entrega. */ hasHash: boolean };
+export type OrderEvent = { eventId: string; occurredAt: string; /** Id de la orden en Etherfuse. */ orderId: string; status: string };
 
 /** Lee un aviso ya verificado. null = es de otro tipo, que todavía no usamos. */
 export function readOrderEvent(body: Record<string, unknown>): OrderEvent | null {
   if (body.event !== "orderUpdated") return null;
   const { eventId, occurredAt } = body;
-  const { id, status, deliveryTransactionId: hash } = (body.order ?? {}) as Record<string, unknown>;
+  const { id, status } = (body.order ?? {}) as Record<string, unknown>;
   const isId = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
   if (!isId(eventId) || !isId(id) || typeof status !== "string" || typeof occurredAt !== "string" || Number.isNaN(Date.parse(occurredAt))) {
     throw new ApiError(400, "invalid_event", "El aviso está firmado por Etherfuse, pero no trae los datos que esperábamos (eventId, occurredAt, order.id y order.status).");
   }
-  return { eventId, occurredAt, orderId: id, status: status.slice(0, 64), hasHash: typeof hash === "string" && HASH_RE.test(hash) };
+  return { eventId, occurredAt, orderId: id, status: status.slice(0, 64) };
 }

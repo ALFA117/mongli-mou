@@ -1,21 +1,24 @@
 /*
- * Avisos de Etherfuse (POST /api/v1/webhooks/etherfuse): firma, repetidos y confirmación con una consulta. Con las rutas
- * de verdad, las migraciones de verdad y la red simulada (globalThis.fetch).
+ * Avisos de Etherfuse (POST /api/v1/webhooks/etherfuse): firma, repetidos, la consulta que los confirma después de
+ * responder y el reloj que retoma lo que falle (POST /api/v1/webhooks/deliver). Con las rutas de verdad, las migraciones
+ * de verdad y la red simulada (globalThis.fetch).
  *   TEST_DATABASE_URL=postgres://… tsx --test tests/etherfuse-webhook.test.ts   # contra un Postgres de verdad
  */
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { after, afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
-import { inRequest } from "./next-request"; // antes que las rutas
+import { dropAfter, inRequest, runAfter } from "./next-request"; // antes que las rutas
 import { GET as status } from "../src/app/api/v1/ramp/orders/[id]/route";
 import { POST as simulate } from "../src/app/api/v1/ramp/orders/[id]/simulate-deposit/route";
 import { POST as create } from "../src/app/api/v1/ramp/orders/route";
+import { POST as clock } from "../src/app/api/v1/webhooks/deliver/route";
 import { GET as notAllowed, POST as receive } from "../src/app/api/v1/webhooks/etherfuse/route";
 import { createKeyPair } from "../src/lib/server/apikeys";
 import { clearCache } from "../src/lib/server/cache";
 import { setDatabase, type Database, type Row } from "../src/lib/server/db";
 import { canonicalJson, signatureIsValid, webhookSecrets } from "../src/lib/server/etherfuse-webhook";
+import { takeUnwatched } from "../src/lib/server/order-store";
 import { resetSettlementState } from "../src/lib/server/settlement";
 import { FakeEtherfuse, KEY, ORG } from "./etherfuse-fake";
 import { testDatabase, type TestDatabase } from "./test-db";
@@ -23,7 +26,8 @@ import { testDatabase, type TestDatabase } from "./test-db";
 const DEST = "GBLQIMWNJZ7TRVDMFGSC6OYUSUKYD774QZWN3GA3NJHZM7AU3UVGWDVJ";
 const newSecret = () => `${randomBytes(32).toString("base64url")}=`;
 const SECRET = newSecret();
-const ENV = ["MONGLI_KEY_SECRET", "ETHERFUSE_API_KEY", "ETHERFUSE_WEBHOOK_SECRET", "MONGLI_TESTNET_SECRET"] as const;
+const CLOCK = "reloj-de-prueba-0123456789";
+const ENV = ["CRON_SECRET", "MONGLI_KEY_SECRET", "ETHERFUSE_API_KEY", "ETHERFUSE_WEBHOOK_SECRET", "MONGLI_TESTNET_SECRET"] as const;
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
 
 type Json = Record<string, unknown>;
@@ -41,9 +45,13 @@ after(() => db.close());
 beforeEach(async () => {
   // Las de la prueba anterior no ocupan lugar entre las que esperan su depósito.
   await db.sql("update ramp_orders set status = 'failed', failure_code = 'prueba_terminada' where status in ('quote_created', 'awaiting_deposit')");
+  // Ni el reloj pregunta por ellas.
+  await owner("update ramp_orders set quote_expires_at = quote_expires_at - interval '3 days', created_at = created_at - interval '3 days'");
+  await db.sql("update etherfuse_events set confirmed_at = now(), confirmed_status = 'prueba_terminada' where confirmed_at is null");
   process.env.MONGLI_KEY_SECRET = "secreto-de-prueba-0123456789abcdefghij";
   process.env.ETHERFUSE_API_KEY = KEY;
   process.env.ETHERFUSE_WEBHOOK_SECRET = SECRET;
+  process.env.CRON_SECRET = CLOCK;
   process.env.MONGLI_TESTNET_SECRET = Keypair.random().secret();
   ef = new FakeEtherfuse(DEST);
   n++;
@@ -91,7 +99,31 @@ const post = async (raw: string, signature: string | null, headers: Record<strin
   const r = await inRequest(() => receive(request));
   return { http: r.status, headers: r.headers, body: (await r.json()) as Body };
 };
-const deliver = (event: Json, signature: string | null = sign(event)) => post(JSON.stringify(event), signature);
+/** Lo que recibe Etherfuse. La consulta de la orden queda para después: runAfter(). */
+const answer = (event: Json, signature: string | null = sign(event)) => post(JSON.stringify(event), signature);
+/** El aviso completo: la respuesta y lo que se hace después de darla. */
+const deliver = async (event: Json, signature?: string | null) => {
+  const r = await answer(event, signature);
+  await runAfter();
+  return r;
+};
+
+/** Una vuelta del reloj. `minutes`: como si las órdenes llevaran ese tiempo sin novedad. */
+const tick = async (minutes = 2) => {
+  await owner("update ramp_orders set updated_at = now() - make_interval(mins => $1)", [minutes]);
+  const r = await inRequest(() => clock(new Request("http://localhost/api/v1/webhooks/deliver", { method: "POST", headers: { authorization: `Bearer ${CLOCK}`, "x-real-ip": `198.51.100.${n}` } })));
+  const body = (await r.json()) as Body;
+  assert.equal(r.status, 200, JSON.stringify(body));
+  await runAfter();
+  return Number(body.checked);
+};
+
+/** Cambia algo que la API no puede cambiar, para poner la prueba en situación. */
+async function owner(text: string, params?: unknown[]) {
+  await db.sql("alter table ramp_orders disable trigger user");
+  await db.sql(text, params);
+  await db.sql("alter table ramp_orders enable trigger user");
+}
 
 /* ------------------------------------------------------------------ */
 /* Lo que hace quien usa la rampa                                      */
@@ -243,10 +275,11 @@ describe("El aviso mueve la orden", () => {
     assert.equal((await call(simulate, o, "POST")).status, 200);
     ef.advance(o.ref, "funded");
     const funded = await notice(o.ref);
-    assert.deepEqual((await deliver(funded)).body, { received: true, status: "sending" });
+    assert.deepEqual((await deliver(funded)).body, { received: true });
+    assert.equal((await row(o)).status, "sending");
     complete(o);
     const completed = await notice(o.ref);
-    assert.deepEqual((await deliver(completed)).body, { received: true, status: "completed" });
+    assert.deepEqual((await deliver(completed)).body, { received: true });
 
     const r = await row(o);
     assert.deepEqual([r.status, r.provider_status, r.stellar_tx_hash], ["completed", "completed", hashOf(o)]);
@@ -262,7 +295,7 @@ describe("El aviso mueve la orden", () => {
     const o = await newOrder(111);
     const early = await notice(o.ref); // decía «created»
     complete(o);
-    assert.equal((await deliver(early)).body.status, "completed");
+    await deliver(early);
     const e = (await eventRow(early)) as Row;
     assert.deepEqual([e.reported_status, e.confirmed_status], ["created", "completed"]);
     assert.equal((await row(o)).status, "completed");
@@ -275,7 +308,8 @@ describe("El aviso mueve la orden", () => {
     complete(o);
     assert.equal((await deliver(await notice(o.ref))).http, 200);
     const before = await history(o);
-    assert.equal((await deliver(funded)).body.status, "completed");
+    await deliver(funded);
+    assert.equal((await eventRow(funded))?.confirmed_status, "completed");
     assert.deepEqual(await history(o), before);
     assert.equal((await row(o)).provider_status, "completed");
   });
@@ -311,10 +345,9 @@ describe("El aviso mueve la orden", () => {
     for (const c of cases) {
       const o = await newOrder(c.mxn);
       ef.advance(o.ref, c.to, c.extra);
-      const r = await deliver(await notice(o.ref));
-      assert.deepEqual(r.body, { received: true, status: c.status }, String(c.mxn));
+      await deliver(await notice(o.ref));
       const saved = await row(o);
-      assert.deepEqual([saved.status, saved.failure_code, saved.provider_status], [c.status, c.code, c.to]);
+      assert.deepEqual([saved.status, saved.failure_code, saved.provider_status], [c.status, c.code, c.to], String(c.mxn));
     }
     assert.deepEqual(errors, []);
   });
@@ -322,11 +355,9 @@ describe("El aviso mueve la orden", () => {
   it("una orden sin confirmar y con el plazo vencido también llega a completed", async () => {
     const o = await newOrder(125);
     // Como si el proceso se hubiera caído entre crearla en Etherfuse y confirmarla, hace más de 25 minutos.
-    await db.sql("alter table ramp_orders disable trigger user");
-    await db.sql("update ramp_orders set status = 'quote_created', created_at = created_at - interval '40 minutes', quote_expires_at = quote_expires_at - interval '40 minutes' where public_id = $1", [o.id]);
-    await db.sql("alter table ramp_orders enable trigger user");
+    await owner("update ramp_orders set status = 'quote_created', created_at = created_at - interval '40 minutes', quote_expires_at = quote_expires_at - interval '40 minutes' where public_id = $1", [o.id]);
     complete(o);
-    assert.deepEqual((await deliver(await notice(o.ref))).body, { received: true, status: "completed" });
+    await deliver(await notice(o.ref));
     assert.deepEqual((await history(o)).slice(-5).map((h) => h.split(":")[0]), ["expired", "deposit_received", "converting", "sending", "completed"]);
     assert.deepEqual(errors, []);
   });
@@ -350,8 +381,9 @@ describe("Avisos repetidos", () => {
     const o = await newOrder(131);
     complete(o);
     const event = await notice(o.ref);
-    const all = await Promise.all(Array.from({ length: 5 }, () => deliver(event)));
+    const all = await Promise.all(Array.from({ length: 5 }, () => answer(event)));
     assert.deepEqual(all.map((r) => r.http), [200, 200, 200, 200, 200]);
+    await Promise.all([runAfter(), runAfter(), runAfter()]);
     assert.equal((await history(o)).filter((h) => h.startsWith("completed")).length, 1);
     const e = (await eventRow(event)) as Row;
     assert.deepEqual([e.deliveries, e.confirmed_status], [5, "completed"]);
@@ -362,8 +394,10 @@ describe("Avisos repetidos", () => {
     const o = await newOrder(132);
     await deliver(await notice(o.ref));
     ef.calls = [];
-    assert.deepEqual((await deliver(await notice(o.ref))).body, { received: true, status: "awaiting_deposit" });
+    const other = await notice(o.ref);
+    assert.deepEqual((await deliver(other)).body, { received: true });
     assert.equal(ef.calls.length, 1);
+    assert.equal((await eventRow(other))?.confirmed_status, "created");
   });
 });
 
@@ -384,89 +418,54 @@ describe("Avisos que no son para esta base", () => {
   });
 });
 
-describe("Si algo falla, Etherfuse lo vuelve a intentar", () => {
-  /** Los códigos que Etherfuse no reintenta (docs.etherfuse.com/webhooks#delivery-and-retries). */
-  const retried = (http: number) => http >= 300 && ![400, 401, 403, 404, 405, 410, 422].includes(http);
-
-  it("Etherfuse no contesta la consulta: el aviso queda sin confirmar y el reintento lo aplica", async () => {
+describe("Primero se responde y después se confirma", () => {
+  it("la respuesta sale antes de preguntarle nada a Etherfuse, con el aviso ya guardado", async () => {
     const o = await newOrder(150);
     complete(o);
     const event = await notice(o.ref);
-    ef.forced.push({ match: `/order/${o.ref}`, reply: "timeout" });
-    const lost = await deliver(event);
-    assert.ok(retried(lost.http), String(lost.http));
-    assert.equal(lost.body.error?.code, "provider_unavailable");
+    ef.calls = [];
+    assert.deepEqual([(await answer(event)).body, ef.calls.length], [{ received: true }, 0]);
     const e = (await eventRow(event)) as Row;
-    assert.deepEqual([e.confirmed_at, e.confirmed_status, e.reported_status], [null, null, "completed"]);
+    assert.deepEqual([e.reported_status, e.confirmed_at, e.confirmed_status], ["completed", null, null]);
     assert.equal((await row(o)).status, "awaiting_deposit");
-    assert.deepEqual((await deliver(event)).body, { received: true, status: "completed" });
-    assert.equal((await eventRow(event))?.deliveries, 2);
+    await runAfter();
+    assert.equal((await row(o)).status, "completed");
+    assert.equal((await eventRow(event))?.confirmed_status, "completed");
   });
 
-  it("la consulta va atrás del aviso: no se da por confirmado y se reintenta", async () => {
+  it("la base se cae al guardarlo: 503, que Etherfuse reintenta, y no queda nada a medias", async () => {
     const o = await newOrder(151);
     complete(o);
     const event = await notice(o.ref);
-    ef.advance(o.ref, "funded");
-    const early = await deliver(event);
-    assert.ok(retried(early.http));
-    assert.equal(early.body.error?.code, "event_not_confirmed");
-    assert.equal((await eventRow(event))?.confirmed_at, null);
-    complete(o);
-    assert.equal((await deliver(event)).body.status, "completed");
-  });
-
-  it("el aviso trae el hash y la consulta todavía no: no se pierde, el reintento completa la orden", async () => {
-    const o = await newOrder(154);
-    complete(o);
-    const event = await notice(o.ref);
-    ef.advance(o.ref, "completed", { deliveryTransactionId: null });
-    const early = await deliver(event);
-    assert.ok(retried(early.http));
-    assert.equal(early.body.error?.code, "event_not_confirmed");
-    complete(o);
-    assert.equal((await deliver(event)).body.status, "completed");
-    assert.equal((await row(o)).stellar_tx_hash, hashOf(o));
-  });
-
-  it("la consulta dice que la orden no existe: se reintenta, no es un 404", async () => {
-    const o = await newOrder(155);
-    complete(o);
-    const event = await notice(o.ref);
-    const order = ef.orders.get(o.ref);
-    ef.orders.delete(o.ref);
-    const early = await deliver(event);
-    assert.ok(retried(early.http), String(early.http));
-    assert.equal(early.body.error?.code, "event_not_confirmed");
-    assert.ok(order);
-    ef.orders.set(o.ref, order);
-    assert.equal((await deliver(event)).body.status, "completed");
-  });
-
-  it("la base se cae al recibirlo o al confirmarlo: 503, y el reintento lo aplica una sola vez", async () => {
-    const o = await newOrder(152);
-    complete(o);
-    const event = await notice(o.ref);
-    for (const when of ["insert into etherfuse_events", "update ramp_orders set status", "set confirmed_at"]) {
-      setDatabase(failing((sql) => sql.includes(when)));
-      const r = await deliver(event);
-      assert.equal(r.http, 503, when);
-      assert.equal(r.body.error?.code, "database_unavailable");
-      assert.equal((await row(o)).status, "awaiting_deposit", "el estado y la confirmación entran juntos o no entran");
-      assert.equal((await eventRow(event))?.confirmed_at ?? null, null, when);
-    }
+    setDatabase(failing((sql) => sql.includes("insert into etherfuse_events")));
+    const r = await deliver(event);
+    assert.deepEqual([r.http, r.body.error?.code], [503, "database_unavailable"]);
+    assert.equal(await eventRow(event), undefined);
     setDatabase(db);
-    assert.deepEqual((await deliver(event)).body, { received: true, status: "completed" });
-    assert.equal((await history(o)).filter((h) => h.startsWith("completed")).length, 1);
+    await deliver(event);
+    assert.equal((await row(o)).status, "completed");
   });
 
-  it("un servidor sin base: 503, no un 200 que pierda el aviso", async () => {
-    const o = await newOrder(153);
+  it("un servidor sin base, o sin la llave de Etherfuse: 503, no un 200 que pierda el aviso", async () => {
+    const o = await newOrder(152);
     const event = await notice(o.ref);
     setDatabase(null);
-    const r = await deliver(event);
-    assert.equal(r.http, 503);
-    assert.equal(r.body.error?.code, "not_configured");
+    assert.deepEqual([(await deliver(event)).body.error?.code, (await deliver(event)).http], ["not_configured", 503]);
+    setDatabase(db);
+    delete process.env.ETHERFUSE_API_KEY;
+    assert.deepEqual([(await deliver(event)).body.error?.code, (await deliver(event)).http], ["not_configured", 503]);
+    assert.equal(await eventRow(event), undefined);
+  });
+
+  it("si Etherfuse lo repite antes de que se confirme, se vuelve a preguntar", async () => {
+    const o = await newOrder(153);
+    complete(o);
+    const event = await notice(o.ref);
+    ef.forced.push({ match: `/order/${o.ref}`, reply: "timeout" });
+    await deliver(event);
+    assert.equal((await row(o)).status, "awaiting_deposit");
+    assert.deepEqual((await deliver(event)).body, { received: true });
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.deliveries], ["completed", 2]);
   });
 
   it("muchos avisos seguidos de la misma IP no chocan con el límite por minuto de la API", async () => {
@@ -474,5 +473,207 @@ describe("Si algo falla, Etherfuse lo vuelve a intentar", () => {
     const all = [];
     for (let i = 0; i < 100; i++) all.push((await deliver(event)).http);
     assert.deepEqual(new Set(all), new Set([200]));
+  });
+});
+
+describe("El reloj retoma lo que no se confirmó", () => {
+  it("Etherfuse no contestó la consulta: el aviso queda sin confirmar y la siguiente vuelta lo aplica", async () => {
+    const o = await newOrder(160);
+    complete(o);
+    const event = await notice(o.ref);
+    ef.forced.push({ match: `/order/${o.ref}`, reply: "timeout" });
+    assert.equal((await deliver(event)).http, 200);
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_at], ["awaiting_deposit", null]);
+    assert.equal(await tick(0), 0, "hace menos de un minuto que cambió");
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_status], ["completed", "completed"]);
+    assert.equal((await history(o)).at(-1), "completed:reloj");
+    assert.equal(await tick(), 0, "ya no hay nada que preguntar");
+    assert.deepEqual(errors, []);
+  });
+
+  it("el proceso se cayó después de responder: el aviso no se pierde", async () => {
+    const o = await newOrder(161);
+    complete(o);
+    const event = await notice(o.ref);
+    await answer(event);
+    dropAfter();
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_status], ["completed", "completed"]);
+  });
+
+  it("la base se cae al confirmarlo: el estado y la confirmación entran juntos o no entran", async () => {
+    const o = await newOrder(162);
+    complete(o);
+    const event = await notice(o.ref);
+    for (const when of ["update ramp_orders set status", "set confirmed_at"]) {
+      setDatabase(failing((sql) => sql.includes(when)));
+      assert.equal((await deliver(event)).http, 200, when);
+      assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_at], ["awaiting_deposit", null], when);
+    }
+    setDatabase(db);
+    await tick();
+    assert.equal((await history(o)).filter((h) => h.startsWith("completed")).length, 1);
+    assert.equal((await eventRow(event))?.confirmed_status, "completed");
+  });
+
+  it("la consulta va atrás del aviso: no se da por confirmado hasta que Etherfuse muestre lo mismo", async () => {
+    for (const [mxn, says, shows] of [[163, "completed", "funded"], [164, "funded", "created"], [165, "refunded", "failed"]] as const) {
+      const o = await newOrder(mxn);
+      const extra = (status: string) => (status === "completed" ? { deliveryTransactionId: hashOf(o) } : status === "failed" ? { failure: { code: "x", message: "x" } } : {});
+      ef.advance(o.ref, says, extra(says));
+      const event = await notice(o.ref);
+      ef.advance(o.ref, shows, extra(shows));
+      await deliver(event);
+      assert.equal((await eventRow(event))?.confirmed_at, null, says);
+      await tick();
+      assert.equal((await eventRow(event))?.confirmed_at, null, `${says}: sigue atrás`);
+      ef.advance(o.ref, says, extra(says));
+      await tick();
+      assert.equal((await eventRow(event))?.confirmed_status, says);
+      assert.equal((await row(o)).status, says === "funded" ? "sending" : says);
+    }
+  });
+
+  it("el aviso trae el hash y la consulta todavía no: la orden sigue abierta y el reloj la completa", async () => {
+    const o = await newOrder(166);
+    complete(o);
+    const event = await notice(o.ref);
+    ef.advance(o.ref, "completed", { deliveryTransactionId: null });
+    // Vencida hace días: por su fecha ya no se miraría, así que solo la sostiene el aviso sin confirmar.
+    await owner("update ramp_orders set status = 'sending', created_at = created_at - interval '3 days', quote_expires_at = quote_expires_at - interval '3 days' where public_id = $1", [o.id]);
+    await deliver(event);
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_at], ["sending", null]);
+    complete(o);
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await row(o)).stellar_tx_hash], ["completed", hashOf(o)]);
+    assert.equal((await eventRow(event))?.confirmed_status, "completed");
+  });
+
+  it("la consulta dice que la orden no existe: se sigue preguntando, y al día se deja", async () => {
+    const o = await newOrder(167);
+    complete(o);
+    const event = await notice(o.ref);
+    const order = ef.orders.get(o.ref);
+    assert.ok(order);
+    ef.orders.delete(o.ref);
+    await deliver(event);
+    assert.equal(await tick(), 1);
+    assert.equal((await eventRow(event))?.confirmed_at, null);
+    await db.sql("update etherfuse_events set received_at = received_at - interval '25 hours' where event_id = $1", [event.eventId]);
+    assert.equal(await tick(), 0);
+    await db.sql("update etherfuse_events set received_at = received_at + interval '25 hours' where event_id = $1", [event.eventId]);
+    ef.orders.set(o.ref, order);
+    await tick();
+    assert.equal((await row(o)).status, "completed");
+  });
+
+  it("un aviso que llega días después también se retoma: su plazo cuenta desde que llegó", async () => {
+    const o = await newOrder(168);
+    complete(o);
+    await deliver(await notice(o.ref));
+    await owner("update ramp_orders set created_at = created_at - interval '5 days', quote_expires_at = quote_expires_at - interval '5 days' where public_id = $1", [o.id]);
+    const late = await notice(o.ref);
+    ef.forced.push({ match: `/order/${o.ref}`, reply: "timeout" });
+    await deliver(late);
+    assert.equal((await eventRow(late))?.confirmed_at, null);
+    assert.equal(await tick(), 1);
+    assert.equal((await eventRow(late))?.confirmed_status, "completed");
+  });
+
+  it("una lectura de antes del aviso no lo confirma", async () => {
+    const o = await newOrder(169);
+    ef.advance(o.ref, "funded");
+    const event = await notice(o.ref);
+    await answer(event);
+    dropAfter();
+    await db.sql("update etherfuse_events set received_at = clock_timestamp() + interval '1 minute' where event_id = $1", [event.eventId]);
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await eventRow(event))?.confirmed_at], ["sending", null]);
+    await db.sql("update etherfuse_events set received_at = clock_timestamp() where event_id = $1", [event.eventId]);
+    await tick();
+    assert.equal((await eventRow(event))?.confirmed_status, "funded");
+  });
+});
+
+describe("El sondeo: órdenes de las que nunca llegó un aviso", () => {
+  it("una orden sin webhookUrl y sin avisos pasa a completed con el reloj", async () => {
+    const o = await newOrder(180);
+    assert.equal((await call(simulate, o, "POST")).status, 200);
+    assert.equal((await row(o)).webhook_url, null);
+    complete(o);
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await row(o)).stellar_tx_hash], ["completed", hashOf(o)]);
+    assert.equal((await history(o)).at(-1), "completed:reloj");
+    assert.equal((await db.sql("select 1 from etherfuse_events e join ramp_orders o on o.id = e.ramp_order_id where o.public_id = $1", [o.id])).length, 0);
+  });
+
+  it("la que espera su depósito se mira cada 5 minutos: una cancelación tardía libera su lugar", async () => {
+    const o = await newOrder(181);
+    assert.equal(await tick(4), 0);
+    assert.equal(await tick(6), 1);
+    assert.equal((await row(o)).status, "awaiting_deposit");
+    ef.advance(o.ref, "canceled", { cancelReason: "requested" });
+    assert.equal(await tick(6), 1);
+    assert.deepEqual([(await row(o)).status, (await row(o)).provider_status], ["expired", "canceled"]);
+    assert.equal(await tick(11), 0);
+  });
+
+  it("una que aquí venció y allá sigue abierta se mira cada 10 minutos, por si llega el depósito", async () => {
+    const o = await newOrder(182);
+    await owner("update ramp_orders set created_at = created_at - interval '26 minutes', quote_expires_at = quote_expires_at - interval '26 minutes' where public_id = $1", [o.id]);
+    assert.equal(await tick(), 1);
+    assert.deepEqual([(await row(o)).status, (await row(o)).provider_status], ["expired", "created"]);
+    assert.equal(await tick(9), 0);
+    ef.advance(o.ref, "funded");
+    assert.equal(await tick(11), 1);
+    assert.equal((await row(o)).status, "sending");
+  });
+
+  it("una que espera a que la reclamen se mira cada 10 minutos, no cada uno", async () => {
+    const o = await newOrder(184);
+    ef.advance(o.ref, "claimable");
+    await deliver(await notice(o.ref));
+    assert.deepEqual([(await row(o)).status, (await row(o)).provider_status], ["sending", "claimable"]);
+    assert.equal(await tick(9), 0);
+    complete(o);
+    assert.equal(await tick(11), 1);
+    assert.equal((await row(o)).status, "completed");
+  });
+
+  it("primero las que tienen un aviso sin confirmar, luego las que se entregan y al final las demás, sin pasarse del límite", async () => {
+    const ids: Record<string, string> = {};
+    for (const [mxn, name, minutes] of [[190, "espera", 60], [191, "vencida", 50], [192, "entrega", 40], [193, "aviso", 5], [194, "entrega reciente", 3]] as const) {
+      const o = await newOrder(mxn);
+      ids[o.id] = name;
+      if (name === "aviso") {
+        await answer(await notice(o.ref));
+        dropAfter();
+      }
+      const [status, provider] = name.startsWith("entrega") ? ["sending", "funded"] : name === "vencida" ? ["expired", "created"] : ["awaiting_deposit", "created"];
+      await owner("update ramp_orders set status = $2, provider_status = $3, updated_at = now() - make_interval(mins => $4) where public_id = $1", [o.id, status, provider, minutes]);
+    }
+    const order: string[][] = [];
+    for (const limit of [1, 2, 1, 5]) order.push((await takeUnwatched(db, limit)).map((d) => ids[d.order.id]).sort());
+    assert.deepEqual(order, [["aviso"], ["entrega", "entrega reciente"], ["espera"], ["vencida"]]);
+  });
+
+  it("con muchas pendientes, una vuelta mira 30 y la siguiente sigue con las que faltan", async () => {
+    const o = await newOrder(195);
+    // 34 copias de la misma orden, cada una con su id. Etherfuse no conoce las copias: contestan 404 y se quedan pendientes.
+    await owner(
+      `insert into ramp_orders select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), 'status', 'sending', 'provider_ref', gen_random_uuid(),
+         'public_id', 'onr_test_' || substr(translate(md5(i::text), '01', 'gh'), 1, 12)))).* from ramp_orders r, generate_series(1, 34) i where r.public_id = $1`,
+      [o.id],
+    );
+    assert.equal(await tick(3), 30);
+    const [{ left }] = await db.sql("select count(*)::int as left from ramp_orders where status = 'sending' and updated_at < now() - interval '1 minute' and quote_expires_at > now() - interval '1 day'");
+    assert.equal(left, 4);
+  });
+
+  it("las que paga nuestra cuenta y no avisan a nadie no se miran", async () => {
+    const o = await newOrder(183);
+    await owner("update ramp_orders set provider = 'sandbox', provider_ref = null, status = 'sending' where public_id = $1", [o.id]);
+    assert.equal(await tick(11), 0);
   });
 });

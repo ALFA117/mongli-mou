@@ -4,9 +4,10 @@
 -- «orderUpdated», POST /api/v1/webhooks/etherfuse).
 --
 -- Una fila por evento: Etherfuse repite el mismo eventId en sus
--- reintentos. La fila se guarda al recibir el aviso y se confirma cuando
--- se consultó la orden en Etherfuse; una sin confirmar es un aviso que
--- llegó y no se pudo aplicar.
+-- reintentos. La fila se guarda antes de responderle 200 y se confirma
+-- después, al consultar la orden. Etherfuse no repite lo que ya recibió
+-- 200: una fila sin confirmar es un aviso que falta aplicar, y el reloj
+-- vuelve a consultar esa orden.
 --
 -- No se guarda el cuerpo del aviso: trae datos bancarios que aquí no
 -- hacen falta, y la orden completa siempre se puede volver a consultar.
@@ -27,6 +28,7 @@ create table etherfuse_events (
   foreign key (ramp_order_id, app_id, mode) references ramp_orders (id, app_id, mode)
 );
 create index etherfuse_events_order_idx on etherfuse_events (ramp_order_id, occurred_at);
+create index etherfuse_events_unconfirmed_idx on etherfuse_events (received_at) where confirmed_at is null;
 
 comment on table etherfuse_events is 'Avisos orderUpdated de Etherfuse, ya con su firma verificada. Uno por eventId.';
 comment on column etherfuse_events.reported_status is 'Estado que traía el aviso.';

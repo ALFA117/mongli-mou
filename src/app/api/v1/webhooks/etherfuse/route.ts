@@ -1,26 +1,26 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { database } from "@/lib/server/db";
-import { deriveEtherfuseStatus, etherfuseClient, failureReason } from "@/lib/server/etherfuse";
+import { etherfuseClient } from "@/lib/server/etherfuse";
 import { readOrderEvent, signatureIsValid, webhookSecrets } from "@/lib/server/etherfuse-webhook";
 import { ApiError, handle, methodNotAllowed, readJsonObject } from "@/lib/server/http";
-import { confirmEvent, receiveEvent } from "@/lib/server/order-store";
+import { AFTER_RESPONSE_MS, deliverDue } from "@/lib/server/order-events";
+import { EVENT_ACTOR, receiveEvent } from "@/lib/server/order-store";
+import { checkOrder } from "../../ramp/_check";
 
 /** El aviso trae la orden completa, que no cabe en el límite de las demás rutas. */
 const MAX_EVENT_BYTES = 64 * 1024;
 /** Todos los avisos salen de las mismas IP de Etherfuse: con el límite normal, muchas órdenes juntas los bloquearían. */
 const EVENTS_PER_MINUTE = 600;
-/** Estados de los que una orden de Etherfuse ya no regresa a uno en curso. */
-const FINAL = ["completed", "failed", "canceled", "refunded"];
 
 /**
  * POST /api/v1/webhooks/etherfuse — lo llama Etherfuse (suscripción «orderUpdated») cuando cambia una orden.
  *
  *   1. Verifica la firma: 401 si falta o no coincide, sin tocar nada.
- *   2. Guarda el aviso. Si su eventId ya se había confirmado, responde 200 sin repetir nada.
- *   3. Consulta la orden en Etherfuse y guarda ESE estado, no el que dice el aviso.
+ *   2. Guarda el aviso y responde 200. Si la base no contesta responde 503: Etherfuse intenta hasta 3 veces, cada 5 s.
+ *   3. Ya respondido, consulta la orden en Etherfuse y guarda ESE estado, no el que dice el aviso.
  *
- * Etherfuse intenta hasta 3 veces, cada 5 s, y no reintenta un 400, 401, 403, 404, 405, 410 ni 422: por eso lo pasajero
- * (la base o Etherfuse no contestan) responde 5xx. Si se pierden los tres, la orden se pone al día en la siguiente consulta.
+ * Etherfuse no repite un aviso que ya recibió 200. Si el paso 3 falla o el proceso se cae antes, el aviso queda sin
+ * confirmar y lo retoma el reloj (POST /api/v1/webhooks/deliver), que también revisa las órdenes cuyo aviso nunca llegó.
  */
 export const POST = handle(
   async (request) => {
@@ -33,6 +33,8 @@ export const POST = handle(
 
     const event = readOrderEvent(body);
     if (!event) return { received: true, ignored: "event_type" };
+    // Sin la llave de Etherfuse no habría cómo confirmarlo: 503, y que lo vuelva a mandar.
+    etherfuseClient();
     const db = database();
     if (!db) throw new ApiError(503, "not_configured", "Este servidor no tiene base de datos: no hay dónde anotar el aviso (falta DATABASE_URL).");
     const saved = await receiveEvent(db, event);
@@ -40,22 +42,16 @@ export const POST = handle(
     if (!saved) return { received: true, ignored: "unknown_order" };
     if (saved.confirmed) return { received: true, duplicate: true };
 
-    const remote = await etherfuseClient().findOrder(event.orderId);
-    // La consulta puede ir atrás del aviso. Darlo por confirmado así perdería el final o el hash: que lo repita.
-    if (!remote || (FINAL.includes(event.status) && !FINAL.includes(remote.status)) || (event.hasHash && !remote.deliveryHash)) {
-      throw new ApiError(503, "event_not_confirmed", "Etherfuse todavía no muestra lo que dice el aviso al consultarle la orden. Vuelve a mandarlo.", {
-        "Retry-After": "5",
-      });
-    }
-    const status = deriveEtherfuseStatus(saved.order, remote, Date.now());
-    await confirmEvent(db, event.eventId, {
-      id: saved.order.id,
-      status,
-      providerStatus: remote.status,
-      failureCode: failureReason(remote),
-      settlement: { hash: remote.deliveryHash ?? undefined, amount: remote.destinationAmount, asset: "USDC" },
+    after(async () => {
+      try {
+        const queued = await checkOrder(db, EVENT_ACTOR, saved);
+        if (queued.length > 0) await deliverDue(db, AFTER_RESPONSE_MS);
+      } catch (err) {
+        // Un ApiError es que Etherfuse o la base no contestaron: lo retoma el reloj.
+        if (!(err instanceof ApiError)) console.error("[aviso de Etherfuse] error inesperado", err);
+      }
     });
-    return { received: true, status };
+    return { received: true };
   },
   { perMinute: EVENTS_PER_MINUTE },
 );

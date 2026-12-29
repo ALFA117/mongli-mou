@@ -375,13 +375,14 @@ PostgREST no publica `net`, así que no se puede explotar desde fuera por sí so
 
 ## 15. Avisos de Etherfuse (0005)
 
-Cuando cambia una orden, Etherfuse llama a `POST /api/v1/webhooks/etherfuse`. La API verifica la firma, guarda el aviso en `etherfuse_events`, consulta la orden en Etherfuse y anota ese estado (`receiveEvent` y `confirmEvent` en `src/lib/server/order-store.ts`).
+Cuando cambia una orden, Etherfuse llama a `POST /api/v1/webhooks/etherfuse`. La API verifica la firma, guarda el aviso en `etherfuse_events` y responde 200. Después consulta la orden en Etherfuse y anota ese estado (`receiveEvent` y `recordChecked` en `src/lib/server/order-store.ts`).
 
 - **Una fila por `eventId`.** Si el mismo aviso llega otra vez, solo sube `deliveries`; ya confirmado, no se vuelve a consultar ni a aplicar.
 - **El aviso no decide el estado.** `reported_status` es lo que decía y `confirmed_status` lo que contestó Etherfuse, que es lo que se aplicó. Por eso un aviso viejo que llega tarde no regresa la orden.
-- **El estado y la confirmación entran juntos**, en la misma transacción. Una fila con `confirmed_at` vacío es un aviso que llegó y no se pudo aplicar; la orden se pone al día en el reintento o en la siguiente consulta.
+- **El estado y la confirmación entran juntos**, en la misma transacción. Una fila con `confirmed_at` vacío es un aviso que falta aplicar: Etherfuse no contestó la consulta, todavía no muestra lo que decía el aviso o el proceso se cayó después de responder. Como ya recibió su 200, Etherfuse no lo repite; lo retoma el reloj, durante 24 horas.
+- **El sondeo.** El reloj (`POST /api/v1/webhooks/deliver`) también consulta las órdenes abiertas de Etherfuse, por si un aviso nunca llegó: cada minuto las que se están entregando o vencieron sin depósito, cada 5 las que esperan su depósito y cada 10 las que nadie ha reclamado, las que Etherfuse dio por fallidas y las que aquí vencieron y allá siguen abiertas. Primero van las que tienen un aviso sin confirmar y después las que se están entregando, con un máximo de 30 por vuelta. Deja de hacerlo 24 horas después de que venció la orden (`takeUnwatched`).
 - **El cuerpo no se guarda**, porque trae datos bancarios.
-- **Quién movió la orden.** En `ramp_order_events`, `actor` dice `aviso_etherfuse` si fue un aviso y `lectura` si fue una consulta.
+- **Quién movió la orden.** En `ramp_order_events`, `actor` dice `aviso_etherfuse` si fue un aviso, `reloj` si fue el sondeo y `lectura` si alguien consultó la orden.
 
 Para verlo en tu máquina, con `node scripts/db-local.mjs next dev` corriendo en otra terminal:
 
@@ -394,11 +395,11 @@ node scripts/avisos-etherfuse.mjs G…
 Si la orden se creó con `webhookUrl`, la app recibe `ramp.order.funded`, `completed`, `failed`, `expired` o `refunded` (`src/lib/server/order-events.ts`).
 
 - **El aviso entra con el estado.** Se guarda en `webhook_deliveries` en la misma transacción que mueve la orden: si el proceso se cae, quedan los dos o ninguno. Una orden avisa una sola vez de cada tipo.
-- **Enviar es otro paso.** Sale después de responder la petición. Lo que no se entregue lo retoma el reloj, `POST /api/v1/webhooks/deliver`, que en desarrollo corre cada 10 segundos ([PROVEEDORES.md](PROVEEDORES.md) para Vercel).
+- **Enviar es otro paso.** Sale después de responder la petición. Lo que no se entregue lo retoma el reloj, `POST /api/v1/webhooks/deliver`, que en desarrollo corre cada 10 segundos ([PROVEEDORES.md](PROVEEDORES.md) dice qué falta para tenerlo publicado).
 - **10 intentos en unos 3 días**, con el mismo id y el mismo cuerpo: a los 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h del anterior. Con `410`, o si la URL apunta a una red interna, no hay más.
 - **Un intento cortado se retoma.** Si lleva 60 segundos en `delivering`, el proceso se cayó: cuenta como fallido y se manda otra vez. Por eso un aviso puede llegar repetido, y la app lo reconoce por su `webhook-id`.
 - **Cada intento queda en `webhook_attempts`**, con lo que contestó la app. Se consulta con `GET /api/v1/webhooks/deliveries`.
-- **El reloj también lee órdenes.** Las que tienen `webhookUrl`, siguen abiertas y nadie ha consultado se vuelven a leer en Etherfuse o en Horizon; las que Etherfuse dio por fallidas, cada 10 minutos durante un día, por si después devuelve el depósito. Ahí `actor` dice `reloj`.
+- **El reloj también lee órdenes.** Las de Etherfuse, con o sin `webhookUrl` (sección 15), y las que paga nuestra cuenta si tienen `webhookUrl`: así la app se entera de que su orden terminó o venció aunque nadie la consulte.
 
 Para verlo en tu máquina, con `node scripts/db-local.mjs next dev` corriendo en otra terminal:
 

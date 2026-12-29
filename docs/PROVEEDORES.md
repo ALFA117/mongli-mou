@@ -80,7 +80,7 @@ Cuando terminen, contesten "listo + qué cuentas abrieron".
 |---|---|
 | `ETHERFUSE_API_KEY` | Etherfuse sandbox → organización → API keys (`api_sand:…`) |
 | `ETHERFUSE_WEBHOOK_SECRET` | Etherfuse lo da una sola vez, al crear la suscripción (abajo) |
-| `CRON_SECRET` | **La genera el equipo** con `openssl rand -base64 32`. Deja que solo el reloj de Vercel pida los reintentos (abajo) |
+| `CRON_SECRET` | **La genera el equipo** con `openssl rand -base64 32`. Es la contraseña del reloj, que revisa las órdenes y manda los reintentos (abajo) |
 | `OZ_CHANNELS_API_KEY` | channels.openzeppelin.com/testnet/gen |
 | `RESEND_API_KEY` | resend.com → API Keys |
 | `DIDIT_API_KEY` | business.didit.me → API |
@@ -96,17 +96,19 @@ Se conectan una vez, cuando la API ya está publicada con su base de datos: Ethe
 
 1. Crear la suscripción con `POST https://api.sand.etherfuse.com/webhook_subscription` y el cuerpo `{"url": "https://<dominio>/api/v1/webhooks/etherfuse", "eventType": "orderUpdated"}` ([documentación](https://docs.etherfuse.com/webhooks)).
 2. La respuesta trae `secret` **una sola vez**. Guardarlo en el gestor de contraseñas y en Vercel como `ETHERFUSE_WEBHOOK_SECRET` (Sensitive), y volver a desplegar.
-3. Hacer una orden de prueba y no consultarla: a los 2 minutos debe estar en `completed`, y en `ramp_order_events` el último `actor` debe ser `aviso_etherfuse`.
+3. Hacer una orden de prueba y no consultarla: a los 2 minutos debe estar en `completed`, y en `etherfuse_events` sus avisos deben tener `confirmed_at`. Sin filas ahí, la completó el reloj y los avisos no están llegando.
 
-**Entre los pasos 1 y 2** los avisos reciben `503`: Etherfuse los intenta 3 veces, cada 5 segundos, y no los manda después. Esas órdenes se ponen al día cuando alguien las consulta.
+**Entre los pasos 1 y 2** los avisos reciben `503`: Etherfuse los intenta 3 veces, cada 5 segundos, y no los manda después. Esas órdenes las pone al día el reloj (abajo) o quien las consulte.
 
 **Para cambiar el secreto** hace falta otra suscripción, y Etherfuse no acepta dos con la misma dirección y el mismo evento. Etherfuse pide crear la nueva con otra dirección, por ejemplo la de un segundo dominio del mismo sitio. Para no perder avisos: poner los dos secretos separados por coma, desplegar y borrar la suscripción anterior.
 
-### Reloj de los avisos a las apps
+### Reloj de las órdenes y de los avisos a las apps
 
-Cada aviso `ramp.order.*` sale en cuanto cambia la orden y, si la app no contesta, otra vez a los 5 segundos. Los demás reintentos, que llegan hasta 3 días después, necesitan que algo llame a `POST /api/v1/webhooks/deliver` cada poco tiempo. Esa llamada también vuelve a leer las órdenes que nadie está consultando, por si se perdió un aviso de Etherfuse.
+**Sin él se pueden perder cambios.** A los avisos de Etherfuse se les responde 200 antes de consultar la orden: si esa consulta falla, solo el reloj la repite. También revisa las órdenes abiertas cuyo aviso nunca llegó ([BASE-DE-DATOS.md](BASE-DE-DATOS.md), sección 15).
 
-En tu máquina lo hace `node scripts/db-local.mjs next dev`. **En Vercel todavía no está configurado**; se hace al publicar:
+Cada aviso `ramp.order.*` sale en cuanto cambia la orden y, si la app no contesta, otra vez a los 5 segundos. Los demás reintentos, que llegan hasta 3 días después, necesitan que algo llame a `POST /api/v1/webhooks/deliver` cada poco tiempo. Es la misma llamada: hace las dos cosas.
+
+En tu máquina lo hace `node scripts/db-local.mjs next dev`. **Publicado todavía no está configurado.** Falta elegir quién lo llama, y debe ser uno solo: pg_cron en Supabase, como propone la decisión 15 de [D1-decisiones.md](sprint/D1-decisiones.md), o un Schedule de Vercel. Con el de Vercel:
 
 1. Guardar `CRON_SECRET` en Vercel (Sensitive). Vercel lo manda en cada llamada como `Authorization: Bearer …`.
 2. Crear `vercel.json` con un [Schedule](https://vercel.com/docs/schedules):

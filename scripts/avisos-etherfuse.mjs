@@ -6,8 +6,9 @@
  *   node scripts/db-local.mjs next dev          # en otra terminal, con ETHERFUSE_API_KEY en .env.local
  *   node scripts/avisos-etherfuse.mjs G… [montoMXN]
  *
- * Nadie le pregunta el estado a nuestra API: si la orden llega a «completed» en la base, fue por los avisos. De paso
- * comprueba que uno con la firma mala da 401 y que uno repetido no se aplica dos veces.
+ * Nadie le pregunta el estado a nuestra API: si la orden llega a «completed» en la base, fue por los avisos o por el
+ * reloj, y al final dice por cuál. La API responde 200 al guardar cada aviso y lo confirma después: aquí se espera a verlo
+ * confirmado en la base. De paso comprueba que uno con la firma mala da 401 y que uno repetido no se aplica dos veces.
  *
  * La llave de Etherfuse se lee de .env.local y solo viaja a su sandbox; el secreto de los avisos es el inventado que
  * guarda db-local.mjs. La orden pide una sk_test_: pasa la tuya en MONGLI_SECRET_KEY o el script crea una. No se imprime ninguno. La wallet G… tiene que estar registrada, como en orden-etherfuse.mjs.
@@ -78,6 +79,18 @@ async function deliver(event) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Espera a que el aviso quede confirmado. Si la consulta falló, lo retoma el reloj, que tarda hasta un par de minutos. */
+async function confirmed(event) {
+  for (const limit = Date.now() + 3 * 60_000; Date.now() < limit; await wait(250)) {
+    const { rows: [saved] } = await db.query(
+      "select e.confirmed_status, o.status from etherfuse_events e join ramp_orders o on o.id = e.ramp_order_id where e.event_id = $1 and e.confirmed_at is not null",
+      [event.eventId],
+    );
+    if (saved) return saved;
+  }
+  return fail(`el aviso «${event.order.status}» se guardó, pero nadie lo confirmó en 3 minutos`);
+}
+
 /* ------------------------------------------------------------------ */
 /* La orden                                                            */
 /* ------------------------------------------------------------------ */
@@ -98,6 +111,9 @@ async function atEtherfuse(id) {
     return null; // sin detalles: el error puede traer los encabezados
   }
 }
+
+const db = new Client({ connectionString: DATABASE_URL });
+await db.connect().catch((err) => fail(`la base no contesta (${err.code ?? err.name})`));
 
 // Antes de gastar una orden: un aviso de otro tipo, bien firmado, solo debe recibir un 200.
 const ready = await send({ event: "prueba" });
@@ -131,7 +147,9 @@ while (event?.order.status !== "completed" || !event.order.deliveryTransactionId
   }
   const { body } = await deliver(event);
   if (body.duplicate || body.ignored) fail(`el aviso «${now.status}» no se aplicó: ${JSON.stringify(body)}`);
-  say(`Aviso «${now.status}» → 200, la orden queda en ${body.status}`);
+  const answered = Date.now();
+  const saved = await confirmed(event);
+  say(`Aviso «${now.status}» → 200; confirmado ${((Date.now() - answered) / 1000).toFixed(1)} s después, la orden queda en ${saved.status}`);
   if (["failed", "canceled", "refunded"].includes(now.status)) fail(`la orden terminó en ${now.status}`);
   seen = state;
 }
@@ -143,13 +161,11 @@ say("El mismo aviso otra vez → 200, repetido: no cambió nada");
 /* Lo que quedó en la base                                             */
 /* ------------------------------------------------------------------ */
 
-const db = new Client({ connectionString: DATABASE_URL });
-await db.connect().catch((err) => fail(`la base no contesta (${err.code ?? err.name})`));
 const { rows: [saved] } = await db.query("select id, status, stellar_tx_hash from ramp_orders where public_id = $1", [order.id]);
 const { rows: moves } = await db.query("select to_status, actor from ramp_order_events where ramp_order_id = $1 order by id", [saved?.id]);
 await db.end();
 if (saved?.status !== "completed" || saved.stellar_tx_hash !== event.order.deliveryTransactionId) fail(`en la base quedó ${saved?.status}, con hash ${saved?.stellar_tx_hash}`);
-const last = moves.at(-1);
-if (last?.actor !== "aviso_etherfuse") fail(`la completó «${last?.actor}», no un aviso: ¿alguien consultó la orden mientras tanto?`);
-say(`En la base: ${moves.map((m) => m.to_status).join(" → ")} (la completó: ${last.actor})`);
+const by = moves.at(-1)?.actor;
+if (by !== "aviso_etherfuse" && by !== "reloj") fail(`la completó «${by}»: ¿alguien consultó la orden mientras tanto?`);
+say(`En la base: ${moves.map((m) => m.to_status).join(" → ")} (la completó: ${by})`);
 console.log(`https://stellar.expert/explorer/testnet/tx/${saved.stellar_tx_hash}`);
