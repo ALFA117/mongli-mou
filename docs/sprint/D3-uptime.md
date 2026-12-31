@@ -35,7 +35,7 @@ Meta del SOW: sondas cada 5 minutos y **14 días o más** de historial en `/esta
 
 ### Decisión del 4 de enero: ¿las sondas se quedan en la base de la API?
 
-pg_net da a todos los roles permiso de leer y escribir en sus tablas. Si se queda así, quien pueda correr SQL como `mongli_api` podría falsificar mediciones «arriba» o hacer que la base mande peticiones a otras direcciones. `cron.sql` intenta quitar esos permisos, pero en Supabase probablemente no pueda, porque las tablas no son del rol `postgres`. El detalle está en [BASE-DE-DATOS.md](../BASE-DE-DATOS.md), sección 13.
+pg_net da a todos los roles permiso de leer y escribir en sus tablas. Si se queda así, quien pueda correr SQL como `mongli_api` podría falsificar mediciones «arriba» o hacer que la base mande peticiones a otras direcciones. `cron.sql` intenta quitar esos permisos, pero en Supabase no puede, porque las tablas no son del rol `postgres`: el 30-dic-2026 salió «HUECO» en la imagen local de Supabase. Falta repetirlo en el proyecto en la nube, pero conviene llegar al 4 de enero con el plan B listo. El detalle está en [BASE-DE-DATOS.md](../BASE-DE-DATOS.md), sección 13.
 
 | `select * from mongli_jobs.net_access();` dice | Qué se hace |
 |---|---|

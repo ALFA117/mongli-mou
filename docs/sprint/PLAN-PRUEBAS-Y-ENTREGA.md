@@ -35,7 +35,7 @@
 | Dinero | `src/lib/server/payments.ts`, `settlement.ts` | Cola por proceso + cuenta marcador en la red: la red misma impide el pago doble |
 | Patrocinador | `src/lib/server/sponsor.ts` | Solo firma la operación permitida; tope por wallet, IP y día |
 | SDK | `packages/mongli-js` | Tipos, reintentos seguros y verificación de webhooks |
-| Base de datos | `supabase/migrations/` (0001 y 0002) y `supabase/jobs/cron.sql` | 53 pruebas en memoria; nada está aplicado en ningún lado |
+| Base de datos | `supabase/migrations/` (0001 a 0003) y `supabase/jobs/cron.sql` | 65 pruebas en memoria; nada está aplicado en ningún lado |
 | CI | `.github/workflows/ci.yml` | Auditoría de dependencias, tipos, lint, pruebas, base, paquete del SDK y compilación |
 
 **Reglas para cada cambio:** rama propia, prueba que falle sin el arreglo, CI en verde, aprobación de la otra persona y despliegue desde `main`. Nada de secretos en el repo ni en capturas.
@@ -45,7 +45,7 @@
 | Tipo | Qué cubre | Comando | Resultado del 25-dic |
 |---|---|---|---|
 | Unidad y API | Lógica, rutas, SDK, mensajes en dos idiomas | `pnpm exec tsx --test tests/*.test.ts` | 764 pruebas el 25-dic-2026: 760 pasan, 0 fallan y 4 se saltan (comparan con el OpenAPI de Etherfuse; pasan con `ETHERFUSE_OPENAPI=descargar`) |
-| Base de datos | Permisos, saldo cero, estados, idempotencia, historial de sondas y sus jobs | `node scripts/test-db.mjs` | 53 de 53 |
+| Base de datos | Permisos, saldo cero, estados, idempotencia, historial de sondas y sus jobs | `node scripts/test-db.mjs` | 65 de 65 |
 | Tipos, lint, compilación | Todo el repo y el SDK | `pnpm exec tsc --noEmit`, `pnpm exec eslint .`, `pnpm build` | Limpio |
 | Dependencias | Vulnerabilidades altas o críticas | `pnpm audit --prod --audit-level=high` | 0 |
 | Casos de uso | Los [20 casos](../CASOS-DE-USO.md) con red real | `node scripts/casos-de-uso.mjs` | 20 de 20 |
@@ -93,7 +93,7 @@ Se anota dónde se detuvo, qué dijo y si terminó sin ayuda. Un caso pasa si 4 
 | Repetir un webhook viejo | Tolerancia `NaN` o infinita en el SDK | **Pasó.** Corregido |
 | Tirar el servidor | 390 cuerpos rotos, encabezados gigantes, expresiones lentas, rutas con `%` roto | Solo las rutas con `%` roto daban 500. Corregido |
 | Confundir a la persona | Perder la respuesta de un pago | **Pagaba doble al reintentar.** Corregido |
-| Alterar la base | 92 intentos con el rol de la API | 9 defectos del esquema; ninguno afecta a producción, porque la base no está conectada. 8 se cambiaron en la migración y `DAT-03` (funciones que faltan) va en D3-02. El arreglo de `DAT-07` está escrito, pero su carrera solo se puede probar en D3-06 |
+| Alterar la base | 92 intentos con el rol de la API | 9 defectos del esquema; ninguno afecta a producción, porque la base no está conectada. 8 se cambiaron en la 0001 y `DAT-03` (funciones que faltaban) está en la 0003. El arreglo de `DAT-07` está escrito, pero su carrera solo se puede probar en D3-06 |
 
 ### Cómo atacar tu propia copia
 
@@ -122,7 +122,7 @@ El guion **se niega a correr contra un servidor remoto**. Reglas: nunca atacar p
 | Pagos (`DIN`) | 3 | 3 | Dos servidores que firman a la vez: antes 35 s y error 502; ahora 16 s y los dos pagos salen. El `webhook-id` ya no cambia si se avisa dos veces |
 | Pantallas (`USU`) | 10 | 10 | Pago perdido, comas, recarga, recibos, menú a 320 px, accesibilidad |
 | Integración (`INT`) y API (`HTT`, `LLA`) | 15 | 14 | `X-Request-Id`, errores claros, paquete del SDK probado en la CI. `HTT-03` solo pasa en local: Vercel responde 405 |
-| Base y plan (`DAT`) | 17 | 13 | Permisos por columna, auditoría, plantillas, fechas y regla de conciliación. En parte: `DAT-02`, `DAT-07` y `DAT-15`. Pendiente: `DAT-03`, con su tarea (D3-02) |
+| Base y plan (`DAT`) | 17 | 13 | Permisos por columna, auditoría, plantillas, fechas y regla de conciliación. En parte: `DAT-02`, `DAT-07` y `DAT-15`. `DAT-03` está escrito en la 0003 (D3-02) |
 
 `DAT-02` se corrigió a medias: una orden vencida ya no se convierte, pero convertir órdenes viejas antes de crear nuevas todavía puede rebasar el tope diario de la base. Es una decisión de producto para P-02 y no afecta a nadie hoy, porque la base no está conectada.
 

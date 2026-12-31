@@ -245,7 +245,7 @@ Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`. El w
 La app de la llave es una fila de `apps`. Cada app tiene un cliente de prueba en `customers`, con **nivel KYC 1** y `metadata` que diga que es de prueba. Cada desarrollador externo usa su propia app.
 
 - **Por qué nivel 1:** la base lo limita a 2,000 MXN por operación, 5,000 en 24 h y 15,000 en 30 días. Veinte órdenes de 100 a 500 MXN suman 10,000 como mucho: caben si se reparten en dos días o más. El nivel 2 exige `kyc_verified_at`, y no verificamos a nadie. El nivel 1 tampoco significa que hayamos verificado una identidad: es solo el tope que se aplica.
-- **Archivo:** `mongli_issue_key` en `supabase/migrations/0003_operacion.sql` (por crear, D3-02) y la ruta de órdenes.
+- **Archivo:** `mongli_issue_key` en `supabase/migrations/0003_operacion.sql` (D3-02; crea la app y la llave, no el cliente) y la ruta de órdenes.
 - **Prueba:** `scripts/test-db.mjs`: el cliente de prueba acepta 500 MXN y rechaza pasar de 5,000 en 24 h.
 
 ### 15 · Scheduler · PROPUESTA (nueva)
