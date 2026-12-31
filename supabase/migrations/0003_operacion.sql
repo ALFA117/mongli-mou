@@ -47,9 +47,9 @@ begin
   for r in
     select m.member::regrole as miembro, m.roleid::regrole as grupo from pg_auth_members m
     where m.member in ('mongli_api'::regrole, 'mongli_api_login'::regrole, 'mongli_worker'::regrole)
-      and not (m.member = 'mongli_api_login'::regrole and m.roleid = 'mongli_api'::regrole)
+      and not (m.member = 'mongli_api_login'::regrole and m.roleid = 'mongli_api'::regrole and not m.admin_option)
   loop
-    raise exception 'role_too_powerful: % hereda de %; quítaselo antes de seguir.', r.miembro, r.grupo
+    raise exception 'role_too_powerful: % hereda de % o lo administra; quítaselo antes de seguir.', r.miembro, r.grupo
       using errcode = 'P0001';
   end loop;
   if not pg_has_role('mongli_api_login', 'mongli_api', 'usage') then
@@ -214,8 +214,9 @@ create trigger trg_cron_runs_close before update on cron_runs
 -- ---------------------------------------------------------------------
 -- 4. Conciliación contra Stellar
 -- ---------------------------------------------------------------------
--- Los totales no se guardan: se cuentan de recon_items, para que no puedan
--- contradecirse.
+-- Los totales no se guardan, para que no puedan contradecirse. Se cuentan
+-- partiendo de ramp_orders con left join a recon_items: así, una orden
+-- completada a la que le falte su renglón sale como sin pareja.
 
 create table recon_runs (
   id           bigint generated always as identity primary key,
@@ -260,7 +261,7 @@ create table recon_items (
   constraint recon_items_mismatch_is_proven check (result <> 'mismatch' or (tx_hash is not null and horizon is not null)),
   constraint recon_items_missing_hash check (result <> 'missing_hash' or tx_hash is null),
   constraint recon_items_not_found check (result <> 'not_found' or (tx_hash is not null and horizon is null)),
-  -- Una orden completada siempre entra al conteo: no se puede dejar fuera para subir el porcentaje.
+  -- Una orden completada no se puede marcar fuera de alcance para subir el porcentaje.
   constraint recon_items_completed_counts check (result <> 'out_of_scope' or order_status <> 'completed')
 );
 create index recon_items_order_idx on recon_items (order_id);
@@ -353,9 +354,9 @@ alter table recon_items    enable row level security;
 alter table sponsor_usage  enable row level security;
 alter table sponsor_policy enable row level security;
 
--- Las políticas por app de la 0001 valían para cualquier rol. Las tablas que también lee
--- mongli_worker las dejan solo para la API; si no, con fijar app.current_app_id el worker
--- vería las órdenes live de esa app.
+-- Las políticas por app de la 0001 valían para cualquier rol y llaman funciones que
+-- mongli_worker no puede ejecutar: sin esto, sus consultas a estas tablas fallarían. Tampoco
+-- se arregla dándole ese permiso: con fijar app.current_app_id vería las órdenes live.
 alter policy ramp_orders_app_isolation        on ramp_orders        to mongli_api;
 alter policy ledger_entries_app_isolation     on ledger_entries     to mongli_api;
 alter policy webhook_endpoints_app_isolation  on webhook_endpoints  to mongli_api;
@@ -393,7 +394,9 @@ create policy cron_runs_worker_close on cron_runs
 create policy sponsor_policy_read on sponsor_policy
   for select to mongli_api using (true);
 
--- Por columna: sin las CLABE, sin el cliente y sin el mensaje de error de cada orden.
+-- Por columna: sin las CLABE, sin el cliente y sin el mensaje de error de cada orden. Antes se
+-- quita lo que alguien les haya dado a mano.
+revoke all on all tables in schema public from mongli_worker, mongli_api_login;
 grant usage on schema public to mongli_worker;
 grant select (id, app_id, mode, direction, status, fiat_amount_minor, crypto_asset, crypto_amount_minor,
               destination_address, provider, provider_ref, provider_status, stellar_tx_hash,

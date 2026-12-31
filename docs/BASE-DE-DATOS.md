@@ -1,6 +1,6 @@
 # Base de datos de Mongli.mou
 
-> Migraciones: `supabase/migrations/0001_mongli_core.sql` y `0002_uptime.sql` · Jobs que se aplican a mano: `supabase/jobs/cron.sql` · Pruebas: `scripts/test-db.mjs` · Postgres 15+ (Supabase) y PGlite (pruebas en memoria).
+> Migraciones: `supabase/migrations/0001_mongli_core.sql`, `0002_uptime.sql` y `0003_operacion.sql` · Jobs que se aplican a mano: `supabase/jobs/cron.sql` · Pruebas: `scripts/test-db.mjs` · Postgres 15+ (Supabase) y PGlite (pruebas en memoria).
 > Base de diseño: `docs/investigacion/08-arquitectura-datos-seguridad.md` (§6 a §10).
 
 La idea central es que **la base de datos se defiende sola**. Aunque la API tenga un bug, los `CHECK`, triggers, llaves foráneas compuestas y RLS no dejan guardar un estado imposible: un asiento que no cuadra, un salto de estado ilegal, una CLABE con dígito verificador malo, un cliente nivel 0 moviendo dinero o una bitácora editada.
@@ -16,25 +16,25 @@ node scripts/test-db.mjs
 
 - Usa `@electric-sql/pglite` (Postgres real compilado a WebAssembly, **en memoria**). No necesita Docker, Supabase ni red.
 - Antes de migrar crea los roles `anon` y `authenticated` con los privilegios por defecto que les da Supabase, para probar que la migración se los quita.
-- Aplica todos los `supabase/migrations/*.sql` en orden y corre 53 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales y 8 son regresiones de la auditoría de datos, `DAT-*` (sección 12). Las últimas 5 cubren la 0002 y `supabase/jobs/cron.sql`, este último con `pg_cron` y `pg_net` simulados, incluidos los permisos que da pg_net (sección 13).
+- Aplica todos los `supabase/migrations/*.sql` en orden y corre 65 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales y 8 son regresiones de la auditoría de datos, `DAT-*` (sección 12). 12 cubren la 0003 (sección 12 bis) y 5, la 0002 y `supabase/jobs/cron.sql`, este último con `pg_cron` y `pg_net` simulados, incluidos los permisos que da pg_net (sección 13).
 - Tarda pocos segundos. Sale con código 1 si algo falla, así que sirve tal cual en CI.
 
 Resultado actual:
 
 ```
-53/53 pruebas pasaron en 3.0 s.
+65/65 pruebas pasaron en 1.9 s.
 ```
 
 ## 2. Cómo aplicarla en Supabase
 
 ```bash
 supabase link --project-ref <ref>
-supabase db push            # aplica 0001_mongli_core.sql y 0002_uptime.sql, en ese orden
+supabase db push            # aplica 0001, 0002 y 0003, en ese orden
 ```
 
 o pegar los archivos en el SQL Editor, en orden. Las migraciones no usan extensiones (`gen_random_uuid()` y `sha256()` son nativas).
 
-Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`, pero no el rol de login: lo agrega la tarea D3-02.
+Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`; la 0003, el rol de login, sin contraseña. La pone una persona con `alter role mongli_api_login with password '…'` y la consulta se borra después del SQL Editor, que guarda lo que se corre.
 
 ```sql
 -- Conexión abierta como mongli_api_login: no lleva SET ROLE.
@@ -45,6 +45,8 @@ select set_config('app.current_app_id', '<uuid de la app>', true),
 -- ... consultas de la petición ...
 commit;
 ```
+
+Con esa conexión también vale bajar a `set local role mongli_api` en cada transacción: un `RESET ROLE` regresa a `mongli_api_login`, que no puede nada más.
 
 El tercer argumento `true` hace que el valor dure solo la transacción (obligatorio con el pooler de Supabase en modo transacción). Los roles `anon` y `authenticated` quedan sin permisos sobre estas tablas: nada de esto se expone por PostgREST al navegador.
 
@@ -209,7 +211,7 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 Notas:
 - El dueño de las tablas (el que corre migraciones) y `service_role` se saltan el RLS por diseño de Postgres/Supabase. Por eso la API usa `mongli_api`.
 - Las funciones que suman o validan datos de varias filas (`mongli_ledger_assert_transaction`, límites KYC, cadena de auditoría) son `SECURITY DEFINER` con `search_path` fijo: así el RLS de quien llama no puede esconder filas para pasar una validación.
-- Ninguna función `mongli_*` queda ejecutable por PUBLIC, tampoco las de trigger: PostgREST las publicaría como RPC y, con `EXECUTE`, se podrían colgar de una tabla temporal. `mongli_api` ejecuta solo una lista cerrada de 9: `mongli_post_ledger_transaction`, `mongli_audit_verify`, `mongli_audit_write`, `mongli_is_safe_webhook_url`, `mongli_is_valid_clabe`, `mongli_fmt_mxn` y las tres `mongli_current_*`. La prueba compara la lista exacta.
+- Ninguna función `mongli_*` queda ejecutable por PUBLIC, tampoco las de trigger: PostgREST las publicaría como RPC y, con `EXECUTE`, se podrían colgar de una tabla temporal. `mongli_api` ejecuta solo una lista cerrada de 13. Las 9 de la 0001: `mongli_post_ledger_transaction`, `mongli_audit_verify`, `mongli_audit_write`, `mongli_is_safe_webhook_url`, `mongli_is_valid_clabe`, `mongli_fmt_mxn` y las tres `mongli_current_*`. Las 4 de la 0003 están en su sección. La prueba compara la lista exacta.
 - `mongli_api` tiene SELECT en `ramp_order_events` (no INSERT) y solo puede cambiar `name` en `ledger_accounts`. En `ledger_accounts`, `ledger_entries`, `audit_log` e `idempotency_keys` su INSERT es por columna: un `INSERT` que nombre `allow_negative`, el `id` de identidad o `created_at` da `42501`.
 - La revisión de saldo bloquea las cuentas con `FOR UPDATE` y vuelve a leer los asientos; eso es correcto con **READ COMMITTED** (el nivel por defecto). No abras transacciones de dinero en `REPEATABLE READ` o `SERIALIZABLE`: la segunda transacción no vería los asientos de la primera.
 
@@ -264,8 +266,8 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 ## 11. Pendientes
 
 1. Conectar la API (`src/app/api/v1/**`) a Supabase con el rol `mongli_api`; hoy los endpoints `verify/*`, `quote`, `network` y `status` no escriben en la base.
-2. Trabajos solo para Supabase, fuera de `migrations` como `supabase/jobs/cron.sql`: `pg_cron` (purga de `idempotency_keys` vencidas por lotes y expiración de cotizaciones), `pgmq` como outbox de webhooks, Vault para secretos de firma, rol de login `mongli_api_login` heredando de `mongli_api`.
-3. Tablas que faltan del reporte 08: `assets`, `bank_accounts`, `wallets`, `fiat_movements` (clave de rastreo SPEI única), `chain_transactions`/`chain_events` (hash y event id únicos), `inbound_webhooks` (`UNIQUE(provider, external_event_id)`), `recon_runs`/`recon_exceptions`, `tenant_members` para el dashboard con Supabase Auth.
+2. Trabajos solo para Supabase, fuera de `migrations` como `supabase/jobs/cron.sql`: `pg_cron` (purga de `idempotency_keys` vencidas por lotes y expiración de cotizaciones), `pgmq` como outbox de webhooks, Vault para secretos de firma.
+3. Tablas que faltan del reporte 08: `assets`, `bank_accounts`, `wallets`, `fiat_movements` (clave de rastreo SPEI única), `chain_transactions`/`chain_events` (hash y event id únicos), `inbound_webhooks` (`UNIQUE(provider, external_event_id)`), `tenant_members` para el dashboard con Supabase Auth.
 4. Pasar estas pruebas también a pgTAP dentro de `supabase test db` para correrlas contra el Postgres real de Supabase en CI.
 5. Validar los topes KYC con cumplimiento (y la vigencia máxima de cotización de 1 h).
 6. La cadena de `audit_log` detecta filas editadas, faltantes en medio o fuera de orden, pero **no** que alguien con privilegios de dueño borre las últimas filas ni que reescriba la cadena entera: si apaga el trigger, cambia una fila y recalcula todos los hashes, `mongli_audit_verify()` responde `ok = true`. El remedio es el mismo para los dos casos: guardar cada día el último `hash` fuera de la base (memo de Stellar o archivo de evidencia) y compararlo.
@@ -310,6 +312,34 @@ También se corrigió directo en la 0001, que todavía no está aplicada en ning
 | DAT-08 · Llave entre modos | Una llave de idempotencia usada en test bloqueaba la misma en live sin que la API viera por qué | `UNIQUE (app_id, mode, key)` |
 | DAT-09 · Documentación | El ejemplo de conexión permitía salir del rol con `RESET ROLE`, y no se decía que la cadena se puede reescribir entera | Secciones 2 y 11.6 |
 
+## 12 bis. Operación (0003)
+
+**Escrita y probada; no está aplicada en ningún lado.** Además de PGlite, se aplicó completa en una base local desechable con la imagen de Supabase (Postgres 17.12), donde el rol `postgres` no es superusuario.
+
+| Rol | Quién lo usa | Qué puede |
+|---|---|---|
+| `mongli_api_login` | La API, desde Vercel | Lo mismo que `mongli_api`: solo la app de su contexto |
+| `mongli_worker` | Conciliación, evidencia y reintentos de webhooks, con otra cadena de conexión | Lee órdenes, asientos y entregas de **todas las apps, solo en modo test** y sin CLABE ni cliente. Escribe corridas, conciliaciones y el resultado de cada reintento |
+
+| Función (solo `mongli_api`) | Devuelve |
+|---|---|
+| `mongli_auth_key(hash)` | App, modo, scopes y estado de una llave: `active`, `revoked`, `expired`, `app_suspended`, `app_closed` o `live_disabled`. Sin filas: no existe |
+| `mongli_issue_key(nombre, prefijo, hash, scopes, días)` | Crea la app y su llave de prueba (30 días; 90 como máximo). No limita cuántas se piden: eso lo hace la ruta |
+| `mongli_order_by_provider_ref(proveedor, ref)` | Orden, app y modo. Lo demás se lee ya con el contexto de esa app |
+| `mongli_pending_orders_count([proveedor])` | Órdenes de prueba que esperan depósito sin vencer, de todas las apps |
+
+| Tabla | Lo que la base garantiza |
+|---|---|
+| `cron_runs` | Se abre y se cierra en dos pasos; las horas las pone la base; una corrida cerrada no cambia; cada conexión cierra solo las suyas. Una que sigue en `running` se cortó |
+| `recon_runs`, `recon_items` | Nada cuadra sin hash, copia de Horizon y orden completada; una completada no se puede marcar fuera de alcance; no se edita ni se borra. **No garantiza que estén todas:** el SQL de D3-08 debe partir de `ramp_orders` con `left join`, para que una completada sin renglón cuente como sin pareja |
+| `sponsor_policy` | Una sola fila con los límites de hoy en `sponsor.ts` (una prueba los compara). El tope de despliegues, 200 al día, es una propuesta para D2-02 |
+| `sponsor_usage` | Cerrada para todos hasta que D2-02 agregue la función que consume cupo. No acepta una IP en claro |
+
+- Si una migración posterior agrega columnas que el worker necesite leer, tiene que darle el `grant` por columna.
+- Las políticas por app de `ramp_orders`, `ledger_entries`, `webhook_endpoints` y `webhook_deliveries` ahora son solo para `mongli_api`. Antes valían para cualquier rol y llaman funciones que el worker no puede ejecutar, así que sus consultas habrían fallado.
+- Un rol siempre puede cambiar su propia contraseña y sus propios ajustes; Postgres no deja quitarlo. `check-db-privileges.mjs` (D3-05) debe revisar que `rolconfig` siga vacío en los roles `mongli_*`.
+- Antes de habilitar live hay que revisar el acceso del worker: el RLS le esconde esas órdenes, pero con `EXPLAIN ANALYZE` podría saber si existe un hash o una referencia.
+
 ## 13. Sondas de disponibilidad (0002 y `supabase/jobs/cron.sql`)
 
 **Escrito y probado en memoria; no está aplicado en ningún lado.** Se enciende el 4 de enero de 2027 (D3-03b). El procedimiento y las consultas están en [sprint/D3-uptime.md](sprint/D3-uptime.md).
@@ -319,7 +349,7 @@ También se corrigió directo en la 0001, que todavía no está aplicada en ning
 | `uptime_probes` | `0002_uptime.sql` | Una fila por medición: destino, hora en que se pidió, estado HTTP, `ok`, `latency_ms` y `detail` |
 | `uptime_daily` | `0002_uptime.sql` | Por día de CDMX y destino: `expected`, `runs`, `up`, `down`, `missing` y `uptime_pct` |
 | Esquema `mongli_jobs` | `cron.sql` | Privado: la lista de peticiones en espera y las funciones de los jobs. Solo entra el dueño |
-| `mongli_jobs.net_access()` | `cron.sql` | Dice si `mongli_api` (y `mongli_api_login`, cuando exista) puede leer o escribir en las tablas de pg_net |
+| `mongli_jobs.net_access()` | `cron.sql` | Dice si `mongli_api`, `mongli_api_login` o `mongli_worker` pueden leer o escribir en las tablas de pg_net |
 | Tres jobs `mongli-uptime-*` | `cron.sql` | Enviar cada 5 minutos, recoger 2 minutos después y limpiar lo de más de 60 días |
 
 - `cron.sql` va fuera de `migrations` porque PGlite no tiene `pg_cron` ni `pg_net` y la CI fallaría. `supabase db push` **no** lo aplica.
@@ -338,4 +368,4 @@ Desde la 0.12.0, pg_net da a `PUBLIC` todos los permisos sobre las tablas de `ne
 
 PostgREST no publica `net`, así que no se puede explotar desde fuera por sí solo.
 
-`cron.sql` intenta el `revoke`, pero en Supabase esas tablas son de `supabase_admin` y lo más probable es que no surta efecto. Por eso termina con `select * from mongli_jobs.net_access();`, que dice «Cerrado» o «HUECO» por tabla. Si sale «HUECO», el plan B es correr las sondas en un proyecto de Supabase aparte, sin `mongli_api`: los pasos están en [sprint/D3-uptime.md](sprint/D3-uptime.md).
+`cron.sql` intenta el `revoke`, pero en Supabase esas tablas son de `supabase_admin` y no surte efecto. **Comprobado el 30-dic-2026** en la imagen local de Supabase (Postgres 17.12, pg_net 0.20.4): `net_access()` dice «HUECO» para los tres roles, y entrando como `mongli_api_login` se pudo escribir una respuesta falsa. Falta repetirlo en el proyecto en la nube. Por eso termina con `select * from mongli_jobs.net_access();`, que dice «Cerrado» o «HUECO» por tabla. Si sale «HUECO», el plan B es correr las sondas en un proyecto de Supabase aparte, sin `mongli_api`: los pasos están en [sprint/D3-uptime.md](sprint/D3-uptime.md).

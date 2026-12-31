@@ -1725,7 +1725,14 @@ test('0003 roles: mongli_api_login solo hereda de mongli_api, y mongli_worker no
   for (const [dar, quitar, code] of [
     ['alter role mongli_worker bypassrls', 'alter role mongli_worker nobypassrls', 'role_too_powerful'],
     ['alter role mongli_api_login createrole', 'alter role mongli_api_login nocreaterole', 'role_too_powerful'],
+    ['alter role mongli_worker superuser', 'alter role mongli_worker nosuperuser', 'role_too_powerful'],
+    ['alter role mongli_worker createdb', 'alter role mongli_worker nocreatedb', 'role_too_powerful'],
+    ['alter role mongli_worker replication', 'alter role mongli_worker noreplication', 'role_too_powerful'],
+    ['alter role mongli_api bypassrls', 'alter role mongli_api nobypassrls', 'role_too_powerful'],
     ['grant mongli_api to mongli_worker', 'revoke mongli_api from mongli_worker', 'role_too_powerful'],
+    ['grant pg_read_all_data to mongli_api', 'revoke pg_read_all_data from mongli_api', 'role_too_powerful'],
+    ['grant pg_read_all_data to mongli_api_login', 'revoke pg_read_all_data from mongli_api_login', 'role_too_powerful'],
+    ['grant mongli_api to mongli_api_login with admin option', 'revoke admin option for mongli_api from mongli_api_login', 'role_too_powerful'],
     ['revoke mongli_api from mongli_api_login', 'grant mongli_api to mongli_api_login', 'role_missing_membership'],
   ]) {
     await db.exec(dar);
@@ -1791,6 +1798,7 @@ test('0003 mongli_auth_key: devuelve app, modo, scopes y estado, y nada si el ha
   const corta = randomBytes(32);
   const { key_id: cortaId } = await issueKey({ hash: corta });
   await q(`update api_keys set expires_at = created_at + interval '1 microsecond' where id = $1`, [cortaId]);
+  await sleep(5); // el reloj de PGlite avanza de milisegundo en milisegundo
   assert.equal(await state(corta), 'expired');
   await q(`update api_keys set revoked_at = now() where id = $1`, [cortaId]);
   assert.equal(await state(corta), 'revoked');
@@ -1918,6 +1926,12 @@ test('0003 anon y authenticated: ningún permiso sobre ninguna tabla, vista, sec
                    revoke execute on function mongli_pending_orders_count(text) from public`);
   }
   assert.deepEqual(await abiertos(), []);
+  assert.deepEqual(
+    await names(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosecdef
+                 and not coalesce(proconfig, '{}') @> array['search_path=public, pg_temp']`),
+    [],
+    'toda SECURITY DEFINER lleva search_path fijo',
+  );
   // Una tabla sin RLS solo puede ser un catálogo de solo lectura.
   assert.deepEqual(
     await names(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity order by 1`),
@@ -1926,7 +1940,40 @@ test('0003 anon y authenticated: ningún permiso sobre ninguna tabla, vista, sec
 });
 
 test('0003 mongli_worker: ve las órdenes de prueba de todas las apps y no puede escribir fuera de sus tablas', async () => {
-  // Lista cerrada de lo que puede escribir, columna por columna.
+  // Listas cerradas de lo que puede leer y escribir, columna por columna (* = la tabla entera).
+  const lee = await names(`
+    select c.relname::text, case when has_table_privilege('mongli_worker', c.oid, 'select') then '*' else (
+             select string_agg(t.attname::text, ',' order by t.attnum) from pg_attribute t
+             where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped and has_column_privilege('mongli_worker', c.oid, t.attnum, 'select')) end
+    from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v') and has_any_column_privilege('mongli_worker', c.oid, 'select')
+    order by 1`);
+  assert.deepEqual(lee, [
+    'cron_runs *',
+    'ledger_entries transaction_id,app_id,mode,asset_code,signed_amount',
+    'ramp_orders id,app_id,mode,direction,status,fiat_amount_minor,crypto_asset,crypto_amount_minor,destination_address,provider,provider_ref,provider_status,stellar_tx_hash,quote_expires_at,failure_code,created_at,completed_at',
+    'recon_items *',
+    'recon_runs *',
+    'status_transitions *',
+    'webhook_deliveries *',
+    'webhook_endpoints id,app_id,mode,url,vault_secret_id,status',
+  ]);
+  // Y solo en modo test: aquí se revisa la política misma, haya o no filas live en cada tabla.
+  const soloTest = "(mode = 'test'::app_mode)";
+  assert.deepEqual(
+    (
+      await q(`select tablename::text as t, cmd, qual, with_check from pg_policies
+               where schemaname = 'public' and roles && '{mongli_worker,public}'::name[]
+                 and tablename in ('ramp_orders', 'ledger_entries', 'webhook_endpoints', 'webhook_deliveries') order by 1, 2`)
+    ).rows,
+    [
+      { t: 'ledger_entries', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'ramp_orders', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'webhook_deliveries', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'webhook_deliveries', cmd: 'UPDATE', qual: soloTest, with_check: soloTest },
+      { t: 'webhook_endpoints', cmd: 'SELECT', qual: soloTest, with_check: null },
+    ],
+  );
   const escribe = await names(`
     select a.privilege_type, c.relname::text, string_agg(t.attname::text, ',' order by t.attnum)
     from pg_class c join pg_attribute t on t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
@@ -2034,11 +2081,14 @@ test('0003 cron_runs: cada conexión abre y cierra solo sus corridas, y una cerr
     // Con SET LOCAL ROLE o sin él es la misma conexión: puede cerrar lo que abrió.
     await inTx(async () => {
       await db.exec('set local role mongli_api');
+      await abrir('avisos-reintentar');
       await q(`update cron_runs set detail = '{"tomadas": 4}' where id = $1`, [api]);
     });
   });
+  let ajena;
   await asLogin('mongli_worker', async () => {
     const mia = await abrir('conciliar');
+    ajena = await abrir('conciliar');
     assert.equal((await cerrar(api)).rows.length, 0, 'no cierra la de la API');
     assert.equal((await q(`select status from cron_runs where id = $1`, [api])).rows[0].status, 'running', 'pero la ve');
     await expectError(() => cerrar(mia, 'failed'), 'cron_runs_failed_needs_code');
@@ -2047,6 +2097,7 @@ test('0003 cron_runs: cada conexión abre y cierra solo sus corridas, y una cerr
     await expectError(() => cerrar(mia), 'run_closed');
   });
   await asLogin('mongli_api_login', async () => {
+    assert.equal((await cerrar(ajena)).rows.length, 0, 'ni la API la del worker');
     assert.deepEqual((await cerrar(api)).rows, [{ runner: 'api', status: 'ok', orden: true }]);
     await expectError(() => q(`update cron_runs set status = 'running' where id = $1`, [api]), 'run_closed');
   });
@@ -2079,6 +2130,10 @@ test('0003 conciliación: solo cuadra lo que está probado, una completada siemp
       [pagada, { hash: txHash() }, 'recon_item_stale'],
       [pagada, { result: 'missing_hash', hash: null }, 'recon_item_stale'],
       [pagada, { result: 'not_found' }, 'recon_items_not_found'],
+      [pagada, { result: 'mismatch', faltas: ['amount'], horizon: null }, 'recon_items_mismatch_is_proven'],
+      [pagada, { result: 'missing_hash' }, 'recon_items_missing_hash'],
+      [pagada, { result: 'todo_bien' }, 'recon_items_result_known'],
+      [enviando, { result: 'not_found', hash: null, horizon: null }, 'recon_items_not_found'],
       [enviando, { estado: 'completed', hash: txHash() }, 'recon_item_stale'],
       [enviando, { hash: txHash() }, 'recon_items_matched_is_proven'],
       [live, { estado: 'quote_created', result: 'out_of_scope', hash: null, horizon: null }, 'recon_order_not_found'],
@@ -2090,6 +2145,7 @@ test('0003 conciliación: solo cuadra lo que está probado, una completada siemp
     await item(enviando, { result: 'missing_hash', hash: null, horizon: null });
     await item(abierta, { result: 'out_of_scope', hash: null, horizon: null });
     await expectError(() => item(pagada), 'recon_items_pkey');
+    await expectError(() => q(`update recon_runs set status = 'failed' where id = $1`, [run]), 'recon_runs_failed_needs_code');
     await q(`update recon_runs set status = 'ok' where id = $1`, [run]);
     await expectError(() => item(abierta), 'run_closed');
     await expectError(() => q(`update recon_runs set status = 'running' where id = $1`, [run]), 'run_closed');
@@ -2098,7 +2154,10 @@ test('0003 conciliación: solo cuadra lo que está probado, una completada siemp
   // Ni el dueño edita o borra el resultado.
   await expectError(() => q(`update recon_items set checked_at = now()`), 'recon_append_only');
   await expectError(() => q(`delete from recon_items`), 'recon_append_only');
+  await expectError(() => q(`truncate recon_items`), 'recon_append_only');
   await expectError(() => q(`truncate recon_runs cascade`), 'recon_append_only');
+  const vacia = await one(`insert into recon_runs (orders_since) values (now()) returning id`);
+  await expectError(() => q(`delete from recon_runs where id = $1`, [vacia.id]), 'recon_append_only');
   await asLogin('mongli_api_login', async () => {
     for (const t of ['recon_runs', 'recon_items']) await expectError(() => q(`select * from ${t}`), 'permission denied', `(${t}) `);
   });
