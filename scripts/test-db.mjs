@@ -2205,9 +2205,11 @@ test('0003 patrocinador: una sola política con los valores de sponsor.ts, y el 
 
 test('jobs/cron.sql: con pg_cron y pg_net simulados, mide, no inventa resultados y se puede repetir', async () => {
   const sql = readFileSync(path.join(root, 'supabase', 'jobs', 'cron.sql'), 'utf8');
-  const extension = /^create extension .*;$/gim;
+  const extension = /^ *create extension .*;$/gim;
   assert.equal(sql.match(extension)?.length, 2, 'pg_cron y pg_net se crean aquí');
   assert.match(sql, /^create extension if not exists pg_net with schema extensions;$/m, 'pg_net no se registra en public');
+  // En Supabase, repetir «create extension if not exists pg_cron» falla: solo se crea si no está.
+  assert.match(sql, /if not exists \(select 1 from pg_extension where extname = 'pg_cron'\) then\n *create extension pg_cron /);
   for (const f of S.migrations) {
     assert.doesNotMatch(readFileSync(path.join(migrationsDir, f), 'utf8'), extension, `${f} no debe crear extensiones`);
   }

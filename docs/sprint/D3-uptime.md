@@ -22,6 +22,8 @@ Meta del SOW: sondas cada 5 minutos y **14 días o más** de historial en `/esta
 
 ### Cómo se enciende (D3-03b)
 
+> **El 4 de enero se sigue [GUIA-4-ENERO.md](GUIA-4-ENERO.md),** que va directo al plan B: [Supabase confirma](https://supabase.com/kb/troubleshooting/revoking-access-to-pg_net-objects-has-no-effect-0bbc16) que `postgres` no puede quitar los permisos de `pg_net`, así que «HUECO» es seguro. Lo de abajo explica el porqué.
+
 1. Aplicar [`0002_uptime.sql`](../../supabase/migrations/0002_uptime.sql) después de la 0001: crea la tabla `uptime_probes` y la vista `uptime_daily`.
 2. Pegar [`supabase/jobs/cron.sql`](../../supabase/jobs/cron.sql) en el SQL Editor con el rol `postgres`. No es una migración y no lleva secretos. Se puede repetir sin duplicar jobs.
 3. Leer la tabla que sale al final y **decidir ahí mismo** (abajo, «Decisión del 4 de enero»).

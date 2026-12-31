@@ -10,10 +10,10 @@
 --
 -- Ninguno tiene contraseña aquí, y sin contraseña no se puede entrar. La
 -- pone una persona, una vez, y no se guarda en el repositorio:
---   alter role mongli_api_login with password '…';
---   alter role mongli_worker    with password '…';
--- El SQL Editor de Supabase guarda lo que se corre: borra esa consulta
--- después. Con psql, \password manda solo el hash.
+--   node scripts/clave-rol.mjs mongli_api_login   (o mongli_worker)
+-- No la escribas en un alter role: la base guarda ese texto en
+-- pg_stat_statements. El script manda solo el verificador, igual que
+-- \password en psql.
 --
 -- No toca el activo de las órdenes (va en la 0004) ni crea extensiones
 -- (van en supabase/jobs/cron.sql). Compatible con Supabase (Postgres 15+)

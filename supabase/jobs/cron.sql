@@ -67,7 +67,16 @@ $$;
 -- ---------------------------------------------------------------------
 -- 1. Extensiones (los permisos son los que pide la guía de Supabase Cron)
 -- ---------------------------------------------------------------------
-create extension if not exists pg_cron with schema pg_catalog;
+-- pg_cron, solo si falta. En Supabase, «create extension if not exists» vuelve a
+-- correr un script de permisos aunque ya exista, y choca con los grant de abajo
+-- («dependent privileges exist»): el archivo no se podría repetir.
+do $$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    create extension pg_cron with schema pg_catalog;
+  end if;
+end
+$$;
 -- Las funciones y tablas de pg_net quedan en "net" de todos modos; con el esquema
 -- la extensión no se registra en public (lo marca el Security Advisor).
 create extension if not exists pg_net with schema extensions;
