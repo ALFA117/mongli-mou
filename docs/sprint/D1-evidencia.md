@@ -21,11 +21,11 @@ Reglas para llenarla:
 
 ### Persona de prueba de KYC
 
-El SOW la incluye en D1. Propuesta: crearla una vez; se decide en P-02.
+El SOW la incluye en D1. Se crea una vez ([decisión 19](D1-decisiones.md)).
 
 | Dato | Valor |
 |---|---|
-| Decisión de P-02 (crearla / pedir a BAF trabajar sin ella) | |
+| Decisión de P-02 (crearla / pedir a BAF trabajar sin ella) | Crearla |
 | ID de la persona de prueba | |
 | Fecha de `kyc/simulate` | |
 | Resultado de `GET kyc` | |

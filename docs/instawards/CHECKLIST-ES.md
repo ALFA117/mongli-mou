@@ -79,7 +79,7 @@
 
 1. Registrarse en https://sandbox.etherfuse.com/sign-up con el correo del equipo.
 2. Crear la organización de negocio y pulsar **«Approve my business»**. Eso manda una solicitud que aprueba el equipo de Etherfuse; sin ella no hay llave ni cotizaciones.
-3. Crear la llave de API (`api_sand_…`) y guardarla **solo** en `.env.local` y en Vercel. **Nunca** en el repo ni en un chat.
+3. Crear la llave de API (`api_sand:…`) y guardarla **solo** en `.env.local` y en Vercel. **Nunca** en el repo ni en un chat.
 4. Con la llave, pedir `GET /me` y `GET /supported_assets?chain=stellar` y anotar en `docs/sprint/D1-decisiones.md` el ID de la organización y el identificador de CETES. En Stellar el sandbox entrega CETES; USDC solo con un swap después.
 5. Usar la API **v2**: la v1 se apaga el 17 de enero de 2027 (ver `docs/sprint/etherfuse-v1-v2.md`).
 
