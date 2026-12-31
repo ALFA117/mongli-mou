@@ -2,7 +2,7 @@
 
 > Nota de preparación del sprint (**no cobrable**: lectura de documentación y diseño). Reescrita el 25-dic-2026 para el alcance aprobado, [APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md). Sustituye a la versión del 17-dic, pensada para 10 órdenes.
 >
-> **Aprobación (tarea P-02).** Edgar aprobó las 21 el 31-dic-2026. La de Diego es su aprobación en el PR que trae este cambio, que no se fusiona sin ella. Las que además dependen de BAF llevan la marca **BAF** y siguen abiertas de ese lado. Para cambiar una decisión: otro PR con la aprobación de los dos.
+> **Aprobación (tarea P-02).** Edgar aprobó las 21 el 31-dic-2026 y ese mismo día ajustó la 10, 11, 12 y 14 después de compararlas con el código del PR 22 (la 12 agrega una excepción a la 3). La de Diego es su aprobación en el PR que trae este cambio, que no se fusiona sin ella. Las que además dependen de BAF llevan la marca **BAF** y siguen abiertas de ese lado. Para cambiar una decisión: otro PR con la aprobación de los dos.
 >
 > **Cambio del 28-dic-2026:** el activo pasa de CETES a **USDC** (decisión 5, y con ella la 4, 9, 20 y 21). El SOW aprobado no nombra ningún activo para D1, y Diego avisa que ya tiene órdenes del sandbox entregadas en USDC. El mismo día confirmó USDC y mandó 15 hashes, revisados en Horizon ([D1-evidencia.md](D1-evidencia.md)). Falta que apruebe esta redacción.
 >
@@ -103,7 +103,7 @@ Todo bajo **nuestra organización** de Etherfuse: una CLABE nuestra de prueba co
 
 ### 3 · Dónde vive el estado · APROBADA (cambia)
 
-`ramp_orders` en Supabase es la fuente de nuestra orden. Etherfuse confirma: un cambio solo se guarda después de leer la orden con `GET .../order/{id}`. El estado del proveedor va en `provider_status` y nunca se usa como el nuestro. Los tokens `ord_` firmados siguen solo para `self_test`.
+`ramp_orders` en Supabase es la fuente de nuestra orden. Etherfuse confirma: un cambio solo se guarda después de leer la orden con `GET .../order/{id}`. El estado del proveedor va en `provider_status` y nunca se usa como el nuestro. Los tokens `ord_` firmados siguen solo para `self_test` y para las órdenes creadas desde nuestra página (decisión 12).
 
 El `quoteId` se guarda en `provider_ref` **antes** de llamar a `createOrder`. Así un corte de red se reintenta con el mismo `quoteId` y Etherfuse devuelve la misma orden. La CLABE de depósito se guarda después, cuando llega: el esquema 0001 ya permite fijarla una sola vez.
 
@@ -209,28 +209,36 @@ La meta es **20 órdenes completadas** de 100 a 500 MXN, creadas del 4-ene al 2-
 
 ### 10 · Secretos · APROBADA
 
-`ETHERFUSE_API_KEY` (empieza con `api_sand_`) y `ETHERFUSE_WEBHOOK_SECRET` solo en Vercel y `.env.local`. El secreto del webhook se muestra una sola vez; si se pierde, se borra la suscripción y se crea otra. Los IDs de organización y de cuentas de pago no son secretos.
+`ETHERFUSE_API_KEY` (`api_sand:<llave>:<organización>`, con dos puntos) y `ETHERFUSE_WEBHOOK_SECRET` solo en Vercel y `.env.local`. El secreto del webhook se muestra una sola vez; si se pierde, se borra la suscripción y se crea otra. Los IDs de organización y de cuentas de pago no son secretos.
 
 - **Archivo:** `.env.example`, con los nombres y sin valores (P-01), y `src/lib/server/etherfuse.ts` (D1-01).
-- **Prueba:** `tests/etherfuse-cliente.test.ts`: rechaza una llave que no sea `api_sand_`, rechaza otro host y nunca la muestra en un error.
+- **Prueba:** `tests/etherfuse-cliente.test.ts`: rechaza una llave que no empiece con `api_sand:`, rechaza otro host y nunca la muestra en un error.
 
 ### 11 · `Idempotency-Key` obligatorio · APROBADA (nueva)
 
-Crear una orden `etherfuse_sandbox` sin el encabezado responde `400 missing_idempotency_key`. Se guarda en `idempotency_keys` con el sha256 del cuerpo: misma llave y mismo cuerpo, la misma orden; otro cuerpo, `422 idempotency_key_reused`; petición en curso, `409 request_in_progress`. Un 5xx no se guarda.
+Crear una orden `etherfuse_sandbox` sin el encabezado responde `400 missing_idempotency_key`. Se guarda en `idempotency_keys` con el sha256 del cuerpo: misma llave y mismo cuerpo, la misma orden; otro cuerpo, `422 idempotency_mismatch`; petición en curso, `409 idempotency_in_progress`. Un 5xx no se guarda. Son los nombres que ya publican `/payments`, el SDK y la documentación; `idempotency_key_reused` es solo el error interno de la base.
+
+**Excepción:** si con esa llave no se llegó a crear ninguna orden y no hay otra petición en curso, se acepta otro cuerpo. Sirve para corregir el monto después de un `amount_in_use`, y no duplica nada.
 
 - **Por qué:** lo pide el SOW. Es **nuestra** idempotencia; la de Etherfuse va por `quoteId` (decisión 3).
-- **Ojo:** la tabla acepta de 8 a 255 caracteres de `A-Z a-z 0-9 _ . : -`, y la validación actual de `/payments` admite de 1 a 255 caracteres ASCII visibles. La rampa debe validar con la regla de la tabla para responder 400 y no un error de base.
+- **Una sola regla para la llave:** la de `/payments`, de 1 a 255 caracteres ASCII visibles. La tabla acepta menos (de 8 a 255 caracteres de `A-Z a-z 0-9 _ . : -`), así que se guarda `ramp:` más el sha256 de la app y la llave, nunca la llave tal cual.
+- **Por corregir en el código:** las peticiones sin `sk_test_` (las de nuestra página) comparten un mismo espacio de llaves. Hay que separarlo por conexión para que dos personas no choquen.
+- **Sin base no hay órdenes:** en producción, si falta la base, una orden `etherfuse_sandbox` responde `503 not_configured`, porque sin ella no hay idempotencia ni topes.
 - **Archivo:** ruta de órdenes (D1-06), con `idempotency_keys` de `0001_mongli_core.sql` (**ya existe**).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts` (D1-06) y la de carrera en Postgres real (D1-11).
 
 ### 12 · Quién puede crear órdenes · APROBADA (nueva)
 
-Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`, y también registrar una wallet de destino en Etherfuse (precisado el 31-dic-2026, issue 23). El widget del sitio usa una app interna desde el servidor; su llave nunca llega al navegador y tiene su propio límite por IP.
+Por la API, crear una orden `etherfuse_sandbox` o registrar una wallet de destino en Etherfuse pide `Authorization: Bearer sk_test_…`. Una orden creada con una `sk_test_` solo se consulta, se cancela o se simula con una llave de esa misma app; con otra, 404.
 
-- **Por qué:** todas comparten nuestra CLABE. Sin llave, cualquiera podría ocupar montos o registrar wallets a nuestro nombre.
+**Nuestra página es la excepción:** no lleva llave ni usa una app interna. Cada visitante queda identificado por un código que sale de su conexión, con sus propios topes (decisión 18), y su orden se consulta con su token `ord_`. Registrar una wallet pide además la firma de esa wallet.
+
+**Esto no es un control de seguridad.** La página se reconoce por encabezados que un programa puede imitar. Lo que limita el abuso son los topes por conexión y el global. Una app interna no lo resolvía: también habría tenido una entrada pública. Si hace falta cerrarlo, se decide aparte (un captcha o una sesión).
+
+- **Por qué:** todas comparten nuestra CLABE. Sin topes, cualquiera podría ocupar montos o registrar wallets a nuestro nombre.
 - **Por resolver en D3-09:** las llaves de hoy empiezan con `sk_test_`, pero `api_keys` en la base exige el prefijo `mm_test_`.
 - **Archivo:** ruta de órdenes (D1-06) y `src/lib/server/http.ts` (D3-09).
-- **Prueba:** `tests/etherfuse-ordenes.test.ts`: sin llave, 401; con la de otra app, 404 al leer la orden; el HTML del widget no trae ninguna llave.
+- **Prueba:** `tests/etherfuse-ordenes.test.ts`: sin llave y fuera de nuestra página, 401; con la de otra app, 404 al leer la orden; el HTML del widget no trae ninguna llave.
 
 ### 13 · Nombre del proveedor · APROBADA (nueva)
 
@@ -242,11 +250,16 @@ Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`, y ta
 
 ### 14 · App y cliente de prueba · APROBADA (nueva)
 
-La app de la llave es una fila de `apps`. Cada app tiene un cliente de prueba en `customers`, con **nivel KYC 1** y `metadata` que diga que es de prueba. Cada desarrollador externo usa su propia app.
+Va en dos etapas:
 
-- **Por qué nivel 1:** la base lo limita a 2,000 MXN por operación, 5,000 en 24 h y 15,000 en 30 días. Veinte órdenes de 100 a 500 MXN suman 10,000 como mucho: caben si se reparten en dos días o más. El nivel 2 exige `kyc_verified_at`, y no verificamos a nadie. El nivel 1 tampoco significa que hayamos verificado una identidad: es solo el tope que se aplica.
-- **Archivo:** `mongli_issue_key` en `supabase/migrations/0003_operacion.sql` (D3-02; crea la app y la llave, no el cliente) y la ruta de órdenes.
-- **Prueba:** `scripts/test-db.mjs`: el cliente de prueba acepta 500 MXN y rechaza pasar de 5,000 en 24 h.
+1. **Al empezar, una sola app de prueba** (`rampa-testnet`) para todas las órdenes; `client_app` guarda quién la pidió. No hay cliente en `customers`: nadie se identificó, y con una sola app un cliente de nivel 1 pondría un único cupo de 5,000 MXN en 24 h para todos.
+2. **Antes de que entre el primer desarrollador externo** (con las llaves persistentes de D3-09), cada quien tiene su fila en `apps` y su cliente de prueba en `customers`, con **nivel KYC 1** y `metadata` que diga que es de prueba.
+
+- **Límite de la etapa 1:** la base no separa a un desarrollador de otro; lo hace cada consulta al filtrar por `client_app`. Tampoco hay tope de monto acumulado: quedan 500 MXN por orden y los topes de la decisión 18. No se mueve dinero real.
+- **Por qué no dejar la etapa 2 para después:** `app_id` no se puede cambiar en órdenes ya guardadas.
+- **Por qué nivel 1:** la base lo limita a 2,000 MXN por operación, 5,000 en 24 h y 15,000 en 30 días, y a cada desarrollador le alcanza. Nuestras 20 órdenes suman 10,000 como mucho: caben si se reparten en dos días o más. El nivel 2 exige `kyc_verified_at`, y no verificamos a nadie. El nivel 1 tampoco significa que hayamos verificado una identidad: es solo el tope que se aplica.
+- **Archivo:** etapa 1, la migración de órdenes de D1-05; etapa 2, `mongli_issue_key` en `supabase/migrations/0003_operacion.sql` (D3-02; crea la app y la llave, no el cliente) y la ruta de órdenes.
+- **Prueba:** `scripts/test-db.mjs`: sin cliente solo se acepta en modo `test`; con el cliente de prueba acepta 500 MXN y rechaza pasar de 5,000 en 24 h.
 
 ### 15 · Scheduler · APROBADA (nueva)
 

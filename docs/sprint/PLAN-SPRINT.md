@@ -29,7 +29,7 @@ DÓNDE ESTAMOS HOY (24-dic-2026)
 CÓMO VA EL PLAN
 - El presupuesto de D1 son 55 h (20 tareas, D1-01 a D1-20, en las semanas 1 a 4), todas a cargo de Diego.
 - Las tareas de la semana 0 son preparación no cobrable. Sirven para que el 4 de enero solo falte conectar la llave: decisiones, fixtures, auditoría de seguridad, Dependabot y búsqueda de desarrolladores.
-- can_start_now marca el código que se puede escribir ya contra fixtures y PGlite. Correrlo de verdad necesita la llave api_sand_ y Supabase.
+- can_start_now marca el código que se puede escribir ya contra fixtures y PGlite. Correrlo de verdad necesita la llave api_sand: y Supabase.
 - D1 depende de D3 para guardar datos. Propongo que Edgar lleve D3: escribió el esquema y D2 quedó adelantado (PR #10). Las que bloquean a D1 (D3-01, D3-02, D3-05, D3-06 y D3-09) van en la semana 1; D3-07 va en la semana 2, junto con las órdenes.
 - El reporte de cierre (C-01, 3 h) no cabe ya en D2 ni en D3: con las 5 h de pilotos, los dos planean sus 35 h completas. El plan suma 128 h contra 125 del SOW; el Instaward es de monto fijo, así que las 3 h de más no suben el pago.
 
@@ -133,7 +133,7 @@ Los checkpoints dependen del día del pago, que BAF programó para enero sin fec
 
 ### Antes del 4-ene (no cobrable)
 
-- **P-01** · KYB del sandbox de Etherfuse aprobado y llave api_sand_ guardada — Diego, 1 h
+- **P-01** · KYB del sandbox de Etherfuse aprobado y llave api_sand: guardada — Diego, 1 h
 - **P-02** · Reescribir D1-decisiones.md para el SOW de 20 órdenes — Los dos, 3 h
 - **P-03** · Auditoría de secretos y cuentas (fugas) — Edgar, 2 h
 - **P-04** · Inventario de «grifos»: endpoints que gastan recursos — Edgar, 3 h
@@ -217,7 +217,7 @@ Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las
 
 | ID | Tarea | Quién | Semana | Horas | Cómo se comprueba | Depende de |
 |---|---|---|---|---|---|---|
-| P-01 | KYB del sandbox de Etherfuse aprobado y llave api_sand_ guardada | Diego | antes | 1 | GET /me responde 200 desde local; D1-decisiones.md tiene el organizationId y USDC:G…; `git log --all -p \| grep -E 'api_sand_[A-Za-z0-9]{8,}'` no da nada; ETHERFUSE_API_KEY está documentada en .env.example sin valor. |  |
+| P-01 | KYB del sandbox de Etherfuse aprobado y llave api_sand: guardada | Diego | antes | 1 | GET /me responde 200 desde local; D1-decisiones.md tiene el organizationId y USDC:G…; `git log --all -p \| grep -E 'api_sand[_:][A-Za-z0-9_-]{8,}'` no da nada; ETHERFUSE_API_KEY está documentada en .env.example sin valor. |  |
 | P-02 | Reescribir D1-decisiones.md para el SOW de 20 órdenes | Los dos | antes | 3 | PR fusionado con la aprobación de los dos; p-p-02 en estado done en tareas.json; cada decisión dice qué archivo y qué prueba la implementa. |  |
 | P-03 | Auditoría de secretos y cuentas (fugas) | Edgar | antes | 2 | El documento tiene fecha, comandos y resultado (0 hallazgos o lista de rotaciones hechas); la configuración de seguridad de GitHub se ve encendida; el checklist de 2FA está completo. |  |
 | P-04 | Inventario de «grifos»: endpoints que gastan recursos | Edgar | antes | 3 | Cada ruta tiene un límite por app o IP y uno global en un almacén compartido (Horizon o Postgres), o un issue abierto con dueño y semana; las pruebas existentes se citan por nombre. |  |
@@ -342,10 +342,10 @@ Las marcadas se resolvieron en [D1-decisiones.md](D1-decisiones.md) (P-02).
 - [ ] **Por confirmar con BAF, por escrito:** (a) que el 100 % de conciliación se mida sobre las órdenes completadas, con las demás publicadas aparte; (b) el día de los dos checkpoints cuando llegue el pago; (c) cuándo se abre el formulario de cierre; (d) solo si se decide no crear la persona de prueba de KYC, que lo acepten.
 - [x] ¿Se crea la persona de prueba de KYC del SOW en D1-02 o se pide a BAF trabajar sin ella? **Se crea una vez** (decisión 19).
 - [ ] ¿Quién lleva D3? Propuesta: Edgar (escribió el esquema y D2 quedó adelantado), con Diego en la conciliación.
-- [x] ¿Se confirma la opción A (seguir con POST /api/v1/ramp/orders, provider "etherfuse_sandbox" y self_test explícito) y que las órdenes de Etherfuse pidan sk_test? ¿Cómo crea órdenes el widget del sitio sin la llave del usuario (app interna en el servidor)? **Sí a las dos; el widget usa una app interna en el servidor** (decisiones 1, 12 y 13).
+- [x] ¿Se confirma la opción A (seguir con POST /api/v1/ramp/orders, provider "etherfuse_sandbox" y self_test explícito) y que las órdenes de Etherfuse pidan sk_test? ¿Cómo crea órdenes el widget del sitio sin la llave del usuario (app interna en el servidor)? **Sí a las dos; el widget no lleva llave ni usa una app interna: tiene topes por conexión** (decisiones 1, 12 y 13).
 - [x] Secreto de los webhooks salientes: ¿seguir con el whsec derivado del secreto del servidor (no se rota por separado) o usar Supabase Vault como pide el esquema 0001? **Derivado durante el sprint** (decisión 16).
 - [x] Scheduler: propuesta, pg_cron + pg_net de Supabase (GitHub Actions se salta corridas). Afecta los reintentos, el sondeo de respaldo y las sondas de uptime. **Aprobado, y es el único reloj** (decisión 15).
-- [x] ¿Con qué nivel KYC de prueba se crean los clientes del sandbox (1 o 2) y a qué app quedan ligados los desarrolladores externos? **Nivel 1, y cada desarrollador externo con su propia app** (decisión 14).
+- [x] ¿Con qué nivel KYC de prueba se crean los clientes del sandbox (1 o 2) y a qué app quedan ligados los desarrolladores externos? **Se empieza con una sola app y sin cliente; antes del primer desarrollador externo, cada uno con su propia app y un cliente de nivel 1** (decisión 14).
 - [ ] Por confirmar con la llave: los límites de peticiones del sandbox y lo que lista la sección 5 de [D1-decisiones.md](D1-decisiones.md). El encabezado de autenticación (la llave, sin `Bearer`) y la cuenta que firma el fee bump ya salieron de la documentación.
 - [ ] ¿Las llaves sk_test_ firmadas de hoy siguen sirviendo junto a las persistentes (mm_test_ en la base) o se migran todas?
 - [ ] ¿En qué cuenta personal del equipo se publica el video (YouTube sin listar, Loom…)?
