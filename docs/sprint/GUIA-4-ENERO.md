@@ -44,7 +44,7 @@
    cd ~/Documents/personal/mongli-mou && git switch main && git pull && git status -sb && ls scripts/clave-rol.mjs
    ```
 
-   **Debes ver** `## main...origin/main` y luego solo `scripts/clave-rol.mjs`. Si hay más líneas, o dice que ese archivo no existe, detente y pregúntale a Claude. No borres nada.
+   Git escribe varias líneas; es normal. **Las dos últimas deben ser** `## main...origin/main` y `scripts/clave-rol.mjs`. Si entre esas dos hay otras, o dice que ese archivo no existe, detente y pregúntale a Claude. No borres nada.
 3. Revisa el CLI:
 
    ```bash
@@ -114,7 +114,7 @@ En el panel: **New project**.
 
 **Si sale un error de permisos** (aquí o en A3), borra el token y crea otro con el permiso que nombre el error.
 
-**Si cierras la ventana,** se pierden los dos datos. En la nueva, primero `cd ~/Documents/personal/mongli-mou` y luego repite los pasos 2 y 3.
+**Si cierras la ventana,** se pierden los dos datos. En la nueva, primero `cd ~/Documents/personal/mongli-mou` y luego repite los pasos 2 y 3. Después de terminar A3 ya solo hace falta el 3.
 
 ### A3. Aplicar las migraciones
 
@@ -150,7 +150,7 @@ unset SUPABASE_ACCESS_TOKEN
 
 ### A4. Revisar que quedó cerrada
 
-En el panel, **SQL Editor**, con el rol `postgres`, pega y corre:
+En el SQL Editor **de `mongli-api`** (revisa el nombre del proyecto arriba), con el rol `postgres`, pega y corre:
 
 ```sql
 select
@@ -186,7 +186,9 @@ Después abre el **Security Advisor** (menú **Advisors**; puede llamarse **Issu
 node scripts/clave-rol.mjs mongli_api_login
 ```
 
-El script va paso a paso: primero deja la contraseña en el portapapeles, para que la guardes como «mongli-api · mongli_api_login», y después deja el SQL, para pegarlo en el SQL Editor. **Debes ver** `Success. No rows returned`.
+El script va paso a paso: primero deja la contraseña en el portapapeles, para que la guardes como «mongli-api · mongli_api_login», y después deja el SQL, para pegarlo en el SQL Editor **de `mongli-api`**. **Debes ver** `Success. No rows returned`.
+
+**Si dice `role "mongli_api_login" does not exist`,** estás en `mongli-sondas`. Cambia de proyecto y pega el mismo SQL, sin presionar Enter en el script hasta que salga bien.
 
 **Si te equivocas** (presionaste Enter antes de guardarla, o cerraste la ventana), corre el script otra vez desde el principio. Saldrá otra contraseña: guarda la nueva y corre el SQL nuevo.
 
@@ -195,6 +197,8 @@ No escribas tú un `alter role … with password '…'` con la contraseña a la 
 `mongli_worker` se queda **sin contraseña** por ahora. Sin ella nadie puede entrar con ese rol, y todavía no hay código que lo use.
 
 ### A6. Probar esa conexión
+
+**Si abriste otra ventana después de A3,** entra a la carpeta y repite solo el paso 3 de A2 (Project ID). El token ya no hace falta.
 
 1. En el panel, botón **Connect** → **Transaction pooler** (puerto `6543`). Copia solo el **host**; se parece a `aws-0-us-east-1.pooler.supabase.com`. Corre esto, pégalo y presiona Enter:
 
@@ -209,10 +213,16 @@ No escribas tú un `alter role … with password '…'` con la contraseña a la 
    ```
 
    Si se llama distinto, cambia el nombre en el siguiente comando.
-3. Con Docker abierto, en la misma ventana:
+3. Enciende Docker. En esta Mac no hay una app que abrir; se enciende así (si ya estaba encendido, no pasa nada):
 
    ```bash
-   docker run --rm -it --mount type=bind,source="$HOME/Downloads/prod-ca-2021.crt",target=/ca.crt,readonly public.ecr.aws/supabase/postgres:17.12.0.000 psql "host=$ANFITRION port=6543 user=mongli_api_login.$REF dbname=postgres sslmode=verify-full sslrootcert=/ca.crt" -c "select current_user, (select count(*) from public.apps) as apps, has_schema_privilege('auth','usage') as ve_auth"
+   colima start
+   ```
+
+4. En la misma ventana:
+
+   ```bash
+   docker run --rm -it --mount type=bind,source="$HOME/Downloads/prod-ca-2021.crt",target=/ca.crt,readonly public.ecr.aws/supabase/postgres:17.12.0.000 psql "host=${ANFITRION:?falta el host} port=6543 user=mongli_api_login.${REF:?falta el Project ID} dbname=postgres sslmode=verify-full sslrootcert=/ca.crt" -c "select current_user, (select count(*) from public.apps) as apps, has_schema_privilege('auth','usage') as ve_auth"
    ```
 
    Pide la contraseña de `mongli_api_login`; no se ve al pegarla.
@@ -222,6 +232,8 @@ No escribas tú un `alter role … with password '…'` con la contraseña a la 
 | Si sale | Qué es |
 |---|---|
 | `password authentication failed` | Usuario o contraseña. El usuario lleva punto y el ref: `mongli_api_login.<ref>`. Espera un minuto y prueba **una** vez más. Si vuelve a fallar, repite A5 y espera 2 minutos antes de probar |
+| `falta el host` o `falta el Project ID` | Se perdió ese dato: repite el paso 1, o el paso 3 de A2 |
+| `Cannot connect to the Docker daemon` o `failed to connect to the docker API` | Docker está apagado: `colima start` y repite |
 | `certificate verify failed` | El certificado no es el de este proyecto. Descárgalo otra vez. **No lo resuelvas quitando `verify-full`** |
 | `Circuit breaker open` | Demasiados intentos. Espera 2 minutos sin tocar nada |
 | `t` en `ve_auth` | Ese rol tiene permisos de más. Detente y avisa |
@@ -333,4 +345,4 @@ drop schema if exists mongli_jobs cascade;
 drop extension if exists pg_net;
 ```
 
-Después repite A4: `pg_net` debe salir en `0`. Luego sigue con B1 en el proyecto correcto.
+Después repite A4: `pg_net` debe salir en `0`. Luego abre `mongli-sondas` (no crees otro) y sigue con B3. Si ahí todavía no corriste B2, empieza por B2.

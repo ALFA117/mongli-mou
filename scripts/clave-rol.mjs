@@ -56,9 +56,16 @@ try {
   await consola.question(`1) La contraseña de ${rol} está en el portapapeles.\n   Guárdala en tu gestor de contraseñas y después presiona Enter. `);
   copiar(`alter role ${rol} with password '${verificador(clave)}';\n`);
   await consola.question("2) Ahora el portapapeles tiene el SQL. Pégalo en el SQL Editor y córrelo. Después presiona Enter. ");
-  copiar("");
-  console.log("Listo. El portapapeles quedó vacío. Si tu Mac guarda un historial del portapapeles, bórralo también.");
-  terminado = true;
+  terminado = true; // el SQL ya se corrió: desde aquí la contraseña guardada sirve
+  try {
+    copiar("");
+    console.log("Listo. El portapapeles quedó vacío. Si tu Mac guarda un historial del portapapeles, bórralo también.");
+  } catch {
+    console.log("Listo, pero no se pudo vaciar el portapapeles: copia cualquier otra cosa.");
+  }
+} catch (e) {
+  console.error(`\n${e.message}`);
+  cancelar();
 } finally {
   consola.close();
 }
