@@ -28,13 +28,12 @@ Resultado actual:
 ## 2. Cómo aplicarla en Supabase
 
 ```bash
-supabase link --project-ref <ref>
-supabase db push            # aplica 0001, 0002 y 0003, en ese orden
+supabase db push --remote=<ref>   # aplica 0001, 0002 y 0003; sin --remote, el CLI 3 va a la base local
 ```
 
 o pegar los archivos en el SQL Editor, en orden. Las migraciones no usan extensiones (`gen_random_uuid()` y `sha256()` son nativas).
 
-Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`; la 0003, el rol de login, sin contraseña. La pone una persona con `alter role mongli_api_login with password '…'` y la consulta se borra después del SQL Editor, que guarda lo que se corre.
+Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`; la 0003, el rol de login, sin contraseña. La pone una persona con `node scripts/clave-rol.mjs mongli_api_login`, que genera la contraseña y manda a la base solo su verificador: escrita en un `alter role` quedaría en claro en `pg_stat_statements`. Los pasos del 4 de enero están en [GUIA-4-ENERO.md](sprint/GUIA-4-ENERO.md).
 
 ```sql
 -- Conexión abierta como mongli_api_login: no lleva SET ROLE.
