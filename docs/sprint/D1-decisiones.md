@@ -2,7 +2,7 @@
 
 > Nota de preparación del sprint (**no cobrable**: lectura de documentación y diseño). Reescrita el 25-dic-2026 para el alcance aprobado, [APPROVED-SCOPE.md](../instawards/APPROVED-SCOPE.md). Sustituye a la versión del 17-dic, pensada para 10 órdenes.
 >
-> **Todas las decisiones son una PROPUESTA.** Las aprueban o las cambian Edgar y Diego (tarea P-02). Las que además dependen de BAF llevan la marca **BAF**.
+> **Aprobación (tarea P-02).** Edgar aprobó las 21 el 31-dic-2026. La de Diego es su aprobación en el PR que trae este cambio, que no se fusiona sin ella. Las que además dependen de BAF llevan la marca **BAF** y siguen abiertas de ese lado. Para cambiar una decisión: otro PR con la aprobación de los dos.
 >
 > **Cambio del 28-dic-2026:** el activo pasa de CETES a **USDC** (decisión 5, y con ella la 4, 9, 20 y 21). El SOW aprobado no nombra ningún activo para D1, y Diego avisa que ya tiene órdenes del sandbox entregadas en USDC. El mismo día confirmó USDC y mandó 15 hashes, revisados en Horizon ([D1-evidencia.md](D1-evidencia.md)). Falta que apruebe esta redacción.
 >
@@ -12,7 +12,7 @@
 
 ## 1. Resumen
 
-| # | Decisión (PROPUESTA) | Contra la versión del 17-dic | ¿Depende de BAF? |
+| # | Decisión | Contra la versión del 17-dic | ¿Depende de BAF? |
 |---|---|---|---|
 | 1 | Ruta: seguir con `POST /api/v1/ramp/orders` | Igual | No |
 | 2 | Órdenes bajo nuestra organización de Etherfuse | Igual; el KYC pasa a la 19 | No |
@@ -85,7 +85,7 @@ No son cambios de Etherfuse: ya estaba así y la nota lo decía mal o lo omitía
 
 Cada una dice qué archivo y qué prueba la implementarían. Las pruebas citadas están **por escribir**, salvo que se diga otra cosa.
 
-### 1 · Ruta · PROPUESTA
+### 1 · Ruta · APROBADA
 
 Seguir con `POST /api/v1/ramp/orders`. Las órdenes nuevas van al sandbox de Etherfuse; la liquidación propia queda solo con `provider: "self_test"` explícito y se cuenta aparte. `/ramps/orders` sigue como `beta` (501).
 
@@ -93,7 +93,7 @@ Seguir con `POST /api/v1/ramp/orders`. Las órdenes nuevas van al sandbox de Eth
 - **Archivo:** `src/app/api/v1/ramp/orders/route.ts`, `src/components/devdocs/spec.ts` (D1-06).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts` (por crear): sin `provider` llama a Etherfuse; con `self_test`, no.
 
-### 2 · De quién es la orden · PROPUESTA
+### 2 · De quién es la orden · APROBADA
 
 Todo bajo **nuestra organización** de Etherfuse: una CLABE nuestra de prueba como origen y cada wallet de destino registrada a nuestro nombre.
 
@@ -101,7 +101,7 @@ Todo bajo **nuestra organización** de Etherfuse: una CLABE nuestra de prueba co
 - **Archivo:** `scripts/etherfuse-setup.mjs` (por crear, D1-02) y `src/lib/server/etherfuse.ts` (por crear, D1-01).
 - **Prueba:** `tests/etherfuse-cliente.test.ts` (por crear) con los fixtures `cuentas.*` y `errores.cuentaDeOtraOrganizacion`.
 
-### 3 · Dónde vive el estado · PROPUESTA (cambia)
+### 3 · Dónde vive el estado · APROBADA (cambia)
 
 `ramp_orders` en Supabase es la fuente de nuestra orden. Etherfuse confirma: un cambio solo se guarda después de leer la orden con `GET .../order/{id}`. El estado del proveedor va en `provider_status` y nunca se usa como el nuestro. Los tokens `ord_` firmados siguen solo para `self_test`.
 
@@ -137,7 +137,7 @@ La base no puede preguntarle a Etherfuse: comprueba que vengan los datos de la o
 
   La vigencia se acorta a menos de un segundo, como en esa prueba; no hace falta esperar los 2 minutos. El 25-dic se ensayó esta regla en PGlite con una copia temporal y se cumplieron estos casos. **No está en ninguna migración.**
 
-### 4 · Entrega directa · PROPUESTA
+### 4 · Entrega directa · APROBADA
 
 La wallet que crea el widget agrega la trustline del USDC del catálogo antes de cotizar. A una wallet sin trustline no se le niega la orden: se avisa que recibirá un saldo reclamable y que se descuenta `walletSponsor`.
 
@@ -145,7 +145,7 @@ La wallet que crea el widget agrega la trustline del USDC del catálogo antes de
 - **Archivo:** `src/components/ramp/RampWidget.tsx` (D1-14) y la ruta de órdenes (D1-06).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts` con `cotizaciones.cotizacionDirecta` y `cotizaciones.cotizacionSinTrustline`.
 
-### 5 · Activo y cotización · PROPUESTA
+### 5 · Activo y cotización · APROBADA
 
 El activo de las órdenes del sandbox es el `"USDC"` **de Circle**. Como el catálogo trae dos USDC, no basta con buscar el código ni con tomar el primero: se compara con `TESTNET_USDC_ISSUER`, que ya existe en `src/lib/server/settlement.ts`, y se confirma que ese emisor siga en `GET /supported_assets?chain=stellar` (guardado en memoria una hora). Si no está, `503` y no se cae al otro USDC. Se muestra la cotización de Etherfuse, no la nuestra, con las comisiones que traiga en `fees`: pasar de MXN a USDC cruza monedas, así que puede haberlas.
 
@@ -156,7 +156,7 @@ El activo de las órdenes del sandbox es el `"USDC"` **de Circle**. Como el cat�
 - **Archivo:** `src/lib/server/etherfuse-activos.ts` (por crear, D1-03) y `src/lib/server/quote.ts` (D1-04).
 - **Prueba:** `tests/etherfuse-activos.test.ts` (por crear) con los dos USDC en cualquier orden (elige el de Circle) y con el de Circle ausente (`503`). Los fixtures de P-06 se escribieron con CETES: hay que agregarles el caso USDC (catálogo, cotización con `fees` y orden). La prueba de P-06, `tests/etherfuse-fixtures.test.ts` (**ya existe**), falla si el emisor real aparece en los tipos o fixtures.
 
-### 6 · Mismo monto en espera · PROPUESTA (cambia)
+### 6 · Mismo monto en espera · APROBADA (cambia)
 
 Ante `409 pending-order-same-amount`: responder `409 amount_in_use` con un mensaje claro y la opción de usar otro monto. Solo si la orden que estorba es **de la misma app** y ya no se quiere, se cancela, se espera a verla `canceled` con `GET` y se cotiza de nuevo, una vez.
 
@@ -165,7 +165,7 @@ Ante `409 pending-order-same-amount`: responder `409 amount_in_use` con un mensa
 - **Archivo:** ruta de órdenes (D1-06).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts` con `errores.montoEnEspera`, `ordenes.cancelacionPedida` y `errores.yaNoSeCancela`.
 
-### 7 · Mapa de estados · PROPUESTA (cambia)
+### 7 · Mapa de estados · APROBADA (cambia)
 
 | Etherfuse | Nuestra base (`ramp_orders.status`) |
 |---|---|
@@ -191,7 +191,7 @@ La API pública conserva `awaiting_deposit`, `sending`, `completed` y `expired`,
 - **Archivo:** `src/lib/server/etherfuse-estados.ts` (por crear, D1-07) y `packages/mongli-js/src/types.ts` (versión menor del SDK).
 - **Prueba:** `tests/etherfuse-estados.test.ts` (por crear): tabla con los ocho estados de `ordenes.*` contra los diez nuestros; todo resultado es una transición permitida por `status_transitions`. Incluye `created` y `funded` leídos después de `quote_expires_at`.
 
-### 8 · Webhooks de Etherfuse · PROPUESTA (cambia)
+### 8 · Webhooks de Etherfuse · APROBADA (cambia)
 
 La suscripción a `orderUpdated` es **obligatoria desde la semana 2**. Pasos: tope de tamaño, firma (JCS + HMAC, con los 32 bytes del secreto ya decodificado), guardar por `eventId`, responder 200 y después confirmar con `GET`. Firma inválida: 401 sin escribir en la base. Si la base no responde: 503, para que Etherfuse reintente. Un sondeo de respaldo cubre lo que se pierda, porque Etherfuse no reenvía lo abandonado.
 
@@ -200,21 +200,21 @@ La suscripción a `orderUpdated` es **obligatoria desde la semana 2**. Pasos: to
 - **Archivo:** `src/app/api/v1/webhooks/etherfuse/route.ts` y `src/lib/server/jcs.ts` (por crear, D1-09); sondeo en D1-10.
 - **Prueba:** `tests/etherfuse-webhook.test.ts` (por crear) con `webhooks.*`: vectores de RFC 8785, 401, `eventoRepetido` procesado una vez y una firma hecha con `SECRETO_FALSO` como texto, que debe dar 401.
 
-### 9 · Evidencia · PROPUESTA (cambia)
+### 9 · Evidencia · APROBADA (cambia)
 
 La meta es **20 órdenes completadas** de 100 a 500 MXN, creadas del 4-ene al 2-feb. Sección propia en `/evidencia`, separada de las liquidaciones `self_test`: ID de Etherfuse, monto, `USDC:G…`, hash en stellar.expert, tipo de entrega y si el fee bump lo pagó la cuenta publicada de Etherfuse. Las órdenes de prueba anteriores al sprint no cuentan. Si no se llega a 20, el reporte dice cuántas hubo.
 
 - **Archivo:** `src/lib/server/evidence.ts` y la página `/evidencia` (D1-15); plantilla en [D1-evidencia.md](D1-evidencia.md).
 - **Prueba:** `tests/etherfuse-evidencia.test.ts` (por crear): el conteo excluye `self_test`, lo no completado y lo anterior al sprint.
 
-### 10 · Secretos · PROPUESTA
+### 10 · Secretos · APROBADA
 
 `ETHERFUSE_API_KEY` (empieza con `api_sand_`) y `ETHERFUSE_WEBHOOK_SECRET` solo en Vercel y `.env.local`. El secreto del webhook se muestra una sola vez; si se pierde, se borra la suscripción y se crea otra. Los IDs de organización y de cuentas de pago no son secretos.
 
 - **Archivo:** `.env.example`, con los nombres y sin valores (P-01), y `src/lib/server/etherfuse.ts` (D1-01).
 - **Prueba:** `tests/etherfuse-cliente.test.ts`: rechaza una llave que no sea `api_sand_`, rechaza otro host y nunca la muestra en un error.
 
-### 11 · `Idempotency-Key` obligatorio · PROPUESTA (nueva)
+### 11 · `Idempotency-Key` obligatorio · APROBADA (nueva)
 
 Crear una orden `etherfuse_sandbox` sin el encabezado responde `400 missing_idempotency_key`. Se guarda en `idempotency_keys` con el sha256 del cuerpo: misma llave y mismo cuerpo, la misma orden; otro cuerpo, `422 idempotency_key_reused`; petición en curso, `409 request_in_progress`. Un 5xx no se guarda.
 
@@ -223,16 +223,16 @@ Crear una orden `etherfuse_sandbox` sin el encabezado responde `400 missing_idem
 - **Archivo:** ruta de órdenes (D1-06), con `idempotency_keys` de `0001_mongli_core.sql` (**ya existe**).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts` (D1-06) y la de carrera en Postgres real (D1-11).
 
-### 12 · Quién puede crear órdenes · PROPUESTA (nueva)
+### 12 · Quién puede crear órdenes · APROBADA (nueva)
 
-Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`. El widget del sitio usa una app interna desde el servidor; su llave nunca llega al navegador y tiene su propio límite por IP.
+Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`, y también registrar una wallet de destino en Etherfuse (precisado el 31-dic-2026, issue 23). El widget del sitio usa una app interna desde el servidor; su llave nunca llega al navegador y tiene su propio límite por IP.
 
 - **Por qué:** todas comparten nuestra CLABE. Sin llave, cualquiera podría ocupar montos o registrar wallets a nuestro nombre.
 - **Por resolver en D3-09:** las llaves de hoy empiezan con `sk_test_`, pero `api_keys` en la base exige el prefijo `mm_test_`.
 - **Archivo:** ruta de órdenes (D1-06) y `src/lib/server/http.ts` (D3-09).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts`: sin llave, 401; con la de otra app, 404 al leer la orden; el HTML del widget no trae ninguna llave.
 
-### 13 · Nombre del proveedor · PROPUESTA (nueva)
+### 13 · Nombre del proveedor · APROBADA (nueva)
 
 `provider: "etherfuse_sandbox"`, permitido solo en modo `test` por una restricción de la base, no solo por el código. En pantalla: «Etherfuse sandbox · testnet».
 
@@ -240,7 +240,7 @@ Las órdenes `etherfuse_sandbox` piden `Authorization: Bearer sk_test_…`. El w
 - **Archivo:** `supabase/migrations/0004_etherfuse.sql` (D1-05).
 - **Prueba:** `scripts/test-db.mjs`: `etherfuse_sandbox` en modo `live` falla.
 
-### 14 · App y cliente de prueba · PROPUESTA (nueva)
+### 14 · App y cliente de prueba · APROBADA (nueva)
 
 La app de la llave es una fila de `apps`. Cada app tiene un cliente de prueba en `customers`, con **nivel KYC 1** y `metadata` que diga que es de prueba. Cada desarrollador externo usa su propia app.
 
@@ -248,9 +248,9 @@ La app de la llave es una fila de `apps`. Cada app tiene un cliente de prueba en
 - **Archivo:** `mongli_issue_key` en `supabase/migrations/0003_operacion.sql` (D3-02; crea la app y la llave, no el cliente) y la ruta de órdenes.
 - **Prueba:** `scripts/test-db.mjs`: el cliente de prueba acepta 500 MXN y rechaza pasar de 5,000 en 24 h.
 
-### 15 · Scheduler · PROPUESTA (nueva)
+### 15 · Scheduler · APROBADA (nueva)
 
-**pg_cron + pg_net en Supabase** para reintentos, sondeo de respaldo y sondas. El cron diario de Vercel queda de respaldo.
+**pg_cron + pg_net en Supabase** para reintentos, sondeo de respaldo y sondas. **Un solo reloj:** no se usa además el cron de Vercel (respuesta de Edgar a Diego, 31-dic-2026, issue 23; antes se proponía dejarlo de respaldo).
 
 | Opción | Verificado el 25-dic-2026 |
 |---|---|
@@ -263,7 +263,7 @@ La app de la llave es una fila de `apps`. Cada app tiene un cliente de prueba en
 - **Archivo:** `supabase/jobs/cron.sql` (D3-03a), con `CRON_SECRET` en Vault.
 - **Prueba:** `tests/etherfuse-sondeo.test.ts` (por crear, D1-10): una orden sin webhook se completa con el sondeo; sin el Bearer correcto, 401.
 
-### 16 · Secreto de los webhooks salientes · PROPUESTA (nueva)
+### 16 · Secreto de los webhooks salientes · APROBADA (nueva)
 
 Seguir con el `whsec_` **derivado** del secreto del servidor durante el sprint y agregar `secret_kind` a la tabla (`derived` o `vault`) para pasar a Supabase Vault después.
 
@@ -271,7 +271,7 @@ Seguir con el `whsec_` **derivado** del secreto del servidor durante el sprint y
 - **Archivo:** `src/lib/server/webhooks.ts` (**ya existe**) y `0004_etherfuse.sql` (D1-05).
 - **Prueba:** `tests/keys-webhooks.test.ts` (**ya existe**, cubre los webhooks actuales) y `scripts/test-db.mjs`: `vault_secret_id` solo es obligatorio con `vault`.
 
-### 17 · Saldo reclamable · PROPUESTA (nueva) · BAF
+### 17 · Saldo reclamable · APROBADA (nueva) · BAF
 
 `claimable` se guarda como `sending` + `delivery_kind = 'claimable_balance'` + `claimable_balance_id`, sin crear un estado nuevo. La orden trae `balanceId`. Pasa a `completed` cuando el cliente reclama. `/reclamar` pide la transacción con `POST .../claim` justo antes de firmar, porque se vence.
 
@@ -280,7 +280,7 @@ Seguir con el `whsec_` **derivado** del secreto del servidor durante el sprint y
 - **Archivo:** `0004_etherfuse.sql` (D1-05) y `src/app/[lang]/reclamar/[id]/page.tsx` (D1-13).
 - **Prueba:** `tests/etherfuse-estados.test.ts` con `ordenes.ordenReclamable`, `ordenReclamablePreparada` y `ordenReclamada`.
 
-### 18 · Topes y órdenes vencidas · PROPUESTA (nueva)
+### 18 · Topes y órdenes vencidas · APROBADA (nueva)
 
 Tres órdenes pendientes por app y 20 globales, contadas en la base; al pasarse, `429`. Tope también de cuentas de pago por app. Las vencidas las cancela Etherfuse al pasar `fundingDeadline`; nosotros solo leemos el resultado, y se cancela a mano la que ya no se quiere.
 
@@ -289,7 +289,7 @@ Tres órdenes pendientes por app y 20 globales, contadas en la base; al pasarse,
 - **Archivo:** `mongli_pending_orders_count()` en `0003_operacion.sql` (D3-02) y la ruta de órdenes (D1-06).
 - **Prueba:** `tests/etherfuse-ordenes.test.ts`: la cuarta pendiente de una app da 429; la 21 global, también.
 
-### 19 · Persona de prueba de KYC · PROPUESTA (nueva) · BAF solo si no se crea
+### 19 · Persona de prueba de KYC · APROBADA (nueva) · BAF solo si no se crea
 
 **Crearla una vez** en D1-02, porque el SOW la nombra dentro de D1. Es una organización cliente personal con los datos ficticios que publica Etherfuse: se crea con un UUID propio, se mandan los datos, se espera a que `GET kyc` muestre los requisitos, se manda la ocupación y se llama a `kyc/simulate`. Las órdenes siguen bajo nuestra organización. No se sube ningún documento ni dato real de identidad.
 
@@ -299,7 +299,7 @@ Tres órdenes pendientes por app y 20 globales, contadas en la base; al pasarse,
 - **Archivo:** `scripts/etherfuse-setup.mjs` (por crear, D1-02) y `.env.example` con el nombre de la variable, sin valor; resultado en [D1-evidencia.md](D1-evidencia.md).
 - **Prueba:** `tests/etherfuse-cliente.test.ts` con `kyc.*` y `errores.kycSinDatos` (simular antes de tiempo da 409); sin la variable del correo, el script no hace ninguna petición y no la imprime cuando sí está. `tests/etherfuse-fixtures.test.ts` (**ya existe**) solo acepta correos `.invalid`.
 
-### 20 · Conciliación · PROPUESTA (nueva) · BAF
+### 20 · Conciliación · APROBADA (nueva) · BAF
 
 El 100 % se mide sobre las órdenes **completadas**. Vencidas, fallidas, devueltas y abiertas se publican aparte, con su número y sus IDs. Una orden concilia si la transacción fue exitosa y coinciden destino, `USDC:EMISOR` y monto, su fecha es posterior a la orden y el `fee_account` es la cuenta publicada de Etherfuse. Como `self_test` también paga USDC, revisar el `fee_account` es lo que prueba quién entregó. En una reclamable, eso se revisa en la transacción que creó el saldo; el reclamo lo paga el cliente.
 
@@ -307,7 +307,7 @@ El 100 % se mide sobre las órdenes **completadas**. Vencidas, fallidas, devuelt
 - **Archivo:** `scripts/conciliar-orden.mjs` (D3-08a) y `supabase/sql/conciliacion.sql` (D3-08), los dos por crear.
 - **Prueba:** `tests/conciliacion.test.ts` (por crear) con Horizon simulado: otro monto, otro emisor, `fee_account` ajeno, hash inexistente, reclamable y una vencida que no baja el porcentaje.
 
-### 21 · Orden completada sin hash · PROPUESTA (nueva)
+### 21 · Orden completada sin hash · APROBADA (nueva)
 
 Si Etherfuse dice `completed` y `deliveryTransactionId` viene null, la orden **se queda en `sending`** con `provider_status = 'completed'` y se busca la entrega en Horizon: pago de USDC del emisor correcto y con la comisión pagada por Etherfuse, a la wallet de la orden, por el monto exacto y después de `fundedAt`. Con una sola coincidencia se guarda su hash y pasa a `completed`. Con cero o más de una, no se adivina: queda como sin pareja y se le pregunta a Etherfuse.
 

@@ -149,7 +149,7 @@ El estado que vale es el del [tablero](https://mongli-equipo.vercel.app); esta t
 | ID | Estado | Qué hay y qué falta |
 |---|---|---|
 | P-01 | Por hacer | Sigue pendiente la aprobación de Etherfuse |
-| P-02 | En espera | [Borrador con 21 decisiones](D1-decisiones.md). Falta que lo aprueben los dos |
+| P-02 | Hecho | [21 decisiones](D1-decisiones.md) aprobadas por los dos. Faltan las respuestas de BAF a la 17 y la 20 |
 | P-03 | En curso | Escaneo hecho: 0 secretos en el historial y ajustes de GitHub revisados ([documento](../seguridad/secretos-2026-12-25.md)). Falta el 2FA de cada cuenta y las variables por entorno en Vercel |
 | P-04, P-05 | Hecho | |
 | P-06 | Hecho | Tipos y fixtures de Etherfuse v2 con su prueba. No hay cliente ni conexión |
@@ -316,7 +316,7 @@ Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las
 | Los topes KYC hipotéticos de la base (nivel 1: 5,000 MXN al día) frenan la corrida de 20 órdenes de hasta 500 MXN. | Repartir la corrida en 2 días o más o usar un cliente de prueba de nivel 2; documentar que los topes son hipótesis de producto. |
 | Si una wallet no tiene trustline del USDC del catálogo, Etherfuse entrega un claimable balance y el hash final es el del reclamo, no el de su entrega. | La wallet del widget crea la trustline (D1-14); las órdenes de evidencia van a wallets con trustline; /reclamar lo explica tal cual. D3-08 concilia estas entregas por el claimable balance y sus dos transacciones. |
 | Una orden abandonada o vencida haría imposible el 100 % de conciliación si contara como sin pareja. | Regla propuesta en D3-08: el 100 % se mide sobre las órdenes completadas y las demás se publican aparte con su número. **Por confirmar con BAF** por escrito, a más tardar en el checkpoint 1. |
-| El SOW nombra una persona de prueba de KYC y D1-decisiones.md decía que no se usaría. | Crearla una vez en D1-02 (propuesta; se decide en P-02) o pedir a BAF por escrito que acepte trabajar solo con la organización propia. |
+| El SOW nombra una persona de prueba de KYC y D1-decisiones.md decía que no se usaría. | Crearla una vez en D1-02 (decisión 19). Si al final no se pudiera, pedir a BAF por escrito que acepte trabajar solo con la organización propia. |
 | Error típico al verificar la firma: usar el secreto como texto, sin decodificarlo, o firmar el cuerpo crudo en lugar del JSON canonizado (JCS). En Node, `base64` y `base64url` dan la misma llave. | Prueba explícita de los dos errores en D1-09 y vectores de RFC 8785. |
 | Supabase gratis pausa el proyecto tras 7 días sin actividad y no tiene PITR. | Las sondas de uptime tocan la base cada 5 min; respaldo con pg_dump antes del cierre. |
 | El trabajo antes del 4-ene no se cobra y la evidencia (órdenes, wallets) solo cuenta dentro del sprint. | Marcar la preparación como «no cobrable», igual que se hizo con D2; las métricas se miden desde el 4-ene; las horas cobradas se reparten en las semanas 1 a 4. |
@@ -337,15 +337,15 @@ Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las
 
 ## Decisiones que faltan (Edgar y Diego)
 
-Varias ya tienen propuesta en [D1-decisiones.md](D1-decisiones.md). Se marcan cuando los dos la aprueben (P-02).
+Las marcadas se resolvieron en [D1-decisiones.md](D1-decisiones.md) (P-02).
 
 - [ ] **Por confirmar con BAF, por escrito:** (a) que el 100 % de conciliación se mida sobre las órdenes completadas, con las demás publicadas aparte; (b) el día de los dos checkpoints cuando llegue el pago; (c) cuándo se abre el formulario de cierre; (d) solo si se decide no crear la persona de prueba de KYC, que lo acepten.
-- [ ] ¿Se crea la persona de prueba de KYC del SOW en D1-02 (propuesta) o se pide a BAF trabajar sin ella? Se decide en P-02.
+- [x] ¿Se crea la persona de prueba de KYC del SOW en D1-02 o se pide a BAF trabajar sin ella? **Se crea una vez** (decisión 19).
 - [ ] ¿Quién lleva D3? Propuesta: Edgar (escribió el esquema y D2 quedó adelantado), con Diego en la conciliación.
-- [ ] ¿Se confirma la opción A (seguir con POST /api/v1/ramp/orders, provider "etherfuse_sandbox" y self_test explícito) y que las órdenes de Etherfuse pidan sk_test? ¿Cómo crea órdenes el widget del sitio sin la llave del usuario (app interna en el servidor)?
-- [ ] Secreto de los webhooks salientes: ¿seguir con el whsec derivado del secreto del servidor (no se rota por separado) o usar Supabase Vault como pide el esquema 0001?
-- [ ] Scheduler: propuesta, pg_cron + pg_net de Supabase (GitHub Actions se salta corridas). Afecta los reintentos, el sondeo de respaldo y las sondas de uptime.
-- [ ] ¿Con qué nivel KYC de prueba se crean los clientes del sandbox (1 o 2) y a qué app quedan ligados los desarrolladores externos?
+- [x] ¿Se confirma la opción A (seguir con POST /api/v1/ramp/orders, provider "etherfuse_sandbox" y self_test explícito) y que las órdenes de Etherfuse pidan sk_test? ¿Cómo crea órdenes el widget del sitio sin la llave del usuario (app interna en el servidor)? **Sí a las dos; el widget usa una app interna en el servidor** (decisiones 1, 12 y 13).
+- [x] Secreto de los webhooks salientes: ¿seguir con el whsec derivado del secreto del servidor (no se rota por separado) o usar Supabase Vault como pide el esquema 0001? **Derivado durante el sprint** (decisión 16).
+- [x] Scheduler: propuesta, pg_cron + pg_net de Supabase (GitHub Actions se salta corridas). Afecta los reintentos, el sondeo de respaldo y las sondas de uptime. **Aprobado, y es el único reloj** (decisión 15).
+- [x] ¿Con qué nivel KYC de prueba se crean los clientes del sandbox (1 o 2) y a qué app quedan ligados los desarrolladores externos? **Nivel 1, y cada desarrollador externo con su propia app** (decisión 14).
 - [ ] Por confirmar con la llave: los límites de peticiones del sandbox y lo que lista la sección 5 de [D1-decisiones.md](D1-decisiones.md). El encabezado de autenticación (la llave, sin `Bearer`) y la cuenta que firma el fee bump ya salieron de la documentación.
 - [ ] ¿Las llaves sk_test_ firmadas de hoy siguen sirviendo junto a las persistentes (mm_test_ en la base) o se migran todas?
 - [ ] ¿En qué cuenta personal del equipo se publica el video (YouTube sin listar, Loom…)?
