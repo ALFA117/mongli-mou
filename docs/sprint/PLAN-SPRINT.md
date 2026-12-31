@@ -154,7 +154,7 @@ El estado que vale es el del [tablero](https://mongli-equipo.vercel.app); esta t
 | P-04, P-05 | Hecho | |
 | P-06 | Hecho | Tipos y fixtures de Etherfuse v2 con su prueba. No hay cliente ni conexión |
 | P-07 | Por hacer | Los [mensajes para invitar](../pilotos/INVITACION.md) ya están; faltan las personas |
-| D3-03a | En espera | 0002, `supabase/jobs/cron.sql` y la sonda del patrocinador, escritos y probados en memoria. Falta que los aprueben los dos antes del 3 de enero. No están aplicados en ningún lado, y los permisos de pg_net solo se pueden comprobar en Supabase |
+| D3-03a | Hecho | 0002, `supabase/jobs/cron.sql` y la sonda del patrocinador, escritos, probados en memoria y aprobados por los dos. No están aplicados en ningún lado, y los permisos de pg_net solo se pueden comprobar en Supabase |
 
 Adelantado de otras tareas, que siguen abiertas: el script de cifras (C-01), las agendas de los [checkpoints](CHECKPOINTS.md), el [guion del video](GUION-VIDEO-D1.md) (D1-20) y la [hoja de los 15 minutos](../pilotos/HOJA-15-MIN.md) (D2-05).
 
