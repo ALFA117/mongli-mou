@@ -227,7 +227,7 @@ as $$
              and case when c.relkind = 'S' then has_sequence_privilege(r.oid, c.oid, 'update, usage')
                       else has_table_privilege(r.oid, c.oid, 'insert, update, delete, truncate') end as escribe
   ) p
-  where r.rolname in ('mongli_api', 'mongli_api_login')
+  where r.rolname in ('mongli_api', 'mongli_api_login', 'mongli_worker')
     and c.relnamespace = to_regnamespace('net')
     and c.relkind in ('r', 'p', 'S')
   order by 1, 2
