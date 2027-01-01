@@ -87,7 +87,7 @@ Without `MONGLI_KEY_SECRET`, local development signs test keys and order tokens 
 pnpm exec next typegen && pnpm exec tsc --noEmit -p .   # types
 pnpm exec eslint .                                       # lint
 pnpm exec tsx --test tests/*.test.ts                     # 910+ unit and API tests
-node scripts/test-db.mjs                                 # 59 database tests (PGlite, no Docker)
+node scripts/test-db.mjs                                 # 71 database tests (PGlite, no Docker)
 pnpm build                                               # production build
 ```
 

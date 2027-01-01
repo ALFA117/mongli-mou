@@ -186,3 +186,7 @@ Hoy producción no usa base de datos. Desde que la use:
 - Orden: migración → comprobar que el sitio de hoy sigue bien → despliegue.
 - Una migración aplicada no se edita ni se borra. Si salió mal, se corrige con otra migración.
 - Antes de una migración que cambie datos existentes, respaldo con `pg_dump` guardado fuera del repo.
+- **Restaurar ese respaldo en un proyecto nuevo abre la base si no se prepara antes**: Supabase concede a `anon` y `authenticated` todo lo que se crea en `public`, y el volcado no trae las revocaciones. Pasos:
+  1. Crear los roles `mongli_api`, `mongli_api_login` y `mongli_worker`, que `pg_dump` no guarda.
+  2. Antes de cargar, como `postgres`: `alter default privileges in schema public revoke all on tables from anon, authenticated;` y lo mismo con `on sequences` y `on functions`.
+  3. Al terminar debe dar 0: `select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'mongli%' and has_function_privilege('anon', oid, 'execute');`

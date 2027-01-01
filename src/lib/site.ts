@@ -15,7 +15,7 @@ export const REPO_URL: string | null = "https://github.com/ALFA117/mongli-mou";
  * replace it with the exact numbers printed by `pnpm exec tsx --test tests/*.test.ts` and
  * `node scripts/test-db.mjs` right before the submission.
  */
-export const TEST_COUNTS = { unit: "330+", db: "59" } as const;
+export const TEST_COUNTS = { unit: "330+", db: "71" } as const;
 
 /** Versiones de la tarjeta para redes (src/lib/og-imagen.tsx). */
 export type VarianteOg = "en" | "es" | "revisores";

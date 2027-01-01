@@ -1367,8 +1367,9 @@ test('DAT-01: ninguna función mongli_* queda abierta a PUBLIC y un trigger pres
      where p.pronamespace = 'public'::regnamespace and has_function_privilege('mongli_api', p.oid, 'execute') order by 1`,
   );
   assert.deepEqual(api.rows.map((r) => r.proname), [
-    'mongli_audit_verify', 'mongli_audit_write', 'mongli_current_actor', 'mongli_current_app_id', 'mongli_current_mode',
-    'mongli_fmt_mxn', 'mongli_is_safe_webhook_url', 'mongli_is_valid_clabe', 'mongli_post_ledger_transaction',
+    'mongli_audit_verify', 'mongli_audit_write', 'mongli_auth_key', 'mongli_current_actor', 'mongli_current_app_id',
+    'mongli_current_mode', 'mongli_fmt_mxn', 'mongli_is_safe_webhook_url', 'mongli_is_valid_clabe', 'mongli_issue_key',
+    'mongli_order_by_provider_ref', 'mongli_pending_orders_count', 'mongli_post_ledger_transaction',
   ]);
 });
 
@@ -1668,6 +1669,540 @@ test('0002: uptime_daily cuenta lo que falta como sin dato, también días y des
   await q(`delete from uptime_probes`);
 });
 
+// ---------------------------------------------------------------------
+// 0003: roles de conexión, funciones entre apps, corridas, conciliación y límites
+// ---------------------------------------------------------------------
+
+/** Corre `fn` como si la conexión se hubiera abierto con ese rol (también cambia session_user, al revés que SET ROLE). */
+async function asLogin(role, fn) {
+  try {
+    await db.exec(`set session authorization ${role}`);
+    await fn();
+  } finally {
+    await db.exec('rollback').catch(() => {});
+    await db.exec('set session authorization postgres'); // en PGlite, RESET SESSION AUTHORIZATION no regresa
+    await q(`select set_config('app.actor', '', false)`);
+    await ctx(S.appA, 'test');
+  }
+}
+const names = async (sql, params) => (await q(sql, params)).rows.map((r) => Object.values(r).join(' '));
+const issueKey = (over = {}) => {
+  const k = { name: 'App de prueba', prefix: `mm_test_${randB32(10)}`, hash: randomBytes(32), scopes: ['ramps:read'], ttl: 30, ...over };
+  return one(`select * from mongli_issue_key($1, $2, $3, $4, $5)`, [k.name, k.prefix, k.hash, k.scopes, k.ttl]);
+};
+/** Orden on-ramp llevada hasta `status`, con su hash si llega a completed. */
+async function rampAt(status, over = {}) {
+  const id = await insertRamp({ customer: await newCustomer(2), amount: 10000, ...over });
+  for (const st of ['awaiting_deposit', 'deposit_received', 'converting', 'sending', 'completed']) {
+    if (status === 'quote_created') break;
+    await setRampStatus(id, st);
+    if (st === status) break;
+  }
+  return one(`select id, app_id, status, stellar_tx_hash from ramp_orders where id = $1`, [id]);
+}
+
+test('0003 roles: mongli_api_login solo hereda de mongli_api, y mongli_worker no hereda de nadie', async () => {
+  const { rows } = await q(
+    `select rolname, rolcanlogin, rolinherit, rolpassword is null as sin_clave,
+            rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication as poder
+     from pg_authid where rolname in ('mongli_api_login', 'mongli_worker') order by 1`,
+  );
+  const esperado = { rolcanlogin: true, rolinherit: true, sin_clave: true, poder: false };
+  assert.deepEqual(rows, [
+    { rolname: 'mongli_api_login', ...esperado },
+    { rolname: 'mongli_worker', ...esperado },
+  ]);
+  assert.deepEqual(
+    await names(`select member::regrole::text, roleid::regrole::text, admin_option from pg_auth_members
+                 where member in (select oid from pg_roles where rolname like 'mongli%')`),
+    ['mongli_api_login mongli_api false'],
+  );
+
+  // La migración se detiene si alguien los creó antes con más permisos de la cuenta.
+  const sql = readFileSync(path.join(migrationsDir, '0003_operacion.sql'), 'utf8');
+  const roles = sql.match(/^do \$\$[^]*?^\$\$;$/m)[0];
+  await db.exec(roles);
+  for (const [dar, quitar, code] of [
+    ['alter role mongli_worker bypassrls', 'alter role mongli_worker nobypassrls', 'role_too_powerful'],
+    ['alter role mongli_api_login createrole', 'alter role mongli_api_login nocreaterole', 'role_too_powerful'],
+    ['alter role mongli_worker superuser', 'alter role mongli_worker nosuperuser', 'role_too_powerful'],
+    ['alter role mongli_worker createdb', 'alter role mongli_worker nocreatedb', 'role_too_powerful'],
+    ['alter role mongli_worker replication', 'alter role mongli_worker noreplication', 'role_too_powerful'],
+    ['alter role mongli_api bypassrls', 'alter role mongli_api nobypassrls', 'role_too_powerful'],
+    ['grant mongli_api to mongli_worker', 'revoke mongli_api from mongli_worker', 'role_too_powerful'],
+    ['grant pg_read_all_data to mongli_api', 'revoke pg_read_all_data from mongli_api', 'role_too_powerful'],
+    ['grant pg_read_all_data to mongli_api_login', 'revoke pg_read_all_data from mongli_api_login', 'role_too_powerful'],
+    ['grant mongli_api to mongli_api_login with admin option', 'revoke admin option for mongli_api from mongli_api_login', 'role_too_powerful'],
+    ['revoke mongli_api from mongli_api_login', 'grant mongli_api to mongli_api_login', 'role_missing_membership'],
+  ]) {
+    await db.exec(dar);
+    try {
+      await expectError(() => db.exec(roles), code, `(${dar}) `);
+    } finally {
+      await db.exec(quitar);
+    }
+  }
+  await db.exec(roles);
+});
+
+test('0003 mongli_api_login: `set local role mongli_api` por transacción funciona y no abre ninguna otra puerta', async () => {
+  const quien = () => one(`select session_user::text as entro, current_user::text as actua`);
+  await asLogin('mongli_api_login', async () => {
+    for (const bajar of [true, false]) {
+      await db.exec('begin');
+      if (bajar) await db.exec('set local role mongli_api');
+      await q(`select set_config('app.current_app_id', $1, true), set_config('app.current_mode', 'test', true)`, [S.appA]);
+      const vistas = await q(`select distinct app_id from customers`);
+      assert.deepEqual(vistas.rows, [{ app_id: S.appA }]);
+      assert.deepEqual(await quien(), { entro: 'mongli_api_login', actua: bajar ? 'mongli_api' : 'mongli_api_login' });
+      // Un RESET ROLE inyectado no da nada más que la propia conexión.
+      await db.exec('reset role');
+      assert.deepEqual((await q(`select distinct app_id from customers`)).rows, [{ app_id: S.appA }]);
+      await db.exec('commit');
+      assert.deepEqual(await quien(), { entro: 'mongli_api_login', actua: 'mongli_api_login' });
+    }
+    // Lo que se fijó con `true` no sobrevive a la transacción: la siguiente petición no hereda la app.
+    await ctx(null, null);
+    assert.equal((await q(`select id from customers`)).rows.length, 0);
+    for (const rol of ['postgres', 'mongli_worker', 'anon', 'authenticated']) {
+      await expectError(() => db.exec(`set role ${rol}`), 'permission denied to set role', `(${rol}) `);
+    }
+    await expectError(() => db.exec(`alter role mongli_api_login bypassrls`), 'permission denied');
+    await expectError(() => db.exec(`alter table customers disable row level security`), 'must be owner');
+  });
+});
+
+test('0003 mongli_auth_key: devuelve app, modo, scopes y estado, y nada si el hash no existe', async () => {
+  const hash = randomBytes(32);
+  const key = await issueKey({ hash, scopes: ['ramps:read', 'ramps:write'], prefix: 'mm_test_AuthKey001' });
+  const auth = async (h = hash) => (await q(`select * from mongli_auth_key($1)`, [h])).rows;
+  const state = async (h) => (await auth(h))[0].state;
+
+  await asLogin('mongli_api_login', async () => {
+    await ctx(null, null); // al autenticar todavía no se sabe de qué app es
+    assert.deepEqual(await auth(), [
+      { key_id: key.key_id, app_id: key.app_id, mode: 'test', prefix: 'mm_test_AuthKey001', scopes: ['ramps:read', 'ramps:write'], state: 'active' },
+    ]);
+    assert.deepEqual(await auth(randomBytes(32)), []);
+    assert.deepEqual(await auth(null), []);
+    assert.equal((await q(`select id from api_keys`)).rows.length, 0, 'la tabla sigue cerrada sin contexto');
+  });
+
+  for (const status of ['suspended', 'closed']) {
+    await q(`update apps set status = $2 where id = $1`, [key.app_id, status]);
+    assert.equal(await state(), `app_${status}`);
+  }
+  await q(`update apps set status = 'active' where id = $1`, [key.app_id]);
+
+  // Vencida, y vencida y además revocada: revoked manda.
+  const corta = randomBytes(32);
+  const { key_id: cortaId } = await issueKey({ hash: corta });
+  await q(`update api_keys set expires_at = created_at + interval '1 microsecond' where id = $1`, [cortaId]);
+  await sleep(5); // el reloj de PGlite avanza de milisegundo en milisegundo
+  assert.equal(await state(corta), 'expired');
+  await q(`update api_keys set revoked_at = now() where id = $1`, [cortaId]);
+  assert.equal(await state(corta), 'revoked');
+
+  // Una llave live deja de servir si a la app se le quita el modo live.
+  const live = randomBytes(32);
+  await q(`update apps set live_enabled = true where id = $1`, [key.app_id]);
+  await q(`insert into api_keys (app_id, mode, prefix, key_hash, scopes) values ($1, 'live', $2, $3, '{*}')`, [
+    key.app_id, `mm_live_${randB32(10)}`, live,
+  ]);
+  assert.equal(await state(live), 'active');
+  await q(`update apps set live_enabled = false where id = $1`, [key.app_id]);
+  assert.equal(await state(live), 'live_disabled');
+  assert.equal(await state(), 'active');
+});
+
+test('0003 mongli_issue_key: crea app y llave de prueba en un solo paso, con vencimiento y bitácora', async () => {
+  const apps = async () => (await one(`select count(*)::int as n from apps`)).n;
+  let key;
+  await asLogin('mongli_api_login', async () => {
+    await expectError(() => q(`insert into apps (slug, name) values ('directa', 'Directa')`), 'permission denied', '(directo) ');
+    await ctx(null, null);
+    await q(`select set_config('app.actor', 'keys:create', false)`);
+    key = await issueKey({ name: 'Tienda de Ana', prefix: 'mm_test_Tienda0001' });
+    // Con el contexto de la app nueva la API trabaja en ella como en cualquier otra.
+    await ctx(key.app_id, 'test');
+    await q(`insert into customers (app_id, mode, external_id) values ($1, 'test', 'primero')`, [key.app_id]);
+    assert.deepEqual(await names(`select name from apps`), ['Tienda de Ana']);
+  });
+  const app = await one(`select slug, status, live_enabled from apps where id = $1`, [key.app_id]);
+  assert.deepEqual(app, { slug: `app-${key.app_id.replaceAll('-', '')}`, status: 'active', live_enabled: false });
+  const row = await one(
+    `select mode, round(extract(epoch from expires_at - created_at) / 86400)::int as dias, octet_length(key_hash) as bytes from api_keys where id = $1`,
+    [key.key_id],
+  );
+  assert.deepEqual(row, { mode: 'test', dias: 30, bytes: 32 });
+  assert.deepEqual(await names(`select action, actor from audit_log where app_id = $1 order by seq`, [key.app_id]), [
+    'app.created keys:create', 'api_key.created keys:create', 'customer.created keys:create',
+  ]);
+
+  // Si la llave no pasa, tampoco queda una app sin llave.
+  const antes = await apps();
+  const casos = [
+    [{ ttl: 0 }, 'api_key_ttl_invalid'],
+    [{ ttl: 91 }, 'api_key_ttl_invalid'],
+    [{ ttl: null }, 'api_key_ttl_invalid'],
+    [{ prefix: 'mm_live_Ab12Cd34' }, 'api_keys_prefix_matches_mode'],
+    [{ prefix: 'mm_test_Tienda0001' }, 'api_keys_prefix_key'],
+    [{ prefix: null }, 'prefix'],
+    [{ hash: Buffer.from('sk_test_en_claro') }, 'api_keys_hash_sha256'],
+    [{ scopes: ['admin'] }, 'api_keys_scopes_valid'],
+    [{ scopes: [] }, 'api_keys_scopes_valid'],
+    [{ name: '  ' }, 'apps_name_check'],
+  ];
+  for (const [over, code] of casos) await expectError(() => issueKey(over), code, `(${JSON.stringify(over)}) `);
+  assert.equal(await apps(), antes);
+});
+
+test('0003 mongli_order_by_provider_ref: encuentra la orden de cualquier app, y la API sigue sin poder leerla', async () => {
+  await ctx(S.appB, 'test');
+  const id = await insertRamp({ app: S.appB, customer: S.cusB, amount: 10000, provider: 'sandbox' });
+  await q(`update ramp_orders set provider_ref = 'ref-de-b' where id = $1`, [id]);
+  await asLogin('mongli_api_login', async () => {
+    await ctx(S.appA, 'test');
+    const buscar = async (p, r) => (await q(`select * from mongli_order_by_provider_ref($1, $2)`, [p, r])).rows;
+    assert.deepEqual(await buscar('sandbox', 'ref-de-b'), [{ order_id: id, app_id: S.appB, mode: 'test' }]);
+    assert.deepEqual(await buscar('etherfuse', 'ref-de-b'), [], 'el mismo id en otro proveedor es otra orden');
+    assert.deepEqual(await buscar('sandbox', null), []);
+    assert.equal((await q(`select id from ramp_orders where id = $1`, [id])).rows.length, 0);
+    assert.equal((await q(`update ramp_orders set provider_status = 'x' where id = $1 returning id`, [id])).rows.length, 0);
+    await ctx(S.appB, 'test');
+    assert.equal((await q(`select id from ramp_orders where id = $1`, [id])).rows.length, 1);
+  });
+});
+
+test('0003 mongli_pending_orders_count: cuenta las que esperan depósito en todas las apps, sin vencidas ni live', async () => {
+  const contar = async (p) => Number((await one(p ? `select mongli_pending_orders_count($1) as n` : `select mongli_pending_orders_count() as n`, p ? [p] : [])).n);
+  const [total, sandbox] = [await contar(), await contar('sandbox')];
+  await rampAt('quote_created');
+  await rampAt('awaiting_deposit', { provider: 'sandbox' });
+  await insertRamp({ app: S.appB, customer: await newCustomer(1, S.appB), amount: 10000 });
+  assert.equal(await contar(), total + 3);
+  assert.equal(await contar('sandbox'), sandbox + 1);
+
+  await rampAt('deposit_received');
+  const vencida = await rampAt('awaiting_deposit');
+  await db.exec(`set session_replication_role = replica`);
+  await q(`update ramp_orders set created_at = created_at - interval '2 hours', quote_expires_at = quote_expires_at - interval '2 hours' where id = $1`, [vencida.id]);
+  await db.exec(`set session_replication_role = origin`);
+  await insertRamp({ app: S.appB, customer: await newCustomer(3, S.appB, 'live'), amount: 10000, mode: 'live' });
+  assert.equal(await contar(), total + 3);
+
+  await asLogin('mongli_api_login', async () => {
+    await ctx(S.appA, 'test');
+    assert.equal(await contar(), total + 3, 'la API recibe el número de todas las apps');
+    assert.ok((await q(`select distinct app_id from ramp_orders`)).rows.every((r) => r.app_id === S.appA));
+  });
+});
+
+test('0003 anon y authenticated: ningún permiso sobre ninguna tabla, vista, secuencia o función de public', async () => {
+  const abiertos = () =>
+    names(`
+      with roles as (select unnest(array['anon', 'authenticated']) as r)
+      select r, c.relname::text as objeto from roles, pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+        and (has_table_privilege(r, c.oid, 'select, insert, update, delete, truncate, references, trigger')
+             or has_any_column_privilege(r, c.oid, 'select, insert, update, references'))
+      union all
+      select r, c.relname::text from roles, pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and has_sequence_privilege(r, c.oid, 'usage, select, update')
+      union all
+      select r, p.proname::text from roles, pg_proc p
+      where p.pronamespace = 'public'::regnamespace and has_function_privilege(r, p.oid, 'execute')
+      order by 1, 2`);
+  assert.deepEqual(await abiertos(), []);
+  // La prueba sí ve un permiso olvidado, también si es de una sola columna o de PUBLIC.
+  try {
+    await db.exec(`grant select (job) on cron_runs to anon; grant usage on sequence recon_runs_id_seq to authenticated;
+                   grant execute on function mongli_pending_orders_count(text) to public`);
+    assert.deepEqual(await abiertos(), [
+      'anon cron_runs', 'anon mongli_pending_orders_count', 'authenticated mongli_pending_orders_count', 'authenticated recon_runs_id_seq',
+    ]);
+  } finally {
+    await db.exec(`revoke select (job) on cron_runs from anon; revoke usage on sequence recon_runs_id_seq from authenticated;
+                   revoke execute on function mongli_pending_orders_count(text) from public`);
+  }
+  assert.deepEqual(await abiertos(), []);
+  assert.deepEqual(
+    await names(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosecdef
+                 and not coalesce(proconfig, '{}') @> array['search_path=public, pg_temp']`),
+    [],
+    'toda SECURITY DEFINER lleva search_path fijo',
+  );
+  // Una tabla sin RLS solo puede ser un catálogo de solo lectura.
+  assert.deepEqual(
+    await names(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity order by 1`),
+    ['kyc_level_limits', 'status_transitions'],
+  );
+});
+
+test('0003 mongli_worker: ve las órdenes de prueba de todas las apps y no puede escribir fuera de sus tablas', async () => {
+  // Listas cerradas de lo que puede leer y escribir, columna por columna (* = la tabla entera).
+  const lee = await names(`
+    select c.relname::text, case when has_table_privilege('mongli_worker', c.oid, 'select') then '*' else (
+             select string_agg(t.attname::text, ',' order by t.attnum) from pg_attribute t
+             where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped and has_column_privilege('mongli_worker', c.oid, t.attnum, 'select')) end
+    from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v') and has_any_column_privilege('mongli_worker', c.oid, 'select')
+    order by 1`);
+  assert.deepEqual(lee, [
+    'cron_runs *',
+    'ledger_entries transaction_id,app_id,mode,asset_code,signed_amount',
+    'ramp_orders id,app_id,mode,direction,status,fiat_amount_minor,crypto_asset,crypto_amount_minor,destination_address,provider,provider_ref,provider_status,stellar_tx_hash,quote_expires_at,failure_code,created_at,completed_at',
+    'recon_items *',
+    'recon_runs *',
+    'status_transitions *',
+    'webhook_deliveries *',
+    'webhook_endpoints id,app_id,mode,url,vault_secret_id,status',
+  ]);
+  // Y solo en modo test: aquí se revisa la política misma, haya o no filas live en cada tabla.
+  const soloTest = "(mode = 'test'::app_mode)";
+  assert.deepEqual(
+    (
+      await q(`select tablename::text as t, cmd, qual, with_check from pg_policies
+               where schemaname = 'public' and roles && '{mongli_worker,public}'::name[]
+                 and tablename in ('ramp_orders', 'ledger_entries', 'webhook_endpoints', 'webhook_deliveries') order by 1, 2`)
+    ).rows,
+    [
+      { t: 'ledger_entries', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'ramp_orders', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'webhook_deliveries', cmd: 'SELECT', qual: soloTest, with_check: null },
+      { t: 'webhook_deliveries', cmd: 'UPDATE', qual: soloTest, with_check: soloTest },
+      { t: 'webhook_endpoints', cmd: 'SELECT', qual: soloTest, with_check: null },
+    ],
+  );
+  const escribe = await names(`
+    select a.privilege_type, c.relname::text, string_agg(t.attname::text, ',' order by t.attnum)
+    from pg_class c join pg_attribute t on t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+    cross join (values ('INSERT'), ('UPDATE')) a (privilege_type)
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v')
+      and has_column_privilege('mongli_worker', c.oid, t.attnum, a.privilege_type)
+    group by 1, 2 order by 1, 2`);
+  assert.deepEqual(escribe, [
+    'INSERT cron_runs job',
+    'INSERT recon_items run_id,order_id,order_status,result,mismatches,tx_hash,horizon',
+    'INSERT recon_runs orders_since',
+    'UPDATE cron_runs status,processed,error_code,detail',
+    'UPDATE recon_runs status,error_code',
+    'UPDATE webhook_deliveries status,attempts,next_attempt_at,last_attempt_at,last_response_code,last_error,delivered_at',
+  ]);
+  assert.deepEqual(
+    await names(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v')
+                 and has_table_privilege('mongli_worker', oid, 'delete, truncate, trigger')`),
+    [],
+  );
+  assert.deepEqual(
+    await names(`select proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('mongli_worker', oid, 'execute')`),
+    [],
+  );
+
+  const a = await rampAt('quote_created');
+  const b = await one(`select id from ramp_orders where app_id = $1 and mode = 'test' limit 1`, [S.appB]);
+  const live = await one(`select id from ramp_orders where app_id = $1 and mode = 'live' limit 1`, [S.appB]);
+  assert.ok(b && live, 'hay órdenes de B en test y en live');
+  await asLogin('mongli_worker', async () => {
+    const ve = async (id) => (await q(`select id from ramp_orders where id = $1`, [id])).rows.length;
+    // Ni fijando el contexto de la app aparecen las live: las políticas de la API no le aplican.
+    for (const [app, mode] of [[null, null], [S.appB, 'live'], [S.appB, null]]) {
+      await ctx(app, mode);
+      assert.deepEqual([await ve(a.id), await ve(b.id), await ve(live.id)], [1, 1, 0]);
+    }
+    assert.equal((await q(`select id from webhook_deliveries where mode = 'live'`)).rows.length, 0);
+    assert.ok((await q(`select transaction_id from ledger_entries`)).rows.length > 0);
+    assert.equal((await q(`select transaction_id from ledger_entries where mode = 'live'`)).rows.length, 0);
+    for (const sql of [
+      `select payout_clabe from ramp_orders`,
+      `select customer_id from ramp_orders`,
+      `select * from customers`,
+      `select * from api_keys`,
+      `select * from apps`,
+      `select * from audit_log`,
+      `select * from idempotency_keys`,
+      `select * from sponsor_usage`,
+      `update ramp_orders set status = 'completed'`,
+      `insert into ledger_entries default values`,
+      `insert into uptime_probes (target, checked_at, ok) values ('/es', now(), false)`,
+      `update webhook_deliveries set payload = '{}'`,
+      `update webhook_endpoints set url = 'https://otro.example.com/x'`,
+      `delete from recon_items`,
+      `select * from mongli_issue_key('x', 'x', 'x', '{}')`,
+      `create table public.mia (x int)`,
+    ]) {
+      await expectError(() => q(sql), 'permission denied', `(${sql}) `);
+    }
+    for (const rol of ['postgres', 'mongli_api']) {
+      await expectError(() => db.exec(`set role ${rol}`), 'permission denied to set role', `(${rol}) `);
+    }
+  });
+});
+
+test('0003 mongli_worker: reintenta entregas de webhook de cualquier app, con las reglas de siempre', async () => {
+  await ctx(S.appB, 'test');
+  const endpoint = await one(
+    `insert into webhook_endpoints (app_id, mode, url, enabled_events, vault_secret_id) values ($1, 'test', 'https://hooks.example.com/b', '{*}', gen_random_uuid()) returning id`,
+    [S.appB],
+  );
+  const { id } = await one(
+    `insert into webhook_deliveries (app_id, mode, endpoint_id, event_id, event_type, payload)
+     values ($1, 'test', $2, 'evt_worker0001', 'ramp.order.completed', '{}') returning id`,
+    [S.appB, endpoint.id],
+  );
+  await asLogin('mongli_worker', async () => {
+    await db.exec('begin');
+    const tomada = await one(
+      `select d.id, e.url from webhook_deliveries d join webhook_endpoints e on e.id = d.endpoint_id
+       where d.status = 'pending' and d.id = $1 for update of d skip locked`,
+      [id],
+    );
+    assert.equal(tomada.url, 'https://hooks.example.com/b');
+    await q(`update webhook_deliveries set status = 'delivering' where id = $1`, [id]);
+    await db.exec('commit');
+    await expectError(() => q(`update webhook_deliveries set status = 'succeeded' where id = $1`, [id]), 'webhook_attempt_not_counted');
+    await q(`update webhook_deliveries set status = 'pending', attempts = 1, last_response_code = 500 where id = $1`, [id]);
+    const r = await one(`select status, attempts, next_attempt_at > now() as espera from webhook_deliveries where id = $1`, [id]);
+    assert.deepEqual(r, { status: 'pending', attempts: 1, espera: true });
+  });
+});
+
+test('0003 cron_runs: cada conexión abre y cierra solo sus corridas, y una cerrada ya no cambia', async () => {
+  const abrir = async (job) => (await one(`insert into cron_runs (job) values ($1) returning id`, [job])).id;
+  const cerrar = (id, status = 'ok', code = null) =>
+    q(`update cron_runs set status = $2, error_code = $3, processed = 4 where id = $1 returning runner, status, finished_at >= started_at as orden`, [id, status, code]);
+  let api;
+  await asLogin('mongli_api_login', async () => {
+    api = await abrir('avisos-reintentar');
+    await expectError(() => q(`insert into cron_runs (job, runner) values ('conciliar', 'worker')`), 'permission denied', '(runner) ');
+    await expectError(() => q(`update cron_runs set started_at = now() where id = $1`, [api]), 'permission denied', '(hora) ');
+    await expectError(() => abrir('Nombre Libre'), 'cron_runs_job_format');
+    await expectError(() => q(`delete from cron_runs`), 'permission denied');
+    // Con SET LOCAL ROLE o sin él es la misma conexión: puede cerrar lo que abrió.
+    await inTx(async () => {
+      await db.exec('set local role mongli_api');
+      await abrir('avisos-reintentar');
+      await q(`update cron_runs set detail = '{"tomadas": 4}' where id = $1`, [api]);
+    });
+  });
+  let ajena;
+  await asLogin('mongli_worker', async () => {
+    const mia = await abrir('conciliar');
+    ajena = await abrir('conciliar');
+    assert.equal((await cerrar(api)).rows.length, 0, 'no cierra la de la API');
+    assert.equal((await q(`select status from cron_runs where id = $1`, [api])).rows[0].status, 'running', 'pero la ve');
+    await expectError(() => cerrar(mia, 'failed'), 'cron_runs_failed_needs_code');
+    await expectError(() => cerrar(mia, 'ok', 'horizon_timeout'), 'cron_runs_failed_needs_code');
+    assert.deepEqual((await cerrar(mia, 'failed', 'horizon_timeout')).rows, [{ runner: 'worker', status: 'failed', orden: true }]);
+    await expectError(() => cerrar(mia), 'run_closed');
+  });
+  await asLogin('mongli_api_login', async () => {
+    assert.equal((await cerrar(ajena)).rows.length, 0, 'ni la API la del worker');
+    assert.deepEqual((await cerrar(api)).rows, [{ runner: 'api', status: 'ok', orden: true }]);
+    await expectError(() => q(`update cron_runs set status = 'running' where id = $1`, [api]), 'run_closed');
+  });
+});
+
+test('0003 conciliación: solo cuadra lo que está probado, una completada siempre cuenta y nada se edita después', async () => {
+  const pagada = await rampAt('completed');
+  const enviando = await rampAt('sending');
+  const abierta = await rampAt('awaiting_deposit');
+  const live = await one(`select id from ramp_orders where mode = 'live' limit 1`);
+  const HORIZON = { transaction: { successful: true }, operations: [] };
+
+  await asLogin('mongli_worker', async () => {
+    const run = (await one(`insert into recon_runs (orders_since) values (now() - interval '1 day') returning id`)).id;
+    const item = (orden, over = {}) => {
+      const i = { run, estado: orden.status, result: 'matched', faltas: [], hash: orden.stellar_tx_hash, horizon: HORIZON, ...over };
+      return q(`insert into recon_items (run_id, order_id, order_status, result, mismatches, tx_hash, horizon) values ($1, $2, $3, $4, $5, $6, $7)`, [
+        i.run, orden.id, i.estado, i.result, i.faltas, i.hash, i.horizon && JSON.stringify(i.horizon),
+      ]);
+    };
+    const malos = [
+      [pagada, { horizon: null }, 'recon_items_matched_is_proven'],
+      [pagada, { horizon: {} }, 'recon_items_horizon_object'],
+      [pagada, { faltas: ['amount'] }, 'recon_items_mismatch_says_why'],
+      [pagada, { result: 'mismatch' }, 'recon_items_mismatch_says_why'],
+      [pagada, { result: 'mismatch', faltas: ['otra'] }, 'recon_items_mismatches_known'],
+      [pagada, { result: 'mismatch', faltas: [null] }, 'recon_items_mismatches_known'],
+      [pagada, { result: 'out_of_scope' }, 'recon_items_completed_counts'],
+      [pagada, { result: 'out_of_scope', estado: 'sending' }, 'recon_item_stale'],
+      [pagada, { hash: txHash() }, 'recon_item_stale'],
+      [pagada, { result: 'missing_hash', hash: null }, 'recon_item_stale'],
+      [pagada, { result: 'not_found' }, 'recon_items_not_found'],
+      [pagada, { result: 'mismatch', faltas: ['amount'], horizon: null }, 'recon_items_mismatch_is_proven'],
+      [pagada, { result: 'missing_hash' }, 'recon_items_missing_hash'],
+      [pagada, { result: 'todo_bien' }, 'recon_items_result_known'],
+      [enviando, { result: 'not_found', hash: null, horizon: null }, 'recon_items_not_found'],
+      [enviando, { estado: 'completed', hash: txHash() }, 'recon_item_stale'],
+      [enviando, { hash: txHash() }, 'recon_items_matched_is_proven'],
+      [live, { estado: 'quote_created', result: 'out_of_scope', hash: null, horizon: null }, 'recon_order_not_found'],
+      [pagada, { run: 999999 }, 'run_closed'],
+    ];
+    for (const [orden, over, code] of malos) await expectError(() => item(orden, over), code, `(${JSON.stringify(over)}) `);
+
+    await item(pagada);
+    await item(enviando, { result: 'missing_hash', hash: null, horizon: null });
+    await item(abierta, { result: 'out_of_scope', hash: null, horizon: null });
+    await expectError(() => item(pagada), 'recon_items_pkey');
+    await expectError(() => q(`update recon_runs set status = 'failed' where id = $1`, [run]), 'recon_runs_failed_needs_code');
+    await q(`update recon_runs set status = 'ok' where id = $1`, [run]);
+    await expectError(() => item(abierta), 'run_closed');
+    await expectError(() => q(`update recon_runs set status = 'running' where id = $1`, [run]), 'run_closed');
+    await expectError(() => q(`update recon_items set result = 'matched'`), 'permission denied');
+  });
+  // Ni el dueño edita o borra el resultado.
+  await expectError(() => q(`update recon_items set checked_at = now()`), 'recon_append_only');
+  await expectError(() => q(`delete from recon_items`), 'recon_append_only');
+  await expectError(() => q(`truncate recon_items`), 'recon_append_only');
+  await expectError(() => q(`truncate recon_runs cascade`), 'recon_append_only');
+  const vacia = await one(`insert into recon_runs (orders_since) values (now()) returning id`);
+  await expectError(() => q(`delete from recon_runs where id = $1`, [vacia.id]), 'recon_append_only');
+  await asLogin('mongli_api_login', async () => {
+    for (const t of ['recon_runs', 'recon_items']) await expectError(() => q(`select * from ${t}`), 'permission denied', `(${t}) `);
+  });
+});
+
+test('0003 patrocinador: una sola política con los valores de sponsor.ts, y el uso cerrado hasta D2-02', async () => {
+  const p = await one(`select * from sponsor_policy`);
+  const ts = readFileSync(path.join(root, 'src', 'lib', 'server', 'sponsor.ts'), 'utf8');
+  const enCodigo = (campo) => {
+    const m = ts.match(new RegExp(`^ {4}${campo}: (?:BigInt\\(([\\d_]+)\\) \\* STROOPS_PER_XLM|([\\d_]+)),$`, 'm'));
+    assert.ok(m, `sponsor.ts tiene ${campo}`);
+    return m[1] ? Number(m[1].replaceAll('_', '')) * 1e7 : Number(m[2].replaceAll('_', ''));
+  };
+  for (const [columna, campo] of [
+    ['max_fee_stroops', 'maxFeeStroops'],
+    ['floor_stroops', 'floorStroops'],
+    ['refill_below_stroops', 'refillBelowStroops'],
+    ['per_wallet_per_day', 'perWalletPerDay'],
+    ['per_ip_per_hour', 'perIpPerHour'],
+    ['global_per_day', 'globalPerDay'],
+  ]) {
+    assert.equal(Number(p[columna]), enCodigo(campo), columna);
+  }
+  const copia = `insert into sponsor_policy (id, max_fee_stroops, floor_stroops, refill_below_stroops, per_wallet_per_day, per_ip_per_hour, global_per_day, deploys_per_day)
+                 select $1, max_fee_stroops, floor_stroops, refill_below_stroops, per_wallet_per_day, per_ip_per_hour, global_per_day, deploys_per_day from sponsor_policy`;
+  await expectError(() => q(copia, [true]), 'sponsor_policy_pkey');
+  await expectError(() => q(copia, [false]), 'sponsor_policy_single_row');
+  await expectError(() => q(`update sponsor_policy set floor_stroops = refill_below_stroops`), 'sponsor_policy_refill_above_floor');
+  await expectError(() => q(`update sponsor_policy set deploys_per_day = global_per_day + 1`), 'sponsor_policy_deploys_within_global');
+
+  await inTx(async () => {
+    const usar = (bucket) => q(`insert into sponsor_usage (bucket, window_start) values ($1, now())`, [bucket]);
+    for (const b of ['global', 'deploys', `wallet:${gAddress()}`, `ip:${sha('203.0.113.7').toString('hex')}`]) await usar(b);
+  });
+  for (const ip of ['ip:203.0.113.7', 'ip:2001:db8::1', 'ip:']) {
+    await expectError(() => q(`insert into sponsor_usage (bucket, window_start) values ($1, now())`, [ip]), 'sponsor_usage_bucket_format', `(${ip}) `);
+  }
+  await asLogin('mongli_api_login', async () => {
+    assert.equal((await q(`select global_per_day from sponsor_policy`)).rows.length, 1);
+    await expectError(() => q(`update sponsor_policy set global_per_day = 1000000`), 'permission denied');
+    await expectError(() => q(`select * from sponsor_usage`), 'permission denied');
+  });
+  await q(`delete from sponsor_usage`);
+});
+
 test('jobs/cron.sql: con pg_cron y pg_net simulados, mide, no inventa resultados y se puede repetir', async () => {
   const sql = readFileSync(path.join(root, 'supabase', 'jobs', 'cron.sql'), 'utf8');
   const extension = /^create extension .*;$/gim;
@@ -1773,7 +2308,9 @@ test('jobs/cron.sql: el hueco de permisos de pg_net existe, el revoke solo lo ci
   const acceso = async () => (await todo()).filter((f) => !f.tabla.endsWith('_seq'));
   const secuencias = async () => (await todo()).filter((f) => f.tabla.endsWith('_seq'));
   const TABLAS = ['net._http_response', 'net.http_request_queue'];
-  const filas = (lee, escribe, resultado) => TABLAS.map((tabla) => ({ rol: 'mongli_api', tabla, lee, escribe, resultado }));
+  const ROLES = ['mongli_api', 'mongli_api_login', 'mongli_worker'];
+  const filas = (lee, escribe, resultado) =>
+    ROLES.flatMap((rol) => TABLAS.map((tabla) => ({ rol, tabla, lee, escribe, resultado })));
   const CERRADO = filas(false, false, 'Cerrado: no puede leer ni escribir');
   const HUECO = filas(true, true, 'HUECO: todavía puede leer y escribir');
   assert.deepEqual(await acceso(), CERRADO, 'corrido por el dueño, el revoke sí cierra las tablas');
@@ -1806,14 +2343,12 @@ test('jobs/cron.sql: el hueco de permisos de pg_net existe, el revoke solo lo ci
   await q(`select mongli_jobs.uptime_collect()`);
   assert.equal((await one(`select count(*)::int n from uptime_probes where ok`)).n, 3, 'tres «arriba» sin ninguna respuesta real');
 
-  // La comprobación distingue solo leer y solo escribir, e incluye el rol de login de la API cuando exista.
+  // La comprobación distingue solo leer y solo escribir.
   await db.exec(`revoke insert, update, delete, truncate on all tables in schema net from public`);
   assert.deepEqual(await acceso(), filas(true, false, 'HUECO: todavía puede leer'));
   await db.exec(`revoke all on all tables in schema net from public; grant insert on all tables in schema net to public`);
   assert.deepEqual(await acceso(), filas(false, true, 'HUECO: todavía puede escribir'));
-  await db.exec(`create role mongli_api_login login inherit in role mongli_api`);
-  assert.deepEqual([...new Set((await acceso()).map((f) => f.rol))], ['mongli_api', 'mongli_api_login']);
-  await db.exec(`drop role mongli_api_login; revoke all on all tables in schema net from public`);
+  await db.exec(`revoke all on all tables in schema net from public`);
   assert.deepEqual(await acceso(), CERRADO);
 
   // Con las tablas cerradas todavía quedan las secuencias: con setval la siguiente ronda reutiliza ids viejos.
