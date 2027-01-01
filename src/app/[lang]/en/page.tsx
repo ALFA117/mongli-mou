@@ -6,6 +6,7 @@ import { PageShell, PageHero } from "@/components/layout/PageShell";
 import { Section, SectionHead } from "@/components/sections/Section";
 import { Badge } from "@/components/ui/primitives";
 import { PAYMENT_CAPS } from "@/lib/server/payments";
+import { ETHERFUSE_SANDBOX_MAX_MXN } from "@/lib/server/etherfuse";
 import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
 import { REPO_URL, TEST_COUNTS, ogImage } from "@/lib/site";
 import { MonoEscritorio } from "@/components/en/MonoEscritorio";
@@ -83,9 +84,9 @@ const LIVE: Live[] = [
     href: "/evidencia",
     title: "Test on-ramp with real testnet settlement",
     tag: "Testnet",
-    short: "Simulated SPEI deposit, then a real Stellar testnet payment, listed live on /evidencia.",
-    cap: `At most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order (test assets).`,
-    body: `Create a deposit order on /rampas (or POST /api/v1/ramp/orders) and press “Simulate SPEI received”: the SPEI is simulated, but the server then sends a real Stellar testnet payment (test USDC if the wallet has a USDC trustline and the testnet DEX has liquidity, otherwise test XLM; at most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order) with memo mongli:<order id>, idempotent through a marker account created in the same transaction. /evidencia lists those payments live from Horizon, each with its hash and a stellar.expert link.`,
+    short: "Simulated SPEI, then a real testnet delivery: USDC from the Etherfuse sandbox, XLM from our account. Listed live on /evidencia.",
+    cap: `Etherfuse sandbox: up to ${ETHERFUSE_SANDBOX_MAX_MXN} MXN per order. Our account: at most ${SETTLEMENT_CAPS.USDC} USDC or ${SETTLEMENT_CAPS.XLM} XLM per order (test assets).`,
+    body: `Create a deposit order on /rampas (or POST /api/v1/ramp/orders with an Idempotency-Key: repeating the request returns the same order) and simulate the SPEI. The Etherfuse sandbox quotes and processes USDC orders and delivers the test USDC from its own account, usually within about 2 minutes; the wallet must be registered first (POST /api/v1/ramp/wallets, or one click on /rampas). Through the API, both calls need a free sk_test key. XLM orders are paid by our own testnet account with memo mongli:<order id>, idempotent through a marker account created in the same transaction. /evidencia lists both kinds: Etherfuse deliveries come from its API and are checked on Horizon; our payments are read live from Horizon. Each one has its hash and a stellar.expert link.`,
   },
   {
     href: "/desarrolladores#pagos-testnet-guia",
@@ -122,7 +123,7 @@ const LIVE: Live[] = [
     title: "Test keys and signed webhooks",
     tag: "Testnet",
     short: "Stateless sk_test / pk_test keys and Standard Webhooks signed events.",
-    body: "Stateless sk_test / pk_test keys signed with HMAC (30-day expiry). Signed webhooks with Standard Webhooks signatures, up to 3 attempts and SSRF protection: a sample event from the console, or a real payment.completed / claim.created event when a payment or claim is created with webhookUrl.",
+    body: "Stateless sk_test / pk_test keys signed with HMAC (30-day expiry). Webhooks with Standard Webhooks signatures and SSRF protection: a sample event from the console, or real events when a payment, claim or ramp order is created with webhookUrl. Ramp events (ramp.order.funded, completed, failed, expired, refunded) are stored and retried for about 3 days; GET /api/v1/webhooks/deliveries lists every attempt.",
   },
   {
     href: "/estado",
@@ -137,17 +138,18 @@ const LIVE: Live[] = [
 const EXISTS = [
   "Verification API (CLABE, RFC, CURP, email, Stellar addresses)",
   "Live quotes: public USD/MXN rate + Stellar mainnet DEX, read-only",
-  "Real Stellar testnet settlement of every test ramp order whose simulated SPEI deposit was confirmed, listed on /evidencia",
+  "USDC deposit orders quoted, processed and delivered by the Etherfuse API v2 sandbox, with a real testnet hash",
+  "XLM deposit orders paid on testnet by our own account; both kinds are listed on /evidencia",
   "Real testnet payments and claimable balances with Idempotency-Key",
   "Passkey smart-account wallets on Soroban testnet",
   "Stateless test keys, signed webhooks, SSRF guard, stellar.toml (SEP-1)",
   "TypeScript SDK and OpenAPI 3.1 (SDK not on npm yet)",
 ];
 const SIMULATED_SHORT = [
-  "The SPEI deposit: CLABE (invalid on purpose), reference and transfer; no pesos move",
+  "The SPEI deposit: demo or sandbox CLABE, reference and transfer; no pesos move",
   "Withdrawals (USDC/XLM → MXN), end to end",
-  "The ramp provider: Etherfuse is not connected; our own testnet account settles",
-  "The database: the ledger exists only as a tested SQL schema",
+  "Production with Etherfuse: only its sandbox is connected, and there is no production agreement yet",
+  "The double-entry ledger: it exists only as a tested SQL schema",
   "Value: testnet assets are worthless; mainnet is never used to send",
 ];
 
@@ -155,7 +157,7 @@ const SIMULATED_SHORT = [
 const SIMULATED: { t: string; d: string }[] = [
   {
     t: "SPEI deposit.",
-    d: "The peso side of the deposit: the CLABE, the payment reference and the SPEI transfer itself. The CLABE is demo data with an intentionally invalid check digit, so it cannot receive a SPEI transfer. No pesos move; a button marks the SPEI as received. Only the Stellar payment that follows is real, on testnet, with test assets that have no value.",
+    d: "The peso side of the deposit: the CLABE, the payment reference and the SPEI transfer itself. On orders paid by our account the CLABE is demo data with an intentionally invalid check digit, so it cannot receive a SPEI transfer; on Etherfuse orders the CLABE and the reference are sandbox data. No pesos move; a button marks the SPEI as received. Only the Stellar payment that follows is real, on testnet, with test assets that have no value.",
   },
   {
     t: "Withdrawals.",
@@ -163,7 +165,7 @@ const SIMULATED: { t: string; d: string }[] = [
   },
   {
     t: "Ramp provider.",
-    d: "The ramp provider: the Etherfuse sandbox is not connected yet. Today our own testnet account settles deposits, and orders live in a signed token instead of a database.",
+    d: "Only the Etherfuse sandbox is connected: it processes USDC deposit orders with simulated pesos and test USDC, and there is no production agreement yet. Our own testnet account pays XLM orders. Each order is stored in Postgres; its signed token is the only way to read or settle it.",
   },
   {
     t: "Test webhook.",
@@ -171,11 +173,11 @@ const SIMULATED: { t: string; d: string }[] = [
   },
   {
     t: "Database.",
-    d: "The double-entry ledger, stored orders, stored idempotency responses and persistent API keys exist only as a Postgres schema with 40 tests (PGlite). It is not deployed and the API does not use a database yet.",
+    d: "The double-entry ledger, customers, KYC limits and persistent API keys exist only as a tested Postgres schema. Today the API uses the database only for test ramp orders, their status history and their Idempotency-Keys.",
   },
   {
     t: "Rate limits and keys.",
-    d: "Rate limits live in memory per server instance, and test keys cannot be revoked before they expire (there is no database to record them).",
+    d: "Rate limits live in memory per server instance, and test keys cannot be revoked before they expire (they are signed, not recorded).",
   },
   { t: "Waitlist.", d: "The waitlist form does not store or send anything; the page says so." },
   {
@@ -190,7 +192,7 @@ const ARCH = [
   {
     icon: FlaskConical,
     t: "Tested",
-    d: `${TEST_COUNTS.unit} unit and API tests (validators, quotes, keys, webhooks, SSRF, test-ramp orders and settlement, payments and claims against a mocked Horizon, and the SDK) and ${TEST_COUNTS.db} database tests that apply the SQL migration to an in-memory Postgres.${REPO_URL ? " The same checks run in GitHub Actions on every pull request." : ""}`,
+    d: `${TEST_COUNTS.unit} unit and API tests (validators, quotes, keys, webhooks, SSRF, test-ramp orders and settlement, payments and claims against a mocked Horizon, and the SDK) and ${TEST_COUNTS.db} database tests that apply the SQL migrations to an in-memory Postgres.${REPO_URL ? " The same checks run in GitHub Actions on every pull request." : ""}`,
   },
 ];
 
@@ -500,16 +502,17 @@ export default async function ReviewersPage() {
               )}
             </article>
             <article className="rounded-2xl border border-line bg-surface/85 p-5">
-              <p className="text-eyebrow text-subtle">Approved Instaward · not built yet</p>
+              <p className="text-eyebrow text-subtle">Approved Instaward · first part built</p>
               <h2 className="text-h3 mt-2 text-ink">The next 30-day sprint, in one line</h2>
               <p className="mt-2 text-sm text-muted">
                 Etherfuse sandbox on-ramp, an SDK passkey and fee-sponsor module, and on-chain reconciliation of every sprint order.
               </p>
               <Detalle resumen="Sprint details" className="mt-1">
-                Connect the test on-ramp to the Etherfuse API v2 sandbox, so an MXN order created through this API completes with a
-                provider-delivered testnet transaction hash on <span className="font-mono">/evidencia</span>; extend{" "}
-                <span className="font-mono">@mongli-mou/sdk</span> with a browser passkey and fee-sponsor module; and reconcile every
-                sprint order against its on-chain delivery hash. Approved on December 14, 2026; the scope, milestones and budget are in
+                Already built: a USDC order created through this API is processed by the Etherfuse API v2 sandbox and completes with a
+                provider-delivered testnet transaction hash, listed on <span className="font-mono">/evidencia</span>; and{" "}
+                <span className="font-mono">@mongli-mou/sdk</span> has a browser passkey and fee-sponsor module (not on npm yet). Still to
+                do: the 20 or more sprint orders and the reconciliation of every sprint order against its on-chain delivery hash.
+                Approved on December 14, 2026; the scope, milestones and budget are in
                 docs/instawards/APPROVED-SCOPE.md in the repo.
               </Detalle>
             </article>

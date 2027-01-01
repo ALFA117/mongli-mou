@@ -53,6 +53,8 @@ export type Endpoint = {
   body?: Record<string, unknown>;
   /** Autenticación con Authorization: Bearer … (ausente = público, sin llave). */
   auth?: Auth;
+  /** Con auth "optional": hace falta para lo que muestra el ejemplo (USDC), así que el curl y el fetch la llevan. */
+  exampleNeedsKey?: boolean;
   /** Ejemplo de query string (GET). */
   query?: Record<string, string>;
   /** Necesita Idempotency-Key (mueve dinero o crea recursos). */
@@ -105,14 +107,14 @@ export const GROUPS: Group[] = [
     title: "Llaves de prueba y webhooks",
     status: "live",
     description:
-      "Modo prueba, ya en vivo: crea un par sk_test / pk_test, consulta tu app y manda a tu servidor un webhook de ejemplo firmado con Standard Webhooks. Los eventos son simulados y no hay dinero de por medio.",
+      "Modo prueba, ya en vivo: crea un par sk_test / pk_test, consulta tu app y manda a tu servidor un webhook de ejemplo firmado con Standard Webhooks. Los de tus órdenes de la rampa llegan a su webhookUrl, y aquí ves cada intento.",
   },
   {
     id: "rampa-testnet",
     title: "Rampa de prueba con liquidación en testnet",
     status: "live",
     description:
-      "Órdenes de depósito MXN → USDC/XLM sin base de datos (token firmado). El SPEI es simulado; la liquidación es un pago REAL en la testnet de Stellar desde nuestra cuenta pública, con memo «mongli:<id>» y hash verificable. Idempotente con una «cuenta marcador» creada en la misma transacción: reintentar nunca paga dos veces.",
+      "Órdenes de depósito MXN → USDC/XLM con Idempotency-Key obligatoria y un token firmado por orden. El SPEI es simulado; la entrega es una transacción REAL en la testnet de Stellar con hash verificable. El USDC lo cotiza, lo procesa y lo entrega el sandbox de Etherfuse a wallets registradas. Las órdenes en XLM o con provider \"self_test\" las paga nuestra cuenta pública de testnet. Repetir un paso nunca paga dos veces.",
   },
   {
     id: "pagos-testnet",
@@ -209,6 +211,18 @@ export const RAMP_ERRORS = {
     code: "order_creation_limited",
     message: "Ya creaste 20 órdenes de prueba en la última hora desde esta conexión. Intenta de nuevo en 29 min.",
     retryAfter: "variable",
+  },
+  order_key_mismatch: {
+    http: 422,
+    code: "idempotency_mismatch",
+    message:
+      "Ya se usó esta Idempotency-Key con otro cuerpo (monto, activo, destino, proveedor o webhook distintos). Para una orden nueva usa una llave nueva, por ejemplo un UUID.",
+  },
+  database_unavailable: {
+    http: 503,
+    code: "database_unavailable",
+    message: "No pudimos guardar ni leer la orden en este momento. Reintenta en unos segundos con la misma Idempotency-Key.",
+    retryAfter: 5,
   },
   settlement_limited: {
     http: 429,
@@ -327,6 +341,166 @@ export const RAMP_ERRORS = {
 } satisfies Record<string, ErrorSpec>;
 
 /**
+ * Errores de las órdenes que procesa el sandbox de Etherfuse (src/app/api/v1/ramp/_etherfuse.ts, src/lib/server/etherfuse.ts,
+ * orders.ts y quote.ts), con el texto que devuelve el servidor.
+ */
+export const ETHERFUSE_ERRORS = {
+  invalid_provider: {
+    http: 400,
+    code: "invalid_provider",
+    message: "«provider» debe ser \"self_test\" (paga nuestra cuenta de testnet) o \"etherfuse_sandbox\" (entrega Etherfuse).",
+  },
+  provider_asset_not_supported: { http: 400, code: "provider_asset_not_supported", message: "Con provider \"etherfuse_sandbox\" el activo debe ser USDC." },
+  provider_webhook_not_supported: {
+    http: 400,
+    code: "provider_webhook_not_supported",
+    message: "Este servidor no tiene base de datos: con provider \"etherfuse_sandbox\" no puede guardar los avisos para «webhookUrl». Consulta el estado con GET /api/v1/ramp/orders/{id}.",
+  },
+  amount_too_high: {
+    http: 400,
+    code: "amount_too_high",
+    message: "El sandbox de Etherfuse acepta hasta 500 MXN por orden. Para un monto mayor usa provider \"self_test\".",
+  },
+  amount_out_of_range: { http: 400, code: "amount_out_of_range", message: "Etherfuse no acepta ese monto para esta ruta. Prueba con otro." },
+  destination_not_registered: {
+    http: 400,
+    code: "destination_not_registered",
+    message:
+      "Esa wallet no está registrada en nuestra cuenta del sandbox de Etherfuse, así que no puede entregarle. Crea una de prueba en /rampas o regístrala con POST /api/v1/ramp/wallets. Con provider \"self_test\" paga nuestra cuenta, sin registro.",
+  },
+  destination_not_found: {
+    http: 400,
+    code: "destination_not_found",
+    message: "Esa cuenta no existe en la testnet de Stellar. Fondéala con Friendbot y agrégale la trustline de USDC.",
+  },
+  no_trustline: {
+    http: 400,
+    code: "no_trustline",
+    message:
+      "La cuenta destino no tiene trustline al USDC de prueba de Circle (emisor GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5). Agrégala en tu wallet y vuelve a intentar.",
+  },
+  trustline_full: {
+    http: 400,
+    code: "trustline_full",
+    message: "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite).",
+  },
+  amount_in_use: {
+    http: 409,
+    code: "amount_in_use",
+    message: "Ya hay otra orden esperando un depósito por ese mismo monto. Usa un monto distinto (por ejemplo, un peso más) o espera a que venza.",
+  },
+  destination_not_ready: {
+    http: 503,
+    code: "destination_not_ready",
+    message: "Esa wallet está registrada en el sandbox de Etherfuse, pero todavía no puede recibir (en revisión o en mantenimiento).",
+  },
+  order_expired: {
+    http: 410,
+    code: "order_expired",
+    message: "La orden venció (25 minutos) o se canceló sin depósito simulado. Crea una nueva.",
+  },
+  deposit_limited: {
+    http: 429,
+    code: "settlement_limited",
+    message: "Ya hiciste 20 depósitos de prueba en la última hora desde esta conexión. Intenta en 41 min.",
+    retryAfter: "variable",
+  },
+  provider_cancel_not_supported: {
+    http: 400,
+    code: "provider_cancel_not_supported",
+    message: "Solo se cancelan las órdenes con provider \"etherfuse_sandbox\". Las demás vencen solas a los 25 minutos.",
+  },
+  order_not_cancelable: {
+    http: 409,
+    code: "order_not_cancelable",
+    message: "Esta orden ya no se puede cancelar: su depósito ya llegó o la orden ya terminó.",
+  },
+  cross_site_forbidden_cancel: {
+    http: 403,
+    code: "cross_site_forbidden",
+    message: "Cancela la orden desde Mongli.mou o con curl desde tu servidor, no desde otra página web.",
+  },
+  missing_address: { http: 400, code: "missing_address", message: "Falta el campo «address» (cuenta G… de la testnet de Stellar)." },
+  invalid_address: {
+    http: 400,
+    code: "invalid_address",
+    message: "La dirección no es una cuenta de Stellar válida: empieza con G y tiene 56 caracteres.",
+  },
+  invalid_wallet_signature: {
+    http: 400,
+    code: "invalid_wallet_signature",
+    message: "«signature» debe ser la firma SEP-53 en base64 del texto «Mongli.mou: registrar wallet de prueba G…», hecha con la llave de esa wallet.",
+  },
+  mainnet_wallet_rejected: {
+    http: 400,
+    code: "mainnet_wallet_rejected",
+    message: "Esa dirección también existe en la red principal de Stellar. Usa una wallet creada solo para pruebas.",
+  },
+  cross_site_forbidden_wallets: {
+    http: 403,
+    code: "cross_site_forbidden",
+    message: "Registra wallets desde Mongli.mou o con curl desde tu servidor, no desde otra página web.",
+  },
+  wallet_unavailable: {
+    http: 409,
+    code: "wallet_unavailable",
+    message: "Etherfuse no deja registrar esa wallet: otra organización ya la tiene o está desactivada. Usa una wallet de prueba nueva.",
+  },
+  wallet_registration_limited: {
+    http: 429,
+    code: "wallet_registration_limited",
+    message: "Ya hiciste 12 registros de wallets en la última hora desde esta conexión. Intenta en 41 min.",
+    retryAfter: "variable",
+  },
+  horizon_unavailable_wallets: {
+    http: 503,
+    code: "horizon_unavailable",
+    message: "No pudimos comprobar que la wallet sea solo de prueba. Intenta de nuevo en unos segundos.",
+    retryAfter: 10,
+  },
+  wallet_limit_reached: {
+    http: 503,
+    code: "wallet_limit_reached",
+    message: "Ya no caben más wallets de prueba en nuestra cuenta del sandbox de Etherfuse. Escríbenos para liberar espacio.",
+  },
+  provider_rejected: { http: 502, code: "provider_rejected", message: "El sandbox de Etherfuse rechazó la operación (invalid-request)." },
+  provider_unexpected_response: {
+    http: 502,
+    code: "provider_unexpected_response",
+    message: "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden).",
+  },
+  provider_unavailable: {
+    http: 503,
+    code: "provider_unavailable",
+    message: "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos.",
+    retryAfter: "variable",
+  },
+  provider_asset_unavailable: {
+    http: 503,
+    code: "provider_asset_unavailable",
+    message: "El sandbox de Etherfuse ya no ofrece el USDC de prueba de Circle, así que no podemos cotizar ni crear esta orden. No usamos otro USDC en su lugar.",
+    retryAfter: 300,
+  },
+  not_configured: {
+    http: 503,
+    code: "not_configured",
+    message: "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY).",
+  },
+  missing_api_key: {
+    http: 401,
+    code: "missing_api_key",
+    message:
+      "Lo que procesa el sandbox de Etherfuse pide tu llave de prueba: envía el encabezado Authorization: Bearer sk_test_…. Crea una gratis con POST /api/v1/keys o en /consola. Una orden con provider \"self_test\" no la necesita.",
+  },
+  pending_orders_limit: {
+    http: 429,
+    code: "pending_orders_limit",
+    message: "Con tu llave o desde tu conexión ya hay 3 órdenes esperando su depósito. Simula el depósito de una, cancélala o espera 12 min a que venza la más antigua.",
+    retryAfter: "variable",
+  },
+} satisfies Record<string, ErrorSpec>;
+
+/**
  * Errores de pagos y saldos reclamables (src/lib/server/payments.ts, idempotency.ts y movement-route.ts), con el texto que
  * devuelve el servidor. Los 400/401/403/404/405/422 se comprobaron contra el servidor local el 5-dic-2026; los
  * 409/429/502/503 salen del código y de las pruebas con Horizon simulado (tests/payments.test.ts).
@@ -335,7 +509,7 @@ export const PAYMENT_ERRORS = {
   missing_idempotency_key: {
     http: 400,
     code: "missing_idempotency_key",
-    message: "Falta el encabezado Idempotency-Key. Manda un valor único por pago (por ejemplo un UUID): si reintentas con el mismo, no se paga dos veces.",
+    message: "Falta el encabezado Idempotency-Key. Manda un valor único por operación (por ejemplo un UUID): si reintentas con el mismo, no se repite.",
   },
   invalid_idempotency_key: {
     http: 400,
@@ -369,7 +543,7 @@ export const PAYMENT_ERRORS = {
     http: 400,
     code: "memo_not_supported",
     message:
-      "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia (no hay base de datos). Llega en la siguiente fase.",
+      "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia. Llega en la siguiente fase.",
   },
   use_claims_endpoint: { http: 400, code: "use_claims_endpoint", message: "Para mandar un saldo reclamable usa POST /api/v1/claims." },
   invalid_expires_in_days: {
@@ -817,7 +991,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/quote",
     title: "Cotizar depósito o retiro",
     summary:
-      "Depósito: convierte pesos a USDC o XLM. Retiro: convierte USDC o XLM a pesos. Usa el tipo de cambio USD/MXN del momento y, para XLM, el libro de órdenes de Stellar (SDEX) en mainnet. Desglosa la comisión de Mongli (50 bps) y la de cambio (20 bps), calculadas sobre el valor en pesos. Es una cotización informativa: todavía no crea una orden y el SPEI del retiro está simulado.",
+      "Depósito: convierte pesos a USDC o XLM. Retiro: convierte USDC o XLM a pesos. Usa el tipo de cambio USD/MXN del momento y, para XLM, el libro de órdenes de Stellar (SDEX) en mainnet. Desglosa la comisión de Mongli (50 bps) y la de cambio (20 bps), calculadas sobre el valor en pesos. Es una cotización informativa: no crea una orden, y el SPEI del retiro está simulado.",
     status: "live",
     group: "red-y-precios",
     auth: "optional",
@@ -855,6 +1029,15 @@ export const ENDPOINTS: Endpoint[] = [
         description: 'Activo de destino. En depósito, USDC o XLM (por omisión "USDC"). En retiro solo MXN, y puedes omitirlo.',
       },
       {
+        name: "provider",
+        in: "query",
+        type: '"self_test" | "etherfuse_sandbox"',
+        required: false,
+        default: "self_test",
+        description:
+          "Con «etherfuse_sandbox» (solo depósito a USDC, de 50 a 500 MXN) el precio y la comisión son los del sandbox de Etherfuse: los de una orden en USDC de POST /ramp/orders.",
+      },
+      {
         name: "Authorization",
         in: "header",
         type: "string",
@@ -877,6 +1060,29 @@ export const ENDPOINTS: Endpoint[] = [
       live: true,
     },
     extraResponses: [
+      {
+        title: "Etherfuse · GET /quote?amount=200&provider=etherfuse_sandbox",
+        status: 200,
+        body: {
+          "ok": true,
+          "direction": "onramp",
+          "provider": "etherfuse_sandbox",
+          "amountMxn": 200,
+          "to": "USDC",
+          "fx": {
+            "usdMxn": 19.9485,
+            "source": "Etherfuse (sandbox)",
+            "at": "2026-12-23T00:09:11.601310885Z"
+          },
+          "fees": {
+            "etherfuseBps": 20,
+            "totalMxn": 0.4
+          },
+          "amountOut": 10.0057647,
+          "live": true,
+          "expiresAt": "2026-12-23T00:11:11.601310885Z"
+        },
+      },
       {
         title: "Retiro · GET /quote?from=XLM&to=MXN&amount=500",
         status: 200,
@@ -935,6 +1141,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
     ],
     notes: [
+      "Con provider=etherfuse_sandbox la cotización sale del sandbox de Etherfuse: trae provider, fees.etherfuseBps en lugar de mongliBps y fxBps, y no trae dex. Límite: de 50 a 500 MXN.",
       "Límite por operación: de 50 a 20,000 MXN. En retiro, el equivalente en USDC o XLM al precio del momento (limits.minIn y limits.maxIn). Fuera de rango: 400 amount_too_low o amount_too_high.",
       "El retiro responde direction:\"offramp\" con amountOutMxn (lo que recibirías en pesos) y limits con el mínimo y el máximo expresados también en el activo (minIn, maxIn). amountOut repite amountOutMxn para clientes genéricos.",
       "En retiro con USDC, dex.xlmPerUsdc y dex.usdcOut vienen en null: no hace falta el libro de órdenes.",
@@ -983,7 +1190,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/keys",
     title: "Crear llaves de prueba",
     summary:
-      "Crea un par de llaves para una app nueva: sk_test_ (secreta, solo en tu servidor) y pk_test_ (publicable). No pide cuenta ni correo. Las llaves son firmadas y sin estado: vencen a los 30 días y todavía no se pueden revocar porque no hay base de datos.",
+      "Crea un par de llaves para una app nueva: sk_test_ (secreta, solo en tu servidor) y pk_test_ (publicable). No pide cuenta ni correo. Las llaves son firmadas y sin estado: vencen a los 30 días y todavía no se pueden revocar, porque no las anotamos.",
     status: "live",
     group: "llaves-y-webhooks",
     params: [],
@@ -999,7 +1206,7 @@ export const ENDPOINTS: Endpoint[] = [
       limits: { requestsPerMinute: 300, webhookTestsPerMinute: 10, keysPerHourPerIp: 5, keyLifetimeDays: 30 },
       devSecret: false,
       warning: "Guarda la sk_test ahora: no la volveremos a mostrar. Úsala solo desde tu servidor; la pk_test sí puede ir en el navegador.",
-      note: "Modo prueba: las llaves vencen en 30 días y todavía no se pueden revocar (no hay base de datos). Si se filtra una, deja de usarla y crea otra.",
+      note: "Modo prueba: las llaves vencen en 30 días y todavía no se pueden revocar (no las anotamos). Si se filtra una, deja de usarla y crea otra.",
     },
     tryFields: [],
     notes: [
@@ -1050,7 +1257,7 @@ export const ENDPOINTS: Endpoint[] = [
       scheme: "Standard Webhooks v1 (HMAC-SHA256)",
       headers: ["webhook-id", "webhook-timestamp", "webhook-signature"],
       toleranceSeconds: 300,
-      eventTypes: ["ramp.order.created", "ramp.order.completed", "verification.completed", "payment.completed", "claim.created"],
+      eventTypes: ["ramp.order.created", "ramp.order.funded", "ramp.order.completed", "ramp.order.failed", "ramp.order.expired", "ramp.order.refunded", "verification.completed", "payment.completed", "claim.created"],
       note: "El secreto se deriva de tu app: es el mismo mientras uses llaves de esta app. Todavía no se puede rotar.",
     },
     tryFields: [],
@@ -1072,7 +1279,7 @@ export const ENDPOINTS: Endpoint[] = [
       {
         name: "type",
         in: "body",
-        type: '"ramp.order.created" | "ramp.order.completed" | "verification.completed" | "payment.completed" | "claim.created"',
+        type: '"ramp.order.created" | "ramp.order.funded" | "ramp.order.completed" | "ramp.order.failed" | "ramp.order.expired" | "ramp.order.refunded" | "verification.completed" | "payment.completed" | "claim.created"',
         required: false,
         default: "ramp.order.created",
         description: "Tipo de evento de ejemplo.",
@@ -1116,7 +1323,11 @@ export const ENDPOINTS: Endpoint[] = [
         defaultValue: "ramp.order.created",
         options: [
           { value: "ramp.order.created", label: "ramp.order.created" },
+          { value: "ramp.order.funded", label: "ramp.order.funded" },
           { value: "ramp.order.completed", label: "ramp.order.completed" },
+          { value: "ramp.order.failed", label: "ramp.order.failed" },
+          { value: "ramp.order.expired", label: "ramp.order.expired" },
+          { value: "ramp.order.refunded", label: "ramp.order.refunded" },
           { value: "verification.completed", label: "verification.completed" },
           { value: "payment.completed", label: "payment.completed" },
           { value: "claim.created", label: "claim.created" },
@@ -1130,22 +1341,165 @@ export const ENDPOINTS: Endpoint[] = [
       "Este ejemplo se envió a un receptor local; el campo url muestra la dirección pública de muestra.",
     ],
   },
+  {
+    id: "webhooks-deliveries",
+    method: "GET",
+    path: "/webhooks/deliveries",
+    title: "Consultar los webhooks de tus órdenes",
+    summary:
+      "Los eventos ramp.order.* que mandamos a la webhookUrl de tus órdenes, del más reciente al más viejo (hasta 50), con cada intento: cuándo salió, qué contestó tu receptor y cuándo toca el siguiente.",
+    status: "live",
+    group: "llaves-y-webhooks",
+    auth: "secret",
+    params: [
+      { name: "Authorization", in: "header", type: "string", required: true, description: "Bearer sk_test_…" },
+      { name: "order", in: "query", type: "string", required: false, description: "Id de una orden (onr_test_…), para ver solo los suyos." },
+    ],
+    responseStatus: 200,
+    response: {
+      ok: true,
+      mode: "test",
+      app: "app_e8k2QQ6CZBBCTSUY",
+      deliveries: [
+        {
+          id: "evt_5d0c1f7a92b84e3610fa7c25",
+          type: "ramp.order.completed",
+          order: "onr_test_6x7prsgdt6aw",
+          url: "https://tuapp.mx/webhooks/mongli",
+          status: "delivered",
+          createdAt: "2026-12-23T00:11:09.412Z",
+          deliveredAt: "2026-12-23T00:11:15.030Z",
+          nextAttemptAt: null,
+          attempts: [
+            { attempt: 1, sentAt: "2026-12-23T00:11:09.430Z", status: 500, ok: false, error: "Tu receptor respondió HTTP 500." },
+            { attempt: 2, sentAt: "2026-12-23T00:11:14.871Z", status: 204, ok: true },
+          ],
+        },
+      ],
+    },
+    tryFields: [
+      { name: "order", label: "Orden (opcional)", kind: "text", target: "query", defaultValue: "", placeholder: "onr_test_…" },
+    ],
+    errors: [RAMP_ERRORS.order_not_found],
+    notes: [
+      "status: pending (falta entregarlo; nextAttemptAt dice cuándo toca), delivered (tu receptor contestó 2xx) o failed (no habrá más intentos).",
+      "Son 10 intentos en un poco más de 3 días: el primero al momento y los demás 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h después del anterior. Cualquier respuesta que no sea 2xx se reintenta, salvo 410, que nos pide dejar de mandar ese evento.",
+      "attempts[].error está en español. Una orden de otra app no aparece: la lista llega vacía.",
+      "Aquí no salen los eventos de /webhooks/test, /payments ni /claims: esos se intentan 3 veces en unos 15 segundos y no se guardan.",
+    ],
+  },
 
   /* ───────────── En vivo: rampa de prueba con liquidación real en testnet ───────────── */
-  /* Ejemplos copiados de respuestas reales de localhost (5-dic-2026); el token va abreviado. */
+  /* Ejemplos copiados de respuestas reales de localhost (5-dic-2026; los de Etherfuse, 22-dic-2026); el token va abreviado. */
+  {
+    id: "ramp-wallets-create",
+    method: "POST",
+    path: "/ramp/wallets",
+    title: "Registrar wallet de prueba",
+    summary:
+      "Registra una wallet de prueba para que el sandbox de Etherfuse le pueda entregar USDC. Se hace una sola vez por wallet. La llave secreta nunca se manda: la wallet firma un texto fijo (SEP-53) que prueba que es tuya. En /rampas se hace con un clic.",
+    status: "live",
+    group: "rampa-testnet",
+    auth: "secret",
+    params: [
+      {
+        name: "address",
+        in: "body",
+        type: "string",
+        required: true,
+        description: "Cuenta G… que exista en la testnet, con trustline al USDC de prueba de Circle, y que no exista en la red principal.",
+      },
+      {
+        name: "signature",
+        in: "body",
+        type: "string",
+        required: true,
+        description: "Firma SEP-53 en base64 del texto «Mongli.mou: registrar wallet de prueba G…» (con tu dirección completa), hecha con la llave de esa wallet.",
+      },
+    ],
+    body: {
+      address: "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      signature: "TU_FIRMA_SEP53_EN_BASE64",
+    },
+    responseStatus: 201,
+    response: {
+      "ok": true,
+      "mode": "test",
+      "provider": "etherfuse_sandbox",
+      "network": "testnet",
+      "address": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      "registered": true,
+      "ready": true,
+      "reused": false
+    },
+    extraResponses: [
+      { title: "Sin trustline al USDC de prueba", status: 400, body: errorBody(ETHERFUSE_ERRORS.no_trustline) },
+      { title: "La firma no es de esa wallet", status: 400, body: errorBody(ETHERFUSE_ERRORS.invalid_wallet_signature) },
+    ],
+    errors: [
+      RAMP_ERRORS.invalid_json,
+      ETHERFUSE_ERRORS.missing_address,
+      ETHERFUSE_ERRORS.invalid_address,
+      ETHERFUSE_ERRORS.invalid_wallet_signature,
+      RAMP_ERRORS.secret_key_detected,
+      ETHERFUSE_ERRORS.destination_not_found,
+      ETHERFUSE_ERRORS.no_trustline,
+      ETHERFUSE_ERRORS.mainnet_wallet_rejected,
+      ETHERFUSE_ERRORS.missing_api_key,
+      PAYMENT_ERRORS.invalid_api_key,
+      PAYMENT_ERRORS.publishable_key,
+      ETHERFUSE_ERRORS.cross_site_forbidden_wallets,
+      ETHERFUSE_ERRORS.wallet_unavailable,
+      RAMP_ERRORS.payload_too_large,
+      RAMP_ERRORS.unsupported_media_type,
+      RAMP_ERRORS.rate_limited,
+      ETHERFUSE_ERRORS.wallet_registration_limited,
+      ETHERFUSE_ERRORS.provider_rejected,
+      ETHERFUSE_ERRORS.provider_unexpected_response,
+      ETHERFUSE_ERRORS.provider_unavailable,
+      ETHERFUSE_ERRORS.horizon_unavailable_wallets,
+      ETHERFUSE_ERRORS.wallet_limit_reached,
+      ETHERFUSE_ERRORS.not_configured,
+    ],
+    notes: [
+      "Con la CLI de Stellar: stellar message sign \"Mongli.mou: registrar wallet de prueba $G\" --sign-with-key <identidad>. Con @stellar/stellar-sdk: keypair.signMessage(texto), en base64. El texto va siempre en español, también si usas la API en inglés.",
+      "Si la wallet ya estaba registrada responde 200 con reused: true. ready: false quiere decir que Etherfuse todavía la está revisando: espera unos segundos y repite la llamada.",
+      "Necesita Authorization: Bearer sk_test_…, que se crea gratis con POST /keys. Nuestra página /rampas la registra sin llave.",
+      "Usa una wallet creada solo para pruebas: si la dirección también existe en la red principal, se rechaza.",
+      "Límite propio: 12 registros nuevos por hora por IP (429 wallet_registration_limited, con Retry-After).",
+    ],
+  },
   {
     id: "ramp-orders-create-test",
     method: "POST",
     path: "/ramp/orders",
     title: "Crear orden de prueba",
     summary:
-      "Crea una orden de depósito a partir de una cotización real (tipo de cambio público + SDEX). Devuelve un token firmado (no hay base de datos: guárdalo) y datos de pago SPEI SIMULADOS. El destino debe ser una cuenta G que exista en testnet.",
+      "Crea una orden de depósito. En USDC, el sandbox de Etherfuse la cotiza, la procesa y entrega el USDC en testnet a una wallet registrada con POST /ramp/wallets. En XLM paga nuestra cuenta de testnet, con una cotización real (tipo de cambio público + SDEX). Devuelve un token firmado (guárdalo) y datos SPEI de prueba: no transfieras dinero. Con la misma Idempotency-Key devuelve la misma orden.",
     status: "live",
     group: "rampa-testnet",
+    auth: "optional",
+    exampleNeedsKey: true,
+    idempotent: true,
     params: [
-      { name: "amountMxn", in: "body", type: "number", required: true, description: "Pesos a depositar (50–20,000, hasta 2 decimales)." },
+      { name: "amountMxn", in: "body", type: "number", required: true, description: "Pesos a depositar, con hasta 2 decimales: de 50 a 500 con Etherfuse, de 50 a 20,000 con self_test." },
       { name: "asset", in: "body", type: '"USDC" | "XLM"', required: false, default: "USDC", description: "Activo que quieres recibir." },
-      { name: "destination", in: "body", type: "string", required: true, description: "Cuenta G… de la testnet de Stellar (no contratos C… ni M…). Fondéala antes con Friendbot." },
+      {
+        name: "destination",
+        in: "body",
+        type: "string",
+        required: true,
+        description:
+          "Cuenta G… de la testnet de Stellar (no contratos C… ni M…). Fondéala antes con Friendbot. Con Etherfuse, además con trustline al USDC de prueba de Circle y registrada con POST /ramp/wallets.",
+      },
+      {
+        name: "provider",
+        in: "body",
+        type: '"etherfuse_sandbox" | "self_test"',
+        required: false,
+        description:
+          "Quién procesa la orden. Si no lo mandas, el USDC va al sandbox de Etherfuse y el XLM lo paga nuestra cuenta de testnet (self_test). Un servidor sin llave de Etherfuse responde 503 not_configured al USDC: no cambia de proveedor por su cuenta.",
+      },
       { name: "network", in: "body", type: '"testnet"', required: false, default: "testnet", description: "Solo testnet. «mainnet» responde 400 mainnet_not_supported; cualquier otro valor, invalid_network." },
       {
         name: "webhookUrl",
@@ -1153,84 +1507,153 @@ export const ENDPOINTS: Endpoint[] = [
         type: "string",
         required: false,
         description:
-          "URL https (hasta 320 caracteres ya codificada, revisada contra SSRF) que recibe ramp.order.completed al liquidar, firmado con Standard Webhooks y tu whsec_. Pide Authorization: Bearer sk_test_… (sin llave, 401). Viaja firmada dentro del token.",
+          "URL https (hasta 320 caracteres ya codificada, revisada contra SSRF) que recibe los eventos ramp.order.* de esta orden, firmados con Standard Webhooks y tu whsec_. Pide Authorization: Bearer sk_test_… (sin llave, 401). Viaja firmada dentro del token.",
       },
     ],
-    body: { amountMxn: 200, asset: "USDC", destination: "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ" },
+    body: { amountMxn: 200, asset: "USDC", destination: "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR" },
     responseStatus: 201,
     response: {
       "ok": true,
       "mode": "test",
-      "id": "onr_test_aqgdrf2b7zqf",
+      "provider": "etherfuse_sandbox",
+      "id": "onr_test_6x7prsgdt6aw",
       "status": "awaiting_deposit",
       "statusText": "Esperando el SPEI (simulado).",
       "depositAccepted": true,
-      "createdAt": "2026-12-05T16:49:26.000Z",
-      "expiresAt": "2026-12-05T17:14:26.000Z",
+      "createdAt": "2026-12-23T00:09:15.000Z",
+      "expiresAt": "2026-12-23T00:34:15.000Z",
       "amountMxn": 200,
-      "feesMxn": 1.4,
+      "feesMxn": 0.4,
       "asset": "USDC",
-      "amountOut": 10.04,
-      "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-      "memo": "mongli:onr_test_aqgdrf2b7zqf",
+      "amountOut": 10.0057647,
+      "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      "memo": "mongli:onr_test_6x7prsgdt6aw",
+      "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+      "providerStatus": "created",
       "payment": {
         "simulated": true,
         "rail": "spei",
-        "clabe": "999180335828117063",
-        "reference": "1564533",
-        "beneficiary": "Mongli (demo)",
+        "clabe": null,
+        "reference": "1000606",
+        "bankName": null,
+        "beneficiary": null,
         "amountMxn": 200,
-        "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-        "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+        "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
       },
       "settlement": {
         "network": "testnet",
         "real": true,
-        "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-        "fromExplorerUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-        "caps": {
-          "XLM": 50,
-          "USDC": 25
-        },
+        "asset": "USDC",
         "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-        "note": "Al simular el SPEI enviamos un pago real en testnet: USDC de prueba si tu cuenta tiene trustline al USDC de Circle y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica."
+        "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+        "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
       },
-      "token": "ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
+      "token": "ord_eyJ2IjozLCJpIjoib25yX3Rlc3RfNng3cHJz…",
       "quote": {
         "fx": {
-          "usdMxn": 19.7626,
-          "source": "ExchangeRate-API (open.er-api.com)",
-          "at": "2026-12-05T00:02:31.000Z"
-        },
-        "dex": {
-          "xlmPerUsdc": 9.4347706,
-          "source": "Horizon mainnet (SDEX)",
-          "at": "2026-12-05T16:49:26.498Z"
+          "usdMxn": 19.9485,
+          "source": "Etherfuse (sandbox)",
+          "at": "2026-12-23T00:09:15.533378690Z"
         },
         "fees": {
-          "mongliBps": 50,
-          "fxBps": 20,
-          "totalMxn": 1.4
+          "etherfuseBps": 20,
+          "totalMxn": 0.4
         },
-        "amountOut": 10.04,
+        "amountOut": 10.0057647,
         "live": true
       },
       "links": {
-        "status": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf?token=ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
-        "simulateDeposit": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit"
+        "status": "/api/v1/ramp/orders/onr_test_6x7prsgdt6aw?token=ord_eyJ2IjozLCJpIjoib25yX3Rlc3RfNng3cHJz…",
+        "simulateDeposit": "/api/v1/ramp/orders/onr_test_6x7prsgdt6aw/simulate-deposit"
       },
-      "warning": "Guarda el token: sin base de datos, es la única forma de consultar o liquidar esta orden."
+      "warning": "Guarda el token: es la única forma de consultar o liquidar esta orden. Si lo pierdes, repite la misma petición con la misma Idempotency-Key."
     },
     extraResponses: [
+      {
+        title: "Con provider \"self_test\": paga nuestra cuenta",
+        status: 201,
+        body: {
+          "ok": true,
+          "mode": "test",
+          "provider": "self_test",
+          "id": "onr_test_aqgdrf2b7zqf",
+          "status": "awaiting_deposit",
+          "statusText": "Esperando el SPEI (simulado).",
+          "depositAccepted": true,
+          "createdAt": "2026-12-05T16:49:26.000Z",
+          "expiresAt": "2026-12-05T17:14:26.000Z",
+          "amountMxn": 200,
+          "feesMxn": 1.4,
+          "asset": "USDC",
+          "amountOut": 10.04,
+          "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
+          "memo": "mongli:onr_test_aqgdrf2b7zqf",
+          "payment": {
+            "simulated": true,
+            "rail": "spei",
+            "clabe": "999180335828117063",
+            "reference": "1564533",
+            "beneficiary": "Mongli (demo)",
+            "amountMxn": 200,
+            "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+            "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+          },
+          "settlement": {
+            "network": "testnet",
+            "real": true,
+            "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+            "fromExplorerUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+            "caps": {
+              "XLM": 50,
+              "USDC": 25
+            },
+            "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+            "note": "Al simular el SPEI enviamos un pago real en testnet: USDC de prueba si tu cuenta tiene trustline al USDC de Circle y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica."
+          },
+          "token": "ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
+          "quote": {
+            "fx": {
+              "usdMxn": 19.7626,
+              "source": "ExchangeRate-API (open.er-api.com)",
+              "at": "2026-12-05T00:02:31.000Z"
+            },
+            "dex": {
+              "xlmPerUsdc": 9.4347706,
+              "source": "Horizon mainnet (SDEX)",
+              "at": "2026-12-05T16:49:26.498Z"
+            },
+            "fees": {
+              "mongliBps": 50,
+              "fxBps": 20,
+              "totalMxn": 1.4
+            },
+            "amountOut": 10.04,
+            "live": true
+          },
+          "links": {
+            "status": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf?token=ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
+            "simulateDeposit": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit"
+          },
+          "warning": "Guarda el token: es la única forma de consultar o liquidar esta orden. Si lo pierdes, repite la misma petición con la misma Idempotency-Key."
+        },
+      },
+      { title: "Misma Idempotency-Key con otro monto", status: 422, body: errorBody(RAMP_ERRORS.order_key_mismatch) },
+      { title: "Wallet sin registrar en Etherfuse", status: 400, body: errorBody(ETHERFUSE_ERRORS.destination_not_registered) },
       { title: "Destino que no existe en testnet", status: 400, body: errorBody(RAMP_ERRORS.destination_not_found_create) },
       { title: "Límite de órdenes por hora (trae Retry-After)", status: 429, body: errorBody(RAMP_ERRORS.order_creation_limited) },
+      { title: "Orden de Etherfuse sin llave", status: 401, body: errorBody(ETHERFUSE_ERRORS.missing_api_key) },
+      { title: "Ya hay 3 órdenes sin depósito con tu llave (trae Retry-After)", status: 429, body: errorBody(ETHERFUSE_ERRORS.pending_orders_limit) },
     ],
     errors: [
+      PAYMENT_ERRORS.missing_idempotency_key,
+      PAYMENT_ERRORS.invalid_idempotency_key,
       RAMP_ERRORS.invalid_json,
       RAMP_ERRORS.missing_amount,
       RAMP_ERRORS.invalid_amount,
       RAMP_ERRORS.amount_too_low,
       RAMP_ERRORS.amount_too_high,
+      ETHERFUSE_ERRORS.amount_too_high,
+      ETHERFUSE_ERRORS.amount_out_of_range,
       RAMP_ERRORS.invalid_asset,
       PAYMENT_ERRORS.mainnet_not_supported,
       PAYMENT_ERRORS.invalid_network,
@@ -1240,28 +1663,55 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.unsupported_destination,
       RAMP_ERRORS.invalid_destination_hot,
       RAMP_ERRORS.destination_not_found_create,
+      ETHERFUSE_ERRORS.invalid_provider,
+      ETHERFUSE_ERRORS.provider_asset_not_supported,
+      ETHERFUSE_ERRORS.provider_webhook_not_supported,
+      ETHERFUSE_ERRORS.destination_not_registered,
+      ETHERFUSE_ERRORS.no_trustline,
+      ETHERFUSE_ERRORS.trustline_full,
+      ETHERFUSE_ERRORS.amount_in_use,
       RAMP_ERRORS.cross_site_forbidden_create,
       PAYMENT_ERRORS.invalid_webhook_url,
       PAYMENT_ERRORS.webhook_url_scheme,
       PAYMENT_ERRORS.webhook_url_blocked_ip,
+      ETHERFUSE_ERRORS.missing_api_key,
       PAYMENT_ERRORS.missing_api_key,
+      PAYMENT_ERRORS.invalid_api_key,
+      PAYMENT_ERRORS.publishable_key,
+      PAYMENT_ERRORS.idempotency_in_progress,
       RAMP_ERRORS.payload_too_large,
       RAMP_ERRORS.unsupported_media_type,
+      RAMP_ERRORS.order_key_mismatch,
       RAMP_ERRORS.rate_limited,
       RAMP_ERRORS.order_creation_limited,
+      ETHERFUSE_ERRORS.pending_orders_limit,
+      RAMP_ERRORS.lookups_limited,
+      RAMP_ERRORS.database_unavailable,
       RAMP_ERRORS.not_configured_keys,
       RAMP_ERRORS.not_configured_testnet,
       RAMP_ERRORS.horizon_unavailable,
       RAMP_ERRORS.fx_unavailable,
       RAMP_ERRORS.dex_unavailable,
+      ETHERFUSE_ERRORS.destination_not_ready,
+      ETHERFUSE_ERRORS.provider_rejected,
+      ETHERFUSE_ERRORS.provider_unexpected_response,
+      ETHERFUSE_ERRORS.provider_unavailable,
+      ETHERFUSE_ERRORS.provider_asset_unavailable,
+      ETHERFUSE_ERRORS.not_configured,
       RAMP_ERRORS.dex_budget,
     ],
     notes: [
-      "Límite por orden: de 50 a 20,000 MXN (amountMxn, hasta 2 decimales). Fuera de rango: 400 amount_too_low o amount_too_high.",
+      "Idempotency-Key es obligatoria: usa un UUID por orden. Repetir la petición con la misma llave devuelve la misma orden y el mismo token, con su estado de ahora (200 + Idempotent-Replayed: true), sin gastar una orden de tu límite (con self_test sí puede gastar una consulta de estado, 429 lookups_limited); con otro cuerpo, 422 idempotency_mismatch (si la creación falló, puedes corregir el cuerpo y usar la misma llave). Si se cortó la red o recibiste un 503, repite con la misma llave: no se crea otra orden.",
+      "Una orden de Etherfuse necesita Authorization: Bearer sk_test_… (gratis con POST /keys); sin ella, 401 missing_api_key. En XLM o con self_test es opcional. Con ella, la orden queda a nombre de tu app y las Idempotency-Key son solo tuyas. Sin ella comparten espacio con las de cualquiera, así que no uses llaves cortas como «pedido-1».",
+      "Con Etherfuse puedes tener 3 órdenes sin depósito por app, y entre todas las apps caben 20: una más responde 429 pending_orders_limit, con Retry-After. Una deja de contar al simular su depósito, cuando Etherfuse la cancela (segundos después de pedirlo) o al vencer.",
+      "Límite por orden: de 50 a 500 MXN con Etherfuse y de 50 a 20,000 MXN con self_test (amountMxn, hasta 2 decimales). Fuera de rango: 400 amount_too_low o amount_too_high.",
+      "Con Etherfuse, fx y fees salen de su cotización, providerOrderId es la misma orden en Etherfuse y providerStatus su estado allá. payment.clabe, bankName y beneficiary pueden venir en null: son datos del sandbox y no hacen falta para simular el depósito. No transfieras.",
+      "Si Etherfuse no acepta otra orden en espera por el mismo monto, responde 409 amount_in_use: cambia los centavos o cancela la otra con POST /ramp/orders/{id}/cancel.",
       "Límite propio: 20 órdenes por hora por IP (429 order_creation_limited, con Retry-After en segundos), además del general de 60 por minuto.",
-      "El token mide ~300 caracteres (~750 con webhookUrl) y codifica id, monto, activo, destino y cotización; alterarlo invalida la firma (401 invalid_order_token). En el ejemplo va abreviado.",
-      "La CLABE y la referencia son de demostración (se derivan del id): banco 999, que no existe, y dígito verificador inválido a propósito, así que POST /verify/clabe la rechaza y ningún banco aceptaría un SPEI. No transfieras.",
-      "Con webhookUrl y tu sk_test, al liquidar (POST …/simulate-deposit) se manda ramp.order.completed con el hash real, simulatedDeposit: true y simulated: false. El cuerpo tiene la misma forma que el ejemplo de POST /webhooks/test (source, destination { amount, asset, network, address }, completedAt, settlement { hash, ledger, explorerUrl }). Se envía después de responder (hasta 3 intentos en ~15 s; sin base de datos no hay reintentos posteriores) y la respuesta trae webhook: { id, type, url, scheduled }.",
+      "El token mide de ~300 a ~400 caracteres (~750 con webhookUrl) y codifica id, monto, activo, destino y cotización; alterarlo invalida la firma (401 invalid_order_token). En el ejemplo va abreviado.",
+      "Con self_test, la CLABE y la referencia son de demostración (se derivan del id): banco 999, que no existe, y dígito verificador inválido a propósito, así que POST /verify/clabe la rechaza y ningún banco aceptaría un SPEI. No transfieras.",
+      "Con webhookUrl y tu sk_test te avisamos cuando la orden cambia: ramp.order.funded (entró el depósito), ramp.order.completed (con el hash real en settlement), ramp.order.failed (con failureCode), ramp.order.expired y ramp.order.refunded. Cada uno se manda una vez por orden, con la forma del ejemplo de POST /webhooks/test y simulated: false.",
+      "Si tu receptor no contesta 2xx en 5 segundos, reintentamos por unos 3 días con el mismo webhook-id. Un reintento puede llegar después de un evento más nuevo: guíate por data.status. Cada intento se consulta en GET /webhooks/deliveries.",
       "depositAccepted dice si POST …/simulate-deposit todavía liquida la orden: true solo en awaiting_deposit y antes de expiresAt. quote.fx y quote.dex pueden traer stale: true y ageSeconds, igual que GET /quote.",
     ],
   },
@@ -1271,7 +1721,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/ramp/orders/{id}/simulate-deposit",
     title: "Simular SPEI y liquidar en testnet",
     summary:
-      "Marca el SPEI como simulado y envía un pago REAL en la testnet de Stellar al destino de la orden, con memo «mongli:<id>». USDC de prueba de Circle si tu cuenta tiene trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica (settlement.note lo dice).",
+      "Marca el SPEI como simulado y la orden se liquida DE VERDAD en la testnet de Stellar. Con Etherfuse responde sending: su sandbox entrega el USDC unos 2 minutos después y el hash sale en GET /ramp/orders/{id}. Con self_test paga nuestra cuenta en ese momento, con memo «mongli:<id>», y ya responde completed con el hash.",
     status: "live",
     group: "rampa-testnet",
     params: [
@@ -1285,55 +1735,103 @@ export const ENDPOINTS: Endpoint[] = [
     response: {
       "ok": true,
       "mode": "test",
-      "id": "onr_test_aqgdrf2b7zqf",
-      "status": "completed",
-      "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+      "provider": "etherfuse_sandbox",
+      "id": "onr_test_6x7prsgdt6aw",
+      "status": "sending",
+      "statusText": "Etherfuse recibió el depósito simulado y está enviando el USDC en testnet. Suele tardar unos 2 minutos.",
       "depositAccepted": false,
-      "createdAt": "2026-12-05T16:49:26.000Z",
-      "expiresAt": "2026-12-05T17:14:26.000Z",
+      "createdAt": "2026-12-23T00:09:15.000Z",
+      "expiresAt": "2026-12-23T00:34:15.000Z",
       "amountMxn": 200,
-      "feesMxn": 1.4,
+      "feesMxn": 0.4,
       "asset": "USDC",
-      "amountOut": 10.04,
-      "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-      "memo": "mongli:onr_test_aqgdrf2b7zqf",
+      "amountOut": 10.0057647,
+      "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      "memo": "mongli:onr_test_6x7prsgdt6aw",
+      "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+      "providerStatus": "created",
       "payment": {
         "simulated": true,
         "rail": "spei",
-        "clabe": "999180335828117063",
-        "reference": "1564533",
-        "beneficiary": "Mongli (demo)",
+        "clabe": null,
+        "reference": "1000606",
+        "bankName": null,
+        "beneficiary": null,
         "amountMxn": 200,
-        "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-        "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+        "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
       },
       "settlement": {
         "network": "testnet",
         "real": true,
         "asset": "USDC",
-        "amount": "10.03",
-        "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-        "ledger": 6093144,
-        "createdAt": "2026-12-05T16:49:29.098Z",
-        "memo": "mongli:onr_test_aqgdrf2b7zqf",
-        "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-        "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-        "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-        "note": "Liquidación real en testnet: 10.03 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+        "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+        "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
       },
       "spei": {
         "simulated": true,
-        "receivedAt": "2026-12-05T16:49:27.121Z"
+        "receivedAt": "2026-12-23T00:09:18.481Z"
       },
       "reused": false
     },
     extraResponses: [
       {
-        title: "Sin trustline a USDC: XLM de prueba (cuenta recién fondeada con Friendbot)",
+        title: "Con provider \"self_test\": pago inmediato de nuestra cuenta",
         status: 200,
         body: {
           "ok": true,
           "mode": "test",
+          "provider": "self_test",
+          "id": "onr_test_aqgdrf2b7zqf",
+          "status": "completed",
+          "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+          "depositAccepted": false,
+          "createdAt": "2026-12-05T16:49:26.000Z",
+          "expiresAt": "2026-12-05T17:14:26.000Z",
+          "amountMxn": 200,
+          "feesMxn": 1.4,
+          "asset": "USDC",
+          "amountOut": 10.04,
+          "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
+          "memo": "mongli:onr_test_aqgdrf2b7zqf",
+          "payment": {
+            "simulated": true,
+            "rail": "spei",
+            "clabe": "999180335828117063",
+            "reference": "1564533",
+            "beneficiary": "Mongli (demo)",
+            "amountMxn": 200,
+            "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+            "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+          },
+          "settlement": {
+            "network": "testnet",
+            "real": true,
+            "asset": "USDC",
+            "amount": "10.03",
+            "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
+            "ledger": 6093144,
+            "createdAt": "2026-12-05T16:49:29.098Z",
+            "memo": "mongli:onr_test_aqgdrf2b7zqf",
+            "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+            "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
+            "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
+            "note": "Liquidación real en testnet: 10.03 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+          },
+          "spei": {
+            "simulated": true,
+            "receivedAt": "2026-12-05T16:49:27.121Z"
+          },
+          "reused": false
+        },
+      },
+      {
+        title: "self_test sin trustline a USDC: XLM de prueba (cuenta recién fondeada con Friendbot)",
+        status: 200,
+        body: {
+          "ok": true,
+          "mode": "test",
+          "provider": "self_test",
           "id": "onr_test_qsi977sa444r",
           "status": "completed",
           "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
@@ -1389,11 +1887,13 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.order_not_found,
       RAMP_ERRORS.destination_not_found_settle,
       RAMP_ERRORS.order_expired_settle,
+      ETHERFUSE_ERRORS.order_expired,
       RAMP_ERRORS.order_expired_read,
       RAMP_ERRORS.payload_too_large,
       RAMP_ERRORS.rate_limited,
       RAMP_ERRORS.settlement_limited,
       RAMP_ERRORS.lookups_limited,
+      ETHERFUSE_ERRORS.deposit_limited,
       RAMP_ERRORS.settlement_failed,
       RAMP_ERRORS.settlement_pending,
       RAMP_ERRORS.settlement_pending_previous,
@@ -1405,17 +1905,22 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.hot_account_empty,
       RAMP_ERRORS.treasury_low,
       RAMP_ERRORS.not_configured_testnet,
+      ETHERFUSE_ERRORS.provider_rejected,
+      ETHERFUSE_ERRORS.provider_unexpected_response,
+      ETHERFUSE_ERRORS.provider_unavailable,
+      ETHERFUSE_ERRORS.not_configured,
       RAMP_ERRORS.friendbot_unavailable,
       RAMP_ERRORS.mainnet_account_rejected,
     ],
     notes: [
-      "Idempotente sin base de datos: la transacción de cada liquidación crea también una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular a partir del id de la orden. Antes de pagar basta con buscar esa cuenta en Horizon (sin recorrer la historia); si existe devolvemos ese hash con reused: true y sin gastar límite, y si dos envíos compiten la red rechaza el segundo. Dos clics simultáneos comparten el mismo envío.",
-      "Topes por orden: 25 USDC o 50 XLM de prueba. Límites: 6 liquidaciones por hora por IP (30 en un servidor local) y 80 por hora en total, contadas en Horizon para todas las instancias (429 settlement_limited, con Retry-After; si Horizon no deja contarlas, 503 global_limit_unavailable sin enviar nada).",
+      "Con Etherfuse: consulta GET /ramp/orders/{id} cada 5 segundos hasta que deje de estar en sending. Cada orden acepta un solo depósito simulado: repetir la llamada no crea otro y responde con reused: true. Límite: 20 depósitos de prueba por hora por IP (429 settlement_limited, con Retry-After).",
+      "Con self_test, cada orden se paga una sola vez: la transacción de cada liquidación crea también una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular a partir del id de la orden. Antes de pagar basta con buscar esa cuenta en Horizon (sin recorrer la historia); si existe devolvemos ese hash con reused: true y sin gastar límite, y si dos envíos compiten la red rechaza el segundo. Dos clics simultáneos comparten el mismo envío.",
+      "Con self_test, topes por orden: 25 USDC o 50 XLM de prueba. Límites: 6 liquidaciones por hora por IP (30 en un servidor local) y 80 por hora en total, contadas en Horizon para todas las instancias (429 settlement_limited, con Retry-After; si Horizon no deja contarlas, 503 global_limit_unavailable sin enviar nada).",
       "Si la cuenta caliente de testnet quedaría debajo de su piso de 300 XLM y Friendbot no la recarga, responde 503 treasury_low (Retry-After: 300) sin enviar nada.",
-      "Si la orden se creó con webhookUrl (y sk_test), la primera liquidación programa ramp.order.completed firmado con tu whsec_: el cuerpo trae el hash real y simulatedDeposit: true, y esta respuesta trae webhook: { id, type, url, scheduled }. Una orden ya liquidada (reused: true) no lo reenvía.",
+      "Si la orden se creó con webhookUrl, aquí empiezan a salir sus eventos. Con self_test, ramp.order.funded y ramp.order.completed salen juntos y esta respuesta trae webhook: { id, type, url, scheduled } del segundo; una orden ya liquidada (reused: true) no lo reenvía. Con Etherfuse sale ramp.order.funded, y ramp.order.completed cuando entrega el USDC.",
       "503 settlement_pending o horizon_lagging (Retry-After: 30) no son fallas del pago: el envío pudo salir y Horizon todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Espera lo que diga Retry-After y consulta GET /ramp/orders/{id}; si sigue en awaiting_deposit con depositAccepted: true, vuelve a llamar este endpoint: nunca paga dos veces. Con depositAccepted: false la orden ya venció: sigue consultando hasta ver completed o expired.",
       "503 settlement_lookup_incomplete (Retry-After: 60): la cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar toda la historia reciente de la cuenta. Por seguridad no enviamos nada.",
-      "Con XLM, amount llega con 7 decimales; con USDC, la respuesta de este POST lo redondea a 2 y GET /ramp/orders/{id} lo devuelve con 7 (como lo guarda Horizon).",
+      "Con self_test: en XLM, amount llega con 7 decimales; en USDC, la respuesta de este POST lo redondea a 2 y GET /ramp/orders/{id} lo devuelve con 7 (como lo guarda Horizon).",
       "Orden vencida (después de expiresAt): 410 order_expired. Si este servidor hizo un envío de esa orden que quedó sin confirmar, responde 503 settlement_pending (Retry-After: 30) hasta que Horizon ingiera un ledger cerrado después de expiresAt; entonces da el pago o el 410.",
       "Los intentos que no envían nada por una falla nuestra o pasajera (tope global, no se pudo contar, la orden venció en la cola, tesorería baja, Horizon caído o atrasado) no gastan tu límite por IP. La búsqueda «¿ya está liquidada?» gasta una consulta de estado de tu IP (30 por minuto que lleguen a Horizon, 429 lookups_limited); lo que sale de la caché no gasta nada.",
       "Si Horizon responde 503 o TRY_AGAIN_LATER tres veces seguidas al enviar, 503 horizon_unavailable con Retry-After: 10: casi seguro no entró, y reintentar nunca paga dos veces. Si la red rechaza la comisión por saturación (tx_insufficient_fee sin otro envío nuestro en curso), se reintenta una vez a los ~2 s; si sigue, 502 settlement_failed: no salió nada y puedes reintentar.",
@@ -1427,7 +1932,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/ramp/orders/{id}",
     title: "Consultar orden de prueba",
     summary:
-      "Estado derivado de Horizon de testnet, con los nombres de ramp_orders.status: awaiting_deposit, sending, completed (con hash, ledger y enlace al explorador) o expired. El token sirve para consultar durante 30 días.",
+      "Estado al momento, con los nombres de ramp_orders.status: awaiting_deposit, sending, completed (con hash, ledger y enlace al explorador), expired y, solo con Etherfuse, failed o refunded. Las órdenes de Etherfuse se leen de su sandbox y su entrega se revisa en Horizon; las de self_test se leen de Horizon de testnet. El token sirve para consultar durante 30 días.",
     status: "live",
     group: "rampa-testnet",
     params: [
@@ -1439,44 +1944,95 @@ export const ENDPOINTS: Endpoint[] = [
     response: {
       "ok": true,
       "mode": "test",
-      "id": "onr_test_aqgdrf2b7zqf",
+      "provider": "etherfuse_sandbox",
+      "id": "onr_test_6x7prsgdt6aw",
       "status": "completed",
-      "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+      "statusText": "Etherfuse completó la orden.",
       "depositAccepted": false,
-      "createdAt": "2026-12-05T16:49:26.000Z",
-      "expiresAt": "2026-12-05T17:14:26.000Z",
+      "createdAt": "2026-12-23T00:09:15.000Z",
+      "expiresAt": "2026-12-23T00:34:15.000Z",
       "amountMxn": 200,
-      "feesMxn": 1.4,
+      "feesMxn": 0.4,
       "asset": "USDC",
-      "amountOut": 10.04,
-      "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-      "memo": "mongli:onr_test_aqgdrf2b7zqf",
+      "amountOut": 10.0057647,
+      "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      "memo": "mongli:onr_test_6x7prsgdt6aw",
+      "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+      "providerStatus": "completed",
       "payment": {
         "simulated": true,
         "rail": "spei",
-        "clabe": "999180335828117063",
-        "reference": "1564533",
-        "beneficiary": "Mongli (demo)",
+        "clabe": null,
+        "reference": "1000606",
+        "bankName": null,
+        "beneficiary": null,
         "amountMxn": 200,
-        "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-        "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+        "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
       },
       "settlement": {
         "network": "testnet",
         "real": true,
         "asset": "USDC",
-        "amount": "10.0300000",
-        "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-        "ledger": 6093144,
-        "createdAt": "2026-12-05T16:49:28Z",
-        "memo": "mongli:onr_test_aqgdrf2b7zqf",
-        "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-        "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-        "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-        "note": "Liquidación real en testnet: 10.0300000 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+        "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+        "amount": "10.0057647",
+        "hash": "9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+        "ledger": 6392201,
+        "createdAt": "2026-12-23T00:11:02Z",
+        "from": "GDNVJC7MWLPB7GAA3QOK5UX2ILSY42ZTIHKZWNSANZDAETLNQUNZ5E42",
+        "signedByEtherfuse": true,
+        "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+        "note": "Entrega real en testnet del sandbox de Etherfuse: su cuenta de fondeo firmó la transacción. Sin valor real."
       }
     },
-    extraResponses: [{ title: "Token de otra orden", status: 401, body: errorBody(RAMP_ERRORS.invalid_order_token_other) }],
+    extraResponses: [
+      {
+        title: "Con provider \"self_test\"",
+        status: 200,
+        body: {
+          "ok": true,
+          "mode": "test",
+          "provider": "self_test",
+          "id": "onr_test_aqgdrf2b7zqf",
+          "status": "completed",
+          "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+          "depositAccepted": false,
+          "createdAt": "2026-12-05T16:49:26.000Z",
+          "expiresAt": "2026-12-05T17:14:26.000Z",
+          "amountMxn": 200,
+          "feesMxn": 1.4,
+          "asset": "USDC",
+          "amountOut": 10.04,
+          "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
+          "memo": "mongli:onr_test_aqgdrf2b7zqf",
+          "payment": {
+            "simulated": true,
+            "rail": "spei",
+            "clabe": "999180335828117063",
+            "reference": "1564533",
+            "beneficiary": "Mongli (demo)",
+            "amountMxn": 200,
+            "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
+            "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+          },
+          "settlement": {
+            "network": "testnet",
+            "real": true,
+            "asset": "USDC",
+            "amount": "10.0300000",
+            "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
+            "ledger": 6093144,
+            "createdAt": "2026-12-05T16:49:28Z",
+            "memo": "mongli:onr_test_aqgdrf2b7zqf",
+            "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+            "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
+            "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
+            "note": "Liquidación real en testnet: 10.0300000 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+          }
+        },
+      },
+      { title: "Token de otra orden", status: 401, body: errorBody(RAMP_ERRORS.invalid_order_token_other) },
+    ],
     errors: [
       RAMP_ERRORS.missing_order_token,
       RAMP_ERRORS.invalid_order_token,
@@ -1488,11 +2044,96 @@ export const ENDPOINTS: Endpoint[] = [
       RAMP_ERRORS.settlement_lookup_incomplete,
       RAMP_ERRORS.horizon_unavailable,
       RAMP_ERRORS.not_configured_testnet,
+      ETHERFUSE_ERRORS.provider_rejected,
+      ETHERFUSE_ERRORS.provider_unexpected_response,
+      ETHERFUSE_ERRORS.provider_unavailable,
+      ETHERFUSE_ERRORS.not_configured,
     ],
     notes: [
-      "Para esperar una liquidación pendiente, consulta con espera creciente (por ejemplo 2, 4, 8… s, nunca menos que el Retry-After que recibiste) hasta ver completed. sending solo aparece mientras el envío sigue en curso en el mismo servidor.",
-      "expired es definitivo: solo aparece cuando pasó expiresAt y Horizon ya ingirió un ledger cerrado después de expiresAt (ninguna transacción de la orden puede entrar después). Entre expiresAt y esa confirmación la orden sigue en awaiting_deposit con depositAccepted: false y un statusText que lo explica: consulta de nuevo en unos segundos.",
-      "Cada consulta que llega a Horizon gasta una consulta de estado de tu IP: 30 por minuto (429 lookups_limited con Retry-After). Una liquidación encontrada se guarda 10 min por instancia y un «todavía no» 5 s; lo que sale de esa caché no gasta cupo.",
+      "Con Etherfuse, settlement.signedByEtherfuse: true quiere decir que revisamos la transacción en Horizon y la firmó la cuenta de fondeo de Etherfuse. null (igual que ledger, createdAt y from) quiere decir que Horizon todavía no la muestra.",
+      "Una orden de Etherfuse cancelada sale como expired. failed trae failureCode con el motivo que dio Etherfuse; refunded quiere decir que Etherfuse devolvió el depósito.",
+      "Para esperar una liquidación pendiente, consulta con espera creciente (por ejemplo 2, 4, 8… s, nunca menos que el Retry-After que recibiste) hasta ver completed. Con self_test, sending solo aparece mientras el envío sigue en curso en el mismo servidor.",
+      "Con self_test, expired es definitivo: solo aparece cuando pasó expiresAt y Horizon ya ingirió un ledger cerrado después de expiresAt (ninguna transacción de la orden puede entrar después). Entre expiresAt y esa confirmación la orden sigue en awaiting_deposit con depositAccepted: false y un statusText que lo explica: consulta de nuevo en unos segundos.",
+      "Con self_test, cada consulta que llega a Horizon gasta una consulta de estado de tu IP: 30 por minuto (429 lookups_limited con Retry-After). Una liquidación encontrada se guarda 10 min por instancia y un «todavía no» 5 s; lo que sale de esa caché no gasta cupo.",
+    ],
+  },
+  {
+    id: "ramp-orders-cancel",
+    method: "POST",
+    path: "/ramp/orders/{id}/cancel",
+    title: "Cancelar orden de prueba",
+    summary:
+      "Cancela una orden de Etherfuse que todavía no tiene depósito, por ejemplo para liberar su monto. Etherfuse la marca unos segundos después; desde entonces GET /ramp/orders/{id} la muestra como expired.",
+    status: "live",
+    group: "rampa-testnet",
+    params: [
+      { name: "id", in: "path", type: "string", required: true, description: "Id de la orden (onr_test_ + 12 caracteres)." },
+      { name: "token", in: "body", type: "string", required: true, description: "Token ord_… de la orden. Sin cuerpo JSON, mándalo en el encabezado X-Order-Token o en ?token=…" },
+      { name: "X-Order-Token", in: "header", type: "string", required: false, description: "Alternativa al campo token cuando no mandas cuerpo JSON." },
+    ],
+    bodyOptional: true,
+    body: { token: "ord_eyJ2IjozLCJpIjoib25yX3Rlc3Rfa3VtOWJ3…" },
+    responseStatus: 200,
+    response: {
+      "ok": true,
+      "mode": "test",
+      "provider": "etherfuse_sandbox",
+      "id": "onr_test_kum9bw2cu7h7",
+      "status": "awaiting_deposit",
+      "statusText": "Esperando el SPEI (simulado).",
+      "depositAccepted": true,
+      "createdAt": "2026-12-23T00:09:11.000Z",
+      "expiresAt": "2026-12-23T00:34:11.000Z",
+      "amountMxn": 150.25,
+      "feesMxn": 0.3,
+      "asset": "USDC",
+      "amountOut": 7.5168307,
+      "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+      "memo": "mongli:onr_test_kum9bw2cu7h7",
+      "providerOrderId": "cb97a152-e185-4016-9abe-6bde3f72e283",
+      "providerStatus": "created",
+      "payment": {
+        "simulated": true,
+        "rail": "spei",
+        "clabe": null,
+        "reference": "1000605",
+        "bankName": null,
+        "beneficiary": null,
+        "amountMxn": 150.25,
+        "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
+      },
+      "settlement": {
+        "network": "testnet",
+        "real": true,
+        "asset": "USDC",
+        "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+        "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
+      },
+      "cancelRequested": true
+    },
+    extraResponses: [{ title: "El depósito ya llegó o la orden ya terminó", status: 409, body: errorBody(ETHERFUSE_ERRORS.order_not_cancelable) }],
+    errors: [
+      RAMP_ERRORS.invalid_json,
+      RAMP_ERRORS.missing_token,
+      ETHERFUSE_ERRORS.provider_cancel_not_supported,
+      RAMP_ERRORS.missing_order_token,
+      RAMP_ERRORS.invalid_order_token,
+      RAMP_ERRORS.invalid_order_token_other,
+      ETHERFUSE_ERRORS.cross_site_forbidden_cancel,
+      RAMP_ERRORS.order_not_found,
+      ETHERFUSE_ERRORS.order_not_cancelable,
+      RAMP_ERRORS.order_expired_read,
+      RAMP_ERRORS.payload_too_large,
+      RAMP_ERRORS.rate_limited,
+      ETHERFUSE_ERRORS.provider_rejected,
+      ETHERFUSE_ERRORS.provider_unexpected_response,
+      ETHERFUSE_ERRORS.provider_unavailable,
+      ETHERFUSE_ERRORS.not_configured,
+    ],
+    notes: [
+      "cancelRequested: true quiere decir que Etherfuse recibió la cancelación; false, que la orden ya estaba cancelada.",
+      "Las órdenes con provider self_test no se cancelan: no apartan nada y vencen solas a los 25 minutos.",
     ],
   },
   {
@@ -1501,7 +2142,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/ramp/evidence",
     title: "Evidencia on-chain",
     summary:
-      "Liquidaciones reales de la rampa de prueba leídas de Horizon: cuenta pública, total, suma por activo y los últimos 25 pagos con hash, memo y enlace a stellar.expert. Lo mismo se ve en /evidencia.",
+      "Liquidaciones que pagó nuestra cuenta de testnet (órdenes self_test), leídas de Horizon: cuenta pública, total, suma por activo y los últimos 25 pagos con hash, memo y enlace a stellar.expert. Las que entregó Etherfuse no salen de esta cuenta: están en GET /evidence y en /evidencia.",
     status: "live",
     group: "rampa-testnet",
     params: [],
@@ -1559,7 +2200,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/evidence",
     title: "Evidencia completa en testnet",
     summary:
-      "Todo lo que salió de verdad de la cuenta pública de Mongli.mou en la testnet de Stellar, leído de Horizon: liquidaciones de la rampa (memo «mongli:onr_test_…»; el SPEI fue simulado), pagos (pay_…) y saldos reclamables (clm_…), con conteo por tipo y enlace a stellar.expert. Lo mismo se ve en /evidencia.",
+      "Todo lo que salió de verdad de la cuenta pública de Mongli.mou en la testnet de Stellar, leído de Horizon: liquidaciones de la rampa (memo «mongli:onr_test_…»; el SPEI fue simulado), pagos (pay_…) y saldos reclamables (clm_…), con conteo por tipo y enlace a stellar.expert. En etherfuse vienen aparte las órdenes que entregó el sandbox de Etherfuse. Lo mismo se ve en /evidencia.",
     status: "live",
     group: "pagos-testnet",
     params: [{ name: "limit", in: "query", type: "integer", required: false, default: "50", description: "Cuántos items devolver, de 1 a 200 (los conteos siempre cubren toda la historia revisada)." }],
@@ -1611,11 +2252,56 @@ export const ENDPOINTS: Endpoint[] = [
       "fetchedAt": "2026-12-06T03:49:53.454Z",
       "truncated": false,
       "scanned": 45,
-      "explorerAccountUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K"
+      "explorerAccountUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+      "etherfuse": {
+        "provider": "etherfuse_sandbox",
+        "window": {
+          "from": "2027-01-04T06:00:00Z",
+          "to": "2027-02-03T06:00:00Z",
+          "minMxn": 100,
+          "maxMxn": 500
+        },
+        "counts": {
+          "created": 0,
+          "completed": 0,
+          "verified": 0,
+          "outside": 2
+        },
+        "items": [],
+        "outside": [
+          {
+            "id": "onr_test_6x7prsgdt6aw",
+            "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+            "at": "2026-12-23T00:11:02Z",
+            "amountMxn": "200",
+            "amountUsdc": "10.0057647",
+            "destination": "GCXO...SNFR",
+            "hash": "9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+            "ledger": 6392201,
+            "verified": true,
+            "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1"
+          },
+          {
+            "id": "onr_test_w7zbqq3a35kv",
+            "providerOrderId": "02fe6d0d-f231-4c5a-9cf1-96d70b2e9078",
+            "at": "2026-12-22T23:54:27Z",
+            "amountMxn": "50",
+            "amountUsdc": "2.5014173",
+            "destination": "GCSJ...HVFB",
+            "hash": "3303f3c0aeded4e71d2f331a2c07e73476cd1287f81ead7cfce9f8a140122e0e",
+            "ledger": 6392002,
+            "verified": true,
+            "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3303f3c0aeded4e71d2f331a2c07e73476cd1287f81ead7cfce9f8a140122e0e"
+          }
+        ],
+        "fetchedAt": "2026-12-23T00:11:07.338Z",
+        "truncated": false
+      }
     },
     errors: [RAMP_ERRORS.rate_limited, RAMP_ERRORS.horizon_unavailable, RAMP_ERRORS.not_configured_testnet],
     notes: [
-      "Respuesta real de localhost contra testnet (6-dic-2026, hora UTC). Revisa hasta 5 páginas de 200 transacciones; si la historia es más larga, truncated: true y los conteos son un mínimo.",
+      "etherfuse cuenta solo las órdenes de window: su rango de fechas y de montos. Las demás completadas (las del ejemplo, hechas antes de esa fecha) van en outside y no suman. created y completed son lo que reporta Etherfuse; verified cuenta las entregas que además revisamos en Horizon. verified de cada orden: true = la firmó la cuenta de fondeo de Etherfuse, false = la transacción no es suya, null = Horizon todavía no la muestra. etherfuse: null quiere decir que el servidor no tiene llave de Etherfuse o que su sandbox no respondió. Los conteos y totales de arriba no incluyen estas órdenes.",
+      "Respuesta real de localhost contra testnet (6-dic-2026; etherfuse, 22-dic-2026 y recortado a 2; hora UTC). Revisa hasta 5 páginas de 200 transacciones; si la historia es más larga, truncated: true y los conteos son un mínimo.",
       "La testnet se reinicia cada cierto tiempo y borra la historia: los hashes de antes de un reinicio dejan de existir en Horizon y en stellar.expert.",
     ],
     tryFields: [],
@@ -1653,7 +2339,7 @@ export const ENDPOINTS: Endpoint[] = [
     // no_trustline y trustline_full: 400 en la revisión previa y 409 si la red rechaza el envío.
     errors: [...POST_MOVEMENT_ERRORS, E.no_trustline_rejected, E.trustline_full_rejected],
     notes: [
-      "Idempotency-Key es obligatoria. No hay base de datos: la llave se convierte (con HMAC y tu app) en una marca de 32 bytes que va en el memo hash de la transacción, y la misma transacción crea una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar basta con buscar esa cuenta en Horizon. Si ya existe con el mismo cuerpo respondemos 200 con Idempotent-Replayed: true; con otro cuerpo, 422.",
+      "Idempotency-Key es obligatoria. Aquí no usamos la base de datos: la llave se convierte (con HMAC y tu app) en una marca de 32 bytes que va en el memo hash de la transacción, y la misma transacción crea una «cuenta marcador» de 1 XLM de prueba que solo nuestro servidor puede calcular. Antes de enviar basta con buscar esa cuenta en Horizon. Si ya existe con el mismo cuerpo respondemos 200 con Idempotent-Replayed: true; con otro cuerpo, 422.",
       "Sin ventana: la llave se reconoce mientras exista la testnet (se reinicia cada cierto tiempo), sin importar cuánta historia tenga nuestra cuenta. Si dos envíos con la misma llave compiten, la red rechaza el segundo: nunca se paga dos veces. Por eso verás en el explorador una operación create_account de 1 XLM extra.",
       "El id es pay_ + el hash de la transacción: GET /payments/{id} lo reconstruye desde Horizon. Por eso no aceptamos «memo» propio todavía (400 memo_not_supported).",
       "Límite de movimientos: 20 pagos o saldos reclamables por hora por app, 40 por IP y 150 en total (429 payment_limited con Retry-After). El total se cuenta en Horizon para todas las instancias; si Horizon no deja contarlo, 503 global_limit_unavailable sin enviar nada.",
@@ -1948,8 +2634,8 @@ export const ENDPOINTS: Endpoint[] = [
       expiresAt: "2026-12-04T18:52:45Z",
     },
     notes: [
-      "Estados (los mismos que valida el esquema SQL, aún sin desplegar): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; también expired, failed, refund_pending y refunded.",
-      "Hoy ya responde una versión de prueba sin base de datos: POST /ramp/orders (SPEI simulado, liquidación real en testnet). Esta versión con clientes, wallets e Idempotency-Key llega con la base de datos.",
+      "Estados (los mismos que valida la base de datos): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; también expired, failed, refund_pending y refunded.",
+      "Hoy ya responde una versión de prueba: POST /ramp/orders (SPEI simulado, liquidación real en testnet, Idempotency-Key obligatoria). Esta versión, con clientes y wallets guardadas, llega después.",
     ],
   },
   {
@@ -1999,7 +2685,7 @@ export const ENDPOINTS: Endpoint[] = [
     path: "/webhooks",
     title: "Registrar webhook",
     summary:
-      "Registra una URL para recibir eventos reales de tu app. La firma ya funciona: pruébala hoy con POST /webhooks/test y verifícala con el secreto de GET /webhooks/secret. Lo que falta es el registro persistente y los reintentos de ~3 días con espera exponencial, que necesitan base de datos.",
+      "Registra una URL para recibir eventos reales de tu app. La firma ya funciona: pruébala hoy con POST /webhooks/test y verifícala con el secreto de GET /webhooks/secret. Lo que falta es guardar una URL para toda tu app: hoy cada orden de la rampa lleva la suya en webhookUrl.",
     status: "beta",
     group: "beta",
     idempotent: true,
@@ -2043,26 +2729,35 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 400, code: "missing_<campo>", when: "Falta un campo obligatorio: missing_email, missing_clabe, missing_rfc, missing_curp, missing_address, missing_amount, missing_url, missing_destination, missing_asset o missing_token.", live: true },
   { http: 400, code: "invalid_<campo>", when: "El campo no es texto, es demasiado largo o trae un valor imposible: invalid_email, invalid_clabe_format, invalid_network, invalid_amount, invalid_asset, invalid_source_asset, invalid_type, invalid_destination.", live: true },
   { http: 400, code: "invalid_pair", when: "El par no existe: en un retiro el destino tiene que ser MXN (from=USDC&to=MXN), y origen y destino no pueden ser el mismo activo.", live: true },
-  { http: 400, code: "amount_too_low · amount_too_high", when: "La cotización y la orden de prueba aceptan el equivalente a 50–20,000 MXN; en retiro el mensaje dice cuánto es en USDC o XLM.", live: true },
+  { http: 400, code: "amount_too_low · amount_too_high · amount_out_of_range", when: "La cotización y la orden de prueba aceptan el equivalente a 50–20,000 MXN (con Etherfuse, hasta 500); en retiro el mensaje dice cuánto es en USDC o XLM. amount_out_of_range viene de Etherfuse: prueba con otro monto.", live: true },
   { http: 400, code: "url_* · dns_failed", when: "POST /webhooks/test no envía a esa URL: no es https:443, trae usuario, es una IP o un host interno, resuelve a una red privada o el dominio no existe.", live: true },
   { http: 400, code: "secret_key_detected · unsupported_destination", when: "En POST /ramp/orders pegaste una llave secreta S… en lugar de tu dirección G…, o un contrato C… o una cuenta M… (la liquidación de prueba solo llega a cuentas G).", live: true },
-  { http: 401, code: "missing_api_key", when: "El endpoint pide llave y no mandaste Authorization: Bearer sk_test_…", live: true },
+  { http: 401, code: "missing_api_key", when: "El endpoint pide llave y no mandaste Authorization: Bearer sk_test_…. También la piden las órdenes de Etherfuse y POST /ramp/wallets.", live: true },
   { http: 401, code: "invalid_api_key · expired_api_key", when: "La llave está incompleta, alterada, es sk_live_ (todavía no existen) o ya pasó de sus 30 días.", live: true },
   { http: 401, code: "missing_order_token · invalid_order_token", when: "Falta el token de la orden de prueba o está alterado, incompleto o es de otra orden.", live: true },
-  { http: 403, code: "publishable_key_not_allowed", when: "Usaste una pk_test_ en un endpoint privado (/me, /webhooks/*, /payments, /claims).", live: true },
-  { http: 403, code: "cross_site_forbidden", when: "Otra página web intentó crear llaves u órdenes, o simular un depósito, desde el navegador de quien la visita (Sec-Fetch-Site: cross-site). curl y los servidores no se ven afectados.", live: true },
+  { http: 400, code: "invalid_provider · provider_asset_not_supported · provider_webhook_not_supported · provider_cancel_not_supported", when: "«provider» no es etherfuse_sandbox ni self_test, o pediste a Etherfuse algo que no cubre: solo procesa depósitos a USDC. Cancelar funciona solo con órdenes de Etherfuse. provider_webhook_not_supported: el servidor no tiene base de datos para guardar los eventos.", live: true },
+  { http: 400, code: "destination_not_registered", when: "La orden es de Etherfuse y su sandbox solo entrega a wallets registradas. Regístrala con POST /ramp/wallets o en /rampas; con provider self_test paga nuestra cuenta, sin registro.", live: true },
+  { http: 400, code: "invalid_wallet_signature · mainnet_wallet_rejected", when: "En POST /ramp/wallets la firma no es de esa wallet o no es del texto pedido, o la dirección también existe en la red principal (usa una wallet solo de pruebas).", live: true },
+  { http: 403, code: "publishable_key_not_allowed", when: "Usaste una pk_test_ en un endpoint privado (/me, /webhooks/*, /payments, /claims, /ramp/wallets) o en una orden de Etherfuse.", live: true },
+  { http: 403, code: "cross_site_forbidden", when: "Otra página web intentó crear llaves u órdenes, registrar una wallet, o simular o cancelar un depósito, desde el navegador de quien la visita (Sec-Fetch-Site: cross-site). curl y los servidores no se ven afectados.", live: true },
   { http: 404, code: "order_not_found", when: "El id de la orden no tiene la forma onr_test_ + 12 caracteres.", live: true },
   { http: 405, code: "method_not_allowed", when: "Usaste un método que la ruta no acepta (por ejemplo GET en /verify/*). El encabezado Allow dice cuál usar.", live: true },
   { http: 409, code: "destination_not_found", when: "La cuenta destino no existe en testnet: al crear la orden responde 400; al liquidar, 409 (la testnet se reinició). Fondéala con Friendbot y crea otra orden.", live: true },
+  { http: 409, code: "amount_in_use · order_not_cancelable · wallet_unavailable", when: "Etherfuse ya tiene otra orden en espera por ese mismo monto (cambia los centavos), la orden que quieres cancelar ya tiene su depósito o ya terminó, u otra organización de Etherfuse ya registró esa wallet.", live: true },
   { http: 410, code: "order_expired", when: "POST …/simulate-deposit después de los 25 minutos de la orden (si este servidor dejó un envío de esa orden sin confirmar, primero 503 settlement_pending hasta que Horizon pase de expiresAt), o la orden tiene más de 30 días (ya ni se puede consultar). GET /ramp/orders/{id} de una orden vencida responde 200 con status expired, que ya es definitivo.", live: true },
   { http: 413, code: "payload_too_large", when: "El cuerpo JSON pasa de 8 KB.", live: true },
   { http: 415, code: "unsupported_media_type", when: "Mandaste el cuerpo con un Content-Type distinto de application/json.", live: true },
   { http: 429, code: "rate_limited", when: "Pasaste de 60 peticiones por minuto desde la misma IP (300 por minuto por app con sk_test). Trae Retry-After.", live: true },
   { http: 429, code: "key_creation_limited · webhook_test_limited", when: "Más de 5 pares de llaves por hora desde una IP, o más de 10 webhooks de prueba por minuto con una llave. Trae Retry-After.", live: true },
-  { http: 429, code: "lookups_limited", when: "Más de 30 consultas de estado por minuto desde una IP que llegan a Horizon (150 en un servidor local): GET /ramp/orders/{id}, GET /payments/{id} y /claims/{id}, y las búsquedas de simulate-deposit y de la Idempotency-Key en POST /payments y /claims. Lo que sale de la caché no cuenta. Trae Retry-After.", live: true },
-  { http: 429, code: "order_creation_limited · settlement_limited", when: "Más de 20 órdenes de prueba por hora por IP, o más de 6 liquidaciones en testnet por hora por IP (80 en total, contadas en Horizon). Trae Retry-After.", live: true },
+  { http: 429, code: "lookups_limited", when: "Más de 30 consultas de estado por minuto desde una IP que llegan a Horizon (150 en un servidor local): GET /ramp/orders/{id}, GET /payments/{id} y /claims/{id}, y las búsquedas de simulate-deposit y de la Idempotency-Key en POST /ramp/orders, /payments y /claims. Lo que sale de la caché no cuenta. Trae Retry-After.", live: true },
+  { http: 429, code: "order_creation_limited · settlement_limited", when: "Más de 20 órdenes de prueba por hora por IP, o más de 6 liquidaciones en testnet por hora por IP (80 en total, contadas en Horizon). Con Etherfuse, más de 20 depósitos de prueba por hora por IP. Trae Retry-After.", live: true },
+  { http: 429, code: "pending_orders_limit", when: "Ya hay 3 órdenes de Etherfuse sin depósito con tu llave, o 20 entre todas las apps. Simula el depósito de una, cancélala o espera a que venza. Trae Retry-After.", live: true },
+  { http: 429, code: "wallet_registration_limited", when: "Más de 12 wallets de prueba nuevas registradas por hora desde una IP. Trae Retry-After.", live: true },
   { http: 500, code: "internal_error", when: "Falla nuestra. Reintenta; si sigue, avísanos con la hora.", live: true },
   { http: 502, code: "settlement_failed", when: "La testnet rechazó el envío o la transacción ya no puede entrar. Reintentar es seguro: no se paga dos veces.", live: true },
+  { http: 502, code: "provider_rejected · provider_unexpected_response", when: "El sandbox de Etherfuse rechazó la operación o respondió algo que no esperábamos. El mensaje trae el motivo que dio.", live: true },
+  { http: 503, code: "provider_unavailable · destination_not_ready · wallet_limit_reached", when: "El sandbox de Etherfuse no respondió bien (trae Retry-After), todavía está revisando tu wallet (espera unos segundos), o ya no caben más wallets de prueba en nuestra cuenta de su sandbox.", live: true },
+  { http: 503, code: "provider_asset_unavailable", when: "El sandbox de Etherfuse ya no ofrece el USDC de prueba de Circle. No creamos la orden con otro USDC. Trae Retry-After: 300.", live: true },
   { http: 503, code: "settlement_pending · horizon_lagging", when: "El pago pudo salir pero Horizon de testnet todavía no lo muestra, o Horizon va atrasado y no podemos descartar que ya se haya pagado. Trae Retry-After: 30. Consulta GET /ramp/orders/{id} y, si sigue en awaiting_deposit con depositAccepted: true, vuelve a simular: nunca paga dos veces.", live: true },
   { http: 503, code: "settlement_lookup_incomplete", when: "La cuenta marcador de la orden existe pero Horizon todavía no muestra su pago, o (órdenes anteriores a dic-2026) no pudimos revisar en Horizon toda la historia reciente de la cuenta de liquidación; por seguridad no enviamos nada. Trae Retry-After: 60.", live: true },
   { http: 503, code: "global_limit_unavailable", when: "No pudimos contar en Horizon los envíos de la última hora (tope global de la rampa y de los pagos) porque Horizon no respondió. No se envía nada y, en la rampa, el intento no gasta tu límite por IP. Trae Retry-After: 30.", live: true },
@@ -2072,12 +2767,12 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 404, code: "not_found", when: "La ruta no existe bajo /api/v1 (respuesta JSON, no la página 404 del sitio).", live: true },
   { http: 501, code: "not_implemented", when: "Endpoint planeado (x-status: beta en /openapi.json) que todavía no está implementado: /customers, /wallets, /ramps/orders, /payouts, /payment-links, /webhooks y /ledger/entries.", live: true },
   { http: 503, code: "fx_unavailable · dex_unavailable", when: "El tipo de cambio u Horizon mainnet no respondieron en 6 s o respondieron con error, y no hay un valor reciente guardado (hasta 10 min, con stale: true). dex_unavailable también sale si este servidor llegó a su tope de 30 consultas por minuto a Horizon mainnet. Retry-After: 30 en fx_unavailable; 10 en dex_unavailable, o lo que falte para tener cupo.", live: true },
-  { http: 503, code: "not_configured · mainnet_account_rejected", when: "Falta configuración en el servidor: el secreto de las llaves (MONGLI_KEY_SECRET: llaves, webhooks, órdenes de prueba y el patrocinador /sponsor, en GET y POST) o la cuenta de testnet (MONGLI_TESTNET_SECRET: liquidación). mainnet_account_rejected: la llave de testnet configurada existe en mainnet y por seguridad no se usa. Son los únicos 503 sin Retry-After: esperar no los arregla.", live: true },
-  { http: 400, code: "missing_idempotency_key · invalid_idempotency_key", when: "POST /payments y POST /claims exigen el encabezado Idempotency-Key: de 1 a 255 caracteres ASCII visibles (un UUID funciona).", live: true },
+  { http: 503, code: "not_configured · mainnet_account_rejected", when: "Falta configuración en el servidor: el secreto de las llaves (MONGLI_KEY_SECRET: llaves, webhooks, órdenes de prueba y el patrocinador /sponsor, en GET y POST), la cuenta de testnet (MONGLI_TESTNET_SECRET: liquidación), la llave del sandbox de Etherfuse (ETHERFUSE_API_KEY: órdenes en USDC y registro de wallets) o la base de datos (DATABASE_URL: GET /webhooks/deliveries). mainnet_account_rejected: la llave de testnet configurada existe en mainnet y por seguridad no se usa. Son los únicos 503 sin Retry-After: esperar no los arregla.", live: true },
+  { http: 400, code: "missing_idempotency_key · invalid_idempotency_key", when: "POST /ramp/orders, /payments y /claims exigen el encabezado Idempotency-Key: de 1 a 255 caracteres ASCII visibles (un UUID funciona).", live: true },
   { http: 400, code: "mainnet_not_supported · invalid_network · memo_not_supported · use_claims_endpoint · invalid_mode", when: "Pediste mainnet u otra red (solo hay testnet), mandaste un «memo» propio (el memo guarda la marca de idempotencia) o un mode distinto de \"direct\" en /payments (para saldos reclamables usa /claims).", live: true },
   { http: 400, code: "destination_not_found", when: "POST /payments a una cuenta que no existe en testnet con menos de 1 XLM (o en USDC). Mándale 1 XLM o más para crearla, o usa /claims.", live: true },
   { http: 400, code: "invalid_webhook_url · invalid_url · url_* · dns_failed · dns_timeout", when: "«webhookUrl» no es texto https de hasta 320 caracteres, o no pasa la revisión anti-SSRF (mismas reglas que POST /webhooks/test). Se revisa antes de mover dinero.", live: true },
-  { http: 400, code: "no_trustline · trustline_full", when: "Un pago en USDC a una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
+  { http: 400, code: "no_trustline · trustline_full", when: "Un pago, una orden de Etherfuse o un registro de wallet con una cuenta sin trustline al USDC de prueba de Circle, o sin espacio en ella. POST /claims no la necesita para crear el saldo.", live: true },
   { http: 409, code: "no_trustline · trustline_full", when: "POST /payments en USDC: la red rechazó el envío porque la cuenta destino ya no tiene trustline autorizada al USDC de prueba o no le cabe el monto (por ejemplo, la quitaron entre la revisión y el envío). Es el mismo code que el 400: decide con el code, no con el status.", live: true },
   { http: 400, code: "invalid_sponsor_request · invalid_xdr", when: "POST /sponsor sin { func, auth } en XDR base64 de Soroban.", live: true },
   { http: 403, code: "sponsor_refused", when: "POST /sponsor: la política no cubre la llamada (solo desplegar una wallet con passkey sin políticas y con firmantes WebAuthn del verificador aceptado, o transfer de XLM/USDC de testnet), la simulación corre otro código o toca datos fuera de la lista, pasa los topes de recursos, o una autorización es de la cuenta patrocinadora.", live: true },
@@ -2089,10 +2784,11 @@ export const ERROR_CODES: { http: number; code: string; when: string; live: bool
   { http: 404, code: "payment_not_found · claim_not_found", when: "El id no tiene la forma pay_/clm_ + 64 hex, la transacción no salió de nuestra cuenta o es de otra app.", live: true },
   { http: 409, code: "idempotency_in_progress", when: "Otra petición con la misma Idempotency-Key sigue en curso en el servidor. Trae Retry-After: 2; reintenta con la misma llave.", live: true },
   { http: 409, code: "no_liquidity", when: "El DEX de testnet no alcanza para comprar ese USDC de prueba con hasta 25 XLM.", live: true },
-  { http: 422, code: "idempotency_mismatch", when: "Reusaste una Idempotency-Key con otro destino, activo, monto o días. En pagos se compara contra la transacción que ya está en testnet.", live: true },
+  { http: 422, code: "idempotency_mismatch", when: "Reusaste una Idempotency-Key con otro cuerpo (destino, activo, monto, días o proveedor). En pagos se compara contra la transacción que ya está en testnet.", live: true },
   { http: 429, code: "payment_limited", when: "Más de 20 pagos o saldos reclamables por hora por app, 40 por IP o 150 en total (contados en Horizon). Trae Retry-After.", live: true },
   { http: 429, code: "attempts_limited", when: "Más de 60 intentos de pago por hora por app o 120 por IP, contando los rechazados por destino o trustline. Trae Retry-After.", live: true },
   { http: 502, code: "payment_failed", when: "La testnet rechazó el pago o la transacción ya no puede entrar. Reintenta con la misma Idempotency-Key: no se paga dos veces.", live: true },
+  { http: 503, code: "database_unavailable", when: "POST /ramp/orders no pudo guardar la orden. Trae Retry-After: 5; reintenta con la misma Idempotency-Key: no se crea otra.", live: true },
   { http: 503, code: "payment_pending · idempotency_lookup_incomplete · movements_busy · claim_lookup_incomplete", when: "El pago pudo salir y Horizon aún no lo muestra (Retry-After: 30), la cuenta marcador de la llave ya existe pero Horizon todavía no muestra su transacción (Retry-After: 5, no se envió nada), hay demasiados pagos en curso (Retry-After: 5) o un saldo reclamado todavía no muestra quién lo reclamó. Reintenta con la misma Idempotency-Key.", live: true },
 ];
 
@@ -2137,12 +2833,12 @@ const GROUPS_EN: Record<string, Pick<Group, "title" | "description">> = {
   "llaves-y-webhooks": {
     title: "Test keys and webhooks",
     description:
-      "Test mode, already live: create an sk_test / pk_test pair, look up your app and send your server a sample webhook signed with Standard Webhooks. Events are simulated and no money is involved.",
+      "Test mode, already live: create an sk_test / pk_test pair, look up your app and send your server a sample webhook signed with Standard Webhooks. Your ramp orders' webhooks go to their webhookUrl, and you can see every attempt here.",
   },
   "rampa-testnet": {
     title: "Test ramp with testnet settlement",
     description:
-      "MXN → USDC/XLM deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a REAL payment on the Stellar testnet from our public account, with memo “mongli:<id>” and a verifiable hash. Idempotent through a «marker» account created in the same transaction: retrying never pays twice.",
+      "MXN → USDC/XLM deposit orders with a required Idempotency-Key and a signed token per order. The SPEI transfer is simulated; delivery is a REAL transaction on the Stellar testnet with a verifiable hash. USDC is quoted, processed and delivered by the Etherfuse sandbox to registered wallets. Orders in XLM or with provider \"self_test\" are paid by our public testnet account. Repeating a step never pays twice.",
   },
   "pagos-testnet": {
     title: "Testnet payments",
@@ -2215,7 +2911,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
   quote: {
     title: "Quote a deposit or withdrawal",
     summary:
-      "Deposit: converts pesos to USDC or XLM. Withdrawal: converts USDC or XLM to pesos. It uses the live USD/MXN exchange rate and, for XLM, the Stellar order book (SDEX) on mainnet. It breaks down the Mongli fee (50 bps) and the FX fee (20 bps), calculated on the peso value. It's an informational quote: it doesn't create an order yet and the withdrawal's SPEI transfer is simulated.",
+      "Deposit: converts pesos to USDC or XLM. Withdrawal: converts USDC or XLM to pesos. It uses the live USD/MXN exchange rate and, for XLM, the Stellar order book (SDEX) on mainnet. It breaks down the Mongli fee (50 bps) and the FX fee (20 bps), calculated on the peso value. It's an informational quote: it doesn't create an order, and the withdrawal's SPEI transfer is simulated.",
     params: {
       amount:
         "Deposit: amount in MXN, from 50 to 20,000. Withdrawal: amount in the source asset; it must be worth 50–20,000 MXN at the current price (the error tells you how much that is in USDC or XLM).",
@@ -2223,15 +2919,18 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
         "Alias of amount for deposits (same name as in the body of POST /ramp/orders). If you send both with different values, 400 conflicting_amount.",
       from: "Source asset. MXN = deposit; USDC or XLM = withdrawal to pesos.",
       to: 'Target asset. For deposits, USDC or XLM (defaults to "USDC"). For withdrawals only MXN, and you can omit it.',
+      provider:
+        "With “etherfuse_sandbox” (deposits to USDC only, 50 to 500 MXN) the price and the fee come from the Etherfuse sandbox: the same ones a USDC order from POST /ramp/orders uses.",
       Authorization: "Optional: Bearer sk_test_… raises your limit to 300 per minute. An invalid key returns 401.",
     },
-    extraResponses: ["Withdrawal · GET /quote?from=XLM&to=MXN&amount=500"],
+    extraResponses: ["Etherfuse · GET /quote?amount=200&provider=etherfuse_sandbox", "Withdrawal · GET /quote?from=XLM&to=MXN&amount=500"],
     tryFields: {
       amount: { label: "Amount", hint: "In the source asset." },
       from: { label: "You send", options: { MXN: "MXN (deposit)", USDC: "USDC (withdrawal)", XLM: "XLM (withdrawal)" } },
       to: { label: "You receive" },
     },
     notes: [
+      "With provider=etherfuse_sandbox the quote comes from the Etherfuse sandbox: it includes provider, fees.etherfuseBps instead of mongliBps and fxBps, and no dex. Limit: 50 to 500 MXN.",
       "Per-operation limit: 50 to 20,000 MXN. For withdrawals, the equivalent in USDC or XLM at the current price (limits.minIn and limits.maxIn). Out of range: 400 amount_too_low or amount_too_high.",
       'A withdrawal returns direction:"offramp" with amountOutMxn (what you would receive in pesos) and limits with the minimum and maximum also expressed in the asset (minIn, maxIn). amountOut repeats amountOutMxn for generic clients.',
       "For a USDC withdrawal, dex.xlmPerUsdc and dex.usdcOut are null: the order book isn't needed.",
@@ -2254,7 +2953,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
   "keys-create": {
     title: "Create test keys",
     summary:
-      "Creates a key pair for a new app: sk_test_ (secret, only on your server) and pk_test_ (publishable). No account or email required. Keys are signed and stateless: they expire after 30 days and can't be revoked yet because there's no database.",
+      "Creates a key pair for a new app: sk_test_ (secret, only on your server) and pk_test_ (publishable). No account or email required. Keys are signed and stateless: they expire after 30 days and can't be revoked yet, because we don't record them.",
     notes: [
       "The keys in this example are shortened; the real response includes them in full, only once.",
       "Its own limit: 5 pairs per hour from the same IP (429 key_creation_limited with Retry-After), on top of the general 60 per minute.",
@@ -2298,51 +2997,93 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "This example was sent to a local receiver; the url field shows the sample public address.",
     ],
   },
+  "webhooks-deliveries": {
+    title: "Check your orders' webhooks",
+    summary:
+      "The ramp.order.* events we send to your orders' webhookUrl, newest first (up to 50), with every attempt: when it went out, what your receiver answered and when the next one is due.",
+    params: { Authorization: BEARER_EN, order: "An order id (onr_test_…), to see only its events." },
+    tryFields: { order: { label: "Order (optional)", placeholder: "onr_test_…" } },
+    notes: [
+      "status: pending (not delivered yet; nextAttemptAt says when we'll try), delivered (your receiver returned a 2xx) or failed (there won't be more attempts).",
+      "There are 10 attempts over a little more than 3 days: the first right away and the rest 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h and 24 h after the previous one. Any response other than 2xx is retried, except 410, which asks us to stop sending that event.",
+      "attempts[].error is in Spanish. Another app's order doesn't show up: the list comes back empty.",
+      "Events from /webhooks/test, /payments and /claims aren't listed here: those get 3 attempts in about 15 seconds and aren't stored.",
+    ],
+  },
 
   /* ───────────── Live: test ramp with testnet settlement ───────────── */
+  "ramp-wallets-create": {
+    title: "Register test wallet",
+    summary:
+      "Registers a test wallet so the Etherfuse sandbox can deliver USDC to it. You do it once per wallet. The secret key is never sent: the wallet signs a fixed text (SEP-53) that proves it's yours. On /rampas it takes one click.",
+    params: {
+      address: "G… account that exists on testnet, has a trustline to Circle's test USDC and doesn't exist on the public network (mainnet).",
+      signature:
+        "Base64 SEP-53 signature of the text “Mongli.mou: registrar wallet de prueba G…” (with your full address), made with that wallet's key.",
+    },
+    extraResponses: ["No trustline to test USDC", "The signature isn't from that wallet"],
+    notes: [
+      'With the Stellar CLI: stellar message sign "Mongli.mou: registrar wallet de prueba $G" --sign-with-key <identity>. With @stellar/stellar-sdk: keypair.signMessage(text), in base64. The text is always in Spanish, even if you use the API in English.',
+      "If the wallet was already registered it returns 200 with reused: true. ready: false means Etherfuse is still reviewing it: wait a few seconds and repeat the call.",
+      "It needs Authorization: Bearer sk_test_…, created for free with POST /keys. Our /rampas page registers it without a key.",
+      "Use a wallet created only for testing: if the address also exists on mainnet, it's rejected.",
+      "Its own limit: 12 new registrations per hour per IP (429 wallet_registration_limited, with Retry-After).",
+    ],
+  },
   "ramp-orders-create-test": {
     title: "Create test order",
     summary:
-      "Creates a deposit order from a real quote (public exchange rate + SDEX). Returns a signed token (there's no database: save it) and SIMULATED SPEI payment details. The destination must be a G account that exists on testnet.",
+      "Creates a deposit order. In USDC, the Etherfuse sandbox quotes it, processes it and delivers the USDC on testnet to a wallet registered with POST /ramp/wallets. In XLM our testnet account pays, from a real quote (public exchange rate + SDEX). Returns a signed token (save it) and test SPEI details: don't send money. The same Idempotency-Key returns the same order.",
     params: {
-      amountMxn: "Pesos to deposit (50–20,000, up to 2 decimals).",
+      amountMxn: "Pesos to deposit, up to 2 decimals: 50 to 500 with Etherfuse, 50 to 20,000 with self_test.",
       asset: "Asset you want to receive.",
-      destination: "G… account on the Stellar testnet (not C… contracts or M… accounts). Fund it first with Friendbot.",
+      destination:
+        "G… account on the Stellar testnet (not C… contracts or M… accounts). Fund it first with Friendbot. With Etherfuse, it also needs a trustline to Circle's test USDC and to be registered with POST /ramp/wallets.",
+      provider:
+        "Who processes the order. If you don't send it, USDC goes to the Etherfuse sandbox and XLM is paid by our testnet account (self_test). A server without an Etherfuse key returns 503 not_configured for USDC: it doesn't switch providers on its own.",
       network: "Testnet only. “mainnet” returns 400 mainnet_not_supported; any other value, invalid_network.",
       webhookUrl:
-        "HTTPS URL (up to 320 characters once encoded, checked against SSRF) that receives ramp.order.completed on settlement, signed with Standard Webhooks and your whsec_. Requires Authorization: Bearer sk_test_… (without a key, 401). It travels signed inside the token.",
+        "HTTPS URL (up to 320 characters once encoded, checked against SSRF) that receives this order's ramp.order.* events, signed with Standard Webhooks and your whsec_. Requires Authorization: Bearer sk_test_… (without a key, 401). It travels signed inside the token.",
     },
-    extraResponses: ["Destination that doesn't exist on testnet", "Hourly order limit (includes Retry-After)"],
+    extraResponses: ['With provider "self_test": our account pays', "Same Idempotency-Key with a different amount", "Wallet not registered with Etherfuse", "Destination that doesn't exist on testnet", "Hourly order limit (includes Retry-After)", "Etherfuse order without a key", "There are already 3 orders without a deposit under your key (includes Retry-After)"],
     notes: [
-      "Per-order limit: 50 to 20,000 MXN (amountMxn, up to 2 decimals). Out of range: 400 amount_too_low or amount_too_high.",
+      "Idempotency-Key is required: use one UUID per order. Repeating the request with the same key returns the same order and the same token, with its current status (200 + Idempotent-Replayed: true), without using one of your hourly orders (with self_test it can use one status lookup, 429 lookups_limited); with a different body, 422 idempotency_mismatch (if the creation failed, you can fix the body and use the same key). If the network dropped or you got a 503, repeat with the same key: no second order is created.",
+      "An Etherfuse order needs Authorization: Bearer sk_test_… (free with POST /keys); without it, 401 missing_api_key. In XLM or with self_test it's optional. With it, the order belongs to your app and the Idempotency-Keys are yours alone. Without it they share one space with everyone else's, so don't use short keys like “order-1”.",
+      "With Etherfuse you can have 3 orders without a deposit per app, and 20 fit across every app: one more returns 429 pending_orders_limit, with Retry-After. An order stops counting when you simulate its deposit, when Etherfuse cancels it (seconds after you ask) or when it expires.",
+      "Per-order limit: 50 to 500 MXN with Etherfuse and 50 to 20,000 MXN with self_test (amountMxn, up to 2 decimals). Out of range: 400 amount_too_low or amount_too_high.",
+      "With Etherfuse, fx and fees come from its quote, providerOrderId is the same order at Etherfuse and providerStatus its status there. payment.clabe, bankName and beneficiary may be null: they're sandbox details and you don't need them to simulate the deposit. Don't send money.",
+      "If Etherfuse doesn't accept another waiting order for the same amount, it returns 409 amount_in_use: change the cents or cancel the other one with POST /ramp/orders/{id}/cancel.",
       "Its own limit: 20 orders per hour per IP (429 order_creation_limited, with Retry-After in seconds), on top of the general 60 per minute.",
-      "The token is ~300 characters long (~750 with webhookUrl) and encodes id, amount, asset, destination and quote; tampering with it breaks the signature (401 invalid_order_token). It's shortened in the example.",
-      "The CLABE and the reference are for demo only (derived from the id): bank 999, which doesn't exist, and a deliberately invalid check digit, so POST /verify/clabe rejects it and no bank would accept a SPEI transfer. Don't send money.",
-      "With webhookUrl and your sk_test, settling (POST …/simulate-deposit) sends ramp.order.completed with the real hash, simulatedDeposit: true and simulated: false. The body has the same shape as the POST /webhooks/test example (source, destination { amount, asset, network, address }, completedAt, settlement { hash, ledger, explorerUrl }). It's sent after the response (up to 3 attempts in ~15 s; with no database there are no later retries) and the response includes webhook: { id, type, url, scheduled }.",
+      "The token is ~300 to ~400 characters long (~750 with webhookUrl) and encodes id, amount, asset, destination and quote; tampering with it breaks the signature (401 invalid_order_token). It's shortened in the example.",
+      "With self_test, the CLABE and the reference are for demo only (derived from the id): bank 999, which doesn't exist, and a deliberately invalid check digit, so POST /verify/clabe rejects it and no bank would accept a SPEI transfer. Don't send money.",
+      "With webhookUrl and your sk_test we notify you when the order changes: ramp.order.funded (the deposit arrived), ramp.order.completed (with the real hash in settlement), ramp.order.failed (with failureCode), ramp.order.expired and ramp.order.refunded. Each one is sent once per order, shaped like the POST /webhooks/test example and with simulated: false.",
+      "If your receiver doesn't return a 2xx within 5 seconds, we retry for about 3 days with the same webhook-id. A retry can arrive after a newer event: go by data.status. Every attempt is listed in GET /webhooks/deliveries.",
       "depositAccepted says whether POST …/simulate-deposit still settles the order: true only in awaiting_deposit and before expiresAt. quote.fx and quote.dex may carry stale: true and ageSeconds, as in GET /quote.",
     ],
   },
   "ramp-orders-simulate-deposit": {
     title: "Simulate SPEI and settle on testnet",
     summary:
-      "Marks the SPEI transfer as simulated and sends a REAL payment on the Stellar testnet to the order's destination, with memo “mongli:<id>”. Circle's test USDC if your account has a trustline and the testnet DEX has liquidity; otherwise, test XLM at a symbolic equivalent (settlement.note says so).",
+      "Marks the SPEI transfer as simulated and the order settles FOR REAL on the Stellar testnet. With Etherfuse it returns sending: its sandbox delivers the USDC about 2 minutes later and the hash shows up in GET /ramp/orders/{id}. With self_test our account pays right away, with memo “mongli:<id>”, and it already returns completed with the hash.",
     params: {
       id: "Order id (onr_test_ + 12 characters).",
       token: "The order's ord_… token. Without a JSON body, send it in the X-Order-Token header or as ?token=…",
       "X-Order-Token": "Alternative to the token field when you don't send a JSON body.",
     },
     extraResponses: [
-      "No USDC trustline: test XLM (account just funded with Friendbot)",
+      'With provider "self_test": immediate payment from our account',
+      "self_test with no USDC trustline: test XLM (account just funded with Friendbot)",
       "Horizon hasn't confirmed yet: check GET /ramp/orders/{id} (Retry-After: 30)",
     ],
     notes: [
-      "Idempotent with no database: each settlement transaction also creates a 1 test XLM «marker» account that only our server can derive from the order id. Before paying we just look that account up on Horizon (no history scan); if it exists we return that hash with reused: true, without using up the limit, and if two sends race the network rejects the second one. Two simultaneous clicks share the same payment.",
-      "Per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 80 per hour in total, counted on Horizon across all instances (429 settlement_limited, with Retry-After; if Horizon won't let us count them, 503 global_limit_unavailable without sending anything).",
+      "With Etherfuse: check GET /ramp/orders/{id} every 5 seconds until it's no longer sending. Each order takes a single simulated deposit: repeating the call doesn't create another one and returns reused: true. Limit: 20 test deposits per hour per IP (429 settlement_limited, with Retry-After).",
+      "With self_test, each order is paid only once: each settlement transaction also creates a 1 test XLM «marker» account that only our server can derive from the order id. Before paying we just look that account up on Horizon (no history scan); if it exists we return that hash with reused: true, without using up the limit, and if two sends race the network rejects the second one. Two simultaneous clicks share the same payment.",
+      "With self_test, per-order caps: 25 test USDC or 50 test XLM. Limits: 6 settlements per hour per IP (30 on a local server) and 80 per hour in total, counted on Horizon across all instances (429 settlement_limited, with Retry-After; if Horizon won't let us count them, 503 global_limit_unavailable without sending anything).",
       "If the testnet hot account would fall below its 300 XLM floor and Friendbot doesn't top it up, it returns 503 treasury_low (Retry-After: 300) without sending anything.",
-      "If the order was created with webhookUrl (and sk_test), the first settlement schedules ramp.order.completed signed with your whsec_: the body includes the real hash and simulatedDeposit: true, and this response includes webhook: { id, type, url, scheduled }. An order that was already settled (reused: true) doesn't resend it.",
+      "If the order was created with webhookUrl, its events start here. With self_test, ramp.order.funded and ramp.order.completed go out together and this response includes webhook: { id, type, url, scheduled } for the second one; an order that was already settled (reused: true) doesn't resend it. With Etherfuse, ramp.order.funded goes out now and ramp.order.completed when it delivers the USDC.",
       "503 settlement_pending or horizon_lagging (Retry-After: 30) aren't payment failures: the payment may have gone out and Horizon doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Wait as long as Retry-After says and check GET /ramp/orders/{id}; if it's still awaiting_deposit with depositAccepted: true, call this endpoint again: it never pays twice. With depositAccepted: false the order already expired: keep polling until you see completed or expired.",
       "503 settlement_lookup_incomplete (Retry-After: 60): the order's marker account exists but Horizon doesn't show its payment yet, or (orders from before Dec 2026) we couldn't check the account's full recent history. For safety we didn't send anything.",
-      "With XLM, amount comes with 7 decimals; with USDC, this POST's response rounds it to 2 and GET /ramp/orders/{id} returns it with 7 (as Horizon stores it).",
+      "With self_test: in XLM, amount comes with 7 decimals; in USDC, this POST's response rounds it to 2 and GET /ramp/orders/{id} returns it with 7 (as Horizon stores it).",
       "Expired order (after expiresAt): 410 order_expired. If this server made a send for that order that was left unconfirmed, it returns 503 settlement_pending (Retry-After: 30) until Horizon ingests a ledger closed after expiresAt; then it returns the payment or the 410.",
       "Attempts that send nothing because of a failure on our side or a transient one (global cap, couldn't count, the order expired in the queue, low treasury, Horizon down or lagging) don't use up your per-IP limit. The “is it already settled?” lookup uses one status lookup from your IP (30 per minute that reach Horizon, 429 lookups_limited); anything served from the cache uses none.",
       "If Horizon answers 503 or TRY_AGAIN_LATER three times in a row while sending, 503 horizon_unavailable with Retry-After: 10: it almost certainly didn't get in, and retrying never pays twice. If the network rejects the fee because of congestion (tx_insufficient_fee with no other send of ours in flight), it retries once after ~2 s; if it persists, 502 settlement_failed: nothing went out and you can retry.",
@@ -2351,32 +3092,50 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
   "ramp-orders-get": {
     title: "Look up test order",
     summary:
-      "Status derived from Horizon testnet, using the names from ramp_orders.status: awaiting_deposit, sending, completed (with hash, ledger and explorer link) or expired. The token works for lookups for 30 days.",
+      "Current status, using the names from ramp_orders.status: awaiting_deposit, sending, completed (with hash, ledger and explorer link), expired and, only with Etherfuse, failed or refunded. Etherfuse orders are read from its sandbox and their delivery is checked on Horizon; self_test orders are read from Horizon testnet. The token works for lookups for 30 days.",
     params: {
       id: "Order id (onr_test_ + 12 characters).",
       token: "The order's ord_… token. Required here or in the X-Order-Token header.",
       "X-Order-Token": "Alternative to ?token=… (it doesn't end up in URL logs).",
     },
-    extraResponses: ["Token from another order"],
+    extraResponses: ['With provider "self_test"', "Token from another order"],
     notes: [
-      "To wait for a pending settlement, poll with increasing delays (for example 2, 4, 8… s, never less than the Retry-After you got) until you see completed. sending only shows up while the payment is still in progress on the same server.",
-      "expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after expiresAt (no transaction of the order can get in after that). Between expiresAt and that confirmation the order stays in awaiting_deposit with depositAccepted: false and a statusText that explains it: check again in a few seconds.",
-      "Every lookup that reaches Horizon uses one status lookup from your IP: 30 per minute (429 lookups_limited with Retry-After). A settlement that was found is cached for 10 min per instance and a “not yet” for 5 s; anything served from that cache uses no quota.",
+      "With Etherfuse, settlement.signedByEtherfuse: true means we checked the transaction on Horizon and Etherfuse's funding account signed it. null (same for ledger, createdAt and from) means Horizon doesn't show it yet.",
+      "A canceled Etherfuse order shows up as expired. failed includes failureCode with the reason Etherfuse gave; refunded means Etherfuse returned the deposit.",
+      "To wait for a pending settlement, poll with increasing delays (for example 2, 4, 8… s, never less than the Retry-After you got) until you see completed. With self_test, sending only shows up while the payment is still in progress on the same server.",
+      "With self_test, expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after expiresAt (no transaction of the order can get in after that). Between expiresAt and that confirmation the order stays in awaiting_deposit with depositAccepted: false and a statusText that explains it: check again in a few seconds.",
+      "With self_test, every lookup that reaches Horizon uses one status lookup from your IP: 30 per minute (429 lookups_limited with Retry-After). A settlement that was found is cached for 10 min per instance and a “not yet” for 5 s; anything served from that cache uses no quota.",
+    ],
+  },
+  "ramp-orders-cancel": {
+    title: "Cancel test order",
+    summary:
+      "Cancels an Etherfuse order that has no deposit yet, for example to free up its amount. Etherfuse marks it a few seconds later; from then on GET /ramp/orders/{id} shows it as expired.",
+    params: {
+      id: "Order id (onr_test_ + 12 characters).",
+      token: "The order's ord_… token. Without a JSON body, send it in the X-Order-Token header or as ?token=…",
+      "X-Order-Token": "Alternative to the token field when you don't send a JSON body.",
+    },
+    extraResponses: ["The deposit already arrived or the order already ended"],
+    notes: [
+      "cancelRequested: true means Etherfuse received the cancellation; false, that the order was already canceled.",
+      "Orders with provider self_test can't be canceled: they don't hold anything and expire on their own after 25 minutes.",
     ],
   },
   "ramp-evidence": {
     title: "On-chain evidence",
     summary:
-      "Real test-ramp settlements read from Horizon: public account, total, sum per asset and the last 25 payments with hash, memo and a stellar.expert link. You can see the same thing at /evidencia.",
+      "Settlements paid by our testnet account (self_test orders), read from Horizon: public account, total, sum per asset and the last 25 payments with hash, memo and a stellar.expert link. The ones Etherfuse delivered don't come from this account: they're in GET /evidence and at /evidencia.",
     notes: ["In the example, items is trimmed to 2. complete: false means there's more history than was checked and total is a minimum."],
   },
   evidence: {
     title: "Full testnet evidence",
     summary:
-      "Everything that actually left the Mongli.mou public account on the Stellar testnet, read from Horizon: ramp settlements (memo “mongli:onr_test_…”; the SPEI transfer was simulated), payments (pay_…) and claimable balances (clm_…), with a count per type and a stellar.expert link. You can see the same thing at /evidencia.",
+      "Everything that actually left the Mongli.mou public account on the Stellar testnet, read from Horizon: ramp settlements (memo “mongli:onr_test_…”; the SPEI transfer was simulated), payments (pay_…) and claimable balances (clm_…), with a count per type and a stellar.expert link. Orders delivered by the Etherfuse sandbox come separately, in etherfuse. You can see the same thing at /evidencia.",
     params: { limit: "How many items to return, from 1 to 200 (the counts always cover all the history checked)." },
     notes: [
-      "Real response from localhost against testnet (Dec 6, 2026, UTC time). It checks up to 5 pages of 200 transactions; if the history is longer, truncated: true and the counts are a minimum.",
+      "etherfuse only counts the orders in window: its date range and amounts. Other completed orders (the ones in the example, made before that date) go in outside and don't add up. created and completed are what Etherfuse reports; verified counts the deliveries we also checked on Horizon. Each order's verified: true = Etherfuse's funding account signed it, false = the transaction isn't theirs, null = Horizon doesn't show it yet. etherfuse: null means the server has no Etherfuse key or its sandbox didn't respond. The counts and totals above don't include these orders.",
+      "Real response from localhost against testnet (Dec 6, 2026; etherfuse, Dec 22, 2026 and trimmed to 2; UTC time). It checks up to 5 pages of 200 transactions; if the history is longer, truncated: true and the counts are a minimum.",
       "The testnet resets every so often and wipes its history: hashes from before a reset no longer exist on Horizon or on stellar.expert.",
     ],
   },
@@ -2400,7 +3159,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       "USDC to an account without a trustline",
     ],
     notes: [
-      "Idempotency-Key is required. There's no database: the key is turned (with HMAC and your app) into a 32-byte marker that goes in the transaction's memo hash, and the same transaction creates a 1 test XLM “marker account” that only our server can compute. Before sending, all we need is to look up that account on Horizon. If it already exists with the same body we return 200 with Idempotent-Replayed: true; with a different body, 422.",
+      "Idempotency-Key is required. This one doesn't use the database: the key is turned (with HMAC and your app) into a 32-byte marker that goes in the transaction's memo hash, and the same transaction creates a 1 test XLM “marker account” that only our server can compute. Before sending, all we need is to look up that account on Horizon. If it already exists with the same body we return 200 with Idempotent-Replayed: true; with a different body, 422.",
       "No time window: the key is recognized as long as the testnet exists (it resets every so often), no matter how much history our account has. If two sends with the same key race each other, the network rejects the second one: it never pays twice. That's why you'll see an extra 1 XLM create_account operation in the explorer.",
       "The id is pay_ + the transaction hash: GET /payments/{id} rebuilds it from Horizon. That's why we don't accept your own “memo” yet (400 memo_not_supported).",
       "Movement limit: 20 payments or claimable balances per hour per app, 40 per IP and 150 in total (429 payment_limited with Retry-After). The total is counted on Horizon across all instances; if Horizon won't let us count it, 503 global_limit_unavailable without sending anything.",
@@ -2516,8 +3275,8 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
       wallet: "Wallet that receives or sends (wal_…).",
     },
     notes: [
-      "States (the same ones the SQL schema validates; not deployed yet): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; also expired, failed, refund_pending and refunded.",
-      "A test version without a database already responds today: POST /ramp/orders (simulated SPEI, real settlement on testnet). This version with customers, wallets and Idempotency-Key arrives with the database.",
+      "States (the same ones the database validates): quote_created → awaiting_deposit → deposit_received → converting → sending → completed; also expired, failed, refund_pending and refunded.",
+      "A test version already responds today: POST /ramp/orders (simulated SPEI, real settlement on testnet, required Idempotency-Key). This version, with stored customers and wallets, comes later.",
     ],
   },
   "payouts-create": {
@@ -2545,7 +3304,7 @@ const ENDPOINTS_EN: Record<string, EndpointEn> = {
   "webhooks-create": {
     title: "Register webhook",
     summary:
-      "Registers a URL to receive your app's real events. Signing already works: try it today with POST /webhooks/test and verify it with the secret from GET /webhooks/secret. What's missing is persistent registration and ~3 days of retries with exponential backoff, which need a database.",
+      "Registers a URL to receive your app's real events. Signing already works: try it today with POST /webhooks/test and verify it with the secret from GET /webhooks/secret. What's missing is saving one URL for your whole app: today each ramp order carries its own in webhookUrl.",
     params: { url: "HTTPS URL that receives the events.", events: 'Events to listen to, for example "ramp.order.completed" or "*".' },
     body: { url: "https://yourapp.com/webhooks/mongli", events: ["ramp.order.completed", "verification.completed"] },
     response: { id: "we_01JF8ZHM4E", url: "https://yourapp.com/webhooks/mongli", events: ["ramp.order.completed", "verification.completed"], status: "enabled" },
@@ -2576,8 +3335,8 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   "400 invalid_pair": {
     when: "The pair doesn't exist: in a withdrawal the target has to be MXN (from=USDC&to=MXN), and source and target can't be the same asset.",
   },
-  "400 amount_too_low · amount_too_high": {
-    when: "The quote and the test order accept the equivalent of 50–20,000 MXN; for withdrawals the message says how much that is in USDC or XLM.",
+  "400 amount_too_low · amount_too_high · amount_out_of_range": {
+    when: "The quote and the test order accept the equivalent of 50–20,000 MXN (up to 500 with Etherfuse); for withdrawals the message says how much that is in USDC or XLM. amount_out_of_range comes from Etherfuse: try a different amount.",
   },
   "400 url_* · dns_failed": {
     when: "POST /webhooks/test won't send to that URL: it isn't https:443, includes a user, is an IP or an internal host, resolves to a private network or the domain doesn't exist.",
@@ -2585,16 +3344,25 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   "400 secret_key_detected · unsupported_destination": {
     when: "In POST /ramp/orders you pasted an S… secret key instead of your G… address, or a C… contract or an M… account (test settlement only reaches G accounts).",
   },
-  "401 missing_api_key": { when: "The endpoint needs a key and you didn't send Authorization: Bearer sk_test_…" },
+  "401 missing_api_key": { when: "The endpoint needs a key and you didn't send Authorization: Bearer sk_test_…. Etherfuse orders and POST /ramp/wallets need it too." },
   "401 invalid_api_key · expired_api_key": {
     when: "The key is incomplete, tampered with, is an sk_live_ (those don't exist yet) or is past its 30 days.",
   },
   "401 missing_order_token · invalid_order_token": {
     when: "The test order token is missing, or it's tampered with, incomplete or from another order.",
   },
-  "403 publishable_key_not_allowed": { when: "You used a pk_test_ on a private endpoint (/me, /webhooks/*, /payments, /claims)." },
+  "400 invalid_provider · provider_asset_not_supported · provider_webhook_not_supported · provider_cancel_not_supported": {
+    when: "“provider” is neither etherfuse_sandbox nor self_test, or you asked Etherfuse for something it doesn't cover: it only processes deposits to USDC. Canceling only works with Etherfuse orders. provider_webhook_not_supported: the server has no database to store the events.",
+  },
+  "400 destination_not_registered": {
+    when: "It's an Etherfuse order and its sandbox only delivers to registered wallets. Register it with POST /ramp/wallets or on /rampas; with provider self_test our account pays, with no registration.",
+  },
+  "400 invalid_wallet_signature · mainnet_wallet_rejected": {
+    when: "In POST /ramp/wallets the signature isn't from that wallet or isn't of the requested text, or the address also exists on mainnet (use a wallet made only for testing).",
+  },
+  "403 publishable_key_not_allowed": { when: "You used a pk_test_ on a private endpoint (/me, /webhooks/*, /payments, /claims, /ramp/wallets) or on an Etherfuse order." },
   "403 cross_site_forbidden": {
-    when: "Another website tried to create keys or orders, or simulate a deposit, from its visitor's browser (Sec-Fetch-Site: cross-site). curl and servers aren't affected.",
+    when: "Another website tried to create keys or orders, register a wallet, or simulate or cancel a deposit, from its visitor's browser (Sec-Fetch-Site: cross-site). curl and servers aren't affected.",
   },
   "404 order_not_found": { when: "The order id doesn't have the shape onr_test_ + 12 characters." },
   "405 method_not_allowed": {
@@ -2602,6 +3370,9 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "409 destination_not_found": {
     when: "The destination account doesn't exist on testnet: when creating the order it returns 400; when settling, 409 (the testnet was reset). Fund it with Friendbot and create another order.",
+  },
+  "409 amount_in_use · order_not_cancelable · wallet_unavailable": {
+    when: "Etherfuse already has another waiting order for that same amount (change the cents), the order you want to cancel already has its deposit or has ended, or another Etherfuse organization already registered that wallet.",
   },
   "410 order_expired": {
     when: "POST …/simulate-deposit after the order's 25 minutes (if this server left a send for that order unconfirmed, first 503 settlement_pending until Horizon passes expiresAt), or the order is more than 30 days old (it can't even be looked up anymore). GET /ramp/orders/{id} for an expired order returns 200 with status expired, which is final.",
@@ -2615,14 +3386,27 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "More than 5 key pairs per hour from one IP, or more than 10 test webhooks per minute with one key. Includes Retry-After.",
   },
   "429 lookups_limited": {
-    when: "More than 30 status lookups per minute from one IP that reach Horizon (150 on a local server): GET /ramp/orders/{id}, GET /payments/{id} and /claims/{id}, and the lookups in simulate-deposit and for the Idempotency-Key in POST /payments and /claims. Anything served from the cache doesn't count. Includes Retry-After.",
+    when: "More than 30 status lookups per minute from one IP that reach Horizon (150 on a local server): GET /ramp/orders/{id}, GET /payments/{id} and /claims/{id}, and the lookups in simulate-deposit and for the Idempotency-Key in POST /ramp/orders, /payments and /claims. Anything served from the cache doesn't count. Includes Retry-After.",
   },
   "429 order_creation_limited · settlement_limited": {
-    when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (80 in total, counted on Horizon). Includes Retry-After.",
+    when: "More than 20 test orders per hour per IP, or more than 6 testnet settlements per hour per IP (80 in total, counted on Horizon). With Etherfuse, more than 20 test deposits per hour per IP. Includes Retry-After.",
   },
+  "429 pending_orders_limit": {
+    when: "There are already 3 Etherfuse orders without a deposit under your key, or 20 across every app. Simulate the deposit of one, cancel it or wait for it to expire. Includes Retry-After.",
+  },
+  "429 wallet_registration_limited": { when: "More than 12 new test wallets registered per hour from one IP. Includes Retry-After." },
   "500 internal_error": { when: "Our fault. Retry; if it keeps happening, let us know the time." },
   "502 settlement_failed": {
     when: "The testnet rejected the payment or the transaction can no longer get in. Retrying is safe: it never pays twice.",
+  },
+  "502 provider_rejected · provider_unexpected_response": {
+    when: "The Etherfuse sandbox rejected the operation or returned something we didn't expect. The message includes the reason it gave.",
+  },
+  "503 provider_unavailable · destination_not_ready · wallet_limit_reached": {
+    when: "The Etherfuse sandbox didn't respond properly (includes Retry-After), it's still reviewing your wallet (wait a few seconds), or there's no room for more test wallets in our sandbox account.",
+  },
+  "503 provider_asset_unavailable": {
+    when: "The Etherfuse sandbox no longer offers Circle's test USDC. We don't create the order with another USDC. Includes Retry-After: 300.",
   },
   "503 settlement_pending · horizon_lagging": {
     when: "The payment may have gone out but Horizon testnet doesn't show it yet, or Horizon is lagging and we can't rule out that it was already paid. Includes Retry-After: 30. Check GET /ramp/orders/{id} and, if it's still awaiting_deposit with depositAccepted: true, simulate again: it never pays twice.",
@@ -2648,10 +3432,10 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "The exchange rate or Horizon mainnet didn't respond within 6 s or responded with an error, and there's no recent saved value (up to 10 min, with stale: true). dex_unavailable also shows up when this server reached its cap of 30 lookups per minute to Horizon mainnet. Retry-After: 30 for fx_unavailable; 10 for dex_unavailable, or the time until there's quota again.",
   },
   "503 not_configured · mainnet_account_rejected": {
-    when: "Server configuration is missing: the key secret (MONGLI_KEY_SECRET: keys, webhooks, test orders and the /sponsor fee sponsor, on GET and POST) or the testnet account (MONGLI_TESTNET_SECRET: settlement). mainnet_account_rejected: the configured testnet key exists on mainnet, so for safety it isn't used. These are the only 503s without Retry-After: waiting doesn't fix them.",
+    when: "Server configuration is missing: the key secret (MONGLI_KEY_SECRET: keys, webhooks, test orders and the /sponsor fee sponsor, on GET and POST), the testnet account (MONGLI_TESTNET_SECRET: settlement), the Etherfuse sandbox key (ETHERFUSE_API_KEY: USDC orders and wallet registration) or the database (DATABASE_URL: GET /webhooks/deliveries). mainnet_account_rejected: the configured testnet key exists on mainnet, so for safety it isn't used. These are the only 503s without Retry-After: waiting doesn't fix them.",
   },
   "400 missing_idempotency_key · invalid_idempotency_key": {
-    when: "POST /payments and POST /claims require the Idempotency-Key header: 1 to 255 visible ASCII characters (a UUID works).",
+    when: "POST /ramp/orders, /payments and /claims require the Idempotency-Key header: 1 to 255 visible ASCII characters (a UUID works).",
   },
   "400 mainnet_not_supported · invalid_network · memo_not_supported · use_claims_endpoint · invalid_mode": {
     when: 'You asked for mainnet or another network (there\'s only testnet), sent your own “memo” (the memo holds the idempotency marker) or a mode other than "direct" on /payments (for claimable balances use /claims).',
@@ -2663,7 +3447,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
     when: "“webhookUrl” isn't an https string of up to 320 characters, or it fails the anti-SSRF check (same rules as POST /webhooks/test). It's checked before any money moves.",
   },
   "400 no_trustline · trustline_full": {
-    when: "A USDC payment to an account without a trustline to Circle's test USDC, or with no room left in it. POST /claims doesn't need it to create the balance.",
+    when: "A USDC payment, an Etherfuse order or a wallet registration with an account without a trustline to Circle's test USDC, or with no room left in it. POST /claims doesn't need it to create the balance.",
   },
   "409 no_trustline · trustline_full": {
     when: "POST /payments in USDC: the network rejected the transaction because the destination no longer has an authorized trustline to test USDC or the amount doesn't fit (for example, it was removed between the check and the send). It's the same code as the 400: branch on the code, not the status.",
@@ -2693,7 +3477,7 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "409 no_liquidity": { when: "The testnet DEX can't buy that much test USDC with up to 25 XLM." },
   "422 idempotency_mismatch": {
-    when: "You reused an Idempotency-Key with a different destination, asset, amount or days. For payments it's compared against the transaction already on testnet.",
+    when: "You reused an Idempotency-Key with a different body (destination, asset, amount, days or provider). For payments it's compared against the transaction already on testnet.",
   },
   "429 payment_limited": {
     when: "More than 20 payments or claimable balances per hour per app, 40 per IP or 150 in total (counted on Horizon). Includes Retry-After.",
@@ -2703,6 +3487,9 @@ const ERROR_CODES_EN: Record<string, { code?: string; when: string }> = {
   },
   "502 payment_failed": {
     when: "The testnet rejected the payment or the transaction can no longer get in. Retry with the same Idempotency-Key: it never pays twice.",
+  },
+  "503 database_unavailable": {
+    when: "POST /ramp/orders couldn't save the order. Includes Retry-After: 5; retry with the same Idempotency-Key: no second order is created.",
   },
   "503 payment_pending · idempotency_lookup_incomplete · movements_busy · claim_lookup_incomplete": {
     when: "The payment may have gone out and Horizon doesn't show it yet (Retry-After: 30), the key's marker account already exists but Horizon doesn't show its transaction yet (Retry-After: 5, nothing was sent), there are too many payments in progress (Retry-After: 5) or a claimed balance doesn't show yet who claimed it. Retry with the same Idempotency-Key.",
@@ -2793,9 +3580,11 @@ export function endpointUrl(ep: Pick<Endpoint, "path" | "query">, base = API_BAS
   return `${base}${ep.path}${qs}`;
 }
 
+const exampleSendsKey = (ep: Endpoint) => ep.status === "beta" || ep.auth === "secret" || ep.exampleNeedsKey;
+
 export function curlExample(ep: Endpoint) {
   const lines = [`curl${ep.method === "GET" ? "" : ` -X ${ep.method}`} "${endpointUrl(ep)}"`];
-  if (ep.status === "beta" || ep.auth === "secret") lines.push(`  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`);
+  if (exampleSendsKey(ep)) lines.push(`  -H "Authorization: Bearer $MONGLI_SECRET_KEY"`);
   if (ep.idempotent) lines.push(`  -H "Idempotency-Key: $(uuidgen)"`);
   if (ep.body) {
     lines.push(`  -H "Content-Type: application/json"`);
@@ -2806,7 +3595,7 @@ export function curlExample(ep: Endpoint) {
 
 export function tsExample(ep: Endpoint) {
   const headers: string[] = [];
-  if (ep.status === "beta" || ep.auth === "secret") headers.push(`    Authorization: \`Bearer \${process.env.MONGLI_SECRET_KEY}\`,`);
+  if (exampleSendsKey(ep)) headers.push(`    Authorization: \`Bearer \${process.env.MONGLI_SECRET_KEY}\`,`);
   if (ep.idempotent) headers.push(`    "Idempotency-Key": crypto.randomUUID(),`);
   if (ep.body) headers.push(`    "Content-Type": "application/json",`);
   const opts: string[] = [];

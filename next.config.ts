@@ -52,6 +52,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   images: { minimumCacheTTL: 2678400 },
+  /* En desarrollo, scripts/db-local.mjs llama a esta ruta cada 10 s: sin esto llenaría la terminal. */
+  logging: { incomingRequests: { ignore: [/^\/api\/v1\/webhooks\/deliver$/] } },
   async headers() {
     return [
       { source: "/:path*", headers: SEGURIDAD },

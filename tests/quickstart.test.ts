@@ -22,6 +22,21 @@ describe("Inicio rápido de /en: cada bloque corre tal cual", () => {
     }
   });
 
+  it("los comentarios no rompen un zsh interactivo de fábrica (macOS), que no los acepta al pegar", () => {
+    for (const step of [...QUICKSTART, ...quickstart("es")]) {
+      for (const line of step.code.split("\n")) {
+        const comment = line.trim().startsWith("#");
+        // Al final de una línea, zsh pasaría el comentario como argumentos (o borraría la variable de esa línea).
+        if (!comment) {
+          assert.doesNotMatch(line, /\s#\s/, `${step.id}: ${line}`);
+          continue;
+        }
+        const outside = line.replace(/"[^"]*"/g, "");
+        assert.doesNotMatch(outside, /["'`(){}[\]*!|;<]/, `${step.id}: ${line}`);
+      }
+    }
+  });
+
   it("no usa uuidgen ni jq (no vienen en todas las máquinas)", () => {
     for (const step of [...QUICKSTART, ...quickstart("es")]) {
       assert.doesNotMatch(step.code, /\buuidgen\b|\bjq\b/, step.id);
@@ -29,7 +44,7 @@ describe("Inicio rápido de /en: cada bloque corre tal cual", () => {
   });
 
   it("las variables que se usan se definen en un paso anterior", () => {
-    const defined = new Set<string>();
+    const defined = new Set<string>(["ZSH_VERSION"]); // la pone zsh; en bash queda vacía
     for (const step of [...QUICKSTART, ...quickstart("es")]) {
       for (const line of activeLines(step.code)) {
         for (const m of line.matchAll(/\$([A-Z_]{3,})\b/g)) {

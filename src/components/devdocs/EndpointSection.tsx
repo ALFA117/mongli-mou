@@ -25,6 +25,7 @@ const UI = {
     cache: "caché",
     requiresKey: "Requiere sk_test",
     optionalKey: "Llave opcional",
+    keyForUsdc: "sk_test para USDC",
     beta: "Planeado para la beta en testnet. Esta ruta todavía no responde y su forma puede cambiar antes de publicarse.",
     note: "Nota:",
     noParams: "No lleva parámetros.",
@@ -46,6 +47,7 @@ const UI = {
     cache: "cache",
     requiresKey: "Requires sk_test",
     optionalKey: "Optional key",
+    keyForUsdc: "sk_test for USDC",
     beta: "Planned for the testnet beta. This route doesn't respond yet and its shape may change before it's published.",
     note: "Note:",
     noParams: "No parameters.",
@@ -129,9 +131,9 @@ function ParamsTable({ params, lang }: { params: Param[]; lang: Lang }) {
 }
 
 /* Notas que siempre van a la vista: topes y límites, avisos de simulado/testnet/demostración, eventos que no son
-   reales, saldos que nadie recupera solo y llaves que no sirven en producción. El resto se pliega. */
+   reales, saldos que nadie recupera solo, llaves que hacen falta o que no sirven en producción. El resto se pliega. */
 const NOTA_A_LA_VISTA =
-  /tope|l[ií]mite|simulad|simulated:\s*true|no [oó]rdenes reales|testnet|sin valor|demostraci|no transfieras|nadie recupera|no sirven en producci/i;
+  /tope|l[ií]mite|simulad|simulated:\s*true|no [oó]rdenes reales|testnet|sin valor|demostraci|no transfieras|nadie recupera|no sirven en producci|gratis con POST|pending_orders_limit/i;
 
 /* Un texto largo se lee mejor como una frase corta y viñetas: la primera oración va como párrafo y el resto, una por
    viñeta. Los textos cortos quedan en un solo párrafo. No se pierde ni se esconde nada: todo queda a la vista. */
@@ -242,7 +244,7 @@ export async function EndpointSection({ ep: recibido, lang }: { ep: Endpoint; la
             )}
             {ep.auth === "optional" && (
               <Badge tone="neutral">
-                <LockKeyhole className="size-3" aria-hidden /> {ui.optionalKey}
+                <LockKeyhole className="size-3" aria-hidden /> {ep.exampleNeedsKey ? ui.keyForUsdc : ui.optionalKey}
               </Badge>
             )}
             {ep.idempotent && (

@@ -20,7 +20,7 @@
 | Soroban RPC + smart-account-kit 0.11.1 | Wallets con passkey y patrocinador | Probar Face ID y huella reales en dos dispositivos | La pantalla dice qué falló y, si el pago pudo salir, revisa la red antes de permitir otro | D2-01 |
 | Friendbot | Fondos de prueba | Nada | 503 `treasury_low` o aviso en pantalla | — |
 | Tipo de cambio (dos fuentes) | Cotización con el valor del día | Nada | Usa el último valor conocido y dice su edad | — |
-| Etherfuse v2 (sandbox) | Diseño, tipos y ejemplos de respuesta con su prueba; sin cliente ni conexión | Llave del sandbox, cliente, órdenes y webhook entrante | Se reporta tal cual; no se simulan órdenes de Etherfuse | P-01, D1-01 a D1-16 |
+| Etherfuse v2 (sandbox) | Cliente, órdenes de MXN a USDC guardadas en la base y webhook entrante, con sus pruebas; solo corre en local | Publicarlo: base, llaves en Vercel y suscripción de webhooks | Se reporta tal cual; no se simulan órdenes de Etherfuse | P-01, D1-01 a D1-16 |
 | Supabase (Postgres) | Esquema probado en memoria, **sin conectar** | Crear el proyecto, permisos y conexión | La API debe fallar cerrada (503) | D3-01 a D3-07 |
 | npm (`@mongli-mou/sdk`) | Paquete que se arma e importa en la CI, **sin publicar** | Organización con 2FA y etiqueta de versión | Se instala desde el repo | t-npm, D2-07 |
 | Vercel y GitHub | Sitio, tablero, CI y vigilancia | Encender las sondas cada 5 minutos: ya están escritas, falta aprobarlas y aplicarlas en Supabase | Se puede regresar a la versión anterior | D3-03b |
@@ -31,11 +31,11 @@
 
 | Pieza | Dónde | Estado |
 |---|---|---|
-| Rutas de la API (23 archivos) | `src/app/api/v1` | Validan entrada, límite de tasa y origen; un error 5xx deja una línea JSON con su `X-Request-Id` |
+| Rutas de la API (28 archivos) | `src/app/api/v1` | Validan entrada, límite de tasa y origen; un error 5xx deja una línea JSON con su `X-Request-Id` |
 | Dinero | `src/lib/server/payments.ts`, `settlement.ts` | Cola por proceso + cuenta marcador en la red: la red misma impide el pago doble |
 | Patrocinador | `src/lib/server/sponsor.ts` | Solo firma la operación permitida; tope por wallet, IP y día |
 | SDK | `packages/mongli-js` | Tipos, reintentos seguros y verificación de webhooks |
-| Base de datos | `supabase/migrations/` (0001 a 0003) y `supabase/jobs/cron.sql` | 65 pruebas en memoria; nada está aplicado en ningún lado |
+| Base de datos | `supabase/migrations/` (0001 a 0006) y `supabase/jobs/cron.sql` | 71 pruebas en memoria; nada está aplicado en ningún lado |
 | CI | `.github/workflows/ci.yml` | Auditoría de dependencias, tipos, lint, pruebas, base, paquete del SDK y compilación |
 
 **Reglas para cada cambio:** rama propia, prueba que falle sin el arreglo, CI en verde, aprobación de la otra persona y despliegue desde `main`. Nada de secretos en el repo ni en capturas.

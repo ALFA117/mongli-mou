@@ -18,15 +18,15 @@ const GUARANTEES_EN = [
   {
     icon: KeyRound,
     t: "Mandatory idempotency",
-    d: "If your server retries, the operation is processed only once. Already working in test payments on testnet.",
-    mas: "Testnet payments and claimable balances (POST /payments and /claims) require an Idempotency-Key and work without a database: the key travels as a marker inside the transaction itself. The test ramp doesn't take one: a per-order marker account prevents paying twice. With real money, the database will store the response.",
+    d: "If your server retries, the operation is processed only once. Already working in test ramp orders and testnet payments.",
+    mas: "Ramp orders, payments and claimable balances (POST /ramp/orders, /payments and /claims) require an Idempotency-Key. On the ramp, the database stores which order each key created; on payments, the key travels as a marker inside the transaction itself.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
     icon: Scale,
     t: "Double-entry ledger",
-    d: "In the schema (tested in CI, not deployed yet), a trigger rejects any entry that doesn't sum to zero. The API doesn't write to a ledger yet.",
-    mas: "In the schema (not deployed yet), amounts will be stored as integers (cents and stroops). Today no amounts are stored in any database.",
+    d: "In the database schema (tested in CI), a trigger rejects any entry that doesn't sum to zero. The API doesn't write to a ledger yet.",
+    mas: "Amounts are stored as integers (cents and stroops), as test ramp orders already are.",
     code: "CHECK (sum(debit) = sum(credit))",
   },
   {
@@ -42,15 +42,15 @@ const GUARANTEES_ES = [
   {
     icon: KeyRound,
     t: "Idempotencia obligatoria",
-    d: "Si tu servidor reintenta, la operación se procesa una sola vez. Ya funciona en los pagos de prueba en testnet.",
-    mas: "Los pagos y saldos reclamables de testnet (POST /payments y /claims) exigen Idempotency-Key y funcionan sin base de datos: la llave viaja como marca en la propia transacción. La rampa de prueba no la pide: evita pagar dos veces con una cuenta marcador por orden. Con dinero real, la base guardará la respuesta.",
+    d: "Si tu servidor reintenta, la operación se procesa una sola vez. Ya funciona en las órdenes de prueba de la rampa y en los pagos en testnet.",
+    mas: "Las órdenes de la rampa, los pagos y los saldos reclamables (POST /ramp/orders, /payments y /claims) exigen Idempotency-Key. En la rampa, la base guarda qué orden creó cada llave; en los pagos, la llave viaja como marca en la propia transacción.",
     code: "Idempotency-Key: 6f1c…e9",
   },
   {
     icon: Scale,
     t: "Ledger de doble partida",
-    d: "En el esquema (probado en CI, aún sin desplegar), un trigger rechaza cualquier asiento que no sume cero. Hoy la API no escribe en ningún ledger.",
-    mas: "En el esquema (aún sin desplegar), los montos se guardarán en enteros (centavos y stroops). Hoy no guardamos montos en ninguna base de datos.",
+    d: "En el esquema de la base (probado en CI), un trigger rechaza cualquier asiento que no sume cero. Hoy la API no escribe en ningún ledger.",
+    mas: "Los montos se guardan en enteros (centavos y stroops), como ya pasa con las órdenes de prueba de la rampa.",
     code: "CHECK (sum(debit) = sum(credit))",
   },
   {
@@ -68,14 +68,14 @@ const G_TEXTOS = {
   en: {
     eyebrow: "Guarantees",
     title: "Designed so the money always adds up.",
-    lead: "The rules will live in the database, not just in the code: the schema exists and is tested, but isn't deployed yet.",
+    lead: "The rules live in the database, not just in the code. Today they look after the test ramp orders; the ledger comes next.",
     como: "How it works",
     seguridad: "How we look after the money and the data",
   },
   es: {
     eyebrow: "Garantías",
     title: "Diseñado para que el dinero siempre cuadre.",
-    lead: "Las reglas vivirán en la base de datos, no solo en el código: el esquema ya existe y tiene pruebas, pero aún no está desplegado.",
+    lead: "Las reglas viven en la base de datos, no solo en el código. Hoy cuidan las órdenes de prueba de la rampa; el ledger es lo que sigue.",
     como: "Cómo funciona",
     seguridad: "Cómo cuidamos el dinero y los datos",
   },

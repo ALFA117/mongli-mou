@@ -1313,6 +1313,8 @@ export function settleOrder(
   deps: SettlementDeps = defaultSettlementDeps,
   globalPerHour: number = SETTLEMENTS_PER_HOUR_GLOBAL,
 ): Promise<SettleResult> {
+  // El USDC de estas órdenes lo entrega Etherfuse: pagarlas también desde aquí sería entregar dos veces.
+  if (order.etherfuseOrderId) return Promise.reject(new Error("settleOrder no liquida órdenes de Etherfuse"));
   const running = inflight.get(order.id);
   if (running) return running.then((r) => ({ ...r, reused: true }));
   const p = serial(() => settleOnce(order, deps, globalPerHour)).finally(() => {
@@ -1326,8 +1328,11 @@ export function settleOrder(
 /* Estado y textos                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Mismos nombres que ramp_orders.status (supabase/migrations/0001_mongli_core.sql). */
-export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
+/**
+ * Mismos nombres que ramp_orders.status (supabase/migrations/0001_mongli_core.sql). «failed» y «refunded» solo salen
+ * en órdenes que procesa Etherfuse (etherfuse.ts).
+ */
+export type OrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired" | "failed" | "refunded";
 
 /**
  * ¿«expired» ya es definitivo? Ninguna transacción de la orden puede entrar a un ledger que cierre después de `exp`

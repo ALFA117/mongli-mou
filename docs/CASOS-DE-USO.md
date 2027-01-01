@@ -30,13 +30,13 @@
 | 5 | Desarrollador | Impedir que un usuario pegue su llave secreta | Una `S…` responde 400 `secret_key_detected`; una dirección corta, `valid: false` | ✅ |
 | 6 | Desarrollador | Cotizar un depósito MXN → USDC | Tipo de cambio público, precio del DEX y vencimiento en 2 min | ✅ ≈0.5 s |
 | 7 | Desarrollador | Cotizar un retiro USDC → MXN | Cotización de solo lectura | ✅ |
-| 8 | Usuario de la rampa | Depositar y recibir en su wallet | Orden → SPEI simulado → pago **real** en testnet; repetir el depósito no paga dos veces | ✅ ≈3–5 s |
+| 8 | Usuario de la rampa | Depositar y recibir en su wallet | Orden en XLM → SPEI simulado → pago **real** en testnet desde nuestra cuenta; repetir el depósito no paga dos veces | ✅ ≈3–5 s |
 | 9 | Desarrollador | Entender por qué falla una orden | Sin token 401, destino malo 400, monto enorme 400, cada uno con su código | ✅ |
 | 10 | Desarrollador | Mandar un pago sin duplicarlo | Mismo `Idempotency-Key` dos veces → el mismo pago | ✅ ≈4 s |
 | 11 | Desarrollador | Mandar dinero que se reclama después | Claimable balance, página `/reclamar/{id}` y `GET /claims/{id}`. Desde el 25-dic la página también permite cobrarlo con la extensión Freighter; esa parte tiene su propia prueba (abajo) | ✅ ≈4.5 s |
 | 12 | Desarrollador | Probar su receptor de webhooks | Secreto y evento de muestra firmado (Standard Webhooks) | ✅ |
 | 13 | Desarrollador | Recibir errores útiles | Sin llave 401, ruta inexistente 404, ruta planeada 501, siempre en JSON | ✅ |
-| 14 | Desarrollador | Generar un cliente desde la especificación | `/openapi.json` en OpenAPI 3.1 con 28 rutas y CORS | ✅ |
+| 14 | Desarrollador | Generar un cliente desde la especificación | `/openapi.json` en OpenAPI 3.1 con 32 rutas y CORS | ✅ |
 | 15 | Desarrollador | Llamar a la API desde el navegador | Preflight CORS de `/quote` y `/verify/*` | ✅ |
 | 16 | Usuario de la rampa | Abrir la rampa en inglés y en español | `/rampas` y `/es/rampas` | ✅ |
 | 17 | Revisor de la SDF | Comprobar que el pago existe en la red | El hash de la orden está en Horizon testnet, exitoso y con memo `mongli:<orden>` | ✅ |
@@ -46,6 +46,7 @@
 
 Además, a mano:
 - La orden en **USDC** a una wallet con trustline (paso 3 del inicio rápido para revisores) entregó 9.97 USDC de prueba comprados en el DEX de testnet, en ≈4 s.
+- Desde el 22-dic, las órdenes en **USDC** las procesa y entrega el sandbox de Etherfuse (≈2 min) y la wallet se registra antes. Se probó en vivo desde un servidor local con el SDK, con el inicio rápido y con [`scripts/orden-etherfuse.mjs`](../scripts/orden-etherfuse.mjs). Por eso el caso 8 usa XLM: no necesita registrar una wallet en cada corrida.
 - **Reclamar con la extensión (25-dic, caso 11):** el botón «Reclamar con Freighter» de `/reclamar/{id}` revisa red y cuenta, fondea o agrega la trustline si hace falta, y reclama. Lo prueba [`tests/reclamar-freighter.e2e.ts`](../tests/reclamar-freighter.e2e.ts) en testnet contra un servidor local, con la extensión **simulada**. No está probado con la extensión real (ahora se llama Varial), y `casos-de-uso.mjs` no lo cubre: solo revisa que la página abra.
 - **113 enlaces** del sitio en los dos idiomas, sin ninguno roto. Todas las páginas tienen título, descripción y un solo `h1`.
 

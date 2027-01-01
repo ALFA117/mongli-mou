@@ -36,12 +36,15 @@ export class ApiError extends Error {
   readonly code: string;
   /** Encabezados extra para la respuesta de error (p. ej. Retry-After). */
   readonly headers?: Record<string, string>;
+  /** Mensaje en inglés, solo cuando el de la tabla por código (mensajes-en.ts) no basta. */
+  readonly messageEn?: string;
 
-  constructor(status: number, code: string, message: string, headers?: Record<string, string>) {
+  constructor(status: number, code: string, message: string, headers?: Record<string, string>, messageEn?: string) {
     super(message);
     this.status = status;
     this.code = code;
     this.headers = headers;
+    this.messageEn = messageEn;
   }
 }
 
@@ -58,12 +61,14 @@ const RETRY_AFTER_503: Record<string, string> = {
   hot_account_empty: "60",
   rpc_busy: "5",
   treasury_low: "300",
+  provider_asset_unavailable: "300",
 };
 /**
- * Los 503 que no se arreglan esperando no llevan Retry-After: falta configurar el servidor (not_configured) o la
- * llave configurada es de una cuenta que existe en mainnet (mainnet_account_rejected: hay que cambiarla).
+ * Los 503 que no se arreglan esperando no llevan Retry-After: falta configurar el servidor (not_configured), la llave
+ * configurada es de una cuenta que existe en mainnet (mainnet_account_rejected: hay que cambiarla) o ya no caben más
+ * wallets en Etherfuse (wallet_limit_reached: hay que liberar espacio a mano).
  */
-const SIN_RETRY_AFTER = new Set(["not_configured", "mainnet_account_rejected"]);
+const SIN_RETRY_AFTER = new Set(["not_configured", "mainnet_account_rejected", "wallet_limit_reached"]);
 
 /** Encabezados de un error con el Retry-After por omisión si es un 503 sin uno. */
 export function withDefaultRetryAfter(status: number, code: string, headers?: HeadersInit): Headers {
@@ -223,6 +228,19 @@ export function isCrossSiteBrowserRequest(request: Request): boolean {
   return request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site";
 }
 
+/**
+ * true si la mandó el navegador desde una de nuestras páginas, que no llevan llave. No es un control de seguridad: curl
+ * puede mandar los mismos encabezados. Solo distingue a quien usa /rampas de quien llama a la API.
+ */
+export function isOwnPageRequest(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site.trim().toLowerCase() === "same-origin";
+  // Un navegador viejo, o por http en la red local, no lo manda; Origin sí va en todo POST.
+  const host = request.headers.get("host");
+  const origin = request.headers.get("origin");
+  return !!host && !!origin && URL.canParse(origin) && new URL(origin).host === host;
+}
+
 /** ¿Queda cupo en la cubeta? No la gasta (para revisar varios límites antes de gastar alguno). */
 export function peekRateLimit(key: string, limit: number, now = Date.now()): { allowed: boolean; resetAt: number } {
   const bucket = buckets.get(key);
@@ -356,6 +374,8 @@ type HandlerOptions = {
    * solo paga comisiones de testnet con su propia cuenta (nunca mueve fondos de nadie) y tiene límites propios.
    */
   cors?: boolean;
+  /** Peticiones por minuto y por IP, si no son las de siempre. */
+  perMinute?: number;
   /**
    * Errores con la forma que lee un cliente de relayer (smart-account-kit): además de `error: { code, message }`
    * llevan `success: false` y `message` en la raíz, para que el kit muestre el motivo y no solo el estado HTTP.
@@ -435,9 +455,9 @@ export function handle(
   return async (request: Request) => withCors(await run(request), options.cors);
   async function run(request: Request): Promise<Response> {
     /* Errores en el idioma pedido: Accept-Language: en… da el mensaje en inglés; el code no cambia. */
-    const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>) => {
+    const errorResponse = (status: number, code: string, message: string, headers: Record<string, string>, messageEn?: string) => {
       // Content-Language dice el idioma del texto que va: «es» si no hay traducción aunque se pidiera inglés.
-      const { texto, idioma } = traduccion(request, code, message);
+      const { texto, idioma } = traduccion(request, code, message, messageEn);
       const h = withDefaultRetryAfter(status, code, { ...headers, "Content-Language": idioma, Vary: "Accept-Language" });
       return options.relayer
         ? Response.json({ success: false, error: { code, message: texto }, message: texto }, { status, headers: h })
@@ -447,7 +467,7 @@ export function handle(
     const requestId = `req_${crypto.randomUUID().replace(/-/g, "")}`;
     const started = Date.now();
     const keyed = optionalApiKey(request);
-    const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : RATE_LIMIT_PER_MINUTE;
+    const limit = keyed.app && keyed.raised ? KEYED_RATE_LIMIT_PER_MINUTE : (options.perMinute ?? RATE_LIMIT_PER_MINUTE);
     // Prefijos distintos por tipo de cubeta: una IP nunca comparte cubeta con una app.
     const rl = takeRateLimit(keyed.app && keyed.raised ? `app:${keyed.app}` : `ip:${clientIp(request)}`, limit);
     const rlHeaders: Record<string, string> = {
@@ -499,7 +519,7 @@ export function handle(
           ...rlHeaders,
           "Cache-Control": "no-store",
           ...(err.headers ?? {}),
-        });
+        }, err.messageEn);
       }
       logFalla(request, requestId, 500, "internal_error", Date.now() - started, keyed.app);
       console.error("[api] error inesperado", requestId, err);
@@ -541,12 +561,12 @@ async function readBodyText(request: Request, maxBytes = MAX_BODY_BYTES): Promis
 }
 
 /** Lee el cuerpo como objeto JSON (o lanza 400/413/415). */
-export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+export async function readJsonObject(request: Request, maxBytes?: number): Promise<Record<string, unknown>> {
   const type = request.headers.get("content-type") ?? "";
   if (type && !type.toLowerCase().includes("application/json")) {
     throw new ApiError(415, "unsupported_media_type", "Envía el cuerpo como JSON (Content-Type: application/json).");
   }
-  const text = await readBodyText(request);
+  const text = await readBodyText(request, maxBytes);
   let body: unknown;
   try {
     body = JSON.parse(text);

@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { requireSandboxAmount } from "../src/lib/server/etherfuse";
 import { ApiError, handle, methodNotAllowed, readStringField } from "../src/lib/server/http";
 import { MENSAJES_EN, quiereIngles } from "../src/lib/server/mensajes-en";
 
@@ -90,6 +91,14 @@ describe("Idioma de los errores de la API", () => {
     const res = await h(req({ "accept-language": "en" }));
     assert.equal((await res.json()).error.message, "La cosa no sirve por otra razón.");
     assert.equal(res.headers.get("content-language"), "es");
+  });
+
+  it("el tope de Etherfuse dice cuánto es y qué hacer, también en inglés", async () => {
+    const h = handle(async () => requireSandboxAmount(600));
+    const en = await (await h(req({ "accept-language": "en" }))).json();
+    assert.equal(en.error.code, "amount_too_high");
+    assert.match(en.error.message, /up to 500 MXN per order.*self_test/);
+    assert.match((await (await h(req())).json()).error.message, /hasta 500 MXN por orden/);
   });
 
   it("405 en inglés conserva el método permitido", async () => {

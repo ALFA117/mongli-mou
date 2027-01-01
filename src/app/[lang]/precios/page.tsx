@@ -21,12 +21,12 @@ const TEXTO = {
   es: {
     eyebrow: "Precios",
     title: "Sabes cuánto cuesta antes de escribir una línea.",
-    lead: "Propuesta de precios públicos en pesos; nada se cobra en la beta. Hoy la cotización desglosa nuestra comisión y una comisión de cambio estimada; el proveedor de la rampa aún no está conectado.",
+    lead: "Propuesta de precios públicos en pesos; nada se cobra en la beta. Hoy la cotización desglosa nuestra comisión y una comisión de cambio estimada; un depósito a USDC que procesa el sandbox de Etherfuse solo paga la comisión de Etherfuse.",
   },
   en: {
     eyebrow: "Pricing",
     title: "Know what it costs before you write a line of code.",
-    lead: "Proposed public pricing in Mexican pesos; nothing is charged during the beta. Today the quote itemizes our fee and an estimated exchange fee; the ramp provider isn't connected yet.",
+    lead: "Proposed public pricing in Mexican pesos; nothing is charged during the beta. Today the quote itemizes our fee and an estimated exchange fee; a USDC deposit processed by the Etherfuse sandbox only pays Etherfuse's fee.",
   },
 };
 

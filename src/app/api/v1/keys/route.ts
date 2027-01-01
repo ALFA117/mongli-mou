@@ -4,7 +4,7 @@ import { createKeyPair, getServerSecret, KEY_TTL_DAYS, NOT_CONFIGURED, TEST_LIMI
 
 /**
  * POST /api/v1/keys — crea un par de llaves de PRUEBA (sk_test_ / pk_test_) para una app nueva.
- * Sin base de datos: las llaves son firmadas y sin estado. Vencen a los 30 días y no se pueden revocar.
+ * Las llaves son firmadas y sin estado: no se guardan en la base. Vencen a los 30 días y no se pueden revocar.
  * Límite extra: 5 por hora por IP (además del general de 60/min).
  * Un navegador en OTRO sitio (Sec-Fetch-Site: cross-site) recibe 403: así una página ajena no gasta
  * el límite de llaves de quien la visita. curl y servidores no mandan ese encabezado.
@@ -36,7 +36,7 @@ export const POST = handle(async (request) => {
     devSecret: server.source === "dev",
     warning:
       "Guarda la sk_test ahora: no la volveremos a mostrar. Úsala solo desde tu servidor; la pk_test sí puede ir en el navegador.",
-    note: `Modo prueba: las llaves vencen en ${KEY_TTL_DAYS} días y todavía no se pueden revocar (no hay base de datos). Si se filtra una, deja de usarla y crea otra.`,
+    note: `Modo prueba: las llaves vencen en ${KEY_TTL_DAYS} días y todavía no se pueden revocar (no las anotamos). Si se filtra una, deja de usarla y crea otra.`,
   };
 });
 

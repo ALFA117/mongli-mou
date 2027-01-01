@@ -48,7 +48,7 @@ Después, sobre **el archivo final**:
 mkdir -p cuadros && ffmpeg -i demo.mp4 -vf mpdecimate -fps_mode vfr cuadros/%05d.png   # solo los cuadros que cambian
 ```
 
-- [ ] Revisar todos los cuadros. Buscar `sk_test_`, `whsec_`, `api_sand_`, `S…`, `Bearer`, correos, nombres y rutas personales.
+- [ ] Revisar todos los cuadros. Buscar `sk_test_`, `whsec_`, `api_sand:`, `S…`, `Bearer`, correos, nombres y rutas personales.
 - [ ] Los subtítulos y la descripción tampoco los traen.
 - [ ] Si algo se vio, se vuelve a grabar. **Difuminar no basta** si la llave ya salió en un archivo compartido: también se cambia.
 - [ ] Una segunda persona repite la revisión.

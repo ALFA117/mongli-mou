@@ -1,8 +1,9 @@
 /* Tarjeta para redes en el idioma de la página: inglés sin /es, español bajo /es y la de revisores en /en.
    Sus URL no deben pasar por la reescritura /x → /en/x de src/proxy.ts (si pasan, dan 404). */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { OG_TEXTOS, ogImage } from "../src/lib/site";
+import { OG_TEXTOS, ogImage, TEST_COUNTS } from "../src/lib/site";
 import { config as proxyConfig } from "../src/proxy";
 
 /* El matcher del proxy tiene la forma "/(patrón)": se convierte a RegExp. */
@@ -11,6 +12,11 @@ function aRegExp(source: string): RegExp {
   assert.ok(m, `forma inesperada: ${source}`);
   return new RegExp(`^/(?:${m[1]})$`);
 }
+
+it("el sitio dice cuántas pruebas de base de datos hay de verdad", () => {
+  const source = readFileSync(new URL("../scripts/test-db.mjs", import.meta.url), "utf8");
+  assert.equal(TEST_COUNTS.db, String(source.match(/^test\(/gm)?.length));
+});
 
 describe("Imagen para redes por idioma", () => {
   it("cada idioma tiene su imagen y su alt en ese idioma", () => {

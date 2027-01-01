@@ -14,12 +14,12 @@ export async function generateMetadata() {
     es: {
       title: "Seguridad y regulación",
       description:
-        "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, reglas de base de datos (esquema probado, aún sin desplegar), idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
+        "Cómo cuida Mongli.mou el dinero y los datos: passkeys en el dispositivo, reglas en la base de datos, idempotencia, webhooks firmados de prueba, límites de tasa y qué falta antes de mainnet.",
     },
     en: {
       title: "Security and regulation",
       description:
-        "How Mongli.mou protects money and data: passkeys on the device, database rules (tested schema, not deployed yet), idempotency, signed test webhooks, rate limits and what's still missing before mainnet.",
+        "How Mongli.mou protects money and data: passkeys on the device, database rules, idempotency, signed test webhooks, rate limits and what's still missing before mainnet.",
     },
   });
 }
@@ -61,27 +61,27 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
   {
     icon: Database,
     es: {
-      t: "Reglas en el esquema (sin desplegar)",
-      corto: "El esquema de Postgres (probado en CI, aún sin desplegar) valida la CLABE, los montos y los estados.",
-      d: "En el esquema, estados y montos se validan con CHECK y triggers; hoy la API no escribe en él.",
+      t: "Reglas en la base de datos",
+      corto: "Las órdenes de prueba de la rampa se guardan en Postgres, que valida sus montos y no deja saltarse estados.",
+      d: "Se valida con CHECK y triggers, no solo en el código. El mismo esquema ya trae el ledger, los topes KYC y la CLABE de retiro, probados en CI; la API todavía no los usa.",
     },
     en: {
-      t: "Rules in the schema (not deployed)",
-      corto: "Our Postgres schema (tested in CI, not deployed yet) validates the CLABE, amounts and states.",
-      d: "In the schema, states and amounts are checked with CHECK constraints and triggers; the API doesn't write to it yet.",
+      t: "Rules in the database",
+      corto: "Test ramp orders are stored in Postgres, which validates their amounts and doesn't let states be skipped.",
+      d: "CHECK constraints and triggers enforce it, not just the code. The same schema already has the ledger, KYC limits and payout CLABE, tested in CI; the API doesn't use them yet.",
     },
   },
   {
     icon: KeyRound,
     es: {
-      t: "Idempotencia en pagos de testnet",
-      corto: "Los pagos y saldos reclamables de prueba en testnet exigen Idempotency-Key. La rampa de prueba no la pide: usa una cuenta marcador por orden para no pagar dos veces. La regla general llega con la base de datos.",
-      d: "La llave se convierte en una marca dentro de la transacción y un reintento devuelve el mismo pago; una cuenta marcador en la misma transacción hace que la red rechace un segundo envío con esa llave. Con dinero real, la base guardará la respuesta; el esquema ya lo tiene.",
+      t: "Idempotencia en órdenes y pagos",
+      corto: "Las órdenes de la rampa, los pagos y los saldos reclamables de prueba exigen Idempotency-Key: repetir la petición devuelve lo mismo y no crea ni paga otra vez.",
+      d: "En la rampa, la base guarda qué orden creó cada llave, y cada orden se paga una sola vez. En los pagos, la llave se convierte en una marca dentro de la transacción, y una cuenta marcador hace que la red rechace un segundo envío con esa llave.",
     },
     en: {
-      t: "Idempotency on testnet payments",
-      corto: "Test payments and claimable balances on testnet require an Idempotency-Key. The test ramp doesn't take one: it uses a per-order marker account so it never pays twice. The general rule comes with the database.",
-      d: "The key becomes a marker inside the transaction, so a retry returns the same payment; a marker account in the same transaction makes the network reject a second submission with that key. With real money, the database will store the response; the schema already supports it.",
+      t: "Idempotency on orders and payments",
+      corto: "Test ramp orders, payments and claimable balances require an Idempotency-Key: repeating the request returns the same thing and never creates or pays again.",
+      d: "On the ramp, the database stores which order each key created, and each order is paid only once. On payments, the key becomes a marker inside the transaction, and a marker account makes the network reject a second submission with that key.",
     },
   },
   {
@@ -90,21 +90,21 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
       t: "Webhooks firmados (testnet)",
       corto: (
         <>
-          Firmados con HMAC-SHA256: payment.completed, claim.created y ramp.order.completed llegan a tu webhookUrl; también hay
+          Firmados con HMAC-SHA256: payment.completed, claim.created y los ramp.order.* llegan a tu webhookUrl; también hay
           eventos de ejemplo desde <Ir lang="es" href="/consola" />.
         </>
       ),
-      d: "Llevan marca de tiempo (Standard Webhooks) y hasta 3 intentos con espera creciente, dentro del mismo proceso. Todavía no se guardan: no hay historial para reenviar.",
+      d: "Llevan marca de tiempo (Standard Webhooks). Los de la rampa se guardan con la orden y se intentan 10 veces en unos 3 días; puedes consultar cada intento. Los de pagos y saldos reclamables se intentan 3 veces y no se guardan.",
     },
     en: {
       t: "Signed webhooks (testnet)",
       corto: (
         <>
-          Signed with HMAC-SHA256: payment.completed, claim.created and ramp.order.completed reach your webhookUrl; sample events
+          Signed with HMAC-SHA256: payment.completed, claim.created and the ramp.order.* events reach your webhookUrl; sample events
           are also available from <Ir lang="en" href="/consola" />.
         </>
       ),
-      d: "They carry a timestamp (Standard Webhooks) and up to 3 attempts with growing backoff, in the same process. They aren't stored yet: there's no delivery history to resend from.",
+      d: "They carry a timestamp (Standard Webhooks). Ramp events are stored with the order and get 10 attempts over about 3 days; you can look up every attempt. Payment and claim events get 3 attempts and aren't stored.",
     },
   },
   {
@@ -112,12 +112,12 @@ const PRACTICES: ({ icon: typeof Fingerprint } & Record<Lang, Texto>)[] = [
     es: {
       t: "Límites por IP y por llave",
       corto: "Sin llave: 60 peticiones/min por IP (luego 429). Con sk_test, verificación y cotización suben a 300/min por app. Las llaves de prueba vencen a los 30 días.",
-      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado. Los topes globales de la beta (patrocinador de comisiones, pagos y saldos reclamables de prueba, liquidaciones de la rampa) los comparten todas las apps y se pueden gastar sin cuenta (las llaves de prueba se crean sin registrarse): unas pocas conexiones pueden agotarlos y, hasta que se renueva su ventana, nadie puede usar esa parte. Llevarlos a la base de datos con cupos por app está en el plan; todavía no está hecho.",
+      d: "El contador vive en la memoria de cada instancia del servidor, y las llaves de prueba no guardan estado. Los topes globales de la beta (patrocinador de comisiones, pagos y saldos reclamables de prueba, liquidaciones de la rampa y órdenes de Etherfuse sin depósito) los comparten todas las apps y se pueden gastar sin cuenta (las llaves de prueba se crean sin registrarse): unas pocas conexiones pueden agotarlos y, hasta que se renueva su ventana, nadie puede usar esa parte. Llevarlos a la base de datos con cupos por app está en el plan; todavía no está hecho.",
     },
     en: {
       t: "Limits per IP and per key",
       corto: "Without a key: 60 requests/min per IP (then 429). With sk_test, verification and quotes go up to 300/min per app. Test keys expire after 30 days.",
-      d: "The counter lives in the memory of each server instance, and test keys are stateless. The beta's global caps (fee sponsor, test payments and claimable balances, ramp settlements) are shared by every app and can be spent without an account (test keys are created without signing up): a few connections can use them up, and until their window resets nobody can use that part. Moving them to the database with per-app quotas is planned; it isn't done yet.",
+      d: "The counter lives in the memory of each server instance, and test keys are stateless. The beta's global caps (fee sponsor, test payments and claimable balances, ramp settlements and Etherfuse orders without a deposit) are shared by every app and can be spent without an account (test keys are created without signing up): a few connections can use them up, and until their window resets nobody can use that part. Moving them to the database with per-app quotas is planned; it isn't done yet.",
     },
   },
   {
@@ -139,7 +139,7 @@ const REG: Record<Lang, Texto[]> = {
   es: [
     {
       t: "Contraparte para pesos (planeada)",
-      corto: "Planeamos usar Etherfuse para MXN ↔ USDC y SPEI. Todavía no hay acuerdo firmado: hoy esa parte está simulada.",
+      corto: "Planeamos usar Etherfuse para MXN ↔ USDC y SPEI. Hoy solo usamos su sandbox, con pesos simulados y USDC de prueba; todavía no hay acuerdo firmado para producción.",
       d: "Antes de mainnet revisaremos su licencia en México.",
     },
     {
@@ -156,7 +156,7 @@ const REG: Record<Lang, Texto[]> = {
   en: [
     {
       t: "Peso counterparty (planned)",
-      corto: "We plan to use Etherfuse for MXN ↔ USDC and SPEI. There's no signed agreement yet: today that part is simulated.",
+      corto: "We plan to use Etherfuse for MXN ↔ USDC and SPEI. Today we only use its sandbox, with simulated pesos and test USDC; there's no signed production agreement yet.",
       d: "Before mainnet we'll review its license in Mexico.",
     },
     {
@@ -183,7 +183,7 @@ const TEXTO = {
     regH2: "Quién hace qué, y bajo qué reglas.",
     estado: "Estado actual:",
     estadoTxt:
-      " beta en testnet de Stellar. No custodiamos ni movemos dinero real. Mongli.mou no es banco ni institución de fondos de pago electrónico. Los flujos de pesos de esta página son diseño y simulación hasta tener el sandbox de Etherfuse y la opinión legal.",
+      " beta en testnet de Stellar. No custodiamos ni movemos dinero real. Mongli.mou no es banco ni institución de fondos de pago electrónico. Los flujos de pesos de esta página son diseño y simulación, hoy con el sandbox de Etherfuse, hasta tener un acuerdo de producción y la opinión legal.",
     divH2: "Divulgación responsable",
     divP: "Si encuentras una falla, no la explotes ni accedas a datos de otros. Repórtala en privado y te respondemos en menos de 72 horas.",
     canal: "Repórtala con el reporte privado de vulnerabilidades de GitHub:",
@@ -205,7 +205,7 @@ const TEXTO = {
     regH2: "Who does what, and under which rules.",
     estado: "Current status:",
     estadoTxt:
-      " Stellar testnet beta. We don't hold or move real money. Mongli.mou is not a bank or an electronic payment funds institution. The peso flows on this page are design and simulation until we have the Etherfuse sandbox and a legal opinion.",
+      " Stellar testnet beta. We don't hold or move real money. Mongli.mou is not a bank or an electronic payment funds institution. The peso flows on this page are design and simulation, today with the Etherfuse sandbox, until we have a production agreement and a legal opinion.",
     divH2: "Responsible disclosure",
     divP: "If you find a flaw, don't exploit it or access other people's data. Report it privately and we'll reply within 72 hours.",
     canal: "Report it through GitHub private vulnerability reporting:",

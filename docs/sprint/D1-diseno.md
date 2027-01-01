@@ -57,10 +57,20 @@ Nuestros estados (los valida `status_transitions` en la base): `quote_created �
 | `completed` | `completed` | La base exige `stellar_tx_hash` para un on-ramp completado: tomarlo de `deliveryTransactionId` |
 | `failed` | `failed` | La base exige `failure_code` (p. ej. `provider_failed`) |
 | `refunded` | `refund_pending` → `refunded` | Nuestras transiciones no permiten `failed → refunded` directo: registrar los dos pasos |
-| `canceled` | `expired` si venció el `fundingDeadline`; si la cancelamos nosotros, `failed` con `failure_code = 'canceled'` | No tenemos estado `canceled`. **Por decidir** si se agrega |
+| `canceled` | `expired` si venció el `fundingDeadline` o si la cancelamos nosotros; con otro motivo, `failed` | No tenemos estado `canceled`. **Por decidir** si se agrega |
 | `finalized` (solo v1) | — | No existe en v2; ignorarlo |
 
-Regla: un cambio de estado solo se aplica después de verificar la firma del webhook (JCS + HMAC, base64 URL-safe), deduplicar (`orderId + status + updatedAt`, Etherfuse no manda ID de evento) y **confirmar con `GET .../order/{id}`**.
+Regla: un aviso solo mueve la orden después de verificar su firma (JCS + HMAC, base64 URL-safe), revisar que no sea repetido (por `eventId`, que en v2 sí viene) y **confirmar con `GET .../order/{id}`**. Se responde 200 al guardar el aviso y se confirma después; lo que falle lo retoma el sondeo. Hecho en `api/v1/webhooks/etherfuse` y `api/v1/webhooks/deliver`.
+
+**Avisos a la app del desarrollador** (`src/lib/server/order-events.ts`). Salen cuando la orden se queda en uno de estos estados. Los que solo cruza de camino no avisan, salvo `deposit_received`, que siempre avisa:
+
+| Nuestro estado | Evento | `data.status` |
+|---|---|---|
+| `deposit_received` | `ramp.order.funded` | `sending` |
+| `completed` | `ramp.order.completed` | `completed` |
+| `failed` | `ramp.order.failed` | `failed` |
+| `expired` | `ramp.order.expired` | `expired` |
+| `refunded` | `ramp.order.refunded` | `refunded` |
 
 ## 4. Qué falta saber del sandbox
 

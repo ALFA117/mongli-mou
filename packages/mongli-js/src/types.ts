@@ -89,6 +89,23 @@ export type OnrampQuote = {
   live: boolean;
 };
 
+/** Cotización del sandbox de Etherfuse: quote({ amount, provider: "etherfuse_sandbox" }). */
+export type EtherfuseQuote = {
+  ok: true;
+  direction: "onramp";
+  provider: "etherfuse_sandbox";
+  amountMxn: number;
+  to: "USDC";
+  fx: QuoteSource & { usdMxn: number };
+  fees: EtherfuseFees;
+  amountOut: number;
+  expiresAt: string;
+  live: boolean;
+};
+
+/** Comisión que cobra el sandbox de Etherfuse. */
+export type EtherfuseFees = { etherfuseBps: number; totalMxn: number };
+
 export type OfframpQuote = {
   ok: true;
   direction: "offramp";
@@ -108,10 +125,12 @@ export type OfframpQuote = {
   live: boolean;
 };
 
-export type Quote = OnrampQuote | OfframpQuote;
+export type Quote = OnrampQuote | EtherfuseQuote | OfframpQuote;
 
 /** Depósito: pesos → activo. `amount` en MXN. */
-export type OnrampQuoteParams = { amount: DecimalString; to?: Asset | undefined; from?: "MXN" | undefined };
+export type OnrampQuoteParams = { amount: DecimalString; to?: Asset | undefined; from?: "MXN" | undefined; provider?: "self_test" | undefined };
+/** Depósito a USDC con el precio y la comisión del sandbox de Etherfuse (de 50 a 500 MXN). */
+export type EtherfuseQuoteParams = { amount: DecimalString; to?: "USDC" | undefined; from?: "MXN" | undefined; provider: "etherfuse_sandbox" };
 /** Retiro: activo → pesos. `amount` en el activo de origen. */
 export type OfframpQuoteParams = { amount: DecimalString; from: Asset; to?: "MXN" | undefined };
 
@@ -174,7 +193,11 @@ export type Me = {
 
 export type WebhookEventType =
   | "ramp.order.created"
+  | "ramp.order.funded"
   | "ramp.order.completed"
+  | "ramp.order.failed"
+  | "ramp.order.expired"
+  | "ramp.order.refunded"
   | "verification.completed"
   | "payment.completed"
   | "claim.created"
@@ -216,6 +239,31 @@ export type WebhookTestResult = {
   attempts: WebhookAttempt[];
 };
 
+/** Un evento ramp.order.* que mandamos, o que vamos a mandar, a la webhookUrl de una orden. */
+export type WebhookDelivery = {
+  /** El webhook-id que recibe tu app, el mismo en cada intento. */
+  id: string;
+  type: WebhookEventType;
+  /** Id de la orden. */
+  order: string;
+  url: string;
+  /** failed = ya no habrá más intentos. */
+  status: "pending" | "delivered" | "failed";
+  createdAt: string;
+  deliveredAt: string | null;
+  /** null si ya se entregó o ya no habrá más intentos. */
+  nextAttemptAt: string | null;
+  attempts: { attempt: number; sentAt: string; /** null = no hubo respuesta. */ status: number | null; ok: boolean; error?: string }[];
+};
+
+export type WebhookDeliveries = {
+  ok: true;
+  mode: "test";
+  app: string;
+  /** Hasta 50, del más reciente al más viejo. */
+  deliveries: WebhookDelivery[];
+};
+
 /** Evento que llega a tu receptor. `data` depende de `type`. */
 export type WebhookEvent<D = Record<string, unknown>> = {
   type: WebhookEventType;
@@ -227,8 +275,13 @@ export type WebhookEvent<D = Record<string, unknown>> = {
 /* Rampa de prueba (SPEI simulado, liquidación real en testnet)         */
 /* ------------------------------------------------------------------ */
 
-export type RampOrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired";
+/** Quién procesa la orden: el sandbox de Etherfuse o la cuenta de testnet de Mongli.mou. */
+export type RampProvider = "etherfuse_sandbox" | "self_test";
 
+/** `failed` y `refunded` solo salen en órdenes de Etherfuse. */
+export type RampOrderStatus = "awaiting_deposit" | "sending" | "completed" | "expired" | "failed" | "refunded";
+
+/** Liquidación de una orden `self_test`: paga la cuenta de Mongli.mou. */
 export type RampSettlement =
   | {
       network: "testnet";
@@ -256,7 +309,30 @@ export type RampSettlement =
       hash?: undefined;
     };
 
-export type RampOrder = {
+/** Entrega de una orden de Etherfuse. Trae `hash` cuando Etherfuse ya entregó el USDC. */
+export type EtherfuseSettlement = {
+  network: "testnet";
+  real: true;
+  asset: "USDC";
+  usdcIssuer: string;
+  to: string;
+  note: string;
+} & (
+  | {
+      amount: DecimalString;
+      hash: string;
+      /** null (igual que createdAt, from y signedByEtherfuse) = Horizon todavía no muestra la transacción. */
+      ledger: number | null;
+      createdAt: string | null;
+      from: string | null;
+      /** true = la cuenta de fondeo de Etherfuse firmó la transacción. */
+      signedByEtherfuse: boolean | null;
+      explorerUrl: string;
+    }
+  | { amount?: DecimalString; hash?: undefined }
+);
+
+type RampOrderBase = {
   ok: true;
   mode: "test";
   id: string;
@@ -276,6 +352,14 @@ export type RampOrder = {
   amountOut: number;
   destination: string;
   memo: string;
+  spei?: { simulated: true; receivedAt?: string };
+  /** true si el depósito ya estaba hecho (un reintento no paga dos veces). */
+  reused?: boolean;
+};
+
+/** Orden que paga la cuenta de testnet de Mongli.mou. */
+export type SelfTestRampOrder = RampOrderBase & {
+  provider: "self_test";
   /** Datos SPEI SIMULADOS: la CLABE no existe. No transfieras dinero. */
   payment: {
     simulated: true;
@@ -293,47 +377,101 @@ export type RampOrder = {
   /** Solo en simulateDeposit() de una orden con webhookUrl, la primera vez que se liquida: ramp.order.completed programado. */
   webhook?: { id?: string; type?: "ramp.order.completed"; url: string; scheduled: boolean; note?: string; error?: string };
   settlement: RampSettlement;
-  spei?: { simulated: true; receivedAt?: string };
-  /** true si la liquidación ya existía (un reintento no paga dos veces). */
-  reused?: boolean;
 };
 
-export type CreatedRampOrder = RampOrder & {
-  /** ord_…: guárdalo; sin base de datos, es la única forma de consultar o liquidar la orden. */
-  token: string;
-  quote: {
-    fx: QuoteFx;
-    /** POST /ramp/orders sí consulta el DEX; con USDC, xlmPerUsdc es null solo si el DEX falló. */
-    dex: QuoteSource & StaleMark & { xlmPerUsdc: number | null };
-    fees: { mongliBps: number; fxBps: number; totalMxn: number };
-    amountOut: number;
-    live: boolean;
+/** Orden que cotiza, procesa y entrega el sandbox de Etherfuse. */
+export type EtherfuseRampOrder = RampOrderBase & {
+  provider: "etherfuse_sandbox";
+  asset: "USDC";
+  /** La misma orden en Etherfuse y su estado allá, tal cual lo reporta. */
+  providerOrderId: string;
+  providerStatus: string;
+  /** Solo si `status` es "failed": el motivo que dio Etherfuse. */
+  failureCode?: string;
+  /** Datos SPEI del sandbox. Los que Etherfuse no dio vienen en null. No transfieras dinero. */
+  payment: {
+    simulated: true;
+    rail: "spei";
+    clabe: string | null;
+    reference: string | null;
+    bankName: string | null;
+    beneficiary: string | null;
+    amountMxn: number;
+    note: string;
   };
+  settlement: EtherfuseSettlement;
+  /** Solo en cancel(): true = Etherfuse recibió la cancelación; el estado cambia unos segundos después. */
+  cancelRequested?: boolean;
+};
+
+/** `provider` dice cuál de las dos es. */
+export type RampOrder = EtherfuseRampOrder | SelfTestRampOrder;
+
+export type CreatedRampOrder = {
+  /** ord_…: guárdalo; es la única forma de consultar o liquidar la orden. */
+  token: string;
+  /** Lo agrega el SDK: true si esa Idempotency-Key ya había creado la orden y es la misma. */
+  replayed?: boolean;
   links: { status: string; simulateDeposit: string };
   warning: string;
-};
+} & (
+  /** En `dex`, xlmPerUsdc es null solo si la orden es en USDC y el DEX falló. */
+  | (SelfTestRampOrder & { quote: Pick<OnrampQuote, "fx" | "dex" | "fees" | "amountOut" | "live"> })
+  | (EtherfuseRampOrder & { quote: Pick<EtherfuseQuote, "fx" | "fees" | "amountOut" | "live"> })
+);
 
 export type CreateRampOrderParams = {
-  /** Pesos como texto con hasta 2 decimales, por ejemplo "500" o "500.00" (50 a 20,000). */
+  /** Pesos como texto con hasta 2 decimales, por ejemplo "200" o "200.00". De 50 a 500 con Etherfuse; hasta 20,000 con self_test. */
   amountMxn: DecimalString;
-  /** Por omisión USDC. Sin trustline al USDC de prueba de Circle, llega XLM de prueba. */
+  /** Por omisión USDC. */
   asset?: Asset | undefined;
-  /** Cuenta G… que ya exista en la testnet de Stellar. */
+  /**
+   * Cuenta G… que ya exista en la testnet de Stellar. Para Etherfuse, además con trustline al USDC de prueba de Circle y
+   * registrada con `ramp.wallets.register()`. Con self_test y sin trustline, llega XLM de prueba.
+   */
   destination: string;
   /**
-   * URL https (hasta 320 caracteres ya codificada) que recibe ramp.order.completed al liquidar, firmado con tu whsec_.
+   * Si no lo pasas decide la API: el USDC lo entrega el sandbox de Etherfuse (necesita tu sk_test_) y el XLM lo paga la
+   * cuenta de Mongli.mou. Con "self_test", esa cuenta paga también el USDC.
+   */
+  provider?: RampProvider | undefined;
+  /**
+   * URL https (hasta 320 caracteres ya codificada) que recibe los eventos ramp.order.* cuando la orden cambia: funded,
+   * completed, failed, expired y refunded, firmados con tu whsec_. Si no contesta 2xx se reintenta durante unos 3 días
+   * (`webhooks.deliveries()` muestra cada intento).
    * Necesita tu sk_test_ (new Mongli({ apiKey })): el SDK la manda solo cuando pasas webhookUrl.
    */
   webhookUrl?: string | undefined;
 };
 
-/** Datos de ramp.order.completed (mismo cuerpo en el ejemplo de webhooks.test() y en el evento real). */
+export type RegisterRampWalletParams = {
+  /** Cuenta G… solo de testnet, con trustline al USDC de prueba de Circle. */
+  address: string;
+  /** Firma SEP-53 en base64 de `walletProofText(address)`, hecha con la llave de esa wallet. La llave nunca se manda. */
+  signature: string;
+};
+
+export type RegisteredRampWallet = {
+  ok: true;
+  mode: "test";
+  provider: "etherfuse_sandbox";
+  network: "testnet";
+  address: string;
+  registered: true;
+  /** false = Etherfuse todavía la está revisando: espera unos segundos y vuelve a registrarla para ver si ya está lista. */
+  ready: boolean;
+  /** true = ya estaba registrada. */
+  reused: boolean;
+};
+
+/** Datos de ramp.order.* (mismo cuerpo en el ejemplo de webhooks.test() y en el evento real). */
 export type RampOrderEventData = {
   object: "ramp_order";
   id: string;
   direction: "onramp";
-  status: "awaiting_deposit" | "completed";
-  /** true = evento de ejemplo (webhooks.test()); false = liquidación real en testnet. */
+  /** El de la orden cuando ocurrió el evento, con los nombres de `ramp.orders.get()`. */
+  status: RampOrderStatus;
+  /** true = evento de ejemplo (webhooks.test()); false = una orden real en testnet. */
   simulated: boolean;
   /** El SPEI de la beta siempre es simulado. */
   simulatedDeposit: true;
@@ -342,7 +480,10 @@ export type RampOrderEventData = {
   createdAt: string;
   completedAt?: string;
   memo?: string;
-  settlement: { hash: string; ledger: number | null; explorerUrl: string; from: string; to: string } | null;
+  /** Solo en ramp.order.failed. */
+  failureCode?: string;
+  /** Solo en ramp.order.completed. `ledger` y `from` son null si el evento salió antes de leer la transacción en Horizon. */
+  settlement: { hash: string; ledger: number | null; explorerUrl: string; from: string | null; to: string } | null;
 };
 
 /** GET /api/v1/evidence: rampa, pagos y saldos reclamables reales en testnet, leídos de Horizon. */
@@ -366,6 +507,37 @@ export type AllEvidence = {
   truncated?: boolean;
   scanned?: number;
   explorerAccountUrl?: string;
+  /** Órdenes que entregó el sandbox de Etherfuse: no salen de `account`. null = sin llave de Etherfuse o no respondió. */
+  etherfuse?: EtherfuseEvidence | null;
+};
+
+export type EtherfuseEvidenceItem = {
+  /** onr_test_… */
+  id: string;
+  providerOrderId: string;
+  at: string;
+  amountMxn: DecimalString;
+  amountUsdc: DecimalString;
+  /** Primeras y últimas letras de la wallet, como las da Etherfuse. */
+  destination: string | null;
+  hash: string;
+  ledger: number | null;
+  /** true = la firmó Etherfuse; false = la transacción no es suya; null = Horizon todavía no la muestra. */
+  verified: boolean | null;
+  explorerUrl: string;
+};
+
+export type EtherfuseEvidence = {
+  provider: "etherfuse_sandbox";
+  /** Qué órdenes cuentan: creadas desde `from` y antes de `to`, de `minMxn` a `maxMxn`. */
+  window: { from: string; to: string; minMxn: number; maxMxn: number };
+  /** completed: según Etherfuse. verified: además, su entrega se revisó en Horizon. outside: completadas que no cuentan. */
+  counts: { created: number; completed: number; verified: number; outside: number };
+  items: EtherfuseEvidenceItem[];
+  /** Completadas que no cuentan, por su fecha o su monto: las 50 más recientes. */
+  outside: EtherfuseEvidenceItem[];
+  fetchedAt: string;
+  truncated: boolean;
 };
 
 export type RampEvidence = {

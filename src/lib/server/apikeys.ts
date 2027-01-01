@@ -1,5 +1,5 @@
 /**
- * Llaves de API de PRUEBA sin estado (todavía no hay base de datos).
+ * Llaves de API de PRUEBA sin estado: todavía no se guardan en la base.
  *
  * Formato:  sk_test_<payload>.<firma>   y   pk_test_<payload>.<firma>
  *   payload = base64url(JSON {v, app, iat, exp, kind})
@@ -11,7 +11,7 @@
  *   not_configured: nunca firmamos con un secreto por defecto en producción. Tampoco con uno
  *   corto (< 32), de baja entropía (aaaa…, 1212…) o igual al secreto de desarrollo público.
  *   «Producción» = NODE_ENV=production o un despliegue de Vercel (VERCEL_ENV production/preview).
- * - Vencen a los 30 días. NO se pueden revocar antes: no hay base de datos donde anotarlas.
+ * - Vencen a los 30 días. NO se pueden revocar antes: no se anotan en ningún lado.
  *
  * Este archivo no importa http.ts para evitar dependencias circulares: devuelve resultados
  * con { status, code, message } y la ruta decide cómo responder.

@@ -151,8 +151,7 @@ const schemas: Record<string, object> = {
     properties: { mainnet: ref("NetworkSide"), testnet: ref("NetworkSide"), fetchedAt: { type: "string", format: "date-time" } },
   },
   QuoteResponse: {
-    oneOf: [ref("OnrampQuote"), ref("OfframpQuote")],
-    discriminator: { propertyName: "direction" },
+    oneOf: [ref("OnrampQuote"), ref("EtherfuseQuote"), ref("OfframpQuote")],
   },
   Fx: {
     type: "object",
@@ -197,6 +196,29 @@ const schemas: Record<string, object> = {
       expiresAt: { type: "string", format: "date-time" },
       live: { const: true },
       warnings: { type: "array", items: { type: "string" }, description: "Only if you sent parameters that /quote doesn't use (for example direction or asset)." },
+    },
+  },
+  EtherfuseFees: {
+    type: "object",
+    required: ["etherfuseBps", "totalMxn"],
+    properties: { etherfuseBps: { type: "number", description: "Fee charged by the Etherfuse sandbox, in basis points." }, totalMxn: { type: "number" } },
+  },
+  EtherfuseQuote: {
+    type: "object",
+    description: "Deposit quote with provider=etherfuse_sandbox: price and fee from the Etherfuse sandbox.",
+    required: ["ok", "direction", "provider", "amountMxn", "to", "fx", "fees", "amountOut", "live", "expiresAt"],
+    properties: {
+      ok: { const: true },
+      direction: { const: "onramp" },
+      provider: { const: "etherfuse_sandbox" },
+      amountMxn: { type: "number" },
+      to: { const: "USDC" },
+      fx: ref("Fx"),
+      fees: ref("EtherfuseFees"),
+      amountOut: { type: "number" },
+      live: { const: true },
+      expiresAt: { type: "string", format: "date-time" },
+      warnings: { type: "array", items: { type: "string" }, description: "Only if you sent parameters that /quote doesn't use." },
     },
   },
   OfframpQuote: {
@@ -292,6 +314,47 @@ const schemas: Record<string, object> = {
       note: { type: "string" },
     },
   },
+  WebhookDeliveriesResponse: {
+    type: "object",
+    required: ["ok", "mode", "app", "deliveries"],
+    properties: {
+      ok: { const: true },
+      mode: { const: "test" },
+      app: { type: "string" },
+      deliveries: {
+        type: "array",
+        maxItems: 50,
+        items: {
+          type: "object",
+          required: ["id", "type", "order", "url", "status", "createdAt", "deliveredAt", "nextAttemptAt", "attempts"],
+          properties: {
+            id: { type: "string", description: "The webhook-id header: the same on every attempt." },
+            type: { enum: EVENT_TYPES.filter((t) => t.startsWith("ramp.order.") && t !== "ramp.order.created") },
+            order: { type: "string", pattern: "^onr_test_" },
+            url: { type: "string", format: "uri" },
+            status: { enum: ["pending", "delivered", "failed"], description: "failed: no more attempts." },
+            createdAt: { type: "string", format: "date-time" },
+            deliveredAt: { type: ["string", "null"], format: "date-time" },
+            nextAttemptAt: { type: ["string", "null"], format: "date-time" },
+            attempts: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["attempt", "sentAt", "status", "ok"],
+                properties: {
+                  attempt: { type: "integer" },
+                  sentAt: { type: "string", format: "date-time" },
+                  status: { type: ["integer", "null"], description: "HTTP status your receiver returned; null if there was no response." },
+                  ok: { type: "boolean" },
+                  error: { type: "string", description: "Only if the attempt failed (in Spanish)." },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   WebhookTestResponse: {
     type: "object",
     required: ["ok", "mode", "simulated", "delivered", "url", "event", "payload", "headers", "attempts"],
@@ -346,16 +409,23 @@ const schemas: Record<string, object> = {
   },
   RampOrderResponse: {
     type: "object",
-    description: "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id} and POST …/simulate-deposit (each one adds its own fields).",
-    required: ["ok", "mode", "id", "status", "statusText", "depositAccepted", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
+    description: "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id}, POST …/simulate-deposit and POST …/cancel (each one adds its own fields). provider says who processes it.",
+    required: ["ok", "mode", "provider", "id", "status", "statusText", "depositAccepted", "createdAt", "expiresAt", "amountMxn", "feesMxn", "asset", "amountOut", "destination", "memo", "payment", "settlement"],
     properties: {
       ok: { const: true },
       mode: { const: "test" },
+      provider: {
+        enum: ["etherfuse_sandbox", "self_test"],
+        description: "etherfuse_sandbox: the Etherfuse sandbox quotes, processes and delivers the order. self_test: our own testnet account pays it.",
+      },
       id: ref("OrderId"),
+      providerOrderId: { type: "string", format: "uuid", description: "Only with etherfuse_sandbox: the same order at Etherfuse." },
+      providerStatus: { type: "string", description: "Only with etherfuse_sandbox: the order's status at Etherfuse, as it reports it (created, funded, completed, canceled…)." },
+      failureCode: { type: "string", description: "Only with etherfuse_sandbox and status failed: the reason Etherfuse gave." },
       status: {
-        enum: ["awaiting_deposit", "sending", "completed", "expired"],
+        enum: ["awaiting_deposit", "sending", "completed", "expired", "failed", "refunded"],
         description:
-          "Same names as ramp_orders.status. expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false.",
+          "Same names as ramp_orders.status. failed and refunded only happen with etherfuse_sandbox. expired is final: with self_test it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false.",
       },
       statusText: { type: "string" },
       depositAccepted: {
@@ -366,31 +436,32 @@ const schemas: Record<string, object> = {
       expiresAt: { type: "string", format: "date-time", description: "25 minutes after creation: until then the deposit can be simulated." },
       amountMxn: { type: "number" },
       feesMxn: { type: "number" },
-      asset: { enum: ["USDC", "XLM"], description: "Asset you asked for (test XLM may arrive if there's no USDC trustline)." },
+      asset: { enum: ["USDC", "XLM"], description: "Asset you asked for. With self_test, test XLM may arrive if there's no USDC trustline." },
       amountOut: { type: "number", description: "What the real quote said." },
       destination: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
       memo: { type: "string", pattern: "^mongli:onr_test_[a-z2-9]{12}$" },
       payment: {
         type: "object",
-        description: "SIMULATED SPEI payment details: the CLABE doesn't exist.",
+        description: "Test SPEI details: don't send money. With self_test the CLABE doesn't exist; with etherfuse_sandbox they come from its sandbox, and the ones it didn't give are null.",
         required: ["simulated", "rail", "clabe", "reference", "beneficiary", "amountMxn", "note"],
         properties: {
           simulated: { const: true },
           rail: { const: "spei" },
-          clabe: { type: "string", pattern: "^[0-9]{18}$" },
-          reference: { type: "string", pattern: "^[0-9]{7}$" },
-          beneficiary: { type: "string" },
+          clabe: { type: ["string", "null"], pattern: "^[0-9]{18}$" },
+          reference: { type: ["string", "null"] },
+          bankName: { type: ["string", "null"], description: "Only with etherfuse_sandbox." },
+          beneficiary: { type: ["string", "null"] },
           amountMxn: { type: "number" },
           note: { type: "string" },
-          clabeNote: { const: "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI" },
+          clabeNote: { const: "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI", description: "Only with self_test." },
         },
       },
       webhookUrl: { type: "string", format: "uri", description: "Only if the order was created with webhookUrl (and sk_test)." },
       webhook: {
         type: "object",
-        description: "Only in POST …/simulate-deposit for an order with webhookUrl, the first time it settles: ramp.order.completed scheduled.",
+        description: "Only in POST …/simulate-deposit for a self_test order with webhookUrl, the first time it settles: ramp.order.completed scheduled.",
         properties: {
-          id: { type: "string", pattern: "^msg_" },
+          id: { type: "string", description: "The webhook-id header." },
           type: { const: "ramp.order.completed" },
           url: { type: "string" },
           scheduled: { type: "boolean" },
@@ -398,11 +469,19 @@ const schemas: Record<string, object> = {
           error: { type: "string", description: "Only if it couldn't be scheduled (the settlement went out anyway)." },
         },
       },
-      settlement: { oneOf: [ref("RampSettlement"), ref("RampSettlementPlan")] },
+      settlement: { anyOf: [ref("RampSettlement"), ref("RampSettlementPlan"), ref("EtherfuseSettlement")] },
       token: { type: "string", pattern: "^ord_", description: "Only in POST /ramp/orders. Save it: it's the only way to look up or settle the order." },
       quote: {
         type: "object",
-        description: "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used. fx and dex may carry stale and ageSeconds, as in GET /quote.",
+        description: "Only in POST /ramp/orders: the quote used. With etherfuse_sandbox, fx and fees come from Etherfuse and there's no dex. fx and dex may carry stale and ageSeconds, as in GET /quote.",
+        required: ["fx", "fees", "amountOut", "live"],
+        properties: {
+          fx: ref("Fx"),
+          dex: { type: "object", description: "Only with self_test." },
+          fees: { oneOf: [ref("Fees"), ref("EtherfuseFees")] },
+          amountOut: { type: "number" },
+          live: { const: true },
+        },
       },
       links: {
         type: "object",
@@ -417,7 +496,8 @@ const schemas: Record<string, object> = {
         required: ["simulated"],
         properties: { simulated: { const: true }, receivedAt: { type: "string", format: "date-time", description: "Missing when reused is true." } },
       },
-      reused: { type: "boolean", description: "Only in POST …/simulate-deposit: true if we returned a payment that already existed (it wasn't paid twice)." },
+      reused: { type: "boolean", description: "Only in POST …/simulate-deposit: true if the deposit was already made (it wasn't paid twice)." },
+      cancelRequested: { type: "boolean", description: "Only in POST …/cancel: true = Etherfuse received the cancellation; false = the order was already canceled." },
     },
   },
   OrderId: { type: "string", pattern: "^onr_test_[a-z2-9]{12}$", examples: ["onr_test_aqgdrf2b7zqf"] },
@@ -571,10 +651,95 @@ const schemas: Record<string, object> = {
       note: { type: "string" },
     },
   },
+  EtherfuseSettlement: {
+    type: "object",
+    description: "Delivery of an etherfuse_sandbox order. amount, hash and the fields below them appear when Etherfuse completes it.",
+    required: ["network", "real", "asset", "usdcIssuer", "to", "note"],
+    properties: {
+      network: { const: "testnet" },
+      real: { const: true },
+      asset: { const: "USDC" },
+      usdcIssuer: { type: "string", description: "Issuer of Circle's test USDC on testnet." },
+      to: { type: "string" },
+      amount: { type: "string", description: "Decimal string (up to 7 decimals)." },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"], description: "null (same for createdAt, from and signedByEtherfuse) = Horizon doesn't show the transaction yet." },
+      createdAt: { type: ["string", "null"], format: "date-time" },
+      from: { type: ["string", "null"], description: "Etherfuse account that sent the USDC." },
+      signedByEtherfuse: { type: ["boolean", "null"], description: "true = we checked on Horizon that Etherfuse's funding account signed the transaction." },
+      explorerUrl: { type: "string", format: "uri" },
+      note: { type: "string" },
+    },
+  },
+  RampWalletResponse: {
+    type: "object",
+    description: "Test wallet registered with the Etherfuse sandbox (201), or already registered (200 with reused: true).",
+    required: ["ok", "mode", "provider", "network", "address", "registered", "ready", "reused"],
+    properties: {
+      ok: { const: true },
+      mode: { const: "test" },
+      provider: { const: "etherfuse_sandbox" },
+      network: { const: "testnet" },
+      address: { type: "string", pattern: "^G[A-Z2-7]{55}$" },
+      registered: { const: true },
+      ready: { type: "boolean", description: "false = Etherfuse is still reviewing it: wait a few seconds and repeat the call." },
+      reused: { type: "boolean" },
+    },
+  },
+  EtherfuseEvidenceItem: {
+    type: "object",
+    required: ["id", "providerOrderId", "at", "amountMxn", "amountUsdc", "destination", "hash", "ledger", "verified", "explorerUrl"],
+    properties: {
+      id: ref("OrderId"),
+      providerOrderId: { type: "string", format: "uuid" },
+      at: { type: "string", format: "date-time" },
+      amountMxn: { type: "string" },
+      amountUsdc: { type: "string" },
+      destination: { type: ["string", "null"], description: "First and last characters of the wallet, as Etherfuse gives it." },
+      hash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      ledger: { type: ["integer", "null"] },
+      verified: { type: ["boolean", "null"], description: "true = Etherfuse's funding account signed it; false = the transaction isn't theirs; null = Horizon doesn't show it yet." },
+      explorerUrl: { type: "string", format: "uri" },
+    },
+  },
+  EtherfuseEvidence: {
+    type: ["object", "null"],
+    description: "Orders delivered by the Etherfuse sandbox: they don't come from account. null = no Etherfuse key on the server, or its sandbox didn't respond.",
+    required: ["provider", "window", "counts", "items", "outside", "fetchedAt", "truncated"],
+    properties: {
+      provider: { const: "etherfuse_sandbox" },
+      window: {
+        type: "object",
+        description: "Which orders count: created from `from` up to, but not including, `to`, for minMxn to maxMxn pesos.",
+        required: ["from", "to", "minMxn", "maxMxn"],
+        properties: {
+          from: { type: "string", format: "date-time" },
+          to: { type: "string", format: "date-time" },
+          minMxn: { type: "number" },
+          maxMxn: { type: "number" },
+        },
+      },
+      counts: {
+        type: "object",
+        description: "Orders in window: created and completed as reported by Etherfuse; verified = also checked on Horizon. outside = completed orders that don't count.",
+        required: ["created", "completed", "verified", "outside"],
+        properties: { created: { type: "integer" }, completed: { type: "integer" }, verified: { type: "integer" }, outside: { type: "integer" } },
+      },
+      items: { type: "array", description: "Completed orders in window.", items: ref("EtherfuseEvidenceItem") },
+      outside: {
+        type: "array",
+        description: "Completed orders that don't count because of their date or amount: the 50 most recent.",
+        items: ref("EtherfuseEvidenceItem"),
+      },
+      fetchedAt: { type: "string", format: "date-time" },
+      truncated: { type: "boolean" },
+    },
+  },
   EvidenceResponse: {
     type: "object",
-    description: "Real ramp settlements, payments and claimable balances from the hot account on the Stellar testnet (GET /evidence).",
-    required: ["ok", "network", "account", "counts", "items", "fetchedAt", "truncated", "scanned", "explorerAccountUrl"],
+    description:
+      "Real ramp settlements, payments and claimable balances from the hot account on the Stellar testnet and, separately, the orders delivered by the Etherfuse sandbox (GET /evidence).",
+    required: ["ok", "network", "account", "counts", "items", "fetchedAt", "truncated", "scanned", "explorerAccountUrl", "etherfuse"],
     properties: {
       ok: { const: true },
       network: { const: "testnet" },
@@ -605,6 +770,7 @@ const schemas: Record<string, object> = {
       truncated: { type: "boolean", description: "true = there's more history than was checked (5 pages of 200): the counts are a minimum." },
       scanned: { type: "integer" },
       explorerAccountUrl: { type: "string", format: "uri" },
+      etherfuse: ref("EtherfuseEvidence"),
     },
   },
   RampEvidenceResponse: {
@@ -655,9 +821,12 @@ const RESPONSE_SCHEMA: Record<string, string> = {
   me: "MeResponse",
   "webhooks-secret": "WebhookSecretResponse",
   "webhooks-test": "WebhookTestResponse",
+  "webhooks-deliveries": "WebhookDeliveriesResponse",
   "ramp-orders-create-test": "RampOrderResponse",
   "ramp-orders-simulate-deposit": "RampOrderResponse",
   "ramp-orders-get": "RampOrderResponse",
+  "ramp-orders-cancel": "RampOrderResponse",
+  "ramp-wallets-create": "RampWalletResponse",
   "ramp-evidence": "RampEvidenceResponse",
   evidence: "EvidenceResponse",
   "payments-create": "PaymentResponse",
@@ -679,9 +848,9 @@ const TAGS: Record<string, string> = {
 const TAG_DESCRIPTIONS: Record<string, string> = {
   Verification: "Validation of email, CLABE, RFC, CURP and Stellar addresses.",
   "Network, pricing and status": "Live Stellar reads, deposit and withdrawal quotes in Mexican pesos, and service status.",
-  "Test keys and webhooks": "Stateless sk_test/pk_test keys and sample webhooks signed with Standard Webhooks.",
+  "Test keys and webhooks": "Stateless sk_test/pk_test keys, sample webhooks signed with Standard Webhooks and the delivery log of your ramp orders' webhooks.",
   "Test ramp (testnet)":
-    "Deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a real payment on the Stellar testnet with memo \"mongli:<id>\", idempotent through a marker account created in the same transaction.",
+    "Deposit orders with a required Idempotency-Key and a signed token per order. The SPEI transfer is simulated; the delivery is a real Stellar testnet transaction. The Etherfuse sandbox quotes, processes and delivers USDC orders to registered wallets; orders in XLM or with provider \"self_test\" are paid by our own testnet account, idempotent through a marker account.",
   "Testnet payments":
     "Real payments and claimable balances on the Stellar testnet with sk_test and a required Idempotency-Key. No database: the id is the transaction hash and the key travels as a marker in the memo hash, together with a 1 XLM marker account that makes it unique on the network (no time window). Test assets only, with no real value.",
   Beta: "Money movement: planned, not implemented yet. Today these routes return 501 not_implemented in JSON.",
@@ -720,9 +889,11 @@ function errorResponses(errors: ErrorSpec[]): Record<string, object> {
     const retry = list.filter((e) => e.retryAfter !== undefined);
     const fixed = [...new Set(retry.filter((e) => typeof e.retryAfter === "number").map((e) => `${e.code}: ${e.retryAfter} s`))];
     const variable = [...new Set(retry.filter((e) => e.retryAfter === "variable").map((e) => e.code))];
+    const windowed = variable.filter((code) => code !== "pending_orders_limit");
     const retryText = [
       fixed.length ? fixed.join(", ") : "",
-      variable.length ? `${variable.join(", ")}: time until the window resets` : "",
+      windowed.length ? `${windowed.join(", ")}: time until the window resets` : "",
+      windowed.length < variable.length ? "pending_orders_limit: time until the oldest unpaid order expires" : "",
     ]
       .filter(Boolean)
       .join("; ");
@@ -842,7 +1013,13 @@ for (const ep of ENDPOINTS) {
     responses["413"] = errorResp("The body is larger than 8 KB (payload_too_large).");
     responses["415"] = errorResp("Content-Type other than application/json (unsupported_media_type).");
   }
-  if (ep.id === "quote") responses["400"] = errorResp("missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset or invalid_pair.");
+  if (ep.id === "quote")
+    responses["400"] = errorResp(
+      "missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, amount_out_of_range (Etherfuse only), invalid_asset, invalid_source_asset, invalid_pair, invalid_provider or provider_asset_not_supported.",
+    );
+  // Registrar otra vez la misma wallet no crea nada: 200 en lugar de 201.
+  if (ep.id === "ramp-wallets-create")
+    responses["200"] = { description: "The wallet was already registered (reused: true).", headers: rateHeaders, content: { "application/json": { schema: okSchema } } };
   if (ep.id === "webhooks-test")
     responses["400"] = errorResp(
       "invalid_json, invalid_body, missing_url, invalid_url, invalid_type or a rejected URL: url_scheme, url_port, url_credentials, url_numeric_host, url_host_encoded, url_internal_host, url_blocked_ip, dns_failed.",
@@ -865,7 +1042,11 @@ for (const ep of ENDPOINTS) {
     responses["403"] ??= errorResp("You used a pk_test_ on a private endpoint (publishable_key_not_allowed).");
   }
   if (ep.auth === "optional" || ep.group === "verificacion") {
-    responses["401"] = errorResp("You sent Authorization with an invalid key (invalid_api_key, expired_api_key). Without Authorization no key is needed.");
+    responses["401"] = errorResp(
+      ep.id === "ramp-orders-create-test"
+        ? "An Etherfuse order (the default in USDC) or webhookUrl without a key (missing_api_key), or an invalid key (invalid_api_key, expired_api_key). Orders in XLM or with provider self_test need no key."
+        : "You sent Authorization with an invalid key (invalid_api_key, expired_api_key). Without Authorization no key is needed.",
+    );
     responses["503"] ??= errorResp("You sent Authorization but the server has no keys configured (not_configured).");
   }
   if (ep.idempotent) {
@@ -874,8 +1055,8 @@ for (const ep of ENDPOINTS) {
     responses["422"] ??= errorResp("Idempotency-Key reused with a different body.");
     if (ep.status === "live" && ep.responseStatus === 201) {
       responses["200"] = {
-        description: "Retry with the same Idempotency-Key: the same resource, without moving money again.",
-        headers: { ...rateHeaders, "Idempotent-Replayed": { schema: { const: "true" }, description: "This response is for a movement that already existed." } },
+        description: "Retry with the same Idempotency-Key: the same resource with its current status, without creating it or moving money again.",
+        headers: { ...rateHeaders, "Idempotent-Replayed": { schema: { const: "true" }, description: "This response is for a resource that already existed." } },
         content: { "application/json": { schema: okSchema } },
       };
     }
@@ -895,13 +1076,20 @@ for (const ep of ENDPOINTS) {
   }
   responses["500"] = errorResp("Unexpected error (internal_error).");
   if (ep.id === "quote")
+    responses["502"] = errorResp("With provider=etherfuse_sandbox: its sandbox rejected the quote (provider_rejected) or returned something unexpected (provider_unexpected_response).");
+  if (ep.id === "quote")
     responses["503"] = {
       ...errorResp(
-        "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). Also not_configured if you sent Authorization and the server has no keys configured (no Retry-After).",
+        "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). provider_unavailable: with provider=etherfuse_sandbox, its sandbox didn't respond (Retry-After). provider_asset_unavailable: its sandbox no longer offers Circle's test USDC (Retry-After: 300). Also not_configured if that provider has no key on this server, or if you sent Authorization and the server has no keys configured (no Retry-After).",
       ),
       headers: { "Retry-After": { schema: { type: "integer", minimum: 1 }, description: "Seconds to wait (not on not_configured)." } },
     };
-  if (ep.group === "llaves-y-webhooks") responses["503"] = errorResp("The server doesn't have the key secret configured (not_configured).");
+  if (ep.group === "llaves-y-webhooks")
+    responses["503"] = errorResp(
+      ep.id === "webhooks-deliveries"
+        ? "The server doesn't have the key secret or a database configured (not_configured), or the database didn't respond (database_unavailable)."
+        : "The server doesn't have the key secret configured (not_configured).",
+    );
   op.responses = responses;
   if (ep.cache) op["x-cache-ttl"] = ep.cache;
   (paths[ep.path] ??= {})[ep.method.toLowerCase()] = op;
@@ -915,7 +1103,7 @@ const doc = {
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
     summary: "Mexican peso money infrastructure on Stellar.",
     description:
-      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
+      "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, /webhooks/test events are simulated). The test ramp (/ramp/*) creates an order with a signed token, simulates the SPEI transfer and settles for real on the Stellar testnet. The Etherfuse sandbox quotes, processes and delivers USDC orders to wallets registered with POST /ramp/wallets; both calls need Bearer sk_test_, with up to 3 unpaid orders per app and 20 overall (429 pending_orders_limit) (poll GET /ramp/orders/{id} until it's no longer sending); orders in XLM or with provider self_test need no key and are paid by our own testnet account (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances, and the orders Etherfuse delivered. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. " +
       CONTACTO.linea.en +
       ".",
     contact: { name: "Mongli.mou team", url: "https://t.me/alfa_edg" },
@@ -933,7 +1121,7 @@ const doc = {
         in: "header",
         required: true,
         description:
-          "A unique value of yours (a UUID works). On /payments and /claims, with no database: the key is turned with HMAC into a marker that goes in the testnet transaction's memo hash, and that transaction creates a 1 XLM marker account that only the server can compute: it's recognized as long as the testnet exists, and the network rejects a second send with the same key. Retrying with the same key returns the same movement (200 + Idempotent-Replayed: true); with a different body, 422.",
+          "A unique value of yours (a UUID works). On /ramp/orders the order and its key are stored: the same key returns the same order and token. On /payments and /claims, with no database: the key is turned with HMAC into a marker that goes in the testnet transaction's memo hash, and that transaction creates a 1 XLM marker account that only the server can compute: it's recognized as long as the testnet exists, and the network rejects a second send with the same key. Retrying with the same key returns the same resource (200 + Idempotent-Replayed: true); with a different body, 422.",
         schema: { type: "string", minLength: 1, maxLength: 255, pattern: "^[\\x21-\\x7e](?:[\\x20-\\x7e]*[\\x21-\\x7e])?$" },
       },
     },

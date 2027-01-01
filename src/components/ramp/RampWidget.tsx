@@ -9,6 +9,7 @@ import { BananaDots, BananaSpinner } from "@/components/brand/BananaLoader";
 import { useToast } from "@/components/ui/Toast";
 import { useLang, useRuta } from "@/components/i18n/Idioma";
 import type { Lang } from "@/lib/i18n";
+import { fundTestWallet, newTestWallet, prepareForEtherfuse, TestWalletError, type TestWallet, type TestWalletStep } from "@/lib/test-wallet";
 import { leerMonto } from "@/lib/montos";
 import { esperarTrasSimular, TRANSIENT_CODES } from "./confirmacion";
 import { borrarOrden, comoRetomar, guardarOrden, leerOrden } from "./orden-guardada";
@@ -16,9 +17,12 @@ import { borrarOrden, comoRetomar, guardarOrden, leerOrden } from "./orden-guard
 /* Widget de rampa MXN ↔ USDC/XLM.
    Depósito (MXN → USDC/XLM)
      Real: cotización (/api/v1/quote, tipo de cambio público + SDEX) y validación de la wallet en testnet (/api/v1/verify/stellar).
-     Simulado y marcado así: la CLABE de pago, la referencia y el SPEI (todavía sin Etherfuse sandbox).
+     Simulado y marcado así: la CLABE de pago, la referencia y el SPEI.
      Real en TESTNET: la orden (/api/v1/ramp/orders, token firmado) y la liquidación: al «Simular SPEI recibido» el servidor
      manda un pago real en la testnet de Stellar (USDC de prueba si hay trustline y liquidez; si no, XLM de prueba) con hash verificable.
+     Con el sandbox de Etherfuse (prop `etherfuse`), el depósito a USDC lo cotiza, procesa y entrega Etherfuse: hasta 500 MXN,
+     a una wallet registrada allá (se crea aquí mismo) y con el hash unos 2 minutos después. XLM sigue saliendo de nuestra cuenta.
+     Sin esa llave, un depósito a USDC se pide con provider "self_test": lo paga nuestra cuenta y /rampas avisa que es una simulación.
    Retiro (USDC/XLM → MXN por SPEI)
      Real: cotización inversa (/api/v1/quote?from=USDC|XLM&to=MXN) y validación de la CLABE (/api/v1/verify/clabe).
      Simulado y marcado así: dirección de depósito, memo, recepción de la cripto, SPEI y clave de rastreo. */
@@ -30,10 +34,12 @@ type Quote = {
   to: Asset;
   fx: { usdMxn: number; source: string; at: string };
   dex?: { xlmPerUsdc: number; source: string };
-  fees: { mongliBps: number; fxBps: number; totalMxn: number };
+  fees: Fees;
   amountOut: number;
   expiresAt: string;
 };
+type OwnFees = { mongliBps: number; fxBps: number; totalMxn: number };
+type Fees = OwnFees | { etherfuseBps: number; totalMxn: number };
 type OffQuote = {
   direction: "offramp";
   amountIn: number;
@@ -56,6 +62,9 @@ type Status = "awaiting_deposit" | "deposit_received" | "converting" | "sending"
 const MIN = 50;
 const MAX = 20000;
 const CHIPS = [200, 500, 1000, 5000];
+/** Tope del sandbox de Etherfuse por orden (ETHERFUSE_SANDBOX_MAX_MXN en el servidor). */
+const EF_MAX = 500;
+const EF_CHIPS = [100, 200, 300, 500];
 const STEP_IDS: Step[] = ["monto", "destino", "pagar", "seguimiento"];
 
 /* Números con el formato del idioma: es-MX en español y en-US en inglés. Los montos siguen siendo MXN; en inglés el
@@ -86,7 +95,7 @@ const montoNum = (raw: string) => {
 };
 const comaError = (lang: Lang) => (lang === "en" ? "Use a period for decimals: 50.50" : "Usa punto para los decimales: 50.50");
 
-function amountError(raw: string, lang: Lang) {
+function amountError(raw: string, lang: Lang, viaEf: boolean) {
   const { mxn } = formatos(lang);
   const m = leerMonto(raw);
   const v = montoNum(raw);
@@ -96,6 +105,10 @@ function amountError(raw: string, lang: Lang) {
   if (!m.ok || !/^\d+(\.\d{1,2})?$/.test(m.valor))
     return en ? "Numbers only, with up to two decimals, for example 500 or 1250.50." : "Solo números y hasta dos decimales, por ejemplo 500 o 1250.50.";
   if (v < MIN) return en ? `The minimum is ${mxn(MIN)} MXN. Raise the amount to get a quote.` : `El mínimo es ${mxn(MIN)} MXN. Sube el monto para cotizar.`;
+  if (viaEf && v > EF_MAX)
+    return en
+      ? `The Etherfuse sandbox takes up to ${mxn(EF_MAX)} MXN per order. For more, choose XLM.`
+      : `El sandbox de Etherfuse acepta hasta ${mxn(EF_MAX)} MXN por orden. Para más, elige XLM.`;
   if (v > MAX) return en ? `In the beta the maximum per order is ${mxn(MAX)} MXN (there's no KYC yet).` : `En la beta el máximo por orden es ${mxn(MAX)} MXN (aún no hay KYC).`;
   return "";
 }
@@ -123,6 +136,9 @@ function apiEn(code: string, apiMessage?: string): string | undefined {
     invalid_address: "That is not a valid Stellar address.",
     cross_site_forbidden: "Create orders from Mongli.mou or with curl from your server, not from another website.",
     order_creation_limited: "Too many test orders from your connection. Try again in a little while.",
+    pending_orders_limit: "Too many orders are waiting for their deposit: up to 3 per connection and 20 in total. Cancel one, simulate its deposit or wait until it expires (25 minutes at most).",
+    idempotency_in_progress: "We're still creating your order. Try again in a few seconds.",
+    database_unavailable: "We couldn't save your order right now. Try again in a few seconds: it won't be created twice.",
     settlement_limited: "Too many test settlements right now. Try again in a little while.",
     global_limit_unavailable: "We couldn't count the last hour's test settlements on Horizon, so nothing was sent. Try again in a minute.",
     invalid_destination: "The destination can't be the Mongli.mou settlement account.",
@@ -142,6 +158,19 @@ function apiEn(code: string, apiMessage?: string): string | undefined {
     mainnet_account_rejected: "The configured account exists on mainnet. For safety, the test settlement only uses testnet-only keys.",
     secret_key_detected: "That's a secret key (it starts with S), not an address. Don't share it with anyone; use your public G address.",
     invalid_asset: "The asset must be USDC or XLM.",
+    amount_in_use: "Someone else has an order waiting for a deposit of that exact amount. Use a different amount.",
+    amount_out_of_range: "Etherfuse doesn't accept that amount. Try a different one.",
+    destination_not_registered: "That wallet isn't registered in our Etherfuse sandbox account, so Etherfuse can't deliver to it. Create a test wallet here.",
+    destination_not_ready: "Etherfuse is still reviewing that wallet. Try again in a few seconds.",
+    no_trustline: "That account has no trustline to Circle's test USDC. Create a test wallet here, or add the trustline and try again.",
+    trustline_full: "That account's USDC trustline has no room for this amount.",
+    provider_unavailable: "The Etherfuse sandbox didn't respond correctly. Try again in a few seconds.",
+    provider_asset_unavailable: "The Etherfuse sandbox no longer offers Circle's test USDC. Choose XLM for now.",
+    provider_rejected: "The Etherfuse sandbox rejected the operation.",
+    provider_unexpected_response: "The Etherfuse sandbox answered something we didn't expect.",
+    wallet_limit_reached: "Our Etherfuse sandbox account can't hold more test wallets right now.",
+    wallet_registration_limited: "Too many wallets registered from your connection. Try again in a little while.",
+    wallet_unavailable: "Etherfuse doesn't allow registering that wallet. Reload the page and create a new one.",
   };
   return textos[code];
 }
@@ -175,6 +204,15 @@ function notaLiquidacion(note: string, lang: Lang): string {
     )
     .replace("La red rechazó el envío de USDC de prueba, así que enviamos XLM de prueba.", "The network rejected the test USDC payment, so we sent test XLM.")
     .replace("Enviamos XLM de prueba en lugar de USDC.", "We sent test XLM instead of USDC.")
+    .replace(
+      "Entrega real en testnet del sandbox de Etherfuse: su cuenta de fondeo firmó la transacción. Sin valor real.",
+      "Real testnet delivery from the Etherfuse sandbox: its funding account signed the transaction. No real value.",
+    )
+    .replace("Etherfuse reporta esta entrega; todavía no la confirmamos en Horizon.", "Etherfuse reports this delivery; we haven't confirmed it on Horizon yet.")
+    .replace(
+      "Esta transacción no lleva la firma de la cuenta de fondeo de Etherfuse: lo normal es que sea el reclamo que firmó la wallet, no la entrega.",
+      "This transaction isn't signed by Etherfuse's funding account: it is most likely the claim signed by the wallet, not the delivery.",
+    )
     .replace(/Tope de la beta: (\d+) USDC o (\d+) XLM de prueba por orden\./, "Beta cap: $1 test USDC or $2 test XLM per order.");
 }
 
@@ -292,7 +330,7 @@ function FeeRows({
   network,
 }: {
   base: number;
-  fees: { mongliBps: number; fxBps: number; totalMxn: number };
+  fees: Fees;
   extra?: [string, string, string?][];
   network?: [string, string];
 }) {
@@ -300,14 +338,20 @@ function FeeRows({
   const en = lang === "en";
   const { mxn } = formatos(lang);
   const red = network ?? [mxn(0), en ? "we cover it" : "la pagamos"];
-  const fx = (base * fees.fxBps) / 10000;
-  const mongli = (base * fees.mongliBps) / 10000;
   const pct = ((fees.totalMxn / base) * 100).toFixed(2);
+  const etherfuse = "etherfuseBps" in fees;
   const rows: [string, string, string?][] = [
-    [en ? "Exchange fee" : "Comisión de cambio", mxn(fx), `${fees.fxBps} bps`],
-    [en ? "Mongli service" : "Servicio Mongli", mxn(mongli), `${fees.mongliBps} bps`],
+    ...(etherfuse
+      ? ([
+          [en ? "Etherfuse fee" : "Comisión de Etherfuse", mxn(fees.totalMxn), `${fees.etherfuseBps} bps`],
+          [en ? "Mongli service" : "Servicio Mongli", mxn(0), en ? "free in the sandbox" : "gratis en el sandbox"],
+        ] as [string, string, string][])
+      : ([
+          [en ? "Exchange fee" : "Comisión de cambio", mxn((base * fees.fxBps) / 10000), `${fees.fxBps} bps`],
+          [en ? "Mongli service" : "Servicio Mongli", mxn((base * fees.mongliBps) / 10000), `${fees.mongliBps} bps`],
+        ] as [string, string, string][])),
     [en ? "App fee" : "Comisión de la app", mxn(0)],
-    [en ? "Stellar network" : "Red Stellar", red[0], red[1]],
+    [en ? "Stellar network" : "Red Stellar", red[0], etherfuse ? (en ? "Etherfuse covers it" : "la paga Etherfuse") : red[1]],
     ...extra,
   ];
   return (
@@ -1322,6 +1366,104 @@ const TIMELINE: Record<Lang, { id: Status; t: string; d: string }[]> = {
 };
 
 /* Textos del depósito. El español es el de siempre; el inglés dice lo mismo. */
+/** Pasos de una orden que procesa Etherfuse: no avisa cuándo convierte, así que no hay paso «Convirtiendo». */
+const TIMELINE_EF: Record<Lang, { id: Status; t: string; d: string }[]> = {
+  en: [
+    { id: "awaiting_deposit", t: "Waiting for your transfer", d: "Simulated SPEI: no pesos are transferred in the sandbox." },
+    { id: "deposit_received", t: "Payment received (simulated)", d: "The Etherfuse sandbox records the SPEI against this order." },
+    { id: "sending", t: "Etherfuse is sending your USDC", d: "It converts the pesos and pays on the Stellar testnet. It usually takes about 2 minutes." },
+    { id: "completed", t: "Done", d: "Delivered on testnet by Etherfuse, with a hash you can check in the explorer." },
+  ],
+  es: [
+    { id: "awaiting_deposit", t: "Esperando tu transferencia", d: "SPEI simulado: en el sandbox no se transfieren pesos." },
+    { id: "deposit_received", t: "Pago recibido (simulado)", d: "El sandbox de Etherfuse registra el SPEI contra esta orden." },
+    { id: "sending", t: "Etherfuse está enviando tu USDC", d: "Convierte los pesos y paga en la testnet de Stellar. Suele tardar unos 2 minutos." },
+    { id: "completed", t: "Listo", d: "Etherfuse lo entregó en testnet, con hash que puedes revisar en el explorador." },
+  ],
+};
+
+/** Textos del depósito que cambian cuando la orden la procesa el sandbox de Etherfuse. */
+const TXT_EF = {
+  en: {
+    limites: (min: string, max: string) => `Delivered by the Etherfuse sandbox · minimum ${min} · maximum ${max} MXN`,
+    walletAyuda: "Testnet only. Etherfuse delivers to test wallets registered in its sandbox: create one here with one click, or paste one you already registered.",
+    crearWallet: "Create my test wallet",
+    pasos: {
+      fund: "Creating and funding with Friendbot…",
+      trustline: "Adding test USDC to the wallet…",
+      register: "Registering it with Etherfuse…",
+    } as Record<TestWalletStep, string>,
+    fallas: {
+      fund: "Friendbot didn't answer. Try again in a minute: we'll pick up where it stopped.",
+      trustline: "We couldn't add USDC to the wallet on testnet. Try again: we'll pick up where it stopped.",
+      register: "We couldn't register the wallet with Etherfuse. Try again: we'll pick up where it stopped.",
+    } as Record<TestWalletStep, string>,
+    cuentaLista: "Test wallet created, ready to receive test USDC and registered in the Etherfuse sandbox.",
+    usarMonto: (m: string) => `Use ${m}`,
+    speiTexto1: "This order lives in the Etherfuse sandbox: do not transfer. When you simulate the SPEI, Etherfuse's delivery",
+    clabe: "CLABE · Etherfuse sandbox",
+    clabeAyuda: "Sandbox data. Don't transfer.",
+    referencia: "Numeric reference · Etherfuse sandbox",
+    referenciaAyuda: "Etherfuse uses it to match the deposit to this order.",
+    montoAyuda: "Etherfuse matches the deposit to your order by its reference and exact amount.",
+    topes: "Etherfuse sends the test USDC to your wallet, usually about 2 minutes after the deposit.",
+    listo: "Done: Etherfuse delivered your test USDC.",
+    enviando: "SPEI simulated. We're letting the Etherfuse sandbox know.",
+    esperaTitulo: "Etherfuse is sending your USDC",
+    esperaTexto: "It usually takes about 2 minutes. You can keep this page open: it updates on its own.",
+    transcurrido: (t: string) => `${t} since the deposit`,
+    atorada: "Etherfuse hasn't finished yet.",
+    atoradaTexto: "It's taking longer than usual. Checking again is safe: the deposit is never repeated.",
+    cerrada: {
+      expired: "The order expired or was canceled before the deposit. Create a new one.",
+      failed: "Etherfuse couldn't complete the order. Create a new one.",
+      refunded: "The order ended without a delivery and Etherfuse returned the simulated deposit. Create a new one.",
+    } as Record<string, string>,
+    reciboBadge: "Simulated SPEI · delivered by Etherfuse on testnet",
+    ordenEf: "Etherfuse order",
+    pie: "Test mode · testnet. The quote, the order and the USDC delivery come from the Etherfuse sandbox (test assets, no value). SPEI: simulated. No real money moves.",
+  },
+  es: {
+    limites: (min: string, max: string) => `Lo entrega el sandbox de Etherfuse · mínimo ${min} · máximo ${max} MXN`,
+    walletAyuda: "Solo testnet. Etherfuse entrega a wallets de prueba registradas en su sandbox: crea una aquí con un clic, o pega una que ya registraste.",
+    crearWallet: "Crear mi wallet de prueba",
+    pasos: {
+      fund: "Creando y fondeando con Friendbot…",
+      trustline: "Agregando USDC de prueba a la wallet…",
+      register: "Registrándola en Etherfuse…",
+    } as Record<TestWalletStep, string>,
+    fallas: {
+      fund: "Friendbot no respondió. Intenta en un minuto: seguimos donde se quedó.",
+      trustline: "No pudimos agregarle USDC a la wallet en testnet. Intenta de nuevo: seguimos donde se quedó.",
+      register: "No pudimos registrar la wallet en Etherfuse. Intenta de nuevo: seguimos donde se quedó.",
+    } as Record<TestWalletStep, string>,
+    cuentaLista: "Wallet de prueba creada, lista para recibir USDC de prueba y registrada en el sandbox de Etherfuse.",
+    usarMonto: (m: string) => `Usar ${m}`,
+    speiTexto1: "Esta orden vive en el sandbox de Etherfuse: no transfieras. Al simular el SPEI, la entrega de Etherfuse",
+    clabe: "CLABE · sandbox de Etherfuse",
+    clabeAyuda: "Datos de prueba. No transfieras.",
+    referencia: "Referencia numérica · sandbox de Etherfuse",
+    referenciaAyuda: "Con ella Etherfuse asocia el depósito a esta orden.",
+    montoAyuda: "Etherfuse reconoce el depósito por la referencia y el monto exacto.",
+    topes: "Etherfuse manda el USDC de prueba a tu wallet, por lo común unos 2 minutos después del depósito.",
+    listo: "Listo: Etherfuse entregó tu USDC de prueba.",
+    enviando: "SPEI simulado. Le estamos avisando al sandbox de Etherfuse.",
+    esperaTitulo: "Etherfuse está enviando tu USDC",
+    esperaTexto: "Suele tardar unos 2 minutos. Puedes dejar esta página abierta: se actualiza sola.",
+    transcurrido: (t: string) => `${t} desde el depósito`,
+    atorada: "Etherfuse todavía no termina.",
+    atoradaTexto: "Está tardando más de lo normal. Volver a consultar es seguro: el depósito nunca se repite.",
+    cerrada: {
+      expired: "La orden venció o se canceló antes del depósito. Crea una nueva.",
+      failed: "Etherfuse no pudo completar la orden. Crea una nueva.",
+      refunded: "La orden terminó sin entrega y Etherfuse devolvió el depósito simulado. Crea una nueva.",
+    } as Record<string, string>,
+    reciboBadge: "SPEI simulado · entrega de Etherfuse en testnet",
+    ordenEf: "Orden en Etherfuse",
+    pie: "Modo prueba · testnet. La cotización, la orden y la entrega del USDC son del sandbox de Etherfuse (activos de prueba, sin valor). SPEI: simulado. No se mueve dinero real.",
+  },
+};
+
 const TXT_ON = {
   en: {
     steps: { monto: "Amount", destino: "Destination", pagar: "Pay", seguimiento: "Tracking" } as Record<Step, string>,
@@ -1415,7 +1557,7 @@ const TXT_ON = {
     toastTitulo: "New order",
     toastTexto: "We requested a fresh quote.",
     otra: "Make another order",
-    pieOn: "Test mode · testnet. Quote, wallet and testnet settlement: real (test assets, no value). SPEI: simulated. No real money moves.",
+    pieOn: "Test mode · testnet. Etherfuse doesn't take part in this order: SPEI is simulated and our own testnet account pays, with test assets that have no value. No real money moves.",
     pieOff: "Test mode · testnet. Quote and CLABE: real. Crypto transfer, SPEI and settlement: simulated. No real money moves.",
   },
   es: {
@@ -1510,17 +1652,20 @@ const TXT_ON = {
     toastTitulo: "Nueva orden",
     toastTexto: "Pedimos una cotización nueva.",
     otra: "Hacer otra orden",
-    pieOn: "Modo prueba · testnet. Cotización, wallet y liquidación en testnet: reales (activos de prueba, sin valor). SPEI: simulado. No se mueve dinero real.",
+    pieOn: "Modo prueba · testnet. Etherfuse no participa en esta orden: el SPEI es simulado y paga nuestra cuenta de testnet, con activos de prueba sin valor. No se mueve dinero real.",
     pieOff: "Modo prueba · testnet. Cotización y CLABE: reales. Envío de cripto, SPEI y liquidación: simulados. No se mueve dinero real.",
   },
 };
 
-/** Orden creada en /api/v1/ramp/orders (token firmado, sin base de datos). */
+/** Orden creada en /api/v1/ramp/orders. */
 type RampOrder = {
   id: string;
   token: string;
-  clabe: string;
-  ref: string;
+  /** Id de la orden en Etherfuse; null si la liquida nuestra cuenta de testnet. */
+  etherfuseId: string | null;
+  /** Etherfuse puede no dar CLABE ni referencia: en ese caso no se muestran. */
+  clabe: string | null;
+  ref: string | null;
   memo: string;
   deadline: number;
   amountMxn: number;
@@ -1530,14 +1675,17 @@ type RampOrder = {
   dest: string;
 };
 type VistaOrden = Pick<RampOrder, "id" | "memo" | "amountMxn" | "feesMxn" | "asset" | "amountOut"> & {
-  payment: { clabe: string; reference: string };
+  payment: Record<"clabe" | "reference", string | null>;
   expiresAt: string;
   destination: string;
+  /** Solo en una orden de Etherfuse. */
+  providerOrderId?: string;
 };
 /** La respuesta de la API (al crear o al consultar) como la usa el widget. */
 const ordenDe = (d: VistaOrden, token: string): RampOrder => ({
   id: d.id,
   token,
+  etherfuseId: d.providerOrderId ?? null,
   clabe: d.payment.clabe,
   ref: d.payment.reference,
   memo: d.memo,
@@ -1548,22 +1696,10 @@ const ordenDe = (d: VistaOrden, token: string): RampOrder => ({
   amountOut: d.amountOut,
   dest: d.destination,
 });
+/** Con el depósito hecho, Etherfuse tarda unos segundos en dejar de mostrar la orden como recién creada. */
+const pasoEtherfuse = (d: { providerStatus?: string }): Status => (d.providerStatus === "created" ? "deposit_received" : "sending");
 /** Liquidación real en testnet que devuelve la API. */
-type Settled = { asset: Asset; amount: string; hash: string; ledger: number | null; memo: string; explorerUrl: string; note: string };
-
-/** Mensaje de error de la API: en español el suyo; en inglés el nuestro según el código (o uno genérico si no hay red). */
-async function apiError(r: Response, fallback: string, lang: Lang): Promise<string> {
-  let code = "";
-  let message = "";
-  try {
-    const d = await r.json();
-    if (typeof d?.error?.code === "string") code = d.error.code;
-    if (typeof d?.error?.message === "string") message = d.error.message;
-  } catch {
-    /* sin cuerpo */
-  }
-  return apiTexto(lang, code, message, r.status >= 500 ? `${fallback} ${TXT_ON[lang].servidor(r.status)}` : fallback);
-}
+type Settled = { asset: Asset; amount: string; hash: string; ledger: number | null; memo?: string; explorerUrl: string; note: string };
 
 /* «Confirmando en la red…»: si el servidor responde 503 settlement_pending u horizon_lagging, el pago pudo salir (o Horizon
    va atrasado y no podemos descartarlo). No es un error: consultamos GET /ramp/orders/{id} con espera creciente, nunca
@@ -1575,6 +1711,13 @@ const CONFIRM_MAX_ATTEMPTS = 6;
 const CONFIRM_RESIMULATE_MAX = 2;
 const CONFIRM_BASE_MS = 2_000;
 const CONFIRM_CAP_MS = 60_000;
+/* Orden de Etherfuse: entrega por su cuenta (unos 2 min), así que se consulta a ritmo fijo hasta que termina. */
+const EF_POLL_MS = 6_000;
+const EF_FOLLOW_MS = 6 * 60_000;
+/** Consultas seguidas sin ver el depósito antes de volver a avisarlo (es idempotente en el servidor). */
+const EF_LOST_DEPOSIT_POLLS = 5;
+/** Otro monto que probar cuando alguien ya ocupa este: un peso menos, sin salirse de los límites. */
+const otroMonto = (m: number) => (m - 1 >= MIN ? Math.round((m - 1) * 100) / 100 : m + 10);
 /** Un Retry-After absurdo no deja la pantalla esperando más de 2 min. */
 const RETRY_AFTER_CAP_MS = 120_000;
 
@@ -1591,7 +1734,7 @@ function confirmDelay(attempt: number, retryAfter: number | null): number {
   return Math.max(Math.min(CONFIRM_CAP_MS, CONFIRM_BASE_MS * 2 ** attempt), retryAfter ?? 0);
 }
 
-/** Código, mensaje y Retry-After de una respuesta de error de la API. */
+/** Código, mensaje y Retry-After de una respuesta de error de la API: en español su mensaje; en inglés el nuestro según el código. */
 async function apiFailure(r: Response, fallback: string, lang: Lang): Promise<{ code: string; message: string; retryAfter: number | null }> {
   let code = "";
   let message = "";
@@ -1609,12 +1752,13 @@ async function apiFailure(r: Response, fallback: string, lang: Lang): Promise<{ 
   };
 }
 
-export function RampWidget() {
+/** `etherfuse`: este servidor tiene la llave de su sandbox, y los depósitos a USDC se procesan allá. */
+export function RampWidget({ etherfuse = false }: { etherfuse?: boolean }) {
   const toast = useToast();
   const lang = useLang();
   const aRuta = useRuta();
   const tx = TXT_ON[lang];
-  const timeline = TIMELINE[lang];
+  const te = TXT_EF[lang];
   const { loc, mxn, num, fmtStellar } = formatos(lang);
   const [mode, setModeState] = useState<"on" | "off">("on");
   // Al cambiar de pestaña a mano, la URL refleja el modo (sin agregar historial), así un enlace a #retirar siempre dispara hashchange.
@@ -1650,13 +1794,15 @@ export function RampWidget() {
       if (el.getBoundingClientRect().top < 96) el.scrollIntoView({ block: "start" });
     }
   }, []);
-  const [raw, setRaw] = useState("500");
+  const [raw, setRaw] = useState(etherfuse ? "200" : "500");
   const [asset, setAsset] = useState<Asset>("USDC");
   const [inverted, setInverted] = useState(false);
-  const aErr = amountError(raw, lang);
+  /** Lo que se está armando lo procesará Etherfuse. Una orden ya creada lo dice en `order.etherfuseId`. */
+  const viaEf = etherfuse && asset === "USDC";
+  const aErr = amountError(raw, lang, viaEf);
   const amount = montoNum(raw);
   const { quote, prevOut, state, err, left, reload } = useQuote<Quote>(
-    `amount=${amount}&to=${asset}`,
+    `amount=${amount}&to=${asset}${viaEf ? "&provider=etherfuse_sandbox" : ""}`,
     !aErr && mode === "on" && step === "monto",
     lang,
   );
@@ -1667,7 +1813,9 @@ export function RampWidget() {
   const [addrState, setAddrState] = useState<"idle" | "checking" | "ok" | "bad">("idle");
   /* Cuenta de testnet creada aquí mismo (antes el enlace mandaba a /estado y se perdía la orden). La llave secreta
      vive solo en este estado del navegador: no se manda a nuestro servidor, solo la pública va a Friendbot. */
-  const [nueva, setNueva] = useState<{ fase: "idle" | "creando" | "lista" | "error"; publica?: string; secreta?: string }>({ fase: "idle" });
+  const [nueva, setNueva] = useState<{ fase: "idle" | "creando" | "lista" | "error"; paso?: TestWalletStep; error?: string; publica?: string; secreta?: string; usdc?: boolean }>({ fase: "idle" });
+  /** La misma wallet en los reintentos y al cambiar de activo: no deja cuentas a medias. */
+  const testWallet = useRef<TestWallet | null>(null);
   /** Cada revisión lleva su número: una respuesta vieja no pisa la de la dirección actual. */
   const addrReq = useRef(0);
   const [addrMsg, setAddrMsg] = useState("");
@@ -1677,14 +1825,22 @@ export function RampWidget() {
   /** Consultando la orden que quedó guardada antes de recargar. */
   const [retomando, setRetomando] = useState(false);
   const [createErr, setCreateErr] = useState("");
+  /** Monto que proponemos si el elegido ya está ocupado en Etherfuse. */
+  const [montoLibre, setMontoLibre] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>("awaiting_deposit");
   const [settled, setSettled] = useState<Settled | null>(null);
   const [settleErr, setSettleErr] = useState("");
+  /** Idempotency-Key de la orden que se está pidiendo: si la respuesta se pierde, reintentar lo mismo no crea otra. */
+  const intento = useRef<{ body: string; key: string } | null>(null);
   const settling = useRef(false);
   /** Mientras confirmamos en la red: intento actual y cuándo sale la siguiente consulta (para la cuenta regresiva). */
   const [confirming, setConfirming] = useState<{ attempt: number; nextAt: number } | null>(null);
   /** Se acabaron los intentos sin ver completed: mostramos Reintentar. */
   const [confirmStuck, setConfirmStuck] = useState(false);
+  /** La orden de Etherfuse terminó sin entrega: reintentar no sirve, hay que crear otra. */
+  const [cerrada, setCerrada] = useState(false);
+  /** Cuándo se simuló el depósito (para mostrar cuánto lleva la espera de Etherfuse). */
+  const [depositoEn, setDepositoEn] = useState(0);
   /** Cada confirmación lleva su número; al cancelar (nueva orden, desmontar) las anteriores se detienen solas. */
   const confirmRun = useRef(0);
   const [now, setNow] = useState(0);
@@ -1714,17 +1870,21 @@ export function RampWidget() {
   }, [quote, asset, inverted, lang]);
 
   const crearCuenta = async () => {
-    setNueva({ fase: "creando" });
+    const usdc = viaEf;
+    setNueva({ fase: "creando", paso: "fund" });
     try {
-      const { Keypair } = await import("@stellar/stellar-sdk");
-      const kp = Keypair.random();
-      const r = await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`, { signal: AbortSignal.timeout(30_000) });
-      if (!r.ok) throw new Error(`friendbot ${r.status}`);
-      setAddr(kp.publicKey());
-      setNueva({ fase: "lista", publica: kp.publicKey(), secreta: kp.secret() });
-      void checkAddr(kp.publicKey());
-    } catch {
-      setNueva({ fase: "error" });
+      const w = (testWallet.current ??= await newTestWallet());
+      if (usdc) await prepareForEtherfuse(w, (paso) => setNueva({ fase: "creando", paso }));
+      else await fundTestWallet(w);
+      setAddr(w.publicKey);
+      setNueva({ fase: "lista", publica: w.publicKey, secreta: w.secret, usdc: w.registered });
+      setCreateErr("");
+      void checkAddr(w.publicKey);
+    } catch (e) {
+      const paso = e instanceof TestWalletError ? e.step : "fund";
+      const falla = usdc ? te.fallas[paso] : tx.cuentaError;
+      const r = e instanceof TestWalletError ? e.response : undefined;
+      setNueva({ fase: "error", error: r ? (await apiFailure(r, falla, lang)).message : falla });
     }
   };
 
@@ -1765,26 +1925,42 @@ export function RampWidget() {
     }
   };
 
-  const createOrder = async () => {
-    if (!quote || creating) return;
+  const createOrder = async (amountMxn = quote?.amountMxn) => {
+    if (!quote || !amountMxn || creating) return;
     setCreating(true);
     setCreateErr("");
+    setMontoLibre(null);
     try {
+      const body = JSON.stringify({
+        amountMxn,
+        asset: quote.to,
+        destination: addr.trim().toUpperCase(),
+        // Explícito: sin provider, un USDC siempre va a Etherfuse, y un servidor sin su llave lo rechaza.
+        provider: viaEf ? "etherfuse_sandbox" : "self_test",
+      });
+      // getRandomValues y no randomUUID, que solo existe en https o localhost.
+      if (intento.current?.body !== body) {
+        intento.current = { body, key: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") };
+      }
       const r = await fetch("/api/v1/ramp/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountMxn: quote.amountMxn, asset: quote.to, destination: addr.trim().toUpperCase() }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intento.current.key },
+        body,
       });
       if (!r.ok) {
-        setCreateErr(await apiError(r, tx.crearError, lang));
+        const f = await apiFailure(r, tx.crearError, lang);
+        setCreateErr(f.message);
+        if (f.code === "amount_in_use") setMontoLibre(otroMonto(amountMxn));
         return;
       }
       const d = await r.json();
+      intento.current = null;
       const o = ordenDe(d, d.token);
       setOrder(o);
       guardarOrden(o);
       setSettled(null);
       setSettleErr("");
+      setCerrada(false);
       setStatus("awaiting_deposit");
       setStep("pagar");
     } catch {
@@ -1827,11 +2003,67 @@ export function RampWidget() {
     const run = ++confirmRun.current;
     enConfirmacion.current = o;
     try {
-      await confirmar(o, firstRetryAfter, run);
+      await (o.etherfuseId ? seguirEtherfuse(o, run) : confirmar(o, firstRetryAfter, run));
     } finally {
       // Si la cortó una navegación (run viejo), se queda marcada para reanudarse al volver.
       if (confirmRun.current === run) enConfirmacion.current = null;
     }
+  };
+  /** Orden de Etherfuse con el depósito avisado: consulta a ritmo fijo hasta el hash o hasta que termine sin entrega. */
+  const seguirEtherfuse = async (o: RampOrder, run: number) => {
+    const live = () => confirmRun.current === run;
+    const until = Date.now() + EF_FOLLOW_MS;
+    let delay = EF_POLL_MS;
+    let sinDeposito = 0;
+    setSettleErr("");
+    setConfirmStuck(false);
+    for (let attempt = 1; Date.now() < until; attempt++) {
+      setConfirming({ attempt, nextAt: Date.now() + delay });
+      if (!(await waitFor(delay, run))) return;
+      delay = EF_POLL_MS;
+      let r: Response;
+      try {
+        r = await fetch(statusUrl(o), { cache: "no-store" });
+      } catch {
+        if (!live()) return;
+        continue; // sin red: probamos en la siguiente vuelta
+      }
+      if (!live()) return;
+      if (!r.ok) {
+        const f = await apiFailure(r, tx.estadoError, lang);
+        if (!live()) return;
+        if (r.status !== 429 && r.status < 500) {
+          setConfirming(null);
+          setSettleErr(f.message);
+          return;
+        }
+        delay = Math.max(EF_POLL_MS, f.retryAfter ?? 0);
+        continue;
+      }
+      const d = await r.json().catch(() => null);
+      if (!live()) return;
+      if (d?.status === "completed" && d.settlement?.hash) {
+        setConfirming(null);
+        finish(d);
+        return;
+      }
+      if (te.cerrada[d?.status]) {
+        borrarOrden();
+        setConfirming(null);
+        setCerrada(true);
+        setSettleErr(te.cerrada[d.status]);
+        return;
+      }
+      if (d?.status === "sending") setStatus(pasoEtherfuse(d));
+      // El aviso del depósito se perdió: se repite. Si sí había llegado, el servidor no lo manda otra vez.
+      if (d?.status === "awaiting_deposit" && ++sinDeposito >= EF_LOST_DEPOSIT_POLLS) {
+        sinDeposito = 0;
+        await postSimulate(o).catch(() => null);
+        if (!live()) return;
+      }
+    }
+    setConfirming(null);
+    setConfirmStuck(true);
   };
   const confirmar = async (o: RampOrder, firstRetryAfter: number | null, run: number) => {
     const live = () => confirmRun.current === run;
@@ -1954,7 +2186,10 @@ export function RampWidget() {
         setOrder(o);
         setStepState(que === "pagar" ? "pagar" : "seguimiento");
         if (que === "recibo") finish(d);
-        if (que === "confirmar") void confirm(o, null);
+        if (que === "confirmar") {
+          if (o.etherfuseId) setStatus(pasoEtherfuse(d));
+          void confirm(o, null);
+        }
       }
     } catch {
       /* sin red o sin respuesta: empieza de cero y la orden queda guardada para la próxima carga */
@@ -1984,6 +2219,11 @@ export function RampWidget() {
     setSettleErr("");
     setStatus("deposit_received");
     const o = order;
+    if (o.etherfuseId) {
+      await simularEtherfuse(o);
+      settling.current = false;
+      return;
+    }
     timers.current.push(
       setTimeout(() => setStatus((s) => (s === "deposit_received" ? (o.asset === "USDC" ? "converting" : "sending") : s)), 700),
     );
@@ -2018,6 +2258,53 @@ export function RampWidget() {
     if (wait) void confirm(o, wait.retryAfter);
   };
 
+  /** Avisa el depósito al sandbox de Etherfuse. Responde enseguida; la entrega se sigue en seguirEtherfuse(). */
+  const simularEtherfuse = async (o: RampOrder) => {
+    const run = confirmRun.current;
+    enConfirmacion.current = o; // si la página se oculta a media petición, al volver se consulta el estado
+    const cerrar = (message: string, final: boolean) => {
+      enConfirmacion.current = null;
+      if (final) borrarOrden();
+      setCerrada(final);
+      setSettleErr(message);
+    };
+    setDepositoEn((t) => t || Date.now());
+    try {
+      const r = await postSimulate(o);
+      if (confirmRun.current !== run) return;
+      if (!r.ok) {
+        const f = await apiFailure(r, tx.envioError, lang);
+        if (confirmRun.current !== run) return;
+        return cerrar(f.message, f.code === "order_expired");
+      }
+      const d = await r.json();
+      if (confirmRun.current !== run) return;
+      // Un reintento sobre una orden que ya terminó trae el resultado de una vez.
+      if (d.status === "completed" && d.settlement?.hash) {
+        enConfirmacion.current = null;
+        return finish(d);
+      }
+      if (te.cerrada[d.status]) return cerrar(te.cerrada[d.status], true);
+    } catch {
+      if (confirmRun.current !== run) return;
+      // Sin respuesta: el depósito pudo entrar. Lo dice el estado de la orden.
+    }
+    void confirm(o, null);
+  };
+
+  /** Cancelar antes de pagar. En Etherfuse además libera el monto; si el aviso no llega, la orden vence sola. */
+  const cancelar = () => {
+    if (order?.etherfuseId) {
+      void fetch(`/api/v1/ramp/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: order.token }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+    reset();
+  };
+
   const reset = () => {
     borrarOrden();
     confirmRun.current += 1;
@@ -2030,12 +2317,17 @@ export function RampWidget() {
     setSettled(null);
     setSettleErr("");
     setCreateErr("");
+    setMontoLibre(null);
+    setCerrada(false);
+    setDepositoEn(0);
     setStep("monto");
     setStatus("awaiting_deposit");
   };
 
   const stepIdx = STEP_IDS.indexOf(step);
   const deadlineLeft = order && now ? Math.max(0, Math.round((order.deadline - now) / 1000)) : 25 * 60;
+  const ef = !!order?.etherfuseId;
+  const timeline = ef ? TIMELINE_EF[lang] : TIMELINE[lang];
   const statusIdx = timeline.findIndex((t) => t.id === status);
   /* Venció sin simular el SPEI: ya no hay nada que retomar. */
   const vencida = step === "pagar" && !!now && deadlineLeft <= 0;
@@ -2089,7 +2381,7 @@ export function RampWidget() {
           </ol>
           {/* Siempre montada: así el lector de pantalla anuncia cada cambio, también el final. Los errores ya son role="alert". */}
           <p className="sr-only" aria-live="polite">
-            {step !== "seguimiento" || settleErr || confirmStuck ? "" : status === "completed" ? tx.listo : `${tx.estado} ${timeline[statusIdx].t}`}
+            {step !== "seguimiento" || settleErr || confirmStuck ? "" : status === "completed" ? (ef ? te.listo : tx.listo) : `${tx.estado} ${timeline[statusIdx].t}`}
           </p>
 
           {retomando ? (
@@ -2132,10 +2424,11 @@ export function RampWidget() {
                     <span className="font-mono text-sm text-muted">MXN</span>
                   </div>
                   <p id="ramp-amount-msg" className={`mt-1.5 min-h-5 text-xs ${aErr ? "text-danger" : "text-subtle"}`}>
-                    {aErr || `${raw.includes(",") ? `${mxn(amount)} MXN · ` : ""}${tx.limites(mxn(MIN), mxn(MAX))}`}
+                    {aErr ||
+                      `${raw.includes(",") ? `${mxn(amount)} MXN · ` : ""}${viaEf ? te.limites(mxn(MIN), mxn(EF_MAX)) : tx.limites(mxn(MIN), mxn(MAX))}`}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {CHIPS.map((c) => (
+                    {(viaEf ? EF_CHIPS : CHIPS).map((c) => (
                       <button
                         key={c}
                         type="button"
@@ -2249,7 +2542,7 @@ export function RampWidget() {
                   <label htmlFor="ramp-addr" className="text-sm font-medium text-ink">
                     {tx.wallet}
                   </label>
-                  <p className="mt-1 text-xs text-muted">{tx.walletAyuda}</p>
+                  <p className="mt-1 text-xs text-muted">{viaEf ? te.walletAyuda : tx.walletAyuda}</p>
                   <textarea
                     id="ramp-addr"
                     rows={2}
@@ -2285,9 +2578,9 @@ export function RampWidget() {
                       </span>
                     )}
                   </div>
-                  {nueva.fase === "lista" && nueva.secreta && nueva.publica === addr.trim() ? (
+                  {nueva.fase === "lista" && nueva.secreta && nueva.publica === addr.trim() && (nueva.usdc || !viaEf) ? (
                     <div className="mt-2 rounded-xl border border-line bg-surface-2 p-3 text-xs text-muted" aria-live="polite">
-                      <p>{tx.cuentaLista}</p>
+                      <p>{nueva.usdc ? te.cuentaLista : tx.cuentaLista}</p>
                       <p className="mt-2">{tx.cuentaSecreta}</p>
                       <CopyRow label={tx.secretaLabel} value={nueva.secreta} />
                     </div>
@@ -2295,23 +2588,32 @@ export function RampWidget() {
                     <p className="mt-2 text-xs text-subtle" aria-live="polite">
                       {tx.noTienes}{" "}
                       {nueva.fase === "creando" ? (
-                        <BananaDots label={tx.creandoCuenta} />
+                        <BananaDots label={viaEf && nueva.paso ? te.pasos[nueva.paso] : tx.creandoCuenta} />
                       ) : (
                         <button
                           type="button"
                           onClick={() => void crearCuenta()}
                           className="inline-flex min-h-10 cursor-pointer items-center font-semibold text-banana-fg underline-offset-4 hover:underline"
                         >
-                          {tx.crearWallet}
+                          {viaEf ? te.crearWallet : tx.crearWallet}
                         </button>
                       )}
-                      {nueva.fase === "error" && <span className="mt-1 block text-danger">{tx.cuentaError}</span>}
+                      {nueva.fase === "error" && (
+                        <span role="alert" className="mt-1 block text-danger">
+                          {nueva.error}
+                        </span>
+                      )}
                     </p>
                   )}
                   <div className="mt-5 grid grid-cols-[auto_1fr] gap-2">
                     <button
                       type="button"
-                      onClick={() => setStep("monto")}
+                      onClick={() => {
+                        // El monto puede cambiar: ni el error ni el monto propuesto valen para el siguiente.
+                        setCreateErr("");
+                        setMontoLibre(null);
+                        setStep("monto");
+                      }}
                       className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink"
                       aria-label={tx.regresar}
                     >
@@ -2319,9 +2621,9 @@ export function RampWidget() {
                     </button>
                     <button
                       type="button"
-                      disabled={addrState !== "ok" || creating}
+                      disabled={addrState !== "ok" || creating || nueva.fase === "creando"}
                       aria-busy={creating || undefined}
-                      onClick={createOrder}
+                      onClick={() => void createOrder()}
                       className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-banana px-5 font-semibold text-banana-ink transition-[background-color,transform] hover:-translate-y-px hover:bg-banana-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                     >
                       {creating ? <BananaSpinner className="size-4" /> : null}
@@ -2332,8 +2634,12 @@ export function RampWidget() {
                     <div role="alert" className="mt-3 flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft p-3 text-sm">
                       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                       <p className="flex-1 text-ink">{createErr}</p>
-                      <button type="button" onClick={createOrder} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                        {tx.reintentar}
+                      <button
+                        type="button"
+                        onClick={() => void createOrder(montoLibre ?? undefined)}
+                        className="min-h-11 shrink-0 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink"
+                      >
+                        {montoLibre ? te.usarMonto(mxn(montoLibre)) : tx.reintentar}
                       </button>
                     </div>
                   )}
@@ -2350,7 +2656,7 @@ export function RampWidget() {
                   <div className="flex items-start gap-2.5 rounded-xl border border-banana/40 bg-banana-soft p-3 text-xs text-ink">
                     <Info className="mt-px size-4 shrink-0 text-banana-fg" aria-hidden />
                     <p>
-                      <strong>{tx.speiSimulado}</strong> {tx.speiTexto1} <strong>{tx.speiReal}</strong> {tx.speiTexto2}
+                      <strong>{tx.speiSimulado}</strong> {ef ? te.speiTexto1 : tx.speiTexto1} <strong>{tx.speiReal}</strong> {tx.speiTexto2}
                     </p>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-xs">
@@ -2358,19 +2664,23 @@ export function RampWidget() {
                     <span className="tabular font-mono text-subtle">{tx.quedan(mmss(deadlineLeft))}</span>
                   </div>
                   <div className="mt-2 rounded-xl border border-line px-4">
-                    <CopyRow
-                      label={tx.clabe}
-                      value={order.clabe}
-                      display={`${order.clabe.slice(0, 3)} ${order.clabe.slice(3, 6)} ${order.clabe.slice(6, 17)} ${order.clabe.slice(17)}`}
-                      hint={tx.clabeAyuda}
-                      demo
-                    />
-                    <CopyRow label={tx.referencia} value={order.ref} hint={tx.referenciaAyuda} demo />
+                    {order.clabe && (
+                      <CopyRow
+                        label={ef ? te.clabe : tx.clabe}
+                        value={order.clabe}
+                        display={`${order.clabe.slice(0, 3)} ${order.clabe.slice(3, 6)} ${order.clabe.slice(6, 17)} ${order.clabe.slice(17)}`}
+                        hint={ef ? te.clabeAyuda : tx.clabeAyuda}
+                        demo
+                      />
+                    )}
+                    {order.ref && (
+                      <CopyRow label={ef ? te.referencia : tx.referencia} value={order.ref} hint={ef ? te.referenciaAyuda : tx.referenciaAyuda} demo />
+                    )}
                     <CopyRow
                       label={tx.montoExacto}
                       value={order.amountMxn.toFixed(2)}
                       display={mxn(order.amountMxn)}
-                      hint={tx.montoAyuda}
+                      hint={ef ? te.montoAyuda : tx.montoAyuda}
                       demo
                     />
                   </div>
@@ -2382,7 +2692,7 @@ export function RampWidget() {
                     · {tx.folio} <span className="break-all font-mono">{order.id}</span>
                   </p>
                   <p className="mt-1 text-xs text-subtle">
-                    {tx.topes}
+                    {ef ? te.topes : tx.topes}
                   </p>
                   <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto]">
                     <button
@@ -2393,7 +2703,7 @@ export function RampWidget() {
                     >
                       {tx.simular}
                     </button>
-                    <button type="button" onClick={reset} className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink">
+                    <button type="button" onClick={cancelar} className="min-h-12 cursor-pointer rounded-xl border border-line px-4 text-sm text-muted hover:text-ink">
                       {tx.cancelar}
                     </button>
                   </div>
@@ -2413,7 +2723,7 @@ export function RampWidget() {
                       >
                         <Check className="size-7" aria-hidden />
                       </motion.div>
-                      <p className="text-h3 mt-3 text-ink">{tx.listo}</p>
+                      <p className="text-h3 mt-3 text-ink">{ef ? te.listo : tx.listo}</p>
                       <p className="mt-1 text-sm text-muted">{tx.listoTexto}</p>
                     </div>
                   ) : settleErr ? (
@@ -2421,18 +2731,20 @@ export function RampWidget() {
                       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                       <div className="flex-1">
                         <p className="text-ink">{settleErr}</p>
-                        <p className="text-muted">{tx.reintentarSeguro}</p>
+                        {!cerrada && <p className="text-muted">{tx.reintentarSeguro}</p>}
                       </div>
-                      <button type="button" onClick={simulate} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
-                        {tx.reintentar}
-                      </button>
+                      {!cerrada && (
+                        <button type="button" onClick={simulate} className="min-h-11 cursor-pointer rounded-lg border border-line px-3 text-xs text-ink">
+                          {tx.reintentar}
+                        </button>
+                      )}
                     </div>
                   ) : confirmStuck ? (
                     <div role="alert" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface-2 p-3 text-sm">
                       <CircleAlert className="mt-0.5 size-4 shrink-0 text-banana-fg" aria-hidden />
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-ink">{tx.sinConfirmar}</p>
-                        <p className="text-muted">{tx.sinConfirmarTexto(CONFIRM_MAX_ATTEMPTS)}</p>
+                        <p className="font-medium text-ink">{ef ? te.atorada : tx.sinConfirmar}</p>
+                        <p className="text-muted">{ef ? te.atoradaTexto : tx.sinConfirmarTexto(CONFIRM_MAX_ATTEMPTS)}</p>
                         <button
                           type="button"
                           onClick={() => void confirm(order, null)}
@@ -2441,6 +2753,23 @@ export function RampWidget() {
                           <RefreshCw className="size-3.5" aria-hidden />
                           {tx.reintentar}
                         </button>
+                      </div>
+                    </div>
+                  ) : confirming && ef ? (
+                    <div className="flex items-start gap-3 rounded-xl border border-banana/40 bg-banana-soft p-3 text-sm">
+                      <BananaSpinner className="mt-0.5 size-4 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p role="status" className="font-semibold text-ink">
+                          {te.esperaTitulo}
+                        </p>
+                        <p className="text-muted">
+                          {te.esperaTexto}{" "}
+                          {depositoEn > 0 && now > depositoEn && (
+                            <span aria-hidden className="tabular font-mono text-[12px] text-subtle">
+                              {te.transcurrido(mmss(Math.round((now - depositoEn) / 1000)))}
+                            </span>
+                          )}
+                        </p>
                       </div>
                     </div>
                   ) : confirming ? (
@@ -2461,7 +2790,7 @@ export function RampWidget() {
                     </div>
                   ) : (
                     <p className="text-sm text-muted" aria-live="polite">
-                      {tx.enviando}
+                      {ef ? te.enviando : tx.enviando}
                     </p>
                   )}
 
@@ -2494,22 +2823,23 @@ export function RampWidget() {
                     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-5 rounded-xl border border-line p-4 text-sm">
                       <p className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
                         {tx.recibo}
-                        <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{tx.reciboBadge}</span>
+                        <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[12px] text-subtle">{ef ? te.reciboBadge : tx.reciboBadge}</span>
                       </p>
                       <dl className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
                         {[
                           [tx.filas.folio, order.id],
+                          ...(order.etherfuseId ? [[te.ordenEf, order.etherfuseId]] : []),
                           [tx.filas.pagaste, mxn(order.amountMxn)],
                           [tx.filas.comisiones, mxn(order.feesMxn)],
                           [tx.filas.cotizado, `${num(order.amountOut, order.asset === "XLM" ? 4 : 2)} ${order.asset}`],
                           [tx.filas.recibiste, `${fmtStellar(settled.amount, settled.asset)} ${settled.asset}`],
                           ["Wallet", `${order.dest.slice(0, 4)}…${order.dest.slice(-4)}`],
-                          ["Memo", settled.memo],
+                          ...(settled.memo ? [["Memo", settled.memo]] : []),
                           ...(settled.ledger ? [["Ledger", settled.ledger.toLocaleString(loc)]] : []),
                         ].map(([k, v]) => (
                           <div key={k} className="flex justify-between gap-3">
                             <dt className="shrink-0 text-muted">{k}</dt>
-                            <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.folio || k === "Memo" ? "break-all" : "break-words"}`} title={v}>
+                            <dd className={`tabular min-w-0 text-right font-mono text-ink ${k === tx.filas.folio || k === te.ordenEf || k === "Memo" ? "break-all" : "break-words"}`} title={v}>
                               {v}
                             </dd>
                           </div>
@@ -2547,7 +2877,9 @@ export function RampWidget() {
                     type="button"
                     disabled={status !== "completed" && !settleErr && !confirmStuck}
                     onClick={() => {
-                      reset();
+                      // El depósito no entró: la orden sigue esperando y ocupa su monto. Si entró, no se cancela.
+                      if (settleErr && !cerrada && status !== "completed") cancelar();
+                      else reset();
                       toast({ tone: "info", title: tx.toastTitulo, body: tx.toastTexto });
                     }}
                     className="mt-5 min-h-12 w-full cursor-pointer rounded-xl border border-line px-5 text-sm font-medium text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
@@ -2562,7 +2894,7 @@ export function RampWidget() {
       </div>
 
       <p className="border-t border-line bg-surface-2/60 px-5 py-3 text-xs text-subtle">
-        {mode === "on" ? tx.pieOn : tx.pieOff}
+        {mode === "off" ? tx.pieOff : (order ? ef : viaEf) ? te.pie : tx.pieOn}
       </p>
     </div>
   );

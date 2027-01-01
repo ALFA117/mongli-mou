@@ -1,6 +1,6 @@
 # Base de datos de Mongli.mou
 
-> Migraciones: `supabase/migrations/0001_mongli_core.sql`, `0002_uptime.sql` y `0003_operacion.sql` · Jobs que se aplican a mano: `supabase/jobs/cron.sql` · Pruebas: `scripts/test-db.mjs` · Postgres 15+ (Supabase) y PGlite (pruebas en memoria).
+> Migraciones: `supabase/migrations/0001_mongli_core.sql`, `0002_uptime.sql`, `0003_operacion.sql`, `0004_ramp_test_orders.sql`, `0005_etherfuse_events.sql` y `0006_order_notifications.sql` · Jobs que se aplican a mano: `supabase/jobs/cron.sql` · Pruebas: `scripts/test-db.mjs` · Postgres 15+ (Supabase) y PGlite (pruebas en memoria).
 > Base de diseño: `docs/investigacion/08-arquitectura-datos-seguridad.md` (§6 a §10).
 
 La idea central es que **la base de datos se defiende sola**. Aunque la API tenga un bug, los `CHECK`, triggers, llaves foráneas compuestas y RLS no dejan guardar un estado imposible: un asiento que no cuadra, un salto de estado ilegal, una CLABE con dígito verificador malo, un cliente nivel 0 moviendo dinero o una bitácora editada.
@@ -16,23 +16,39 @@ node scripts/test-db.mjs
 
 - Usa `@electric-sql/pglite` (Postgres real compilado a WebAssembly, **en memoria**). No necesita Docker, Supabase ni red.
 - Antes de migrar crea los roles `anon` y `authenticated` con los privilegios por defecto que les da Supabase, para probar que la migración se los quita.
-- Aplica todos los `supabase/migrations/*.sql` en orden y corre 65 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales y 8 son regresiones de la auditoría de datos, `DAT-*` (sección 12). 12 cubren la 0003 (sección 12 bis) y 5, la 0002 y `supabase/jobs/cron.sql`, este último con `pg_cron` y `pg_net` simulados, incluidos los permisos que da pg_net (sección 13).
+- Aplica todos los `supabase/migrations/*.sql` en orden y corre 71 pruebas con `node:assert` (más de 300 comprobaciones). 16 de ellas son adversariales y 8 son regresiones de la auditoría de datos, `DAT-*` (sección 12). 12 cubren la 0003 (sección 12 bis); 5, la 0002 y `supabase/jobs/cron.sql`, este último con `pg_cron` y `pg_net` simulados, incluidos los permisos que da pg_net (sección 13), y las últimas 6, de la 0004 a la 0006 (secciones 14 a 16).
 - Tarda pocos segundos. Sale con código 1 si algo falla, así que sirve tal cual en CI.
 
 Resultado actual:
 
 ```
-65/65 pruebas pasaron en 1.9 s.
+71/71 pruebas pasaron en 8.9 s.
 ```
+
+La API contra la base se prueba en `tests/ramp-orders-db.test.ts` y `tests/etherfuse-webhook.test.ts`: usan PGlite, o un Postgres de verdad (con transacciones simultáneas) si pones `TEST_DATABASE_URL`:
+
+```bash
+TEST_DATABASE_URL=postgres://… pnpm exec tsx --test tests/ramp-orders-db.test.ts tests/etherfuse-webhook.test.ts
+```
+
+### Base local para desarrollar
+
+```bash
+node scripts/db-local.mjs next dev
+```
+
+Abre PGlite con los datos en `.data/pg` (fuera de git), aplica las migraciones que falten y corre `next dev` con `DATABASE_URL` puesta. Sin comando, solo deja la base abierta. No necesita Docker ni instalar Postgres. Si una migración que ya estaba aplicada cambió o ya no existe, aparta la base anterior en `.data/pg-anterior-…` (no la borra) y abre una nueva.
 
 ## 2. Cómo aplicarla en Supabase
 
 ```bash
 supabase link --project-ref <ref>
-supabase db push            # aplica 0001, 0002 y 0003, en ese orden
+supabase db push            # aplica supabase/migrations/*.sql, en orden (0001 a 0006)
 ```
 
-o pegar los archivos en el SQL Editor, en orden. Las migraciones no usan extensiones (`gen_random_uuid()` y `sha256()` son nativas).
+o pegar cada archivo, en orden, en el SQL Editor. Las migraciones no usan extensiones (`gen_random_uuid()` y `sha256()` son nativas).
+
+En el servidor van dos variables: `DATABASE_URL` (la del pooler en modo transacción, puerto 6543) y `DATABASE_CA_CERT`, el certificado raíz de Supabase (Database → Settings → SSL Configuration). La API siempre verifica el certificado y Supabase firma con su propia autoridad, así que sin él la conexión se rechaza.
 
 Después, la API del servidor debe conectarse **directo** con un rol de login propio, `mongli_api_login`, que solo hereda de **`mongli_api`** (sin `BYPASSRLS`). Nunca con `service_role` ni con el dueño de las tablas. La 0001 crea `mongli_api`; la 0003, el rol de login, sin contraseña. La pone una persona con `alter role mongli_api_login with password '…'` y la consulta se borra después del SQL Editor, que guarda lo que se corre.
 
@@ -102,11 +118,13 @@ Todas las tablas de negocio llevan `app_id` y `mode` (`test` | `live`). Las rela
 | `ledger_transactions` | Encabezado de cada movimiento | Nace en `pending`; solo `pending → posted|archived`; `posted_at` lo pone la base; idempotente por `(app, modo, llave)`; no se borra; una reversa (`reverses_id`) es espejo exacto de una `posted` y solo hay una por transacción |
 | `ledger_entries` | Asientos | `amount > 0` con `direction` (check de signo); `signed_amount` derivado; activo = activo de la cuenta; solo se agregan a transacciones `pending`; inmutables |
 | `idempotency_keys` | `Idempotency-Key` de la API | Única por `(app_id, mode, key)`; `api_key_id` de la misma app y modo; hash sha256 del cuerpo; solo guarda respuestas 2xx/4xx; la respuesta guardada no cambia; llave, ruta y hash inmutables; caduca a los 7 días |
-| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` solo en test; topes KYC al crear y otra vez al convertir si la cotización ya venció, aunque nadie haya marcado `expired`; no se borran ni truncan |
+| `ramp_orders` | Rampas MXN ↔ USDC/XLM | Máquina de estados por catálogo; montos > 0; comisión < monto; destino Stellar válido (on) o CLABE válida (off); montos/destino/proveedor/cotización inmutables; depósito, `provider_ref`, hash y `completed_at` se fijan una vez; `created_at` lo pone la base; cotización de 1 h como máximo; cotización vencida no avanza; on-ramp no se completa sin hash Stellar; `failed` exige `failure_code`; `sandbox` y `etherfuse_sandbox` solo en test; topes KYC al crear y otra vez al convertir si la cotización ya venció, aunque nadie haya marcado `expired`; no se borran ni truncan |
 | `ramp_order_events` | Historial de estados | Append-only y sin TRUNCATE; solo lo llena el trigger (la API solo lo lee) |
+| `etherfuse_events` | Avisos de Etherfuse sobre una orden | Uno por `eventId`; ligado a una orden de la misma app y modo; lo que dijo el aviso no se edita ni se borra; no se confirma sin el estado que dio Etherfuse al consultarle |
 | `verifications` | Resultados de Mongli Verify | Nunca el dato en claro (hash + máscara); `pass` no puede traer un check en `false`; no se editan (sí se pueden borrar por derecho ARCO) |
 | `webhook_endpoints` | Destinos de webhooks | HTTPS con nombre público (`mongli_is_safe_webhook_url`: sin IP privada o reservada, ni disfrazada en entero/hex/octal, sin localhost, `.local`, `.internal`, IPv6 literal ni `user@`); `http://localhost` solo en test; el secreto vive en Vault (`vault_secret_id`) |
-| `webhook_deliveries` | Cada intento de entrega | Un evento por endpoint; cada intento cuenta exactamente +1; backoff exponencial por defecto (30 s·2ⁿ, tope 12 h); intentos agotados → `dead`; replay manual `dead → pending` |
+| `webhook_deliveries` | Cada evento que hay que entregar | Cuelga de un endpoint o de una orden, nunca de los dos; un evento por endpoint, y uno de cada tipo por orden; cada intento cuenta exactamente +1; intentos agotados → `dead`; replay manual `dead → pending` |
+| `webhook_attempts` | Cada intento de entrega | Append-only y sin TRUNCATE; solo lo llena el trigger (la API solo lo lee): no hay intento sin renglón |
 | `audit_log` | Bitácora | Append-only (UPDATE, DELETE y TRUNCATE bloqueados); cadena de hashes sha256 por app con `seq` sin huecos; `mongli_audit_verify()` detecta alteraciones; el `actor` siempre es el de `app.actor`, no el que mande quien inserta |
 | `status_transitions` | Catálogo de transiciones | Fuente única de verdad de las tres máquinas de estado |
 | `uptime_probes` (0002) | Una fila por medición de disponibilidad | Solo tres destinos; `ok` exige una respuesta 2xx; una medición por destino y hora; sin medición no hay fila |
@@ -183,7 +201,7 @@ Transiciones permitidas exactas (tabla `status_transitions`, `entity = 'ramp_ord
 | 31 | Los topes KYC no se esquivan | `created_at := now()` en el trigger; vigencia máxima de 1 h; nueva revisión al convertir si `now() > quote_expires_at` o si hubo evento `expired` | `created_at` de hace 31 días se ignora; cotización de 2 h falla; pago tardío que rebasa el tope diario no se convierte (va a `refund_pending`), lo haya marcado `expired` el sondeo o no |
 | 32 | Lo que ya vio el cliente no cambia | trigger de guarda | cambiar o borrar `deposit_clabe`, `deposit_memo`, `provider_ref`, `provider`, hash o `completed_at` falla |
 | 33 | El historial no se falsifica | sin INSERT para `mongli_api`; trigger `SECURITY DEFINER` que la API no puede ejecutar ni colgar de otra tabla; TRUNCATE bloqueado | insertar un evento falso, colgar el trigger de una tabla temporal o truncar `ramp_orders`, `ramp_order_events` o `api_keys` falla |
-| 34 | Sin dinero en live sin habilitar | trigger `mongli_app_can_operate_guard` | rampa o transacción live de una app sin live falla; `sandbox` en live falla; app suspendida no abre rampas |
+| 34 | Sin dinero en live sin habilitar | trigger `mongli_app_can_operate_guard` | rampa o transacción live de una app sin live falla; `sandbox` o `etherfuse_sandbox` en live falla; app suspendida no abre rampas |
 | 35 | La API verifica su bitácora aunque mezcle test y live | `mongli_audit_verify` `SECURITY DEFINER` limitada a la app del contexto | antes daba falso "alterado" en `seq 2`; verificar otra app da `forbidden_app` |
 | 36 | Webhooks sin SSRF disfrazado | `mongli_is_safe_webhook_url()` | 20 URLs (entero, hex, octal, `127.1`, `.localhost`, `.internal`, `[::1]`, 100.64/10, 198.18/15, multicast, puerto > 65535…) fallan |
 | 37 | Nada sensible abierto en Supabase | revocaciones para `anon`/`authenticated` y PUBLIC | `anon` y `authenticated` no leen tablas ni llaman funciones; ninguna función `mongli_*`, ni las de trigger, es ejecutable por PUBLIC |
@@ -240,7 +258,7 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 | `kyc_limit_exceeded`, `kyc_daily_limit_exceeded`, `kyc_monthly_limit_exceeded`, `kyc_limit_above_level` | 422 |
 | `customer_not_found` | 404 · `customer_not_active` 403 |
 | `live_mode_disabled`, `app_not_active`, `forbidden_app` | 403 · `api_key_revoked`, `api_key_immutable`, `api_key_expiry_locked`, `api_key_no_delete` 409 |
-| `webhook_attempt_not_counted`, `webhook_attempts_exhausted`, `webhook_delivery_immutable` | 409 |
+| `webhook_attempt_not_counted`, `webhook_attempts_exhausted`, `webhook_delivery_immutable`, `webhook_attempts_append_only` | 409 |
 | `audit_log_append_only`, `ramp_history_append_only`, `verification_immutable` | 409 |
 | `app_context_missing` | 500 (bug de la API) |
 
@@ -265,16 +283,15 @@ Los errores de negocio salen con SQLSTATE `P0001` y mensaje `codigo_snake: texto
 
 ## 11. Pendientes
 
-1. Conectar la API (`src/app/api/v1/**`) a Supabase con el rol `mongli_api`; hoy los endpoints `verify/*`, `quote`, `network` y `status` no escriben en la base.
+1. La API solo usa la base para las órdenes de prueba de la rampa y sus avisos (secciones 14 a 16); `verify/*`, `keys`, `payments` y `claims` todavía no escriben en ella. Falta crear la base en Supabase y conectarla con `mongli_api_login`.
 2. Trabajos solo para Supabase, fuera de `migrations` como `supabase/jobs/cron.sql`: `pg_cron` (purga de `idempotency_keys` vencidas por lotes y expiración de cotizaciones), `pgmq` como outbox de webhooks, Vault para secretos de firma.
-3. Tablas que faltan del reporte 08: `assets`, `bank_accounts`, `wallets`, `fiat_movements` (clave de rastreo SPEI única), `chain_transactions`/`chain_events` (hash y event id únicos), `inbound_webhooks` (`UNIQUE(provider, external_event_id)`), `tenant_members` para el dashboard con Supabase Auth.
+3. Tablas que faltan del reporte 08: `assets`, `bank_accounts`, `wallets`, `fiat_movements` (clave de rastreo SPEI única), `chain_transactions`/`chain_events` (hash y event id únicos), avisos entrantes de otros proveedores (los de Etherfuse ya están en `etherfuse_events`), `tenant_members` para el dashboard con Supabase Auth.
 4. Pasar estas pruebas también a pgTAP dentro de `supabase test db` para correrlas contra el Postgres real de Supabase en CI.
 5. Validar los topes KYC con cumplimiento (y la vigencia máxima de cotización de 1 h).
 6. La cadena de `audit_log` detecta filas editadas, faltantes en medio o fuera de orden, pero **no** que alguien con privilegios de dueño borre las últimas filas ni que reescriba la cadena entera: si apaga el trigger, cambia una fila y recalcula todos los hashes, `mongli_audit_verify()` responde `ok = true`. El remedio es el mismo para los dos casos: guardar cada día el último `hash` fuera de la base (memo de Stellar o archivo de evidencia) y compararlo.
-7. Una entrega de webhook que se queda en `delivering` (el worker murió) no vuelve sola a `pending`; el worker de webhooks necesita un lease con vencimiento.
-8. Con muchos asientos por cuenta, la revisión de saldo recorre todo el historial de la cuenta en cada COMMIT. Cuando haya volumen, agregar saldo materializado con `lock_version`.
-9. **D3-06 (Postgres real):** probar la carrera de la invariante 44, que PGlite no puede reproducir. La conexión 1 pasa una transacción a `posted` sin hacer COMMIT; la conexión 2 le inserta dos asientos balanceados. La 2 debe esperar y, tras el COMMIT de la 1, fallar con `ledger_tx_not_pending`. Comprobar primero que la prueba falla sin el `for share`.
-10. Los topes de 24 h y 30 días suman por `created_at`, no por la fecha de conversión. Queda un caso abierto: si primero se convierten órdenes viejas pagadas tarde y **después** se crean órdenes nuevas, las viejas no cuentan en la ventana y el cliente puede convertir más que su tope en un mismo día (comprobado: 10,000 MXN con tope de 5,000). Decidirlo en P-02, junto con el precio que se usa en un pago tardío.
+7. Con muchos asientos por cuenta, la revisión de saldo recorre todo el historial de la cuenta en cada COMMIT. Cuando haya volumen, agregar saldo materializado con `lock_version`.
+8. **D3-06 (Postgres real):** probar la carrera de la invariante 44, que PGlite no puede reproducir. La conexión 1 pasa una transacción a `posted` sin hacer COMMIT; la conexión 2 le inserta dos asientos balanceados. La 2 debe esperar y, tras el COMMIT de la 1, fallar con `ledger_tx_not_pending`. Comprobar primero que la prueba falla sin el `for share`.
+9. Los topes de 24 h y 30 días suman por `created_at`, no por la fecha de conversión. Queda un caso abierto: si primero se convierten órdenes viejas pagadas tarde y **después** se crean órdenes nuevas, las viejas no cuentan en la ventana y el cliente puede convertir más que su tope en un mismo día (comprobado: 10,000 MXN con tope de 5,000). Decidirlo en P-02, junto con el precio que se usa en un pago tardío.
 
 ## 12. Revisión QA adversarial
 
@@ -286,7 +303,7 @@ Se intentó romper cada invariante. Estos huecos estaban abiertos y quedaron cer
 | Vigencia de cotización sin tope | `quote_expires_at` a 10 años: la cotización nunca vencía | CHECK de 1 h como máximo |
 | Pago tardío fuera de los topes | Una orden vencida deja de contar; si después llegaba el depósito tardío, se convertía aunque el cliente ya hubiera llenado su tope con otras órdenes | Al pasar de `deposit_received` a `converting`, si la orden estuvo vencida se vuelven a revisar los topes; si no cabe, solo puede ir a `refund_pending` |
 | Datos de depósito editables | Se podía cambiar la CLABE de depósito, el memo o la referencia del proveedor después de mostrárselos al cliente, y también el proveedor o `completed_at` | Se fijan una sola vez |
-| Live sin habilitar | Una app sin `live_enabled` podía crear rampas y transacciones de ledger en live (solo las llaves estaban protegidas) | Trigger `mongli_app_can_operate_guard`; además, `sandbox` solo en test y una app suspendida no abre rampas |
+| Live sin habilitar | Una app sin `live_enabled` podía crear rampas y transacciones de ledger en live (solo las llaves estaban protegidas) | Trigger `mongli_app_can_operate_guard`; además, `sandbox` y `etherfuse_sandbox` solo en test y una app suspendida no abre rampas |
 | Historial falsificable | `mongli_api` tenía INSERT en `ramp_order_events` y podía inventar un `sending → completed` | Sin INSERT; el trigger que lo escribe es `SECURITY DEFINER`; TRUNCATE bloqueado en `ramp_orders`, `ramp_order_events` y `api_keys` |
 | Cuentas de cliente sin control de saldo | Una cuenta de cliente tipo `clearing` o con `allow_negative` se saltaba `insufficient_funds`, y la API podía prender `allow_negative` | CHECK `ledger_accounts_customer_is_liability`; la API ya no tiene UPDATE en `allow_negative` |
 | Reversas sin reglas | `reverses_id` aceptaba cualquier asiento, una `pending`, a sí misma o una segunda reversa (doble devolución) | Espejo exacto, solo de una `posted`, una sola vez |
@@ -369,3 +386,53 @@ Desde la 0.12.0, pg_net da a `PUBLIC` todos los permisos sobre las tablas de `ne
 PostgREST no publica `net`, así que no se puede explotar desde fuera por sí solo.
 
 `cron.sql` intenta el `revoke`, pero en Supabase esas tablas son de `supabase_admin` y no surte efecto. **Comprobado el 30-dic-2026** en la imagen local de Supabase (Postgres 17.12, pg_net 0.20.4): `net_access()` dice «HUECO» para los tres roles, y entrando como `mongli_api_login` se pudo escribir una respuesta falsa. Falta repetirlo en el proyecto en la nube. Por eso termina con `select * from mongli_jobs.net_access();`, que dice «Cerrado» o «HUECO» por tabla. Si sale «HUECO», el plan B es correr las sondas en un proyecto de Supabase aparte, sin `mongli_api`: los pasos están en [sprint/D3-uptime.md](sprint/D3-uptime.md).
+
+## 14. Órdenes de prueba de la rampa (0004)
+
+`POST /api/v1/ramp/orders` guarda cada orden en `ramp_orders` y su `Idempotency-Key` en `idempotency_keys` (`src/lib/server/order-store.ts`).
+
+- **Una sola app.** Las llaves `sk_test_` de hoy no tienen estado, así que todas las órdenes de prueba cuelgan de la app fija `rampa-testnet`; `client_app` guarda quién la pidió: la app de su `sk_test_` o, si salió de nuestra página, `app_web…`.
+- **La IP no se guarda.** `app_web…` es un HMAC de la conexión con un secreto del servidor: sirve para contar, no para saber de quién es.
+- **Quién paga.** `provider` es `etherfuse_sandbox` (entrega el sandbox de Etherfuse) o `sandbox` (nuestra cuenta de testnet, `self_test` en la API). Los dos existen solo en `test`; `etherfuse` queda para una rampa real.
+- **Tope de órdenes sin depósito.** Hasta 3 por `client_app` y 20 entre todas las de Etherfuse; una más recibe `429 pending_orders_limit`. Se cuentan dentro de la transacción que guarda la orden, con un candado (`pg_advisory_xact_lock`) para que dos peticiones a la vez no usen el mismo lugar. Dejan de contar con el depósito hecho, cuando Etherfuse las cancela (unos segundos después de pedirlo) o al vencer.
+- **Sin cliente, solo en test.** `customer_id` puede ir vacío en modo `test`; en `live` sigue siendo obligatorio (`ramp_orders_live_needs_customer`).
+- **Lo que no se guarda.** El token `ord_…` es la credencial de la orden: se vuelve a firmar con sus datos. De la `Idempotency-Key` solo queda su sha256, junto con el sha256 del cuerpo.
+- **Orden de los pasos.** Se aparta la llave, se guarda la orden con el id que tendrá en Etherfuse, se crea allá y se confirma. Si el proceso se cae a la mitad, el reintento encuentra la orden guardada y sigue con esa. El apartado vence a los 2 minutos, y quien lo pierde ya no puede escribir.
+- **Estados.** Cada lectura (`GET`, simular, cancelar, repetir la llave) anota el estado que dio Etherfuse o Horizon, paso por paso según `status_transitions`. Si la base no responde, la lectura funciona igual.
+- **Una llave que no creó nada queda libre.** Si Etherfuse dijo que no (por ejemplo, `amount_in_use`), la misma llave acepta el cuerpo corregido. Con una orden guardada, otro cuerpo da `422`.
+- **Si la base no responde al apartar la llave**, la API contesta `503 database_unavailable` antes de llamar a Etherfuse. Si se cae después, también contesta `503`, y el reintento con la misma llave retoma esa orden.
+- **Sin `DATABASE_URL`** la rampa funciona, pero no guarda nada, no reconoce una llave repetida ni cuenta las órdenes sin depósito: solo sirve para desarrollar.
+
+## 15. Avisos de Etherfuse (0005)
+
+Cuando cambia una orden, Etherfuse llama a `POST /api/v1/webhooks/etherfuse`. La API verifica la firma, guarda el aviso en `etherfuse_events` y responde 200. Después consulta la orden en Etherfuse y anota ese estado (`receiveEvent` y `recordChecked` en `src/lib/server/order-store.ts`).
+
+- **Una fila por `eventId`.** Si el mismo aviso llega otra vez, solo sube `deliveries`; ya confirmado, no se vuelve a consultar ni a aplicar.
+- **El aviso no decide el estado.** `reported_status` es lo que decía y `confirmed_status` lo que contestó Etherfuse, que es lo que se aplicó. Por eso un aviso viejo que llega tarde no regresa la orden.
+- **El estado y la confirmación entran juntos**, en la misma transacción. Una fila con `confirmed_at` vacío es un aviso que falta aplicar: Etherfuse no contestó la consulta, todavía no muestra lo que decía el aviso o el proceso se cayó después de responder. Como ya recibió su 200, Etherfuse no lo repite; lo retoma el reloj, durante 24 horas.
+- **El sondeo.** El reloj (`POST /api/v1/webhooks/deliver`) también consulta las órdenes abiertas de Etherfuse, por si un aviso nunca llegó: cada minuto las que se están entregando o vencieron sin depósito, cada 5 las que esperan su depósito y cada 10 las que nadie ha reclamado, las que Etherfuse dio por fallidas y las que aquí vencieron y allá siguen abiertas. Primero van las que tienen un aviso sin confirmar y después las que se están entregando, con un máximo de 30 por vuelta. Deja de hacerlo 24 horas después de que venció la orden (`takeUnwatched`).
+- **El cuerpo no se guarda**, porque trae datos bancarios.
+- **Quién movió la orden.** En `ramp_order_events`, `actor` dice `aviso_etherfuse` si fue un aviso, `reloj` si fue el sondeo y `lectura` si alguien consultó la orden.
+
+Para verlo en tu máquina, con `node scripts/db-local.mjs next dev` corriendo en otra terminal:
+
+```bash
+node scripts/avisos-etherfuse.mjs G…
+```
+
+## 16. Avisos a la app del desarrollador (0006)
+
+Si la orden se creó con `webhookUrl`, la app recibe `ramp.order.funded`, `completed`, `failed`, `expired` o `refunded` (`src/lib/server/order-events.ts`).
+
+- **El aviso entra con el estado.** Se guarda en `webhook_deliveries` en la misma transacción que mueve la orden: si el proceso se cae, quedan los dos o ninguno. Una orden avisa una sola vez de cada tipo.
+- **Enviar es otro paso.** Sale después de responder la petición. Lo que no se entregue lo retoma el reloj, `POST /api/v1/webhooks/deliver`, que en desarrollo corre cada 10 segundos ([PROVEEDORES.md](PROVEEDORES.md) dice qué falta para tenerlo publicado).
+- **10 intentos en unos 3 días**, con el mismo id y el mismo cuerpo: a los 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h y 24 h del anterior. Con `410`, o si la URL apunta a una red interna, no hay más.
+- **Un intento cortado se retoma.** Si lleva 60 segundos en `delivering`, el proceso se cayó: cuenta como fallido y se manda otra vez. Por eso un aviso puede llegar repetido, y la app lo reconoce por su `webhook-id`.
+- **Cada intento queda en `webhook_attempts`**, con lo que contestó la app. Se consulta con `GET /api/v1/webhooks/deliveries`.
+- **El reloj también lee órdenes.** Las de Etherfuse, con o sin `webhookUrl` (sección 15), y las que paga nuestra cuenta si tienen `webhookUrl`: así la app se entera de que su orden terminó o venció aunque nadie la consulte.
+
+Para verlo en tu máquina, con `node scripts/db-local.mjs next dev` corriendo en otra terminal:
+
+```bash
+node scripts/app-ejemplo.mjs G… 100 --fallar 1
+```

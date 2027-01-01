@@ -177,7 +177,7 @@ Convenciones de la API (hipótesis de diseño, basadas en Stripe, Bridge y Stand
 - ✅ IDs con prefijo: `pay_<hash>` y `clm_<hash>` (el hash de la transacción; `GET` los reconstruye desde Horizon), `onr_test_…`, `app_…`, `msg_…`.
 - ⏳ Errores: el cuerpo real es `{ error: { code, message } }` con `code` estable y mensaje en español; todavía no es RFC 9457 (`application/problem+json`).
 - ⏳ Llaves: hoy son `sk_test_…`/`pk_test_…` sin estado (HMAC, 30 días); los prefijos `mm_*` y las llaves restringidas llegan con la base.
-- ⏳ Destinos `C…` (wallets con passkey) y `M…` en pagos, `memo` propio, registro de URLs de webhooks y reintentos de ~3 días: siguiente fase. Hoy `webhookUrl` va en el cuerpo y el evento (`payment.completed`, `claim.created`) se envía una vez después de responder.
+- ⏳ Destinos `C…` (wallets con passkey) y `M…` en pagos, `memo` propio, registro de URLs de webhooks y reintentos de ~3 días para `payment.completed` y `claim.created`: siguiente fase. Hoy `webhookUrl` va en el cuerpo y esos dos eventos se intentan 3 veces después de responder; los `ramp.order.*` ya se guardan y se reintentan por ~3 días.
 
 | # | Producto | Para qué | Endpoints de ejemplo | Fase |
 |---|---|---|---|---|

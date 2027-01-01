@@ -110,14 +110,14 @@ const RAMP_STEPS: Record<Lang, { t: string; d: string; at: string }[]> = {
   en: [
     { t: "Quote", d: "500.00 MXN · valid for 2 min", at: "0 s" },
     { t: "Simulated SPEI", d: "ref. 7731 · test deposit", at: "~40 s" },
-    { t: "Conversion (simulated)", d: "no provider yet", at: "+3 s" },
-    { t: "Test USDC in the wallet", d: "1 ledger · testnet", at: "+5 s" },
+    { t: "Conversion (sandbox)", d: "Etherfuse", at: "+3 s" },
+    { t: "Test USDC in the wallet", d: "delivered on testnet", at: "~2 min" },
   ],
   es: [
     { t: "Cotización", d: "500.00 MXN · válida 2 min", at: "0 s" },
     { t: "SPEI simulado", d: "ref. 7731 · depósito de prueba", at: "~40 s" },
-    { t: "Conversión (simulada)", d: "sin proveedor aún", at: "+3 s" },
-    { t: "USDC de prueba en la wallet", d: "1 ledger · testnet", at: "+5 s" },
+    { t: "Conversión (sandbox)", d: "Etherfuse", at: "+3 s" },
+    { t: "USDC de prueba en la wallet", d: "entrega en testnet", at: "~2 min" },
   ],
 };
 
@@ -248,7 +248,7 @@ const TEXTOS = {
     rampa: {
       name: "MXN ↔ USDC ramps",
       line: "Built so pesos sent by SPEI come in as USDC or XLM and go back out to your CLABE. Today: real quotes and test deposits that settle on Stellar testnet; the SPEI and withdrawals are simulated.",
-      more: "Every test deposit leaves a public hash on /evidencia. Connecting the Etherfuse sandbox is planned for the Instaward sprint; withdrawals stay simulated after that.",
+      more: "Every test deposit leaves a public hash on /evidencia. The Etherfuse sandbox processes and delivers the USDC ones; our own account pays the XLM ones.",
       cta: "Try the ramp",
     },
     verif: { name: "Verification", line: "CLABE, RFC, CURP, email and Stellar addresses, validated against the official rules.", cta: "Try the API" },
@@ -261,7 +261,7 @@ const TEXTOS = {
     },
     hooks: {
       name: "Webhooks and ledger",
-      line: "Signed webhooks are already live, with sample events. The double-entry ledger only exists in the database schema for now.",
+      line: "Signed webhooks are already live for your test orders, payments and claims. The double-entry ledger only exists in the database schema for now.",
       more: "Signatures follow the Standard Webhooks spec.",
       cta: "Try webhooks",
     },
@@ -273,7 +273,7 @@ const TEXTOS = {
     rampa: {
       name: "Rampas MXN ↔ USDC",
       line: "Diseñada para que los pesos por SPEI entren como USDC o XLM y regresen a tu CLABE. Hoy: cotización real y depósitos de prueba que se liquidan de verdad en la testnet de Stellar; el SPEI y el retiro son simulados.",
-      more: "Cada depósito de prueba deja un hash público en /evidencia. Conectar el sandbox de Etherfuse está planeado para el sprint del Instaward; el retiro seguirá simulado después de eso.",
+      more: "Cada depósito de prueba deja un hash público en /evidencia. Los de USDC los procesa y entrega el sandbox de Etherfuse; los de XLM los paga nuestra cuenta.",
       cta: "Probar la rampa",
     },
     verif: { name: "Verificación", line: "CLABE, RFC, CURP, correo y direcciones de Stellar, validados con reglas oficiales.", cta: "Probar la API" },
@@ -286,7 +286,7 @@ const TEXTOS = {
     },
     hooks: {
       name: "Webhooks y ledger",
-      line: "Webhooks firmados ya en vivo, con eventos de ejemplo. El ledger de doble partida hoy solo existe en el esquema de la base de datos.",
+      line: "Webhooks firmados ya en vivo para tus órdenes, pagos y saldos de prueba. El ledger de doble partida hoy solo existe en el esquema de la base de datos.",
       more: "La firma sigue el estándar Standard Webhooks.",
       cta: "Probar webhooks",
     },

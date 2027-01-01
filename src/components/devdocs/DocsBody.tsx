@@ -19,8 +19,10 @@ import {
   MOVEMENTS_PER_HOUR_PER_IP,
   PAYMENT_CAPS,
 } from "@/lib/server/payments";
-import { SETTLEMENT_CAPS } from "@/lib/server/settlement";
+import { ETHERFUSE_SANDBOX_MAX_MXN } from "@/lib/server/etherfuse";
+import { SETTLEMENT_CAPS, TESTNET_USDC_ISSUER } from "@/lib/server/settlement";
 import { QUOTE_LIMITS } from "@/lib/server/quote";
+import { walletProofText } from "@/lib/ramp-wallet";
 import { ruta, type Lang } from "@/lib/i18n";
 
 const GUIDES: Record<Lang, NavItem[]> = {
@@ -72,55 +74,85 @@ curl "${API_BASE}/me" \\
 };
 
 const RAMP_FLOW: Record<Lang, string> = {
-  es: `# 0. Una cuenta de testnet con XLM de prueba (Friendbot)
-curl "https://friendbot.stellar.org/?addr=$MI_CUENTA_G"
+  es: `# Las órdenes de Etherfuse piden tu sk_test_ (gratis en /consola): export MONGLI_SECRET_KEY=sk_test_…
 
-# 1. Orden de prueba: cotización real, SPEI simulado
+# 0. Una sola vez: tu wallet de prueba, con trustline al USDC de Circle y registrada en Etherfuse
+stellar keys generate prueba --network testnet --fund
+export MI_CUENTA_G="$(stellar keys address prueba)"
+stellar tx new change-trust --source-account prueba --network testnet \\
+  --line "USDC:${TESTNET_USDC_ISSUER}"
+FIRMA=$(stellar message sign "${walletProofText("$MI_CUENTA_G")}" --sign-with-key prueba)
+curl -X POST "${API_BASE}/ramp/wallets" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"address":"'$MI_CUENTA_G'","signature":"'$FIRMA'"}'
+# → 201 {"provider":"etherfuse_sandbox","registered":true,"ready":true,…}
+
+# 1. Orden de prueba en USDC: la cotiza y la procesa el sandbox de Etherfuse
 curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"'$MI_CUENTA_G'"}'
-# → 201 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
-#        "token":"ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…","payment":{"simulated":true,…}}
+# → 201 {"provider":"etherfuse_sandbox","id":"onr_test_6x7prsgdt6aw","status":"awaiting_deposit",
+#        "amountOut":10.0057647,"token":"ord_…","payment":{"simulated":true,…}}
+# ¿Se cortó la red? Repite con la MISMA llave → 200, la misma orden y el mismo token
 
-# 2. Simula el SPEI: sale un pago REAL en la testnet de Stellar
-curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
+# 2. Simula el SPEI: Etherfuse empieza a entregar el USDC en la testnet de Stellar
+curl -X POST "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw/simulate-deposit" \\
   -H "Content-Type: application/json" \\
   -d '{"token":"ord_…"}'
-# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.03",
-#        "hash":"5ac9daa1…a0310","ledger":6093144,"memo":"mongli:onr_test_aqgdrf2b7zqf"},"reused":false}
-# Sin trustline a USDC llegan XLM de prueba (tope ${SETTLEMENT_CAPS.XLM}): settlement.note dice por qué.
+# → 200 {"status":"sending","reused":false,…}
+# Repetirlo no paga dos veces: responde con "reused": true.
 
-# 3. Consulta el estado (no gasta el límite de liquidaciones).
-#    Repetir el paso 2 también devuelve el mismo hash, con "reused": true.
-curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
-# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`,
-  en: `# 0. A testnet account with test XLM (Friendbot)
-curl "https://friendbot.stellar.org/?addr=$MY_G_ACCOUNT"
+# 3. Consulta el estado cada 5 segundos; la entrega tarda unos 2 minutos
+curl "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw" -H "X-Order-Token: ord_…"
+# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.0057647",
+#        "hash":"9c5c7851…286bc1","ledger":6392201,"signedByEtherfuse":true,…}}
 
-# 1. Test order: real quote, simulated SPEI
+# Sin wallet registrada ni llave: con "asset":"XLM" paga nuestra cuenta y el paso 2 ya responde "completed".`,
+  en: `# Etherfuse orders need your sk_test_ (free at /consola): export MONGLI_SECRET_KEY=sk_test_…
+
+# 0. Once: your test wallet, with a trustline to the USDC from Circle and registered with Etherfuse
+stellar keys generate tester --network testnet --fund
+export MY_G_ACCOUNT="$(stellar keys address tester)"
+stellar tx new change-trust --source-account tester --network testnet \\
+  --line "USDC:${TESTNET_USDC_ISSUER}"
+SIGNATURE=$(stellar message sign "${walletProofText("$MY_G_ACCOUNT")}" --sign-with-key tester)
+curl -X POST "${API_BASE}/ramp/wallets" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"address":"'$MY_G_ACCOUNT'","signature":"'$SIGNATURE'"}'
+# → 201 {"provider":"etherfuse_sandbox","registered":true,"ready":true,…}
+
+# 1. Test order in USDC: the Etherfuse sandbox quotes it and processes it
 curl -X POST "${API_BASE}/ramp/orders" \\
+  -H "Authorization: Bearer $MONGLI_SECRET_KEY" \\
+  -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d '{"amountMxn":200,"asset":"USDC","destination":"'$MY_G_ACCOUNT'"}'
-# → 201 {"id":"onr_test_aqgdrf2b7zqf","status":"awaiting_deposit",
-#        "token":"ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…","payment":{"simulated":true,…}}
+# → 201 {"provider":"etherfuse_sandbox","id":"onr_test_6x7prsgdt6aw","status":"awaiting_deposit",
+#        "amountOut":10.0057647,"token":"ord_…","payment":{"simulated":true,…}}
+# Network dropped? Repeat with the SAME key → 200, the same order and the same token
 
-# 2. Simulate the SPEI: a REAL payment goes out on the Stellar testnet
-curl -X POST "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit" \\
+# 2. Simulate the SPEI: Etherfuse starts delivering the USDC on the Stellar testnet
+curl -X POST "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw/simulate-deposit" \\
   -H "Content-Type: application/json" \\
   -d '{"token":"ord_…"}'
-# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.03",
-#        "hash":"5ac9daa1…a0310","ledger":6093144,"memo":"mongli:onr_test_aqgdrf2b7zqf"},"reused":false}
-# Without a USDC trustline you get test XLM (cap ${SETTLEMENT_CAPS.XLM}): settlement.note says why.
+# → 200 {"status":"sending","reused":false,…}
+# Repeating it never pays twice: it returns "reused": true.
 
-# 3. Check the status (it does not use up the settlement limit).
-#    Repeating step 2 also returns the same hash, with "reused": true.
-curl "${API_BASE}/ramp/orders/onr_test_aqgdrf2b7zqf" -H "X-Order-Token: ord_…"
-# → 200 {"status":"completed","settlement":{"hash":"5ac9daa1…a0310",…}}`,
+# 3. Check the status every 5 seconds; delivery takes about 2 minutes
+curl "${API_BASE}/ramp/orders/onr_test_6x7prsgdt6aw" -H "X-Order-Token: ord_…"
+# → 200 {"status":"completed","settlement":{"asset":"USDC","amount":"10.0057647",
+#        "hash":"9c5c7851…286bc1","ledger":6392201,"signedByEtherfuse":true,…}}
+
+# No registered wallet or key? With "asset":"XLM" our account pays and step 2 already returns "completed".`,
 };
 
 const RAMP_CONFIRM: Record<Lang, string> = {
   es: `// Simula el SPEI y espera la confirmación de testnet sin pagar dos veces.
-const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited"]);
+const REINTENTABLES = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited", "provider_unavailable"]);
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function liquidar(id: string, token: string) {
@@ -134,26 +166,26 @@ export async function liquidar(id: string, token: string) {
 
   let res = await simular();
   let pausa = 2_000;
-  for (let intento = 0; intento < 8; intento++) {
+  for (let intento = 0; intento < 24; intento++) { // unos 7 minutos
     const data = await res.json();
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
-    if (res.ok && data.status === "expired") throw new Error("La orden venció sin pago");
+    if (res.ok && ["expired", "failed", "refunded"].includes(data.status)) throw new Error(\`La orden terminó sin entrega: \${data.status}\`);
     if (!res.ok && !REINTENTABLES.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
     if (res.ok && data.status === "awaiting_deposit" && data.depositAccepted !== false) {
-      res = await simular(); // nada salió y sigue vigente: volver a simular es seguro (idempotente con la cuenta marcador)
+      res = await simular(); // nada salió y sigue vigente: volver a simular es seguro, no paga dos veces
       continue;
     }
-    // 503, 429 lookups_limited, «sending» o vencida sin confirmar (depositAccepted: false):
+    // 503, 429 lookups_limited, «sending» (lo normal con Etherfuse, unos 2 minutos) o vencida sin confirmar (depositAccepted: false):
     // espera lo que pida Retry-After, nunca menos que la pausa creciente, y vuelve a consultar
     const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
     await espera(Math.max(retryAfter, pausa));
-    pausa = Math.min(pausa * 2, 30_000);
+    pausa = Math.min(pausa * 2, 20_000);
     res = await fetch(orden, { headers: { "X-Order-Token": token } });
   }
   throw new Error("Testnet no confirmó a tiempo. Consulta más tarde: no se pagará dos veces.");
 }`,
   en: `// Simulate the SPEI and wait for the testnet confirmation without paying twice.
-const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited"]);
+const RETRYABLE = new Set(["settlement_pending", "horizon_lagging", "settlement_lookup_incomplete", "global_limit_unavailable", "horizon_unavailable", "lookups_limited", "provider_unavailable"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function settle(id: string, token: string) {
@@ -167,20 +199,20 @@ export async function settle(id: string, token: string) {
 
   let res = await simulate();
   let pause = 2_000;
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 24; attempt++) { // about 7 minutes
     const data = await res.json();
     if (res.ok && data.status === "completed") return data; // data.settlement.hash
-    if (res.ok && data.status === "expired") throw new Error("The order expired without a payment");
+    if (res.ok && ["expired", "failed", "refunded"].includes(data.status)) throw new Error(\`The order ended without a delivery: \${data.status}\`);
     if (!res.ok && !RETRYABLE.has(data.error.code)) throw new Error(\`\${data.error.code}: \${data.error.message}\`);
     if (res.ok && data.status === "awaiting_deposit" && data.depositAccepted !== false) {
-      res = await simulate(); // nothing went out and it's still open: simulating again is safe (idempotent through the marker account)
+      res = await simulate(); // nothing went out and it's still open: simulating again is safe, it never pays twice
       continue;
     }
-    // 503, 429 lookups_limited, "sending" or expired but not confirmed yet (depositAccepted: false):
+    // 503, 429 lookups_limited, "sending" (normal with Etherfuse, about 2 minutes) or expired but not confirmed yet (depositAccepted: false):
     // wait as long as Retry-After asks, never less than the growing pause, and look it up again
     const retryAfter = Number(res.headers.get("Retry-After")) * 1000 || 0;
     await wait(Math.max(retryAfter, pause));
-    pause = Math.min(pause * 2, 30_000);
+    pause = Math.min(pause * 2, 20_000);
     res = await fetch(order, { headers: { "X-Order-Token": token } });
   }
   throw new Error("Testnet did not confirm in time. Check again later: it will not pay twice.");
@@ -677,7 +709,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
                       <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secret</Badge>
                       <p className="mt-1">
-                        Server only. It unlocks <code>/me</code> and <code>/webhooks/*</code>, and on <code>/verify/*</code> and{" "}
+                        Server only. It unlocks <code>/me</code>, <code>/webhooks/*</code>, <code>/payments</code>, <code>/claims</code>{" "}
+                        and the ramp&apos;s Etherfuse orders, and on <code>/verify/*</code> and{" "}
                         <code>/quote</code> it raises your limit to 300 per minute. Never in the browser, a mobile app or a repository.
                       </p>
                     </li>
@@ -708,7 +741,8 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <li className="rounded-xl border border-line bg-surface-2/50 px-4 py-3">
                       <code>sk_test_…</code> <Badge tone="danger" className="ml-1">secreta</Badge>
                       <p className="mt-1">
-                        Solo en tu servidor. Abre <code>/me</code> y <code>/webhooks/*</code>, y en <code>/verify/*</code> y{" "}
+                        Solo en tu servidor. Abre <code>/me</code>, <code>/webhooks/*</code>, <code>/payments</code>, <code>/claims</code> y
+                        las órdenes de Etherfuse de la rampa, y en <code>/verify/*</code> y{" "}
                         <code>/quote</code> sube tu límite a 300 por minuto. Nunca en el navegador, una app móvil ni un repositorio.
                       </p>
                     </li>
@@ -738,17 +772,18 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       <code>X-Client-Version</code> on <code>/sponsor</code>. <code>X-RateLimit-*</code> and <code>Retry-After</code>{" "}
                       are exposed to your code. Routes that use <code>sk_test</code> have no CORS.
                     </p>
-                    <p>They cannot be revoked because there is no database to record them in.</p>
+                    <p>They cannot be revoked yet: they are signed and we don&apos;t record them.</p>
                     <p>
                       <strong>Idempotency</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>:{" "}
-                      <code>POST /payments</code> and <code>POST /claims</code> require the <code>Idempotency-Key</code> header (any
-                      string of yours, up to 255 characters, scoped to your app). If the network drops and you retry with the same key,
-                      you get the same movement (<code>200</code> + <code>Idempotent-Replayed: true</code>) and{" "}
+                      <code>POST /ramp/orders</code>, <code>/payments</code> and <code>/claims</code> require the{" "}
+                      <code>Idempotency-Key</code> header (any string of yours, up to 255 characters, scoped to your app; an order without a{" "}
+                      <code>sk_test</code> shares its space with everyone&apos;s, so use a UUID). If the network drops and you retry with the
+                      same key, you get the same order or movement (<code>200</code> + <code>Idempotent-Replayed: true</code>) and{" "}
                       <strong>nothing is paid twice</strong>; the same key with a different body returns{" "}
                       <code>422 idempotency_mismatch</code>; if the first one is still running, <code>409 idempotency_in_progress</code>{" "}
-                      (retry with the same key). It works without a database, so the key is valid as long as the testnet
-                      exists (how, in <a href="#pagos-testnet-guia">testnet payments</a>). The test ramp does not take one: simulating the
-                      deposit is idempotent per order. Storing the response in a database is planned for production.
+                      (retry with the same key). Payments and claims do it without a database, so the key is valid as long as the testnet
+                      exists (how, in <a href="#pagos-testnet-guia">testnet payments</a>). Simulating a deposit takes no key: each
+                      order takes a single one.
                     </p>
                   </>
                 ) : (
@@ -762,17 +797,18 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       <code>X-Client-Version</code> en <code>/sponsor</code>. Tu código puede leer <code>X-RateLimit-*</code> y{" "}
                       <code>Retry-After</code>. Las rutas que usan <code>sk_test</code> no tienen CORS.
                     </p>
-                    <p>No se pueden revocar porque no hay base de datos donde anotarlas.</p>
+                    <p>Todavía no se pueden revocar: van firmadas y no las anotamos.</p>
                     <p>
                       <strong>Idempotencia</strong> <span className="ml-1 align-middle"><StatusBadge status="beta" lang={lang} /></span>:{" "}
-                      <code>POST /payments</code> y <code>POST /claims</code> exigen el encabezado <code>Idempotency-Key</code> (cualquier
-                      texto tuyo, hasta 255 caracteres, por app). Si la red se corta y reintentas con la misma llave, recibes el mismo
-                      movimiento (<code>200</code> + <code>Idempotent-Replayed: true</code>) y <strong>nada se paga dos veces</strong>; la
+                      <code>POST /ramp/orders</code>, <code>/payments</code> y <code>/claims</code> exigen el encabezado{" "}
+                      <code>Idempotency-Key</code> (cualquier texto tuyo, hasta 255 caracteres, por app; una orden sin{" "}
+                      <code>sk_test</code> comparte espacio con las de cualquiera, así que usa un UUID). Si la red se corta y reintentas con la
+                      misma llave, recibes la misma orden o el mismo movimiento (<code>200</code> +{" "}
+                      <code>Idempotent-Replayed: true</code>) y <strong>nada se paga dos veces</strong>; la
                       misma llave con otro cuerpo da <code>422 idempotency_mismatch</code>, y si la primera sigue en curso,{" "}
-                      <code>409 idempotency_in_progress</code> (reintenta con la misma llave). Funciona sin base de datos, así que la llave vale
-                      mientras exista la testnet (cómo, en <a href="#pagos-testnet-guia">pagos de testnet</a>). La rampa de prueba no la
-                      pide: simular el depósito es idempotente por orden. Guardar la respuesta en una base de datos está planeado para
-                      producción.
+                      <code>409 idempotency_in_progress</code> (reintenta con la misma llave). Los pagos y saldos reclamables lo hacen sin base
+                      de datos, así que la llave vale mientras exista la testnet (cómo, en{" "}
+                      <a href="#pagos-testnet-guia">pagos de testnet</a>). Simular el depósito no la pide: cada orden acepta uno solo.
                     </p>
                   </>
                 )}
@@ -836,17 +872,22 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       than 5 minutes off.
                     </li>
                     <li>
-                      Answer <code>2xx</code> fast. If you answer 5xx, 408 or 429, or do not answer within 5 s, we retry: 3 attempts
-                      with waits of 0.8 s and 2 s. We do not follow redirects.
+                      Answer <code>2xx</code> within 5 seconds and do the slow work afterwards. If you do not, we try again. We do not
+                      follow redirects.
                     </li>
                   </ol>
                   <p>
-                    <strong>What exists today:</strong> <code>POST /webhooks/test</code> sends a sample event (
-                    <code>ramp.order.created</code>, <code>ramp.order.completed</code> or <code>verification.completed</code>) with{" "}
-                    <code>simulated: true</code> and <code>livemode: false</code>, and returns the log of attempts. Real events (
-                    <code>payment.completed</code>, <code>claim.created</code>, <code>ramp.order.completed</code>) go to the{" "}
-                    <code>webhookUrl</code> you send with each request. There is no saved URL per account yet: that comes with the
-                    database.
+                    <strong>Ramp orders:</strong> create the order with <code>webhookUrl</code> and you get{" "}
+                    <code>ramp.order.funded</code>, then <code>ramp.order.completed</code> with the hash, or{" "}
+                    <code>ramp.order.failed</code>, <code>ramp.order.expired</code> or <code>ramp.order.refunded</code>. Each event gets 10
+                    attempts over about 3 days, and <code>GET /webhooks/deliveries</code> shows what your receiver answered to each one. A
+                    retry can arrive after a newer event: go by <code>data.status</code>.
+                  </p>
+                  <p>
+                    <strong>Payments and claims:</strong> <code>payment.completed</code> and <code>claim.created</code> also go to the{" "}
+                    <code>webhookUrl</code> of the request, with 3 attempts in about 15 seconds. To test your receiver,{" "}
+                    <code>POST /webhooks/test</code> sends a sample of any event with <code>simulated: true</code>. There is no single URL
+                    for your whole app yet.
                   </p>
                 </>
               ) : (
@@ -863,17 +904,22 @@ export function DocsBody({ lang }: { lang: Lang }) {
                       de 5 minutos de diferencia.
                     </li>
                     <li>
-                      Responde <code>2xx</code> rápido. Si respondes 5xx, 408 o 429, o no contestas en 5 s, reintentamos: 3 intentos
-                      con espera de 0.8 s y 2 s. No seguimos redirecciones.
+                      Responde <code>2xx</code> en menos de 5 segundos y deja lo lento para después. Si no, lo volvemos a intentar. No
+                      seguimos redirecciones.
                     </li>
                   </ol>
                   <p>
-                    <strong>Lo que existe hoy:</strong> <code>POST /webhooks/test</code> manda un evento de ejemplo (
-                    <code>ramp.order.created</code>, <code>ramp.order.completed</code> o <code>verification.completed</code>) con{" "}
-                    <code>simulated: true</code> y <code>livemode: false</code>, y te devuelve el registro de intentos. Los eventos reales (
-                    <code>payment.completed</code>, <code>claim.created</code>, <code>ramp.order.completed</code>) llegan a la{" "}
-                    <code>webhookUrl</code> que mandas en cada petición. Todavía no hay una URL guardada por cuenta: eso llega con la
-                    base de datos.
+                    <strong>Órdenes de la rampa:</strong> crea la orden con <code>webhookUrl</code> y te llega{" "}
+                    <code>ramp.order.funded</code>, luego <code>ramp.order.completed</code> con el hash, o{" "}
+                    <code>ramp.order.failed</code>, <code>ramp.order.expired</code> o <code>ramp.order.refunded</code>. Cada evento se intenta
+                    10 veces en unos 3 días, y <code>GET /webhooks/deliveries</code> muestra qué contestó tu receptor a cada intento. Un
+                    reintento puede llegar después de un evento más nuevo: guíate por <code>data.status</code>.
+                  </p>
+                  <p>
+                    <strong>Pagos y saldos reclamables:</strong> <code>payment.completed</code> y <code>claim.created</code> también llegan a la{" "}
+                    <code>webhookUrl</code> de la petición, con 3 intentos en unos 15 segundos. Para probar tu receptor,{" "}
+                    <code>POST /webhooks/test</code> manda un ejemplo de cualquier evento con <code>simulated: true</code>. Todavía no hay una
+                    sola URL para toda tu app.
                   </p>
                 </>
               )}
@@ -945,73 +991,101 @@ export function DocsBody({ lang }: { lang: Lang }) {
               {en ? (
                 <>
                   <p>
-                    The SPEI is <strong>simulated</strong> (the CLABE and the reference are for demo only); the settlement is{" "}
-                    <strong>real on the Stellar testnet</strong>: a payment signed from our public account, with the text memo{" "}
-                    <code>mongli:onr_test_…</code>, and a hash and ledger you can open on stellar.expert.
+                    The SPEI is <strong>simulated</strong>; the delivery is <strong>real on the Stellar testnet</strong>, with a hash
+                    and ledger you can open on stellar.expert. The <strong>Etherfuse sandbox</strong> quotes, processes and delivers
+                    USDC orders.
                   </p>
                   <ol className="list-decimal space-y-1.5 pl-5">
                     <li>
-                      <code>POST /ramp/orders</code> quotes live (<strong>
-                        {QUOTE_LIMITS.minMxn} to {num(QUOTE_LIMITS.maxMxn)} MXN per order
+                      <code>POST /ramp/wallets</code> registers your test wallet, once. It needs a trustline to Circle&apos;s test USDC
+                      and signs a text to prove it is yours. This call and the next one need your <code>sk_test_</code>. On{" "}
+                      <Link href={r("/rampas")} className={LINK_TINTA}>
+                        /rampas
+                      </Link>{" "}
+                      we create and register one for you.
+                    </li>
+                    <li>
+                      <code>POST /ramp/orders</code> creates the order (<strong>
+                        {QUOTE_LIMITS.minMxn} to {ETHERFUSE_SANDBOX_MAX_MXN} MXN
                       </strong>) and returns a signed <code>token</code>. Keep it: it is the only way to check or settle the order. It
-                      expires after 25 minutes.
+                      expires after 25 minutes. Up to 3 orders per app can wait for their deposit (20 across every app); one more
+                      returns <code>429 pending_orders_limit</code>.
                     </li>
                     <li>
-                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> sends Circle test USDC if your account has a trustline
-                      and the testnet DEX has liquidity; otherwise, test XLM at a symbolic equivalent. Cap: {SETTLEMENT_CAPS.USDC} USDC or{" "}
-                      {SETTLEMENT_CAPS.XLM} XLM per order.
+                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> simulates the SPEI and returns <code>sending</code>:
+                      Etherfuse delivers the USDC about 2 minutes later.
                     </li>
                     <li>
-                      <code>GET /ramp/orders/{"{id}"}?token=…</code> derives the status from Horizon: <code>awaiting_deposit</code>,{" "}
-                      <code>sending</code>, <code>completed</code> or <code>expired</code>. <code>expired</code> is final: right after
-                      the 25 minutes the order stays in <code>awaiting_deposit</code> with <code>depositAccepted: false</code> until
-                      Horizon confirms that no payment is on its way.
+                      <code>GET /ramp/orders/{"{id}"}</code> returns the status: <code>awaiting_deposit</code>, <code>sending</code>,{" "}
+                      <code>completed</code>, <code>expired</code>, <code>failed</code> or <code>refunded</code>. <code>expired</code> is final: right after
+                      the 25 minutes the order stays in <code>awaiting_deposit</code> with <code>depositAccepted: false</code> until we
+                      confirm that no payment is on its way.
                     </li>
                   </ol>
+                  <p>
+                    <strong>Without Etherfuse:</strong> orders in XLM or with{" "}
+                    <code>provider: &quot;self_test&quot;</code> are paid by our public testnet account as soon as you simulate the
+                    deposit, with the memo <code>mongli:onr_test_…</code>. They accept up to {num(QUOTE_LIMITS.maxMxn)} MXN, need no
+                    registration or key, and pay out up to {SETTLEMENT_CAPS.USDC} USDC or {SETTLEMENT_CAPS.XLM} XLM.
+                  </p>
                 </>
               ) : (
                 <>
                   <p>
-                    El SPEI es <strong>simulado</strong> (la CLABE y la referencia son de demostración); la liquidación es{" "}
-                    <strong>real en la testnet de Stellar</strong>: un pago firmado desde nuestra cuenta pública, con memo de texto{" "}
-                    <code>mongli:onr_test_…</code>, hash y ledger que puedes abrir en stellar.expert.
+                    El SPEI es <strong>simulado</strong>; la entrega es <strong>real en la testnet de Stellar</strong>, con hash y ledger
+                    que puedes abrir en stellar.expert. Las órdenes en USDC las cotiza, las procesa y las entrega el{" "}
+                    <strong>sandbox de Etherfuse</strong>.
                   </p>
                   <ol className="list-decimal space-y-1.5 pl-5">
                     <li>
-                      <code>POST /ramp/orders</code> cotiza en vivo (<strong>
-                        de {QUOTE_LIMITS.minMxn} a {num(QUOTE_LIMITS.maxMxn)} MXN por orden
-                      </strong>) y te devuelve un <code>token</code> firmado. Guárdalo: es la única
-                      forma de consultar o liquidar la orden. Vence a los 25 minutos.
+                      <code>POST /ramp/wallets</code> registra tu wallet de prueba, una sola vez. Necesita trustline al USDC de prueba de
+                      Circle y firma un texto para probar que es tuya. Esta llamada y la siguiente piden tu <code>sk_test_</code>. En{" "}
+                      <Link href={r("/rampas")} className={LINK_TINTA}>
+                        /rampas
+                      </Link>{" "}
+                      te creamos y registramos una.
                     </li>
                     <li>
-                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> envía USDC de prueba de Circle si tu cuenta tiene
-                      trustline y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica. Tope: {SETTLEMENT_CAPS.USDC} USDC o{" "}
-                      {SETTLEMENT_CAPS.XLM} XLM por orden.
+                      <code>POST /ramp/orders</code> crea la orden (<strong>
+                        de {QUOTE_LIMITS.minMxn} a {ETHERFUSE_SANDBOX_MAX_MXN} MXN
+                      </strong>) y te devuelve un <code>token</code> firmado. Guárdalo: es la única forma de consultar o liquidar la
+                      orden. Vence a los 25 minutos. Cada app puede tener 3 órdenes sin depósito (20 entre todas); una más
+                      responde <code>429 pending_orders_limit</code>.
                     </li>
                     <li>
-                      <code>GET /ramp/orders/{"{id}"}?token=…</code> deriva el estado de Horizon: <code>awaiting_deposit</code>,{" "}
-                      <code>sending</code>, <code>completed</code> o <code>expired</code>. <code>expired</code> es definitivo: justo
-                      después de los 25 minutos la orden sigue en <code>awaiting_deposit</code> con <code>depositAccepted: false</code>{" "}
-                      hasta que Horizon confirma que no hay un pago en camino.
+                      <code>POST /ramp/orders/{"{id}"}/simulate-deposit</code> simula el SPEI y responde <code>sending</code>: Etherfuse
+                      entrega el USDC unos 2 minutos después.
+                    </li>
+                    <li>
+                      <code>GET /ramp/orders/{"{id}"}</code> devuelve el estado: <code>awaiting_deposit</code>, <code>sending</code>,{" "}
+                      <code>completed</code>, <code>expired</code>, <code>failed</code> o <code>refunded</code>. <code>expired</code> es
+                      definitivo: justo después de los 25 minutos la orden sigue en <code>awaiting_deposit</code> con{" "}
+                      <code>depositAccepted: false</code> hasta confirmar que no hay un pago en camino.
                     </li>
                   </ol>
+                  <p>
+                    <strong>Sin Etherfuse:</strong> las órdenes en XLM o con{" "}
+                    <code>provider: &quot;self_test&quot;</code> las paga nuestra cuenta pública de testnet en cuanto simulas el
+                    depósito, con el memo <code>mongli:onr_test_…</code>. Aceptan hasta {num(QUOTE_LIMITS.maxMxn)} MXN, no piden
+                    registro ni llave y entregan como máximo {SETTLEMENT_CAPS.USDC} USDC o {SETTLEMENT_CAPS.XLM} XLM.
+                  </p>
                 </>
               )}
               <Mas resumen={en ? "Idempotency, retries and evidence" : "Idempotencia, reintentos y evidencia"}>
                 {en ? (
                   <>
                     <p>
-                      There is no database: that is why the token is the only way to follow the order. The statuses use the same names
-                      as the database will.
+                      The order is saved in our database, but not its token: that is why the token is the only way to follow it. If you lose
+                      it, repeat the same request with the same <code>Idempotency-Key</code> and you get it again.
                     </p>
                     <p>
-                      <strong>Idempotency without a database:</strong> each settlement also creates a 1 test XLM marker account that
-                      only our server can derive from the order id. Before paying we look it up on Horizon; if it exists, we return that
-                      payment&apos;s hash, and if two sends race, the network rejects the second one. Retrying after an error or a
-                      network drop is safe.
+                      <strong>A single payment per order:</strong> an Etherfuse order takes a single deposit. In orders our account
+                      pays, each settlement also creates a 1 test XLM marker account that only our server can derive from the order id.
+                      Before paying we look it up on Horizon; if it exists, we return that payment&apos;s hash, and if two sends race,
+                      the network rejects the second one. Retrying after an error or a network drop is safe.
                     </p>
                     <p>
-                      <strong>If the network is slow:</strong> <code>503 settlement_pending</code> (the payment may have gone out and
+                      <strong>If the network is slow</strong> (orders our account pays): <code>503 settlement_pending</code> (the payment may have gone out and
                       Horizon does not show it yet) and <code>503 horizon_lagging</code> (Horizon is behind and we cannot rule out that
                       it was already paid) carry <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> carries{" "}
                       <code>Retry-After: 60</code> and sent nothing. They are not payment failures: wait as long as the header asks,
@@ -1040,17 +1114,18 @@ export function DocsBody({ lang }: { lang: Lang }) {
                 ) : (
                   <>
                     <p>
-                      No hay base de datos: por eso el token es la única forma de seguir la orden. Los estados usan los mismos nombres
-                      que la base.
+                      La orden se guarda en nuestra base de datos, pero su token no: por eso el token es la única forma de seguirla. Si lo
+                      pierdes, repite la misma petición con la misma <code>Idempotency-Key</code> y lo recibes otra vez.
                     </p>
                     <p>
-                      <strong>Idempotencia sin base:</strong> cada liquidación crea también una cuenta marcador de 1 XLM de prueba que solo
-                      nuestro servidor puede calcular a partir del id de la orden. Antes de pagar la buscamos en Horizon; si existe,
-                      devolvemos el hash de ese pago, y si dos envíos compiten, la red rechaza el segundo. Reintentar después de un error o
-                      de un corte de red es seguro.
+                      <strong>Un solo pago por orden:</strong> una orden de Etherfuse acepta un solo depósito. En las que paga nuestra
+                      cuenta, cada liquidación crea también una cuenta marcador de 1 XLM de prueba que solo nuestro servidor puede
+                      calcular a partir del id de la orden. Antes de pagar la buscamos en Horizon; si existe, devolvemos el hash de ese
+                      pago, y si dos envíos compiten, la red rechaza el segundo. Reintentar después de un error o de un corte de red es
+                      seguro.
                     </p>
                     <p>
-                      <strong>Si la red tarda:</strong> <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
+                      <strong>Si la red tarda</strong> (órdenes que paga nuestra cuenta): <code>503 settlement_pending</code> (el pago pudo salir y Horizon aún no lo muestra) y{" "}
                       <code>503 horizon_lagging</code> (Horizon va atrasado y no podemos descartar que ya se haya pagado) traen{" "}
                       <code>Retry-After: 30</code>; <code>settlement_lookup_incomplete</code> trae <code>Retry-After: 60</code> y no envió
                       nada. No son fallas del pago: espera lo que pide el encabezado, consulta <code>GET /ramp/orders/{"{id}"}</code> con espera
@@ -1205,8 +1280,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <p>
                       <strong>Webhooks:</strong> send <code>webhookUrl</code> in the body and, when it finishes, you get{" "}
                       <code>payment.completed</code> or <code>claim.created</code> signed with your <code>whsec_</code> (Standard
-                      Webhooks, up to 3 attempts in ~15 s). Without a database there is no URL registry and no later retries; an
-                      idempotent retry does not resend it, unless the first attempt answered <code>503 payment_pending</code> on the same
+                      Webhooks, up to 3 attempts in ~15 s, with no later retries). An idempotent retry does not resend it, unless the first attempt answered <code>503 payment_pending</code> on the same
                       instance. To test your receiver without moving money, use <code>POST /webhooks/test</code> with those types.
                     </p>
                   </>
@@ -1233,8 +1307,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <p>
                       <strong>Webhooks:</strong> manda <code>webhookUrl</code> en el cuerpo y, al terminar, te llega{" "}
                       <code>payment.completed</code> o <code>claim.created</code> firmado con tu <code>whsec_</code> (Standard Webhooks, hasta 3
-                      intentos en ~15 s). Sin base de datos no hay registro de URLs ni reintentos posteriores; un reintento idempotente no lo
-                      reenvía, salvo que el primer intento respondiera <code>503 payment_pending</code> en la misma instancia. Para probar tu receptor sin mover dinero usa <code>POST /webhooks/test</code> con esos tipos.
+                      intentos en ~15 s, sin reintentos posteriores). Un reintento idempotente no lo reenvía, salvo que el primer intento respondiera <code>503 payment_pending</code> en la misma instancia. Para probar tu receptor sin mover dinero usa <code>POST /webhooks/test</code> con esos tipos.
                     </p>
                   </>
                 )}
@@ -1381,7 +1454,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <strong>
                       Test ramp: {QUOTE_LIMITS.minMxn} to {num(QUOTE_LIMITS.maxMxn)} MXN per order
                     </strong>{" "}
-                    (for withdrawals, the equivalent in USDC or XLM). Out of range: <code>400 amount_too_low</code> or{" "}
+                    (up to {ETHERFUSE_SANDBOX_MAX_MXN} with Etherfuse; for withdrawals, the equivalent in USDC or XLM). Out of range: <code>400 amount_too_low</code> or{" "}
                     <code>amount_too_high</code>.
                   </p>
                 </>
@@ -1400,7 +1473,7 @@ export function DocsBody({ lang }: { lang: Lang }) {
                     <strong>
                       Rampa de prueba: de {QUOTE_LIMITS.minMxn} a {num(QUOTE_LIMITS.maxMxn)} MXN por orden
                     </strong>{" "}
-                    (en retiro, su equivalente en USDC o XLM). Fuera de rango: <code>400 amount_too_low</code> o{" "}
+                    (hasta {ETHERFUSE_SANDBOX_MAX_MXN} con Etherfuse; en retiro, su equivalente en USDC o XLM). Fuera de rango: <code>400 amount_too_low</code> o{" "}
                     <code>amount_too_high</code>.
                   </p>
                 </>

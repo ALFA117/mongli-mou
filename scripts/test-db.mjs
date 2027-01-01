@@ -7,7 +7,7 @@
 
 import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1169,10 +1169,10 @@ test('QA apps: live sin habilitar, app suspendida o sandbox en live no mueven di
     'live_mode_disabled',
   );
   const liveB = await newCustomer(3, S.appB, 'live'); // la app B sí tiene live
-  await expectError(
-    () => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider: 'sandbox' }),
-    'ramp_orders_sandbox_only_test',
-  );
+  for (const provider of ['sandbox', 'etherfuse_sandbox']) {
+    await expectError(() => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider }), 'ramp_orders_sandbox_only_test');
+  }
+  await expectError(() => insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live', provider: 'inventado' }), 'ramp_orders_provider_check');
   await insertRamp({ app: S.appB, customer: liveB, amount: 100, mode: 'live' });
   const c = await newCustomer(3);
   await q(`update apps set status = 'suspended' where id = $1`, [S.appA]);
@@ -1243,7 +1243,7 @@ test('QA webhooks: SSRF con IPs disfrazadas y nombres internos', async () => {
 test('QA Supabase: anon y authenticated no leen tablas ni llaman funciones sensibles', async () => {
   for (const role of ['anon', 'authenticated']) {
     await asRole(role, async () => {
-      for (const t of ['customers', 'ledger_account_balances', 'audit_log', 'ramp_orders', 'api_keys']) {
+      for (const t of ['customers', 'ledger_account_balances', 'audit_log', 'ramp_orders', 'api_keys', 'etherfuse_events']) {
         await expectError(() => q(`select * from ${t} limit 1`), 'permission denied', `(${role} ${t}) `);
       }
       await expectError(() => q(`select mongli_ledger_assert_transaction(gen_random_uuid())`), 'permission denied');
@@ -2360,6 +2360,179 @@ test('jobs/cron.sql: el hueco de permisos de pg_net existe, el revoke solo lo ci
   assert.ok((await secuencias()).every((f) => f.resultado.startsWith('Cerrado')));
   await asRole('mongli_api', () => expectError(() => q(SETVAL), 'permission denied', '(setval) '));
   await q(`delete from uptime_probes`);
+});
+
+// ---------------------------------------------------------------------
+// 0004: órdenes de prueba de la rampa e Idempotency-Key
+// ---------------------------------------------------------------------
+
+const TEST_RAMP = '00000000-0000-4000-8000-000000000001';
+const publicId = () =>
+  'onr_test_' + Array.from(randomBytes(12), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+const insertTestRamp = async (over = {}) => {
+  const row = {
+    app_id: TEST_RAMP,
+    mode: 'test',
+    direction: 'on',
+    fiat_amount_minor: 10000,
+    crypto_asset: 'USDC',
+    crypto_amount_minor: 50029225,
+    destination_address: gAddress(),
+    provider: 'etherfuse_sandbox',
+    quote_expires_at: new Date(Date.now() + 25 * 60_000).toISOString(),
+    public_id: publicId(),
+    client_app: 'app_prueba01',
+    quote: '{"amountOut": 5.0029225}',
+    ...over,
+  };
+  const cols = Object.keys(row);
+  const values = cols.map((_, i) => `$${i + 1}`).join(', ');
+  return (await one(`insert into ramp_orders (${cols.join(', ')}) values (${values}) returning id`, Object.values(row))).id;
+};
+
+test('0004: una orden sin cliente solo cabe en test, y los topes KYC siguen para las que sí tienen', async () => {
+  await ctx(TEST_RAMP, 'test');
+  const id = await insertTestRamp({ fiat_amount_minor: 2000000 });
+  for (const st of ['awaiting_deposit', 'expired', 'deposit_received', 'converting', 'sending']) {
+    await q(`update ramp_orders set status = $2 where id = $1`, [id, st]);
+  }
+  await q(`update apps set live_enabled = true where id = $1`, [TEST_RAMP]);
+  await expectError(() => insertTestRamp({ mode: 'live' }), 'ramp_orders_live_needs_customer');
+  await q(`update apps set live_enabled = false where id = $1`, [TEST_RAMP]);
+  await ctx(S.appA, 'test');
+  await expectError(() => insertRamp({ customer: S.cus0 }), 'kyc_');
+});
+
+test('0004: el id público es único, y lo que vio el cliente no se cambia después', async () => {
+  const same = publicId();
+  const id = await insertTestRamp({ public_id: same });
+  await expectError(() => insertTestRamp({ public_id: same }), 'ramp_orders_public_id_key');
+  await expectError(() => insertTestRamp({ public_id: 'onr_live_abcdefghijkm' }), 'ramp_orders_public_id_format');
+  await expectError(() => insertTestRamp({ quote: '[]' }), 'ramp_orders_quote_object');
+  const changes = {
+    public_id: publicId(),
+    client_app: 'app_otra0001',
+    webhook_url: 'https://hooks.ejemplo.mx/x',
+    quote: '{"amountOut": 9}',
+  };
+  for (const [col, value] of Object.entries(changes)) {
+    await expectError(() => q(`update ramp_orders set ${col} = $2 where id = $1`, [id, value]), 'ramp_order_immutable', `en ${col} `);
+  }
+});
+
+test('0004: una Idempotency-Key terminada queda atada a su orden, con el rol de la API', async () => {
+  await ctx(TEST_RAMP, 'test');
+  await db.exec('set role mongli_api');
+  const a = await insertTestRamp();
+  const b = await insertTestRamp();
+  const key = (
+    await one(
+      `insert into idempotency_keys (app_id, mode, key, request_method, request_path, request_hash)
+       values ($1, 'test', 'ramp:llave-0004', 'POST', '/api/v1/ramp/orders', $2) returning id`,
+      [TEST_RAMP, sha('cuerpo')],
+    )
+  ).id;
+  const setOrder = (order) => q(`update idempotency_keys set ramp_order_id = $2 where id = $1`, [key, order]);
+  const setBody = (body) => q(`update idempotency_keys set request_hash = $2 where id = $1`, [key, sha(body)]);
+  await setOrder(a);
+  await expectError(() => setBody('otro cuerpo'), 'idempotency_key_immutable', 'con una orden guardada ');
+  await setOrder(null);
+  await setBody('cuerpo corregido'); // sin orden ni respuesta todavía no pasó nada
+  await setOrder(b);
+  await q(`update idempotency_keys set response_code = 201 where id = $1`, [key]);
+  await expectError(() => setOrder(a), 'idempotency_response_frozen');
+  await expectError(() => setOrder(null), 'idempotency_response_frozen');
+  await expectError(() => setBody('cuerpo'), 'idempotency_key_immutable', 'con respuesta ');
+  await db.exec('reset role');
+  await ctx(S.appA, 'test');
+});
+
+test('0005: un aviso de Etherfuse no se edita ni se borra, y solo su app lo ve', async () => {
+  await ctx(TEST_RAMP, 'test');
+  await db.exec('set role mongli_api');
+  const order = await insertTestRamp();
+  const event = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
+  const insert = (over = {}) => {
+    const row = {
+      event_id: event,
+      app_id: TEST_RAMP,
+      mode: 'test',
+      ramp_order_id: order,
+      reported_status: 'funded',
+      occurred_at: '2026-12-28T17:09:41Z',
+      ...over,
+    };
+    const cols = Object.keys(row);
+    const values = cols.map((_, i) => `$${i + 1}`).join(', ');
+    return q(`insert into etherfuse_events (${cols.join(', ')}) values (${values})`, Object.values(row));
+  };
+  const set = (change) => q(`update etherfuse_events set ${change} where event_id = $1`, [event]);
+  await insert();
+  await expectError(() => insert(), 'etherfuse_events_pkey', 'con el mismo eventId ');
+  await expectError(() => insert({ event_id: randomUUID(), ramp_order_id: randomUUID() }), 'code=23503', 'de una orden que no existe ');
+  for (const change of [`reported_status = 'completed'`, 'occurred_at = now()', 'received_at = now()', 'event_id = gen_random_uuid()']) {
+    await expectError(() => set(change), 'permission denied', `(${change}) `);
+  }
+  await expectError(() => q(`delete from etherfuse_events where event_id = $1`, [event]), 'permission denied');
+  await expectError(() => set('confirmed_at = now()'), 'etherfuse_events_confirmed', 'sin el estado que se confirmó ');
+  await set(`deliveries = deliveries + 1, confirmed_at = now(), confirmed_status = 'funded'`);
+  await ctx(S.appA, 'test');
+  assert.equal(Number((await one('select count(*) as n from etherfuse_events')).n), 0, 'otra app no lo ve');
+  await db.exec('reset role');
+  await expectError(() => insert({ event_id: randomUUID(), app_id: S.appA }), 'code=23503', 'con la orden de otra app ');
+});
+
+const eventId = () => `evt_${randomBytes(12).toString('hex')}`;
+const insertOrderDelivery = async (order, over = {}) => {
+  const row = { app_id: TEST_RAMP, mode: 'test', ramp_order_id: order, event_id: eventId(), event_type: 'ramp.order.completed', payload: '{}', ...over };
+  const cols = Object.keys(row);
+  const values = cols.map((_, i) => `$${i + 1}`).join(', ');
+  return (await one(`insert into webhook_deliveries (${cols.join(', ')}) values (${values}) returning id`, Object.values(row))).id;
+};
+
+test('0006: cada aviso de una orden existe una vez, y no cambia de orden', async () => {
+  await ctx(TEST_RAMP, 'test');
+  await db.exec('set role mongli_api');
+  const order = await insertTestRamp({ webhook_url: 'https://hooks.ejemplo.mx/m' });
+  const other = await insertTestRamp();
+  const id = await insertOrderDelivery(order);
+  await expectError(() => insertOrderDelivery(order), 'webhook_deliveries_once_per_order');
+  await insertOrderDelivery(order, { event_type: 'ramp.order.funded' });
+  await expectError(() => insertOrderDelivery(null), 'webhook_deliveries_one_destination', 'sin destino ');
+  await expectError(() => insertOrderDelivery(randomUUID()), 'code=23503', 'de una orden que no existe ');
+  await expectError(() => q(`update webhook_deliveries set ramp_order_id = $2 where id = $1`, [id, other]), 'webhook_delivery_immutable');
+  await db.exec('reset role');
+  await ctx(S.appA, 'test');
+  await expectError(() => insertOrderDelivery(other, { app_id: S.appA }), 'code=23503', 'con la orden de otra app ');
+  const { id: endpoint } = await one(`select id from webhook_endpoints where app_id = $1 and mode = 'test' limit 1`, [S.appA]);
+  await expectError(() => insertOrderDelivery(other, { endpoint_id: endpoint }), 'webhook_deliveries_one_destination', 'con dos destinos ');
+});
+
+test('0006: cada intento deja su renglón, que solo escribe el trigger y solo ve su app', async () => {
+  await ctx(TEST_RAMP, 'test');
+  await db.exec('set role mongli_api');
+  const id = await insertOrderDelivery(await insertTestRamp({ webhook_url: 'https://hooks.ejemplo.mx/m' }));
+  const set = (change) => q(`update webhook_deliveries set ${change} where id = $1`, [id]);
+  await set(`status = 'delivering'`);
+  await set(`status = 'pending', attempts = 1, last_response_code = 500, last_error = 'HTTP 500'`);
+  await set('next_attempt_at = now()'); // reprogramar no es un intento
+  await set(`status = 'delivering'`);
+  await set(`status = 'succeeded', attempts = 2, last_response_code = 200, last_error = null`);
+  const log = await q(`select attempt, response_code, error, finished_at >= started_at as ordered from webhook_attempts where delivery_id = $1 order by attempt`, [id]);
+  assert.deepEqual(log.rows, [
+    { attempt: 1, response_code: 500, error: 'HTTP 500', ordered: true },
+    { attempt: 2, response_code: 200, error: null, ordered: true },
+  ]);
+  const forge = () => q(`insert into webhook_attempts (delivery_id, attempt, app_id, mode, started_at) values ($1, 3, $2, 'test', now())`, [id, TEST_RAMP]);
+  const edit = () => q(`update webhook_attempts set response_code = 200 where delivery_id = $1`, [id]);
+  await expectError(forge, 'permission denied');
+  await expectError(edit, 'permission denied');
+  await ctx(S.appA, 'test');
+  assert.equal(Number((await one(`select count(*) as n from webhook_attempts where delivery_id = $1`, [id])).n), 0, 'otra app no lo ve');
+  await db.exec('reset role');
+  await ctx(TEST_RAMP, 'test');
+  await expectError(edit, 'webhook_attempts_append_only', 'ni el dueño ');
+  await ctx(S.appA, 'test');
 });
 
 // ---------------------------------------------------------------------

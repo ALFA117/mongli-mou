@@ -8,7 +8,7 @@
       "identifier": "Apache-2.0"
     },
     "summary": "Mexican peso money infrastructure on Stellar.",
-    "description": "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, events are simulated). The test ramp (/ramp/*) needs no key: it creates an order with a signed token, simulates the SPEI transfer and settles with a real payment on the Stellar testnet (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. Hi, we're Mongli.mou. Message us on Telegram: @alfa_edg and @Onii_Diego.",
+    "description": "Endpoints with x-status: live respond today. Verification, network, quote and status need no key (60/min per IP; an optional sk_test raises it to 300/min on /verify/* and /quote). /me and /webhooks/* require Bearer sk_test_, created with POST /keys (test mode: keys expire after 30 days, can't be revoked, /webhooks/test events are simulated). The test ramp (/ramp/*) creates an order with a signed token, simulates the SPEI transfer and settles for real on the Stellar testnet. The Etherfuse sandbox quotes, processes and delivers USDC orders to wallets registered with POST /ramp/wallets; both calls need Bearer sk_test_, with up to 3 unpaid orders per app and 20 overall (429 pending_orders_limit) (poll GET /ramp/orders/{id} until it's no longer sending); orders in XLM or with provider self_test need no key and are paid by our own testnet account (idempotent through a marker account; 503 settlement_pending and horizon_lagging include Retry-After). /payments and /claims move real test XLM or USDC on testnet, with no real value, using sk_test and a required Idempotency-Key (cap of 10 XLM or 10 USDC per movement; if the testnet account would fall below its 300 XLM floor, 503 treasury_low without sending anything); there is no mainnet here. GET /evidence lists the real testnet ramp settlements, payments and claimable balances, and the orders Etherfuse delivered. /verify/*, /quote and /sponsor have open CORS without credentials (Access-Control-Allow-Origin: *; the preflight allows Content-Type and X-Mongli-Client, plus Authorization on /verify/* and /quote and X-Client-Name/X-Client-Version on /sponsor; X-RateLimit-*, Retry-After and X-Request-Id are exposed); routes that use sk_test have no CORS. Responses cached by the CDN (network, status, evidence, quote without a key, GET /sponsor) carry no X-RateLimit-* or X-Request-Id headers; errors and no-store responses do. A path with an invalid percent-encoding returns 400 invalid_path. Every 503 carries Retry-After except not_configured and mainnet_account_rejected. Status lookups that reach Horizon (GET /ramp/orders/{id}, /payments/{id}, /claims/{id} and the lookups inside simulate-deposit, /payments and /claims) are capped at 30 per minute per IP (429 lookups_limited). Endpoints with x-status: beta are planned and return 501 not_implemented today; their shape may change. A route that doesn't exist returns 404 not_found in JSON. Error messages (error.message) are in Spanish by default and in English with Accept-Language: en; use error.code in your code. Human-readable docs: /desarrolladores. Hi, we're Mongli.mou. Message us on Telegram: @alfa_edg and @Onii_Diego.",
     "contact": {
       "name": "Mongli.mou team",
       "url": "https://t.me/alfa_edg"
@@ -40,11 +40,11 @@
     },
     {
       "name": "Test keys and webhooks",
-      "description": "Stateless sk_test/pk_test keys and sample webhooks signed with Standard Webhooks."
+      "description": "Stateless sk_test/pk_test keys, sample webhooks signed with Standard Webhooks and the delivery log of your ramp orders' webhooks."
     },
     {
       "name": "Test ramp (testnet)",
-      "description": "Deposit orders with no database (signed token). The SPEI transfer is simulated; settlement is a real payment on the Stellar testnet with memo \"mongli:<id>\", idempotent through a marker account created in the same transaction."
+      "description": "Deposit orders with a required Idempotency-Key and a signed token per order. The SPEI transfer is simulated; the delivery is a real Stellar testnet transaction. The Etherfuse sandbox quotes, processes and delivers USDC orders to registered wallets; orders in XLM or with provider \"self_test\" are paid by our own testnet account, idempotent through a marker account."
     },
     {
       "name": "Testnet payments",
@@ -1043,7 +1043,7 @@
       "get": {
         "operationId": "quote",
         "summary": "Quote a deposit or withdrawal",
-        "description": "Deposit: converts pesos to USDC or XLM. Withdrawal: converts USDC or XLM to pesos. It uses the live USD/MXN exchange rate and, for XLM, the Stellar order book (SDEX) on mainnet. It breaks down the Mongli fee (50 bps) and the FX fee (20 bps), calculated on the peso value. It's an informational quote: it doesn't create an order yet and the withdrawal's SPEI transfer is simulated.",
+        "description": "Deposit: converts pesos to USDC or XLM. Withdrawal: converts USDC or XLM to pesos. It uses the live USD/MXN exchange rate and, for XLM, the Stellar order book (SDEX) on mainnet. It breaks down the Mongli fee (50 bps) and the FX fee (20 bps), calculated on the peso value. It's an informational quote: it doesn't create an order, and the withdrawal's SPEI transfer is simulated.",
         "tags": [
           "Network, pricing and status"
         ],
@@ -1105,6 +1105,20 @@
             }
           },
           {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "With “etherfuse_sandbox” (deposits to USDC only, 50 to 500 MXN) the price and the fee come from the Etherfuse sandbox: the same ones a USDC order from POST /ramp/orders uses.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "self_test",
+                "etherfuse_sandbox"
+              ],
+              "default": "self_test"
+            }
+          },
+          {
             "name": "Authorization",
             "in": "header",
             "required": false,
@@ -1150,7 +1164,7 @@
             }
           },
           "400": {
-            "description": "missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, invalid_asset, invalid_source_asset or invalid_pair.",
+            "description": "missing_amount, invalid_amount, conflicting_amount, amount_too_low, amount_too_high, amount_out_of_range (Etherfuse only), invalid_asset, invalid_source_asset, invalid_pair, invalid_provider or provider_asset_not_supported.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1207,8 +1221,18 @@
               }
             }
           },
+          "502": {
+            "description": "With provider=etherfuse_sandbox: its sandbox rejected the quote (provider_rejected) or returned something unexpected (provider_unexpected_response).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). Also not_configured if you sent Authorization and the server has no keys configured (no Retry-After).",
+            "description": "fx_unavailable: no exchange rate and no saved value from the last 10 minutes (Retry-After: 30). dex_unavailable: no XLM/USDC price from Horizon mainnet and no saved one (Retry-After: 10, or the time until this server has mainnet lookups again). provider_unavailable: with provider=etherfuse_sandbox, its sandbox didn't respond (Retry-After). provider_asset_unavailable: its sandbox no longer offers Circle's test USDC (Retry-After: 300). Also not_configured if that provider has no key on this server, or if you sent Authorization and the server has no keys configured (no Retry-After).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1359,7 +1383,7 @@
       "post": {
         "operationId": "keysCreate",
         "summary": "Create test keys",
-        "description": "Creates a key pair for a new app: sk_test_ (secret, only on your server) and pk_test_ (publishable). No account or email required. Keys are signed and stateless: they expire after 30 days and can't be revoked yet because there's no database.",
+        "description": "Creates a key pair for a new app: sk_test_ (secret, only on your server) and pk_test_ (publishable). No account or email required. Keys are signed and stateless: they expire after 30 days and can't be revoked yet, because we don't record them.",
         "tags": [
           "Test keys and webhooks"
         ],
@@ -1416,7 +1440,7 @@
                   },
                   "devSecret": false,
                   "warning": "Guarda la sk_test ahora: no la volveremos a mostrar. Úsala solo desde tu servidor; la pk_test sí puede ir en el navegador.",
-                  "note": "Modo prueba: las llaves vencen en 30 días y todavía no se pueden revocar (no hay base de datos). Si se filtra una, deja de usarla y crea otra."
+                  "note": "Modo prueba: las llaves vencen en 30 días y todavía no se pueden revocar (no las anotamos). Si se filtra una, deja de usarla y crea otra."
                 }
               }
             }
@@ -1694,7 +1718,11 @@
                   "toleranceSeconds": 300,
                   "eventTypes": [
                     "ramp.order.created",
+                    "ramp.order.funded",
                     "ramp.order.completed",
+                    "ramp.order.failed",
+                    "ramp.order.expired",
+                    "ramp.order.refunded",
                     "verification.completed",
                     "payment.completed",
                     "claim.created"
@@ -1818,7 +1846,11 @@
                     "type": "string",
                     "enum": [
                       "ramp.order.created",
+                      "ramp.order.funded",
                       "ramp.order.completed",
+                      "ramp.order.failed",
+                      "ramp.order.expired",
+                      "ramp.order.refunded",
                       "verification.completed",
                       "payment.completed",
                       "claim.created"
@@ -2003,16 +2035,705 @@
         }
       }
     },
-    "/ramp/orders": {
+    "/webhooks/deliveries": {
+      "get": {
+        "operationId": "webhooksDeliveries",
+        "summary": "Check your orders' webhooks",
+        "description": "The ramp.order.* events we send to your orders' webhookUrl, newest first (up to 50), with every attempt: when it went out, what your receiver answered and when the next one is due.",
+        "tags": [
+          "Test keys and webhooks"
+        ],
+        "x-status": "live",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": true,
+            "description": "Bearer sk_test_…",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "An order id (onr_test_…), to see only its events.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^req_[0-9a-f]{32}$"
+                },
+                "description": "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it."
+              },
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeliveriesResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "mode": "test",
+                  "app": "app_e8k2QQ6CZBBCTSUY",
+                  "deliveries": [
+                    {
+                      "id": "evt_5d0c1f7a92b84e3610fa7c25",
+                      "type": "ramp.order.completed",
+                      "order": "onr_test_6x7prsgdt6aw",
+                      "url": "https://tuapp.mx/webhooks/mongli",
+                      "status": "delivered",
+                      "createdAt": "2026-12-23T00:11:09.412Z",
+                      "deliveredAt": "2026-12-23T00:11:15.030Z",
+                      "nextAttemptAt": null,
+                      "attempts": [
+                        {
+                          "attempt": 1,
+                          "sentAt": "2026-12-23T00:11:09.430Z",
+                          "status": 500,
+                          "ok": false,
+                          "error": "Tu receptor respondió HTTP 500."
+                        },
+                        {
+                          "attempt": 2,
+                          "sentAt": "2026-12-23T00:11:14.871Z",
+                          "status": 204,
+                          "ok": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key, invalid_api_key or expired_api_key. Includes WWW-Authenticate: Bearer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You used a pk_test_ on a private endpoint (publishable_key_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "order_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "order_not_found": {
+                    "summary": "order_not_found",
+                    "value": {
+                      "error": {
+                        "code": "order_not_found",
+                        "message": "No existe una orden con ese id (tiene la forma onr_test_…)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed; use GET (method_not_allowed). Includes the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Per-minute request limit (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait."
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server doesn't have the key secret or a database configured (not_configured), or the database didn't respond (database_unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ramp/wallets": {
       "post": {
-        "operationId": "rampOrdersCreateTest",
-        "summary": "Create test order",
-        "description": "Creates a deposit order from a real quote (public exchange rate + SDEX). Returns a signed token (there's no database: save it) and SIMULATED SPEI payment details. The destination must be a G account that exists on testnet.",
+        "operationId": "rampWalletsCreate",
+        "summary": "Register test wallet",
+        "description": "Registers a test wallet so the Etherfuse sandbox can deliver USDC to it. You do it once per wallet. The secret key is never sent: the wallet signs a fixed text (SEP-53) that proves it's yours. On /rampas it takes one click.",
         "tags": [
           "Test ramp (testnet)"
         ],
         "x-status": "live",
-        "security": [],
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address",
+                  "signature"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "description": "G… account that exists on testnet, has a trustline to Circle's test USDC and doesn't exist on the public network (mainnet)."
+                  },
+                  "signature": {
+                    "type": "string",
+                    "description": "Base64 SEP-53 signature of the text “Mongli.mou: registrar wallet de prueba G…” (with your full address), made with that wallet's key."
+                  }
+                }
+              },
+              "example": {
+                "address": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                "signature": "TU_FIRMA_SEP53_EN_BASE64"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The wallet was already registered (reused: true).",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^req_[0-9a-f]{32}$"
+                },
+                "description": "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it."
+              },
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampWalletResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^req_[0-9a-f]{32}$"
+                },
+                "description": "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it."
+              },
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampWalletResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "mode": "test",
+                  "provider": "etherfuse_sandbox",
+                  "network": "testnet",
+                  "address": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                  "registered": true,
+                  "ready": true,
+                  "reused": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_json, missing_address, invalid_address, invalid_wallet_signature, secret_key_detected, destination_not_found, no_trustline, mainnet_wallet_rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_json": {
+                    "summary": "invalid_json",
+                    "value": {
+                      "error": {
+                        "code": "invalid_json",
+                        "message": "El cuerpo de la solicitud no es JSON válido."
+                      }
+                    }
+                  },
+                  "missing_address": {
+                    "summary": "missing_address",
+                    "value": {
+                      "error": {
+                        "code": "missing_address",
+                        "message": "Falta el campo «address» (cuenta G… de la testnet de Stellar)."
+                      }
+                    }
+                  },
+                  "invalid_address": {
+                    "summary": "invalid_address",
+                    "value": {
+                      "error": {
+                        "code": "invalid_address",
+                        "message": "La dirección no es una cuenta de Stellar válida: empieza con G y tiene 56 caracteres."
+                      }
+                    }
+                  },
+                  "invalid_wallet_signature": {
+                    "summary": "invalid_wallet_signature",
+                    "value": {
+                      "error": {
+                        "code": "invalid_wallet_signature",
+                        "message": "«signature» debe ser la firma SEP-53 en base64 del texto «Mongli.mou: registrar wallet de prueba G…», hecha con la llave de esa wallet."
+                      }
+                    }
+                  },
+                  "secret_key_detected": {
+                    "summary": "secret_key_detected",
+                    "value": {
+                      "error": {
+                        "code": "secret_key_detected",
+                        "message": "Eso es una llave secreta (empieza con S), no una dirección. No la compartas con nadie; usa tu dirección pública G."
+                      }
+                    }
+                  },
+                  "destination_not_found": {
+                    "summary": "destination_not_found",
+                    "value": {
+                      "error": {
+                        "code": "destination_not_found",
+                        "message": "Esa cuenta no existe en la testnet de Stellar. Fondéala con Friendbot y agrégale la trustline de USDC."
+                      }
+                    }
+                  },
+                  "no_trustline": {
+                    "summary": "no_trustline",
+                    "value": {
+                      "error": {
+                        "code": "no_trustline",
+                        "message": "La cuenta destino no tiene trustline al USDC de prueba de Circle (emisor GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5). Agrégala en tu wallet y vuelve a intentar."
+                      }
+                    }
+                  },
+                  "mainnet_wallet_rejected": {
+                    "summary": "mainnet_wallet_rejected",
+                    "value": {
+                      "error": {
+                        "code": "mainnet_wallet_rejected",
+                        "message": "Esa dirección también existe en la red principal de Stellar. Usa una wallet creada solo para pruebas."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_api_key, invalid_api_key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "missing_api_key": {
+                    "summary": "missing_api_key",
+                    "value": {
+                      "error": {
+                        "code": "missing_api_key",
+                        "message": "Lo que procesa el sandbox de Etherfuse pide tu llave de prueba: envía el encabezado Authorization: Bearer sk_test_…. Crea una gratis con POST /api/v1/keys o en /consola. Una orden con provider \"self_test\" no la necesita."
+                      }
+                    }
+                  },
+                  "invalid_api_key": {
+                    "summary": "invalid_api_key",
+                    "value": {
+                      "error": {
+                        "code": "invalid_api_key",
+                        "message": "La llave de API no es válida. Revisa que la copiaste completa (empieza con sk_test_)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "publishable_key_not_allowed, cross_site_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "publishable_key_not_allowed": {
+                    "summary": "publishable_key_not_allowed",
+                    "value": {
+                      "error": {
+                        "code": "publishable_key_not_allowed",
+                        "message": "Una llave pública (pk_test_) no puede usar este endpoint privado. Usa tu llave secreta sk_test_ desde tu servidor."
+                      }
+                    }
+                  },
+                  "cross_site_forbidden": {
+                    "summary": "cross_site_forbidden",
+                    "value": {
+                      "error": {
+                        "code": "cross_site_forbidden",
+                        "message": "Registra wallets desde Mongli.mou o con curl desde tu servidor, no desde otra página web."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed; use POST (method_not_allowed). Includes the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wallet_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "wallet_unavailable": {
+                    "summary": "wallet_unavailable",
+                    "value": {
+                      "error": {
+                        "code": "wallet_unavailable",
+                        "message": "Etherfuse no deja registrar esa wallet: otra organización ya la tiene o está desactivada. Usa una wallet de prueba nueva."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload_too_large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "payload_too_large": {
+                    "summary": "payload_too_large",
+                    "value": {
+                      "error": {
+                        "code": "payload_too_large",
+                        "message": "El cuerpo es demasiado grande (máximo 8 KB)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unsupported_media_type": {
+                    "summary": "unsupported_media_type",
+                    "value": {
+                      "error": {
+                        "code": "unsupported_media_type",
+                        "message": "Envía el cuerpo como JSON (Content-Type: application/json)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, wallet_registration_limited. Retry-After (rate_limited, wallet_registration_limited: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (rate_limited, wallet_registration_limited: time until the window resets)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "summary": "rate_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  },
+                  "wallet_registration_limited": {
+                    "summary": "wallet_registration_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "wallet_registration_limited",
+                        "message": "Ya hiciste 12 registros de wallets en la última hora desde esta conexión. Intenta en 41 min."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "provider_rejected, provider_unexpected_response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_rejected": {
+                    "summary": "provider_rejected",
+                    "value": {
+                      "error": {
+                        "code": "provider_rejected",
+                        "message": "El sandbox de Etherfuse rechazó la operación (invalid-request)."
+                      }
+                    }
+                  },
+                  "provider_unexpected_response": {
+                    "summary": "provider_unexpected_response",
+                    "value": {
+                      "error": {
+                        "code": "provider_unexpected_response",
+                        "message": "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable, horizon_unavailable, wallet_limit_reached, not_configured. Retry-After (horizon_unavailable: 10 s; provider_unavailable: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (horizon_unavailable: 10 s; provider_unavailable: time until the window resets)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "provider_unavailable",
+                        "message": "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "horizon_unavailable": {
+                    "summary": "horizon_unavailable · Retry-After: 10",
+                    "value": {
+                      "error": {
+                        "code": "horizon_unavailable",
+                        "message": "No pudimos comprobar que la wallet sea solo de prueba. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "wallet_limit_reached": {
+                    "summary": "wallet_limit_reached",
+                    "value": {
+                      "error": {
+                        "code": "wallet_limit_reached",
+                        "message": "Ya no caben más wallets de prueba en nuestra cuenta del sandbox de Etherfuse. Escríbenos para liberar espacio."
+                      }
+                    }
+                  },
+                  "not_configured": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ramp/orders": {
+      "post": {
+        "operationId": "rampOrdersCreateTest",
+        "summary": "Create test order",
+        "description": "Creates a deposit order. In USDC, the Etherfuse sandbox quotes it, processes it and delivers the USDC on testnet to a wallet registered with POST /ramp/wallets. In XLM our testnet account pays, from a real quote (public exchange rate + SDEX). Returns a signed token (save it) and test SPEI details: don't send money. The same Idempotency-Key returns the same order.",
+        "tags": [
+          "Test ramp (testnet)"
+        ],
+        "x-status": "live",
+        "security": [
+          {},
+          {
+            "secretKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2026,7 +2747,7 @@
                 "properties": {
                   "amountMxn": {
                     "type": "number",
-                    "description": "Pesos to deposit (50–20,000, up to 2 decimals)."
+                    "description": "Pesos to deposit, up to 2 decimals: 50 to 500 with Etherfuse, 50 to 20,000 with self_test."
                   },
                   "asset": {
                     "type": "string",
@@ -2039,7 +2760,15 @@
                   },
                   "destination": {
                     "type": "string",
-                    "description": "G… account on the Stellar testnet (not C… contracts or M… accounts). Fund it first with Friendbot."
+                    "description": "G… account on the Stellar testnet (not C… contracts or M… accounts). Fund it first with Friendbot. With Etherfuse, it also needs a trustline to Circle's test USDC and to be registered with POST /ramp/wallets."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "etherfuse_sandbox",
+                      "self_test"
+                    ],
+                    "description": "Who processes the order. If you don't send it, USDC goes to the Etherfuse sandbox and XLM is paid by our testnet account (self_test). A server without an Etherfuse key returns 503 not_configured for USDC: it doesn't switch providers on its own."
                   },
                   "network": {
                     "type": "string",
@@ -2051,19 +2780,62 @@
                   },
                   "webhookUrl": {
                     "type": "string",
-                    "description": "HTTPS URL (up to 320 characters once encoded, checked against SSRF) that receives ramp.order.completed on settlement, signed with Standard Webhooks and your whsec_. Requires Authorization: Bearer sk_test_… (without a key, 401). It travels signed inside the token."
+                    "description": "HTTPS URL (up to 320 characters once encoded, checked against SSRF) that receives this order's ramp.order.* events, signed with Standard Webhooks and your whsec_. Requires Authorization: Bearer sk_test_… (without a key, 401). It travels signed inside the token."
                   }
                 }
               },
               "example": {
                 "amountMxn": 200,
                 "asset": "USDC",
-                "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ"
+                "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR"
               }
             }
           }
         },
         "responses": {
+          "200": {
+            "description": "Retry with the same Idempotency-Key: the same resource with its current status, without creating it or moving money again.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^req_[0-9a-f]{32}$"
+                },
+                "description": "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it."
+              },
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              },
+              "Idempotent-Replayed": {
+                "schema": {
+                  "const": "true"
+                },
+                "description": "This response is for a resource that already existed."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampOrderResponse"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created",
             "headers": {
@@ -2101,77 +2873,88 @@
                 "example": {
                   "ok": true,
                   "mode": "test",
-                  "id": "onr_test_aqgdrf2b7zqf",
+                  "provider": "etherfuse_sandbox",
+                  "id": "onr_test_6x7prsgdt6aw",
                   "status": "awaiting_deposit",
                   "statusText": "Esperando el SPEI (simulado).",
                   "depositAccepted": true,
-                  "createdAt": "2026-12-05T16:49:26.000Z",
-                  "expiresAt": "2026-12-05T17:14:26.000Z",
+                  "createdAt": "2026-12-23T00:09:15.000Z",
+                  "expiresAt": "2026-12-23T00:34:15.000Z",
                   "amountMxn": 200,
-                  "feesMxn": 1.4,
+                  "feesMxn": 0.4,
                   "asset": "USDC",
-                  "amountOut": 10.04,
-                  "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-                  "memo": "mongli:onr_test_aqgdrf2b7zqf",
+                  "amountOut": 10.0057647,
+                  "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                  "memo": "mongli:onr_test_6x7prsgdt6aw",
+                  "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+                  "providerStatus": "created",
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "999180335828117063",
-                    "reference": "1564533",
-                    "beneficiary": "Mongli (demo)",
+                    "clabe": null,
+                    "reference": "1000606",
+                    "bankName": null,
+                    "beneficiary": null,
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+                    "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
                   },
                   "settlement": {
                     "network": "testnet",
                     "real": true,
-                    "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-                    "fromExplorerUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-                    "caps": {
-                      "XLM": 50,
-                      "USDC": 25
-                    },
+                    "asset": "USDC",
                     "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-                    "note": "Al simular el SPEI enviamos un pago real en testnet: USDC de prueba si tu cuenta tiene trustline al USDC de Circle y hay liquidez en el DEX de testnet; si no, XLM de prueba con equivalencia simbólica."
+                    "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                    "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
                   },
-                  "token": "ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
+                  "token": "ord_eyJ2IjozLCJpIjoib25yX3Rlc3RfNng3cHJz…",
                   "quote": {
                     "fx": {
-                      "usdMxn": 19.7626,
-                      "source": "ExchangeRate-API (open.er-api.com)",
-                      "at": "2026-12-05T00:02:31.000Z"
-                    },
-                    "dex": {
-                      "xlmPerUsdc": 9.4347706,
-                      "source": "Horizon mainnet (SDEX)",
-                      "at": "2026-12-05T16:49:26.498Z"
+                      "usdMxn": 19.9485,
+                      "source": "Etherfuse (sandbox)",
+                      "at": "2026-12-23T00:09:15.533378690Z"
                     },
                     "fees": {
-                      "mongliBps": 50,
-                      "fxBps": 20,
-                      "totalMxn": 1.4
+                      "etherfuseBps": 20,
+                      "totalMxn": 0.4
                     },
-                    "amountOut": 10.04,
+                    "amountOut": 10.0057647,
                     "live": true
                   },
                   "links": {
-                    "status": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf?token=ord_eyJ2IjoxLCJpIjoib25yX3Rlc3RfYXFnZHJm…",
-                    "simulateDeposit": "/api/v1/ramp/orders/onr_test_aqgdrf2b7zqf/simulate-deposit"
+                    "status": "/api/v1/ramp/orders/onr_test_6x7prsgdt6aw?token=ord_eyJ2IjozLCJpIjoib25yX3Rlc3RfNng3cHJz…",
+                    "simulateDeposit": "/api/v1/ramp/orders/onr_test_6x7prsgdt6aw/simulate-deposit"
                   },
-                  "warning": "Guarda el token: sin base de datos, es la única forma de consultar o liquidar esta orden."
+                  "warning": "Guarda el token: es la única forma de consultar o liquidar esta orden. Si lo pierdes, repite la misma petición con la misma Idempotency-Key."
                 }
               }
             }
           },
           "400": {
-            "description": "invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, invalid_asset, mainnet_not_supported, invalid_network, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found, invalid_webhook_url, url_scheme, url_blocked_ip.",
+            "description": "missing_idempotency_key, invalid_idempotency_key, invalid_json, missing_amount, invalid_amount, amount_too_low, amount_too_high, amount_out_of_range, invalid_asset, mainnet_not_supported, invalid_network, missing_destination, invalid_destination, secret_key_detected, unsupported_destination, destination_not_found, invalid_provider, provider_asset_not_supported, provider_webhook_not_supported, destination_not_registered, no_trustline, trustline_full, invalid_webhook_url, url_scheme, url_blocked_ip.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
                 "examples": {
+                  "missing_idempotency_key": {
+                    "summary": "missing_idempotency_key",
+                    "value": {
+                      "error": {
+                        "code": "missing_idempotency_key",
+                        "message": "Falta el encabezado Idempotency-Key. Manda un valor único por operación (por ejemplo un UUID): si reintentas con el mismo, no se repite."
+                      }
+                    }
+                  },
+                  "invalid_idempotency_key": {
+                    "summary": "invalid_idempotency_key",
+                    "value": {
+                      "error": {
+                        "code": "invalid_idempotency_key",
+                        "message": "El encabezado Idempotency-Key debe tener de 1 a 255 caracteres ASCII visibles (un UUID funciona)."
+                      }
+                    }
+                  },
                   "invalid_json": {
                     "summary": "invalid_json",
                     "value": {
@@ -2214,6 +2997,24 @@
                       "error": {
                         "code": "amount_too_high",
                         "message": "El monto máximo es de 20,000 MXN."
+                      }
+                    }
+                  },
+                  "amount_too_high_2": {
+                    "summary": "amount_too_high",
+                    "value": {
+                      "error": {
+                        "code": "amount_too_high",
+                        "message": "El sandbox de Etherfuse acepta hasta 500 MXN por orden. Para un monto mayor usa provider \"self_test\"."
+                      }
+                    }
+                  },
+                  "amount_out_of_range": {
+                    "summary": "amount_out_of_range",
+                    "value": {
+                      "error": {
+                        "code": "amount_out_of_range",
+                        "message": "Etherfuse no acepta ese monto para esta ruta. Prueba con otro."
                       }
                     }
                   },
@@ -2298,6 +3099,60 @@
                       }
                     }
                   },
+                  "invalid_provider": {
+                    "summary": "invalid_provider",
+                    "value": {
+                      "error": {
+                        "code": "invalid_provider",
+                        "message": "«provider» debe ser \"self_test\" (paga nuestra cuenta de testnet) o \"etherfuse_sandbox\" (entrega Etherfuse)."
+                      }
+                    }
+                  },
+                  "provider_asset_not_supported": {
+                    "summary": "provider_asset_not_supported",
+                    "value": {
+                      "error": {
+                        "code": "provider_asset_not_supported",
+                        "message": "Con provider \"etherfuse_sandbox\" el activo debe ser USDC."
+                      }
+                    }
+                  },
+                  "provider_webhook_not_supported": {
+                    "summary": "provider_webhook_not_supported",
+                    "value": {
+                      "error": {
+                        "code": "provider_webhook_not_supported",
+                        "message": "Este servidor no tiene base de datos: con provider \"etherfuse_sandbox\" no puede guardar los avisos para «webhookUrl». Consulta el estado con GET /api/v1/ramp/orders/{id}."
+                      }
+                    }
+                  },
+                  "destination_not_registered": {
+                    "summary": "destination_not_registered",
+                    "value": {
+                      "error": {
+                        "code": "destination_not_registered",
+                        "message": "Esa wallet no está registrada en nuestra cuenta del sandbox de Etherfuse, así que no puede entregarle. Crea una de prueba en /rampas o regístrala con POST /api/v1/ramp/wallets. Con provider \"self_test\" paga nuestra cuenta, sin registro."
+                      }
+                    }
+                  },
+                  "no_trustline": {
+                    "summary": "no_trustline",
+                    "value": {
+                      "error": {
+                        "code": "no_trustline",
+                        "message": "La cuenta destino no tiene trustline al USDC de prueba de Circle (emisor GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5). Agrégala en tu wallet y vuelve a intentar."
+                      }
+                    }
+                  },
+                  "trustline_full": {
+                    "summary": "trustline_full",
+                    "value": {
+                      "error": {
+                        "code": "trustline_full",
+                        "message": "La trustline de USDC de la cuenta destino no tiene espacio para ese monto (llegó a su límite)."
+                      }
+                    }
+                  },
                   "invalid_webhook_url": {
                     "summary": "invalid_webhook_url",
                     "value": {
@@ -2330,28 +3185,17 @@
             }
           },
           "401": {
-            "description": "missing_api_key.",
+            "description": "An Etherfuse order (the default in USDC) or webhookUrl without a key (missing_api_key), or an invalid key (invalid_api_key, expired_api_key). Orders in XLM or with provider self_test need no key.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "missing_api_key": {
-                    "summary": "missing_api_key",
-                    "value": {
-                      "error": {
-                        "code": "missing_api_key",
-                        "message": "Falta la llave de API. Envía el encabezado Authorization: Bearer sk_test_…"
-                      }
-                    }
-                  }
                 }
               }
             }
           },
           "403": {
-            "description": "cross_site_forbidden.",
+            "description": "cross_site_forbidden, publishable_key_not_allowed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2366,6 +3210,15 @@
                         "message": "Crea órdenes desde Mongli.mou o con curl desde tu servidor, no desde otra página web."
                       }
                     }
+                  },
+                  "publishable_key_not_allowed": {
+                    "summary": "publishable_key_not_allowed",
+                    "value": {
+                      "error": {
+                        "code": "publishable_key_not_allowed",
+                        "message": "Una llave pública (pk_test_) no puede usar este endpoint privado. Usa tu llave secreta sk_test_ desde tu servidor."
+                      }
+                    }
                   }
                 }
               }
@@ -2377,6 +3230,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "amount_in_use, idempotency_in_progress. Retry-After (idempotency_in_progress: 2 s).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (idempotency_in_progress: 2 s)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "amount_in_use": {
+                    "summary": "amount_in_use",
+                    "value": {
+                      "error": {
+                        "code": "amount_in_use",
+                        "message": "Ya hay otra orden esperando un depósito por ese mismo monto. Usa un monto distinto (por ejemplo, un peso más) o espera a que venza."
+                      }
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "summary": "idempotency_in_progress · Retry-After: 2",
+                    "value": {
+                      "error": {
+                        "code": "idempotency_in_progress",
+                        "message": "Otra petición con esta Idempotency-Key sigue en curso. Espera a que termine y reintenta con la misma llave."
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -2423,15 +3315,36 @@
               }
             }
           },
+          "422": {
+            "description": "idempotency_mismatch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "idempotency_mismatch": {
+                    "summary": "idempotency_mismatch",
+                    "value": {
+                      "error": {
+                        "code": "idempotency_mismatch",
+                        "message": "Ya se usó esta Idempotency-Key con otro cuerpo (monto, activo, destino, proveedor o webhook distintos). Para una orden nueva usa una llave nueva, por ejemplo un UUID."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "429": {
-            "description": "rate_limited, order_creation_limited. Retry-After (rate_limited, order_creation_limited: time until the window resets).",
+            "description": "rate_limited, order_creation_limited, pending_orders_limit, lookups_limited. Retry-After (rate_limited, order_creation_limited, lookups_limited: time until the window resets; pending_orders_limit: time until the oldest unpaid order expires).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (rate_limited, order_creation_limited: time until the window resets)."
+                "description": "Seconds to wait before retrying (rate_limited, order_creation_limited, lookups_limited: time until the window resets; pending_orders_limit: time until the oldest unpaid order expires)."
               }
             },
             "content": {
@@ -2457,6 +3370,24 @@
                         "message": "Ya creaste 20 órdenes de prueba en la última hora desde esta conexión. Intenta de nuevo en 29 min."
                       }
                     }
+                  },
+                  "pending_orders_limit": {
+                    "summary": "pending_orders_limit · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "pending_orders_limit",
+                        "message": "Con tu llave o desde tu conexión ya hay 3 órdenes esperando su depósito. Simula el depósito de una, cancélala o espera 12 min a que venza la más antigua."
+                      }
+                    }
+                  },
+                  "lookups_limited": {
+                    "summary": "lookups_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "lookups_limited",
+                        "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
+                      }
+                    }
                   }
                 }
               }
@@ -2472,15 +3403,45 @@
               }
             }
           },
+          "502": {
+            "description": "provider_rejected, provider_unexpected_response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_rejected": {
+                    "summary": "provider_rejected",
+                    "value": {
+                      "error": {
+                        "code": "provider_rejected",
+                        "message": "El sandbox de Etherfuse rechazó la operación (invalid-request)."
+                      }
+                    }
+                  },
+                  "provider_unexpected_response": {
+                    "summary": "provider_unexpected_response",
+                    "value": {
+                      "error": {
+                        "code": "provider_unexpected_response",
+                        "message": "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "503": {
-            "description": "not_configured, horizon_unavailable, fx_unavailable, dex_unavailable. Retry-After (horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s; dex_unavailable: time until the window resets).",
+            "description": "database_unavailable, not_configured, horizon_unavailable, fx_unavailable, dex_unavailable, destination_not_ready, provider_unavailable, provider_asset_unavailable. Retry-After (database_unavailable: 5 s, horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s, provider_asset_unavailable: 300 s; provider_unavailable, dex_unavailable: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s; dex_unavailable: time until the window resets)."
+                "description": "Seconds to wait before retrying (database_unavailable: 5 s, horizon_unavailable: 30 s, fx_unavailable: 30 s, dex_unavailable: 10 s, provider_asset_unavailable: 300 s; provider_unavailable, dex_unavailable: time until the window resets)."
               }
             },
             "content": {
@@ -2489,6 +3450,15 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "examples": {
+                  "database_unavailable": {
+                    "summary": "database_unavailable · Retry-After: 5",
+                    "value": {
+                      "error": {
+                        "code": "database_unavailable",
+                        "message": "No pudimos guardar ni leer la orden en este momento. Reintenta en unos segundos con la misma Idempotency-Key."
+                      }
+                    }
+                  },
                   "not_configured": {
                     "summary": "not_configured",
                     "value": {
@@ -2534,6 +3504,42 @@
                       }
                     }
                   },
+                  "destination_not_ready": {
+                    "summary": "destination_not_ready",
+                    "value": {
+                      "error": {
+                        "code": "destination_not_ready",
+                        "message": "Esa wallet está registrada en el sandbox de Etherfuse, pero todavía no puede recibir (en revisión o en mantenimiento)."
+                      }
+                    }
+                  },
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "provider_unavailable",
+                        "message": "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "provider_asset_unavailable": {
+                    "summary": "provider_asset_unavailable · Retry-After: 300",
+                    "value": {
+                      "error": {
+                        "code": "provider_asset_unavailable",
+                        "message": "El sandbox de Etherfuse ya no ofrece el USDC de prueba de Circle, así que no podemos cotizar ni crear esta orden. No usamos otro USDC en su lugar."
+                      }
+                    }
+                  },
+                  "not_configured_3": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY)."
+                      }
+                    }
+                  },
                   "dex_unavailable_2": {
                     "summary": "dex_unavailable · Retry-After: seconds remaining",
                     "value": {
@@ -2554,7 +3560,7 @@
       "post": {
         "operationId": "rampOrdersSimulateDeposit",
         "summary": "Simulate SPEI and settle on testnet",
-        "description": "Marks the SPEI transfer as simulated and sends a REAL payment on the Stellar testnet to the order's destination, with memo “mongli:<id>”. Circle's test USDC if your account has a trustline and the testnet DEX has liquidity; otherwise, test XLM at a symbolic equivalent (settlement.note says so).",
+        "description": "Marks the SPEI transfer as simulated and the order settles FOR REAL on the Stellar testnet. With Etherfuse it returns sending: its sandbox delivers the USDC about 2 minutes later and the hash shows up in GET /ramp/orders/{id}. With self_test our account pays right away, with memo “mongli:<id>”, and it already returns completed with the hash.",
         "tags": [
           "Test ramp (testnet)"
         ],
@@ -2640,45 +3646,42 @@
                 "example": {
                   "ok": true,
                   "mode": "test",
-                  "id": "onr_test_aqgdrf2b7zqf",
-                  "status": "completed",
-                  "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+                  "provider": "etherfuse_sandbox",
+                  "id": "onr_test_6x7prsgdt6aw",
+                  "status": "sending",
+                  "statusText": "Etherfuse recibió el depósito simulado y está enviando el USDC en testnet. Suele tardar unos 2 minutos.",
                   "depositAccepted": false,
-                  "createdAt": "2026-12-05T16:49:26.000Z",
-                  "expiresAt": "2026-12-05T17:14:26.000Z",
+                  "createdAt": "2026-12-23T00:09:15.000Z",
+                  "expiresAt": "2026-12-23T00:34:15.000Z",
                   "amountMxn": 200,
-                  "feesMxn": 1.4,
+                  "feesMxn": 0.4,
                   "asset": "USDC",
-                  "amountOut": 10.04,
-                  "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-                  "memo": "mongli:onr_test_aqgdrf2b7zqf",
+                  "amountOut": 10.0057647,
+                  "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                  "memo": "mongli:onr_test_6x7prsgdt6aw",
+                  "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+                  "providerStatus": "created",
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "999180335828117063",
-                    "reference": "1564533",
-                    "beneficiary": "Mongli (demo)",
+                    "clabe": null,
+                    "reference": "1000606",
+                    "bankName": null,
+                    "beneficiary": null,
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+                    "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
                   },
                   "settlement": {
                     "network": "testnet",
                     "real": true,
                     "asset": "USDC",
-                    "amount": "10.03",
-                    "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-                    "ledger": 6093144,
-                    "createdAt": "2026-12-05T16:49:29.098Z",
-                    "memo": "mongli:onr_test_aqgdrf2b7zqf",
-                    "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-                    "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-                    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-                    "note": "Liquidación real en testnet: 10.03 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+                    "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                    "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                    "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
                   },
                   "spei": {
                     "simulated": true,
-                    "receivedAt": "2026-12-05T16:49:27.121Z"
+                    "receivedAt": "2026-12-23T00:09:18.481Z"
                   },
                   "reused": false
                 }
@@ -2849,6 +3852,15 @@
                     "value": {
                       "error": {
                         "code": "order_expired",
+                        "message": "La orden venció (25 minutos) o se canceló sin depósito simulado. Crea una nueva."
+                      }
+                    }
+                  },
+                  "order_expired_3": {
+                    "summary": "order_expired",
+                    "value": {
+                      "error": {
+                        "code": "order_expired",
                         "message": "La orden venció hace más de 30 días. Crea una nueva."
                       }
                     }
@@ -2921,6 +3933,15 @@
                         "message": "Demasiadas consultas de estado desde esta conexión (máximo 30 por minuto que lleguen a Horizon). Intenta en 21 s."
                       }
                     }
+                  },
+                  "settlement_limited_2": {
+                    "summary": "settlement_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "settlement_limited",
+                        "message": "Ya hiciste 20 depósitos de prueba en la última hora desde esta conexión. Intenta en 41 min."
+                      }
+                    }
                   }
                 }
               }
@@ -2937,7 +3958,7 @@
             }
           },
           "502": {
-            "description": "settlement_failed.",
+            "description": "settlement_failed, provider_rejected, provider_unexpected_response.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2952,20 +3973,38 @@
                         "message": "No pudimos completar el envío en testnet. Puedes reintentar: no se pagará dos veces."
                       }
                     }
+                  },
+                  "provider_rejected": {
+                    "summary": "provider_rejected",
+                    "value": {
+                      "error": {
+                        "code": "provider_rejected",
+                        "message": "El sandbox de Etherfuse rechazó la operación (invalid-request)."
+                      }
+                    }
+                  },
+                  "provider_unexpected_response": {
+                    "summary": "provider_unexpected_response",
+                    "value": {
+                      "error": {
+                        "code": "provider_unexpected_response",
+                        "message": "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden)."
+                      }
+                    }
                   }
                 }
               }
             }
           },
           "503": {
-            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, friendbot_unavailable, mainnet_account_rejected. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s).",
+            "description": "settlement_pending, horizon_lagging, settlement_lookup_incomplete, global_limit_unavailable, horizon_unavailable, hot_account_empty, treasury_low, not_configured, provider_unavailable, friendbot_unavailable, mainnet_account_rejected. Retry-After (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s; provider_unavailable: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s)."
+                "description": "Seconds to wait before retrying (settlement_pending: 30 s, horizon_lagging: 30 s, settlement_lookup_incomplete: 60 s, global_limit_unavailable: 30 s, horizon_unavailable: 30 s, horizon_unavailable: 10 s, hot_account_empty: 60 s, treasury_low: 300 s, friendbot_unavailable: 60 s; provider_unavailable: time until the window resets)."
               }
             },
             "content": {
@@ -3064,6 +4103,24 @@
                       }
                     }
                   },
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "provider_unavailable",
+                        "message": "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "not_configured_2": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY)."
+                      }
+                    }
+                  },
                   "friendbot_unavailable": {
                     "summary": "friendbot_unavailable · Retry-After: 60",
                     "value": {
@@ -3093,7 +4150,7 @@
       "get": {
         "operationId": "rampOrdersGet",
         "summary": "Look up test order",
-        "description": "Status derived from Horizon testnet, using the names from ramp_orders.status: awaiting_deposit, sending, completed (with hash, ledger and explorer link) or expired. The token works for lookups for 30 days.",
+        "description": "Current status, using the names from ramp_orders.status: awaiting_deposit, sending, completed (with hash, ledger and explorer link), expired and, only with Etherfuse, failed or refunded. Etherfuse orders are read from its sandbox and their delivery is checked on Horizon; self_test orders are read from Horizon testnet. The token works for lookups for 30 days.",
         "tags": [
           "Test ramp (testnet)"
         ],
@@ -3166,41 +4223,45 @@
                 "example": {
                   "ok": true,
                   "mode": "test",
-                  "id": "onr_test_aqgdrf2b7zqf",
+                  "provider": "etherfuse_sandbox",
+                  "id": "onr_test_6x7prsgdt6aw",
                   "status": "completed",
-                  "statusText": "Pago confirmado en un ledger de la testnet de Stellar.",
+                  "statusText": "Etherfuse completó la orden.",
                   "depositAccepted": false,
-                  "createdAt": "2026-12-05T16:49:26.000Z",
-                  "expiresAt": "2026-12-05T17:14:26.000Z",
+                  "createdAt": "2026-12-23T00:09:15.000Z",
+                  "expiresAt": "2026-12-23T00:34:15.000Z",
                   "amountMxn": 200,
-                  "feesMxn": 1.4,
+                  "feesMxn": 0.4,
                   "asset": "USDC",
-                  "amountOut": 10.04,
-                  "destination": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-                  "memo": "mongli:onr_test_aqgdrf2b7zqf",
+                  "amountOut": 10.0057647,
+                  "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                  "memo": "mongli:onr_test_6x7prsgdt6aw",
+                  "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+                  "providerStatus": "completed",
                   "payment": {
                     "simulated": true,
                     "rail": "spei",
-                    "clabe": "999180335828117063",
-                    "reference": "1564533",
-                    "beneficiary": "Mongli (demo)",
+                    "clabe": null,
+                    "reference": "1000606",
+                    "bankName": null,
+                    "beneficiary": null,
                     "amountMxn": 200,
-                    "note": "Datos de pago SIMULADOS: la CLABE no existe (banco 999 y dígito verificador inválido a propósito). No transfieras dinero.",
-                    "clabeNote": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+                    "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
                   },
                   "settlement": {
                     "network": "testnet",
                     "real": true,
                     "asset": "USDC",
-                    "amount": "10.0300000",
-                    "hash": "5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-                    "ledger": 6093144,
-                    "createdAt": "2026-12-05T16:49:28Z",
-                    "memo": "mongli:onr_test_aqgdrf2b7zqf",
-                    "from": "GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
-                    "to": "GBBNNVQLRESEUSGNVBRAPGNNJ47A4427Y2UOE5GC5PLT6URMIBXQRYXQ",
-                    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5ac9daa15bea2fe47e97f65ccf185f469c6d4177f6c0a929142515d5385a0310",
-                    "note": "Liquidación real en testnet: 10.0300000 USDC de prueba de Circle, comprados en el DEX de testnet con XLM de prueba. Sin valor real."
+                    "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                    "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                    "amount": "10.0057647",
+                    "hash": "9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+                    "ledger": 6392201,
+                    "createdAt": "2026-12-23T00:11:02Z",
+                    "from": "GDNVJC7MWLPB7GAA3QOK5UX2ILSY42ZTIHKZWNSANZDAETLNQUNZ5E42",
+                    "signedByEtherfuse": true,
+                    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+                    "note": "Entrega real en testnet del sandbox de Etherfuse: su cuenta de fondeo firmó la transacción. Sin valor real."
                   }
                 }
               }
@@ -3346,15 +4407,45 @@
               }
             }
           },
+          "502": {
+            "description": "provider_rejected, provider_unexpected_response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_rejected": {
+                    "summary": "provider_rejected",
+                    "value": {
+                      "error": {
+                        "code": "provider_rejected",
+                        "message": "El sandbox de Etherfuse rechazó la operación (invalid-request)."
+                      }
+                    }
+                  },
+                  "provider_unexpected_response": {
+                    "summary": "provider_unexpected_response",
+                    "value": {
+                      "error": {
+                        "code": "provider_unexpected_response",
+                        "message": "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "503": {
-            "description": "settlement_lookup_incomplete, horizon_unavailable, not_configured. Retry-After (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s).",
+            "description": "settlement_lookup_incomplete, horizon_unavailable, not_configured, provider_unavailable. Retry-After (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s; provider_unavailable: time until the window resets).",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer",
                   "minimum": 1
                 },
-                "description": "Seconds to wait before retrying (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s)."
+                "description": "Seconds to wait before retrying (settlement_lookup_incomplete: 60 s, horizon_unavailable: 30 s; provider_unavailable: time until the window resets)."
               }
             },
             "content": {
@@ -3389,6 +4480,457 @@
                         "message": "La liquidación en testnet no está configurada en este servidor (falta MONGLI_TESTNET_SECRET)."
                       }
                     }
+                  },
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "provider_unavailable",
+                        "message": "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "not_configured_2": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ramp/orders/{id}/cancel": {
+      "post": {
+        "operationId": "rampOrdersCancel",
+        "summary": "Cancel test order",
+        "description": "Cancels an Etherfuse order that has no deposit yet, for example to free up its amount. Etherfuse marks it a few seconds later; from then on GET /ramp/orders/{id} shows it as expired.",
+        "tags": [
+          "Test ramp (testnet)"
+        ],
+        "x-status": "live",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Order id (onr_test_ + 12 characters).",
+            "schema": {
+              "$ref": "#/components/schemas/OrderId"
+            }
+          },
+          {
+            "name": "X-Order-Token",
+            "in": "header",
+            "required": false,
+            "description": "Alternative to the token field when you don't send a JSON body.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The order's ord_… token. Without a JSON body, send it in the X-Order-Token header or as ?token=…"
+                  }
+                }
+              },
+              "example": {
+                "token": "ord_eyJ2IjozLCJpIjoib25yX3Rlc3Rfa3VtOWJ3…"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^req_[0-9a-f]{32}$"
+                },
+                "description": "Id of this request. Send it to us when you report a problem. Responses cached by the CDN do not carry it."
+              },
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests allowed per minute (60 per IP; 300 per app with sk_test on /verify/* and /quote)."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Requests you have left in the window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Unix epoch when the window resets."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampOrderResponse"
+                },
+                "example": {
+                  "ok": true,
+                  "mode": "test",
+                  "provider": "etherfuse_sandbox",
+                  "id": "onr_test_kum9bw2cu7h7",
+                  "status": "awaiting_deposit",
+                  "statusText": "Esperando el SPEI (simulado).",
+                  "depositAccepted": true,
+                  "createdAt": "2026-12-23T00:09:11.000Z",
+                  "expiresAt": "2026-12-23T00:34:11.000Z",
+                  "amountMxn": 150.25,
+                  "feesMxn": 0.3,
+                  "asset": "USDC",
+                  "amountOut": 7.5168307,
+                  "destination": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                  "memo": "mongli:onr_test_kum9bw2cu7h7",
+                  "providerOrderId": "cb97a152-e185-4016-9abe-6bde3f72e283",
+                  "providerStatus": "created",
+                  "payment": {
+                    "simulated": true,
+                    "rail": "spei",
+                    "clabe": null,
+                    "reference": "1000605",
+                    "bankName": null,
+                    "beneficiary": null,
+                    "amountMxn": 150.25,
+                    "note": "Datos del sandbox de Etherfuse: no transfieras dinero. El depósito se simula con POST /api/v1/ramp/orders/{id}/simulate-deposit."
+                  },
+                  "settlement": {
+                    "network": "testnet",
+                    "real": true,
+                    "asset": "USDC",
+                    "usdcIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                    "to": "GCXOBGA5SQP2ZA6UGNK4R5Y2532ADZCKZPJNZFBV5VY4RYGARU4ESNFR",
+                    "note": "El USDC de prueba lo entrega el sandbox de Etherfuse en la testnet de Stellar, no nuestra cuenta."
+                  },
+                  "cancelRequested": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_json, missing_token, provider_cancel_not_supported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_json": {
+                    "summary": "invalid_json",
+                    "value": {
+                      "error": {
+                        "code": "invalid_json",
+                        "message": "El cuerpo de la solicitud no es JSON válido."
+                      }
+                    }
+                  },
+                  "missing_token": {
+                    "summary": "missing_token",
+                    "value": {
+                      "error": {
+                        "code": "missing_token",
+                        "message": "Falta el campo «token» (token de la orden, ord_…)."
+                      }
+                    }
+                  },
+                  "provider_cancel_not_supported": {
+                    "summary": "provider_cancel_not_supported",
+                    "value": {
+                      "error": {
+                        "code": "provider_cancel_not_supported",
+                        "message": "Solo se cancelan las órdenes con provider \"etherfuse_sandbox\". Las demás vencen solas a los 25 minutos."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_order_token, invalid_order_token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "missing_order_token": {
+                    "summary": "missing_order_token",
+                    "value": {
+                      "error": {
+                        "code": "missing_order_token",
+                        "message": "Falta el token de la orden (campo «token» o ?token=…)."
+                      }
+                    }
+                  },
+                  "invalid_order_token": {
+                    "summary": "invalid_order_token",
+                    "value": {
+                      "error": {
+                        "code": "invalid_order_token",
+                        "message": "El token de la orden no es válido. Usa el que te devolvió POST /api/v1/ramp/orders, completo."
+                      }
+                    }
+                  },
+                  "invalid_order_token_2": {
+                    "summary": "invalid_order_token",
+                    "value": {
+                      "error": {
+                        "code": "invalid_order_token",
+                        "message": "El token no corresponde a esta orden. Usa el token que recibiste al crearla."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "cross_site_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "cross_site_forbidden": {
+                    "summary": "cross_site_forbidden",
+                    "value": {
+                      "error": {
+                        "code": "cross_site_forbidden",
+                        "message": "Cancela la orden desde Mongli.mou o con curl desde tu servidor, no desde otra página web."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "order_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "order_not_found": {
+                    "summary": "order_not_found",
+                    "value": {
+                      "error": {
+                        "code": "order_not_found",
+                        "message": "No existe una orden con ese id (tiene la forma onr_test_…)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed; use POST (method_not_allowed). Includes the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "order_not_cancelable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "order_not_cancelable": {
+                    "summary": "order_not_cancelable",
+                    "value": {
+                      "error": {
+                        "code": "order_not_cancelable",
+                        "message": "Esta orden ya no se puede cancelar: su depósito ya llegó o la orden ya terminó."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "order_expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "order_expired": {
+                    "summary": "order_expired",
+                    "value": {
+                      "error": {
+                        "code": "order_expired",
+                        "message": "La orden venció hace más de 30 días. Crea una nueva."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload_too_large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "payload_too_large": {
+                    "summary": "payload_too_large",
+                    "value": {
+                      "error": {
+                        "code": "payload_too_large",
+                        "message": "El cuerpo es demasiado grande (máximo 8 KB)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited. Retry-After (rate_limited: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (rate_limited: time until the window resets)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "summary": "rate_limited · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Demasiadas solicitudes. El límite es de 60 por minuto; intenta de nuevo en 12 s."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal_error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "provider_rejected, provider_unexpected_response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_rejected": {
+                    "summary": "provider_rejected",
+                    "value": {
+                      "error": {
+                        "code": "provider_rejected",
+                        "message": "El sandbox de Etherfuse rechazó la operación (invalid-request)."
+                      }
+                    }
+                  },
+                  "provider_unexpected_response": {
+                    "summary": "provider_unexpected_response",
+                    "value": {
+                      "error": {
+                        "code": "provider_unexpected_response",
+                        "message": "El sandbox de Etherfuse respondió algo que no esperábamos (estado de la orden)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable, not_configured. Retry-After (provider_unavailable: time until the window resets).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait before retrying (provider_unavailable: time until the window resets)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable · Retry-After: seconds remaining",
+                    "value": {
+                      "error": {
+                        "code": "provider_unavailable",
+                        "message": "El sandbox de Etherfuse no respondió bien. Intenta de nuevo en unos segundos."
+                      }
+                    }
+                  },
+                  "not_configured": {
+                    "summary": "not_configured",
+                    "value": {
+                      "error": {
+                        "code": "not_configured",
+                        "message": "El sandbox de Etherfuse no está configurado en este servidor (falta ETHERFUSE_API_KEY)."
+                      }
+                    }
                   }
                 }
               }
@@ -3401,7 +4943,7 @@
       "get": {
         "operationId": "rampEvidence",
         "summary": "On-chain evidence",
-        "description": "Real test-ramp settlements read from Horizon: public account, total, sum per asset and the last 25 payments with hash, memo and a stellar.expert link. You can see the same thing at /evidencia.",
+        "description": "Settlements paid by our testnet account (self_test orders), read from Horizon: public account, total, sum per asset and the last 25 payments with hash, memo and a stellar.expert link. The ones Etherfuse delivered don't come from this account: they're in GET /evidence and at /evidencia.",
         "tags": [
           "Test ramp (testnet)"
         ],
@@ -3556,7 +5098,7 @@
       "get": {
         "operationId": "evidence",
         "summary": "Full testnet evidence",
-        "description": "Everything that actually left the Mongli.mou public account on the Stellar testnet, read from Horizon: ramp settlements (memo “mongli:onr_test_…”; the SPEI transfer was simulated), payments (pay_…) and claimable balances (clm_…), with a count per type and a stellar.expert link. You can see the same thing at /evidencia.",
+        "description": "Everything that actually left the Mongli.mou public account on the Stellar testnet, read from Horizon: ramp settlements (memo “mongli:onr_test_…”; the SPEI transfer was simulated), payments (pay_…) and claimable balances (clm_…), with a count per type and a stellar.expert link. Orders delivered by the Etherfuse sandbox come separately, in etherfuse. You can see the same thing at /evidencia.",
         "tags": [
           "Testnet payments"
         ],
@@ -3627,7 +5169,51 @@
                   "fetchedAt": "2026-12-06T03:49:53.454Z",
                   "truncated": false,
                   "scanned": 45,
-                  "explorerAccountUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K"
+                  "explorerAccountUrl": "https://stellar.expert/explorer/testnet/account/GDPGQODZV7HLCKH37QKAXSBFJOLICEZAGZ5ZHGLBRXWEOVRJZQGNAW2K",
+                  "etherfuse": {
+                    "provider": "etherfuse_sandbox",
+                    "window": {
+                      "from": "2027-01-04T06:00:00Z",
+                      "to": "2027-02-03T06:00:00Z",
+                      "minMxn": 100,
+                      "maxMxn": 500
+                    },
+                    "counts": {
+                      "created": 0,
+                      "completed": 0,
+                      "verified": 0,
+                      "outside": 2
+                    },
+                    "items": [],
+                    "outside": [
+                      {
+                        "id": "onr_test_6x7prsgdt6aw",
+                        "providerOrderId": "324c9632-ac15-42ee-8ef0-c7aca4b86aaa",
+                        "at": "2026-12-23T00:11:02Z",
+                        "amountMxn": "200",
+                        "amountUsdc": "10.0057647",
+                        "destination": "GCXO...SNFR",
+                        "hash": "9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1",
+                        "ledger": 6392201,
+                        "verified": true,
+                        "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9c5c7851469cbc3193ddda9c30d72e1db927da7b848ce11cf92396b4ee286bc1"
+                      },
+                      {
+                        "id": "onr_test_w7zbqq3a35kv",
+                        "providerOrderId": "02fe6d0d-f231-4c5a-9cf1-96d70b2e9078",
+                        "at": "2026-12-22T23:54:27Z",
+                        "amountMxn": "50",
+                        "amountUsdc": "2.5014173",
+                        "destination": "GCSJ...HVFB",
+                        "hash": "3303f3c0aeded4e71d2f331a2c07e73476cd1287f81ead7cfce9f8a140122e0e",
+                        "ledger": 6392002,
+                        "verified": true,
+                        "explorerUrl": "https://stellar.expert/explorer/testnet/tx/3303f3c0aeded4e71d2f331a2c07e73476cd1287f81ead7cfce9f8a140122e0e"
+                      }
+                    ],
+                    "fetchedAt": "2026-12-23T00:11:07.338Z",
+                    "truncated": false
+                  }
                 }
               }
             }
@@ -3805,7 +5391,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retry with the same Idempotency-Key: the same resource, without moving money again.",
+            "description": "Retry with the same Idempotency-Key: the same resource with its current status, without creating it or moving money again.",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -3836,7 +5422,7 @@
                 "schema": {
                   "const": "true"
                 },
-                "description": "This response is for a movement that already existed."
+                "description": "This response is for a resource that already existed."
               }
             },
             "content": {
@@ -3916,7 +5502,7 @@
                     "value": {
                       "error": {
                         "code": "missing_idempotency_key",
-                        "message": "Falta el encabezado Idempotency-Key. Manda un valor único por pago (por ejemplo un UUID): si reintentas con el mismo, no se paga dos veces."
+                        "message": "Falta el encabezado Idempotency-Key. Manda un valor único por operación (por ejemplo un UUID): si reintentas con el mismo, no se repite."
                       }
                     }
                   },
@@ -4078,7 +5664,7 @@
                     "value": {
                       "error": {
                         "code": "memo_not_supported",
-                        "message": "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia (no hay base de datos). Llega en la siguiente fase."
+                        "message": "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia. Llega en la siguiente fase."
                       }
                     }
                   },
@@ -4991,7 +6577,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retry with the same Idempotency-Key: the same resource, without moving money again.",
+            "description": "Retry with the same Idempotency-Key: the same resource with its current status, without creating it or moving money again.",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -5022,7 +6608,7 @@
                 "schema": {
                   "const": "true"
                 },
-                "description": "This response is for a movement that already existed."
+                "description": "This response is for a resource that already existed."
               }
             },
             "content": {
@@ -5110,7 +6696,7 @@
                     "value": {
                       "error": {
                         "code": "missing_idempotency_key",
-                        "message": "Falta el encabezado Idempotency-Key. Manda un valor único por pago (por ejemplo un UUID): si reintentas con el mismo, no se paga dos veces."
+                        "message": "Falta el encabezado Idempotency-Key. Manda un valor único por operación (por ejemplo un UUID): si reintentas con el mismo, no se repite."
                       }
                     }
                   },
@@ -5254,7 +6840,7 @@
                     "value": {
                       "error": {
                         "code": "memo_not_supported",
-                        "message": "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia (no hay base de datos). Llega en la siguiente fase."
+                        "message": "Por ahora no aceptamos «memo»: el memo de la transacción guarda la marca de idempotencia. Llega en la siguiente fase."
                       }
                     }
                   },
@@ -7497,7 +9083,7 @@
       "post": {
         "operationId": "webhooksCreate",
         "summary": "Register webhook",
-        "description": "Registers a URL to receive your app's real events. Signing already works: try it today with POST /webhooks/test and verify it with the secret from GET /webhooks/secret. What's missing is persistent registration and ~3 days of retries with exponential backoff, which need a database.",
+        "description": "Registers a URL to receive your app's real events. Signing already works: try it today with POST /webhooks/test and verify it with the secret from GET /webhooks/secret. What's missing is saving one URL for your whole app: today each ramp order carries its own in webhookUrl.",
         "tags": [
           "Beta"
         ],
@@ -8200,12 +9786,12 @@
             "$ref": "#/components/schemas/OnrampQuote"
           },
           {
+            "$ref": "#/components/schemas/EtherfuseQuote"
+          },
+          {
             "$ref": "#/components/schemas/OfframpQuote"
           }
-        ],
-        "discriminator": {
-          "propertyName": "direction"
-        }
+        ]
       },
       "Fx": {
         "type": "object",
@@ -8340,6 +9926,78 @@
               "type": "string"
             },
             "description": "Only if you sent parameters that /quote doesn't use (for example direction or asset)."
+          }
+        }
+      },
+      "EtherfuseFees": {
+        "type": "object",
+        "required": [
+          "etherfuseBps",
+          "totalMxn"
+        ],
+        "properties": {
+          "etherfuseBps": {
+            "type": "number",
+            "description": "Fee charged by the Etherfuse sandbox, in basis points."
+          },
+          "totalMxn": {
+            "type": "number"
+          }
+        }
+      },
+      "EtherfuseQuote": {
+        "type": "object",
+        "description": "Deposit quote with provider=etherfuse_sandbox: price and fee from the Etherfuse sandbox.",
+        "required": [
+          "ok",
+          "direction",
+          "provider",
+          "amountMxn",
+          "to",
+          "fx",
+          "fees",
+          "amountOut",
+          "live",
+          "expiresAt"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "direction": {
+            "const": "onramp"
+          },
+          "provider": {
+            "const": "etherfuse_sandbox"
+          },
+          "amountMxn": {
+            "type": "number"
+          },
+          "to": {
+            "const": "USDC"
+          },
+          "fx": {
+            "$ref": "#/components/schemas/Fx"
+          },
+          "fees": {
+            "$ref": "#/components/schemas/EtherfuseFees"
+          },
+          "amountOut": {
+            "type": "number"
+          },
+          "live": {
+            "const": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only if you sent parameters that /quote doesn't use."
           }
         }
       },
@@ -8646,7 +10304,11 @@
             "items": {
               "enum": [
                 "ramp.order.created",
+                "ramp.order.funded",
                 "ramp.order.completed",
+                "ramp.order.failed",
+                "ramp.order.expired",
+                "ramp.order.refunded",
                 "verification.completed",
                 "payment.completed",
                 "claim.created"
@@ -8655,6 +10317,128 @@
           },
           "note": {
             "type": "string"
+          }
+        }
+      },
+      "WebhookDeliveriesResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "mode",
+          "app",
+          "deliveries"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "mode": {
+            "const": "test"
+          },
+          "app": {
+            "type": "string"
+          },
+          "deliveries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "type",
+                "order",
+                "url",
+                "status",
+                "createdAt",
+                "deliveredAt",
+                "nextAttemptAt",
+                "attempts"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The webhook-id header: the same on every attempt."
+                },
+                "type": {
+                  "enum": [
+                    "ramp.order.funded",
+                    "ramp.order.completed",
+                    "ramp.order.failed",
+                    "ramp.order.expired",
+                    "ramp.order.refunded"
+                  ]
+                },
+                "order": {
+                  "type": "string",
+                  "pattern": "^onr_test_"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "delivered",
+                    "failed"
+                  ],
+                  "description": "failed: no more attempts."
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "deliveredAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "nextAttemptAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "attempts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "attempt",
+                      "sentAt",
+                      "status",
+                      "ok"
+                    ],
+                    "properties": {
+                      "attempt": {
+                        "type": "integer"
+                      },
+                      "sentAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "status": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "HTTP status your receiver returned; null if there was no response."
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "Only if the attempt failed (in Spanish)."
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -8809,10 +10593,11 @@
       },
       "RampOrderResponse": {
         "type": "object",
-        "description": "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id} and POST …/simulate-deposit (each one adds its own fields).",
+        "description": "Test order. Same body in POST /ramp/orders, GET /ramp/orders/{id}, POST …/simulate-deposit and POST …/cancel (each one adds its own fields). provider says who processes it.",
         "required": [
           "ok",
           "mode",
+          "provider",
           "id",
           "status",
           "statusText",
@@ -8835,17 +10620,39 @@
           "mode": {
             "const": "test"
           },
+          "provider": {
+            "enum": [
+              "etherfuse_sandbox",
+              "self_test"
+            ],
+            "description": "etherfuse_sandbox: the Etherfuse sandbox quotes, processes and delivers the order. self_test: our own testnet account pays it."
+          },
           "id": {
             "$ref": "#/components/schemas/OrderId"
+          },
+          "providerOrderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only with etherfuse_sandbox: the same order at Etherfuse."
+          },
+          "providerStatus": {
+            "type": "string",
+            "description": "Only with etherfuse_sandbox: the order's status at Etherfuse, as it reports it (created, funded, completed, canceled…)."
+          },
+          "failureCode": {
+            "type": "string",
+            "description": "Only with etherfuse_sandbox and status failed: the reason Etherfuse gave."
           },
           "status": {
             "enum": [
               "awaiting_deposit",
               "sending",
               "completed",
-              "expired"
+              "expired",
+              "failed",
+              "refunded"
             ],
-            "description": "Same names as ramp_orders.status. expired is final: it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false."
+            "description": "Same names as ramp_orders.status. failed and refunded only happen with etherfuse_sandbox. expired is final: with self_test it only shows up once expiresAt has passed and Horizon has ingested a ledger closed after it. Until then an order past expiresAt stays in awaiting_deposit with depositAccepted: false."
           },
           "statusText": {
             "type": "string"
@@ -8874,7 +10681,7 @@
               "USDC",
               "XLM"
             ],
-            "description": "Asset you asked for (test XLM may arrive if there's no USDC trustline)."
+            "description": "Asset you asked for. With self_test, test XLM may arrive if there's no USDC trustline."
           },
           "amountOut": {
             "type": "number",
@@ -8890,7 +10697,7 @@
           },
           "payment": {
             "type": "object",
-            "description": "SIMULATED SPEI payment details: the CLABE doesn't exist.",
+            "description": "Test SPEI details: don't send money. With self_test the CLABE doesn't exist; with etherfuse_sandbox they come from its sandbox, and the ones it didn't give are null.",
             "required": [
               "simulated",
               "rail",
@@ -8908,15 +10715,30 @@
                 "const": "spei"
               },
               "clabe": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "pattern": "^[0-9]{18}$"
               },
               "reference": {
-                "type": "string",
-                "pattern": "^[0-9]{7}$"
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bankName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Only with etherfuse_sandbox."
               },
               "beneficiary": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "amountMxn": {
                 "type": "number"
@@ -8925,7 +10747,8 @@
                 "type": "string"
               },
               "clabeNote": {
-                "const": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI"
+                "const": "Simulated CLABE: intentionally invalid check digit, cannot receive SPEI",
+                "description": "Only with self_test."
               }
             }
           },
@@ -8936,11 +10759,11 @@
           },
           "webhook": {
             "type": "object",
-            "description": "Only in POST …/simulate-deposit for an order with webhookUrl, the first time it settles: ramp.order.completed scheduled.",
+            "description": "Only in POST …/simulate-deposit for a self_test order with webhookUrl, the first time it settles: ramp.order.completed scheduled.",
             "properties": {
               "id": {
                 "type": "string",
-                "pattern": "^msg_"
+                "description": "The webhook-id header."
               },
               "type": {
                 "const": "ramp.order.completed"
@@ -8961,12 +10784,15 @@
             }
           },
           "settlement": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RampSettlement"
               },
               {
                 "$ref": "#/components/schemas/RampSettlementPlan"
+              },
+              {
+                "$ref": "#/components/schemas/EtherfuseSettlement"
               }
             ]
           },
@@ -8977,7 +10803,38 @@
           },
           "quote": {
             "type": "object",
-            "description": "Only in POST /ramp/orders: fx, dex, fees and amountOut of the quote used. fx and dex may carry stale and ageSeconds, as in GET /quote."
+            "description": "Only in POST /ramp/orders: the quote used. With etherfuse_sandbox, fx and fees come from Etherfuse and there's no dex. fx and dex may carry stale and ageSeconds, as in GET /quote.",
+            "required": [
+              "fx",
+              "fees",
+              "amountOut",
+              "live"
+            ],
+            "properties": {
+              "fx": {
+                "$ref": "#/components/schemas/Fx"
+              },
+              "dex": {
+                "type": "object",
+                "description": "Only with self_test."
+              },
+              "fees": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Fees"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EtherfuseFees"
+                  }
+                ]
+              },
+              "amountOut": {
+                "type": "number"
+              },
+              "live": {
+                "const": true
+              }
+            }
           },
           "links": {
             "type": "object",
@@ -9017,7 +10874,11 @@
           },
           "reused": {
             "type": "boolean",
-            "description": "Only in POST …/simulate-deposit: true if we returned a payment that already existed (it wasn't paid twice)."
+            "description": "Only in POST …/simulate-deposit: true if the deposit was already made (it wasn't paid twice)."
+          },
+          "cancelRequested": {
+            "type": "boolean",
+            "description": "Only in POST …/cancel: true = Etherfuse received the cancellation; false = the order was already canceled."
           }
         }
       },
@@ -9560,9 +11421,278 @@
           }
         }
       },
+      "EtherfuseSettlement": {
+        "type": "object",
+        "description": "Delivery of an etherfuse_sandbox order. amount, hash and the fields below them appear when Etherfuse completes it.",
+        "required": [
+          "network",
+          "real",
+          "asset",
+          "usdcIssuer",
+          "to",
+          "note"
+        ],
+        "properties": {
+          "network": {
+            "const": "testnet"
+          },
+          "real": {
+            "const": true
+          },
+          "asset": {
+            "const": "USDC"
+          },
+          "usdcIssuer": {
+            "type": "string",
+            "description": "Issuer of Circle's test USDC on testnet."
+          },
+          "to": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "description": "Decimal string (up to 7 decimals)."
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "ledger": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null (same for createdAt, from and signedByEtherfuse) = Horizon doesn't show the transaction yet."
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Etherfuse account that sent the USDC."
+          },
+          "signedByEtherfuse": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "true = we checked on Horizon that Etherfuse's funding account signed the transaction."
+          },
+          "explorerUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "RampWalletResponse": {
+        "type": "object",
+        "description": "Test wallet registered with the Etherfuse sandbox (201), or already registered (200 with reused: true).",
+        "required": [
+          "ok",
+          "mode",
+          "provider",
+          "network",
+          "address",
+          "registered",
+          "ready",
+          "reused"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "mode": {
+            "const": "test"
+          },
+          "provider": {
+            "const": "etherfuse_sandbox"
+          },
+          "network": {
+            "const": "testnet"
+          },
+          "address": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$"
+          },
+          "registered": {
+            "const": true
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "false = Etherfuse is still reviewing it: wait a few seconds and repeat the call."
+          },
+          "reused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EtherfuseEvidenceItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "providerOrderId",
+          "at",
+          "amountMxn",
+          "amountUsdc",
+          "destination",
+          "hash",
+          "ledger",
+          "verified",
+          "explorerUrl"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OrderId"
+          },
+          "providerOrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "amountMxn": {
+            "type": "string"
+          },
+          "amountUsdc": {
+            "type": "string"
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First and last characters of the wallet, as Etherfuse gives it."
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "ledger": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "verified": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "true = Etherfuse's funding account signed it; false = the transaction isn't theirs; null = Horizon doesn't show it yet."
+          },
+          "explorerUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "EtherfuseEvidence": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Orders delivered by the Etherfuse sandbox: they don't come from account. null = no Etherfuse key on the server, or its sandbox didn't respond.",
+        "required": [
+          "provider",
+          "window",
+          "counts",
+          "items",
+          "outside",
+          "fetchedAt",
+          "truncated"
+        ],
+        "properties": {
+          "provider": {
+            "const": "etherfuse_sandbox"
+          },
+          "window": {
+            "type": "object",
+            "description": "Which orders count: created from `from` up to, but not including, `to`, for minMxn to maxMxn pesos.",
+            "required": [
+              "from",
+              "to",
+              "minMxn",
+              "maxMxn"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "minMxn": {
+                "type": "number"
+              },
+              "maxMxn": {
+                "type": "number"
+              }
+            }
+          },
+          "counts": {
+            "type": "object",
+            "description": "Orders in window: created and completed as reported by Etherfuse; verified = also checked on Horizon. outside = completed orders that don't count.",
+            "required": [
+              "created",
+              "completed",
+              "verified",
+              "outside"
+            ],
+            "properties": {
+              "created": {
+                "type": "integer"
+              },
+              "completed": {
+                "type": "integer"
+              },
+              "verified": {
+                "type": "integer"
+              },
+              "outside": {
+                "type": "integer"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "description": "Completed orders in window.",
+            "items": {
+              "$ref": "#/components/schemas/EtherfuseEvidenceItem"
+            }
+          },
+          "outside": {
+            "type": "array",
+            "description": "Completed orders that don't count because of their date or amount: the 50 most recent.",
+            "items": {
+              "$ref": "#/components/schemas/EtherfuseEvidenceItem"
+            }
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "EvidenceResponse": {
         "type": "object",
-        "description": "Real ramp settlements, payments and claimable balances from the hot account on the Stellar testnet (GET /evidence).",
+        "description": "Real ramp settlements, payments and claimable balances from the hot account on the Stellar testnet and, separately, the orders delivered by the Etherfuse sandbox (GET /evidence).",
         "required": [
           "ok",
           "network",
@@ -9572,7 +11702,8 @@
           "fetchedAt",
           "truncated",
           "scanned",
-          "explorerAccountUrl"
+          "explorerAccountUrl",
+          "etherfuse"
         ],
         "properties": {
           "ok": {
@@ -9679,6 +11810,9 @@
           "explorerAccountUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "etherfuse": {
+            "$ref": "#/components/schemas/EtherfuseEvidence"
           }
         }
       },
@@ -9819,7 +11953,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true,
-        "description": "A unique value of yours (a UUID works). On /payments and /claims, with no database: the key is turned with HMAC into a marker that goes in the testnet transaction's memo hash, and that transaction creates a 1 XLM marker account that only the server can compute: it's recognized as long as the testnet exists, and the network rejects a second send with the same key. Retrying with the same key returns the same movement (200 + Idempotent-Replayed: true); with a different body, 422.",
+        "description": "A unique value of yours (a UUID works). On /ramp/orders the order and its key are stored: the same key returns the same order and token. On /payments and /claims, with no database: the key is turned with HMAC into a marker that goes in the testnet transaction's memo hash, and that transaction creates a 1 XLM marker account that only the server can compute: it's recognized as long as the testnet exists, and the network rejects a second send with the same key. Retrying with the same key returns the same resource (200 + Idempotent-Replayed: true); with a different body, 422.",
         "schema": {
           "type": "string",
           "minLength": 1,

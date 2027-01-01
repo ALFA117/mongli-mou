@@ -194,7 +194,7 @@ describe("10 · /quote y 501", () => {
 });
 
 describe("3 y 4 · SDK y documentación del SDK", () => {
-  it("ramp.orders.create con webhookUrl manda la sk_test y el campo; sin webhookUrl no manda llave", async () => {
+  it("ramp.orders.create con webhookUrl manda la sk_test y el campo; sin webhookUrl también la manda, si la hay", async () => {
     const calls: { headers: Headers; body: unknown; url: string }[] = [];
     const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -206,7 +206,7 @@ describe("3 y 4 · SDK y documentación del SDK", () => {
     await m.ramp.orders.create({ amountMxn: "200", asset: "XLM", destination: DEST });
     assert.equal(calls[0].headers.get("authorization"), `Bearer ${SK}`);
     assert.deepEqual(calls[0].body, { amountMxn: "200", asset: "XLM", destination: DEST, webhookUrl: "https://hooks.example.com/mongli" });
-    assert.equal(calls[1].headers.get("authorization"), null);
+    assert.equal(calls[1].headers.get("authorization"), `Bearer ${SK}`);
     assert.deepEqual(calls[1].body, { amountMxn: "200", asset: "XLM", destination: DEST });
   });
 

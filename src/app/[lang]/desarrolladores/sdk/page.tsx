@@ -154,13 +154,13 @@ export default async function SdkPage() {
             <p className="mt-3 max-w-2xl text-sm text-subtle">
               {en ? (
                 <>
-                  The ramp&apos;s SPEI details are simulated: the CLABE does not exist and you must not transfer money. Settlements and
-                  payments are real on the Stellar testnet, with no real value.
+                  The ramp&apos;s SPEI details are test data: you must not transfer money. Settlements and payments are real on the
+                  Stellar testnet, with no real value.
                 </>
               ) : (
                 <>
-                  Los datos SPEI de la rampa son simulados: la CLABE no existe y no debes transferir dinero. Las liquidaciones y los pagos
-                  son reales en la testnet de Stellar, sin valor.
+                  Los datos SPEI de la rampa son de prueba: no debes transferir dinero. Las liquidaciones y los pagos son reales en la
+                  testnet de Stellar, sin valor.
                 </>
               )}
             </p>
@@ -315,43 +315,63 @@ export default async function SdkPage() {
                 {en ? (
                   <>
                     <p>
-                      Fund a testnet <code>G…</code> account with Friendbot and create the order. Amounts always go as decimal strings:
-                      a number is rejected before it reaches the network.
+                      The <strong>Etherfuse sandbox</strong> quotes, processes and delivers USDC orders. It only delivers to registered
+                      wallets: fund a testnet <code>G…</code> account with Friendbot, add a trustline to Circle&apos;s test USDC and
+                      register it once. Orders and registration use your <code>sk_test_</code>.
                     </p>
                     <p>
-                      Keep <code>order.token</code>: with no database, it is the only way to check or settle the order.
+                      Amounts always go as decimal strings: a number is rejected before it reaches the network.
+                    </p>
+                    <p>
+                      Keep <code>order.token</code>: it is the only way to check or settle the order. Pass your own{" "}
+                      <code>idempotencyKey</code> and repeating the call returns the same order, not another one.
                     </p>
                   </>
                 ) : (
                   <>
                     <p>
-                      Fondea una cuenta <code>G…</code> de testnet con Friendbot y crea la orden. Los montos van siempre como texto
-                      decimal: un número se rechaza antes de salir a la red.
+                      El <strong>sandbox de Etherfuse</strong> cotiza, procesa y entrega las órdenes en USDC. Solo entrega a wallets
+                      registradas: fondea una cuenta <code>G…</code> de testnet con Friendbot, agrégale trustline al USDC de prueba de
+                      Circle y regístrala una vez. El registro y las órdenes usan tu <code>sk_test_</code>.
                     </p>
                     <p>
-                      Guarda <code>orden.token</code>: sin base de datos, es la única forma de consultar o liquidar la orden.
+                      Los montos van siempre como texto decimal: un número se rechaza antes de salir a la red.
+                    </p>
+                    <p>
+                      Guarda <code>orden.token</code>: es la única forma de consultar o liquidar la orden. Pasa tu propia{" "}
+                      <code>idempotencyKey</code> y repetir la llamada devuelve la misma orden, no otra.
                     </p>
                   </>
                 )}
-                <Mas resumen={en ? "Token header and idempotency" : "Encabezado del token e idempotencia"}>
+                <Mas resumen={en ? "XLM, token header and idempotency" : "XLM, encabezado del token e idempotencia"}>
                   {en ? (
                     <>
+                      <p>
+                        Without a registered wallet, ask for <code>asset: &quot;XLM&quot;</code> or{" "}
+                        <code>provider: &quot;self_test&quot;</code>: our own testnet account pays, and{" "}
+                        <code>simulateDeposit</code> already returns <code>completed</code> with the hash.
+                      </p>
                       <p>
                         The SDK sends the token in the <code>X-Order-Token</code> header, not in the URL.
                       </p>
                       <p>
-                        <code>simulateDeposit</code> carries an automatic <code>Idempotency-Key</code> and the server recognizes the
-                        payment by its memo on Horizon: repeating it returns the same hash with <code>reused: true</code>.
+                        <code>create</code> and <code>simulateDeposit</code> carry an automatic <code>Idempotency-Key</code>. An order takes
+                        a single deposit: repeating it never pays twice and returns <code>reused: true</code>.
                       </p>
                     </>
                   ) : (
                     <>
                       <p>
+                        Sin wallet registrada, pide <code>asset: &quot;XLM&quot;</code> o{" "}
+                        <code>provider: &quot;self_test&quot;</code>: paga nuestra cuenta de testnet y <code>simulateDeposit</code> ya
+                        responde <code>completed</code> con el hash.
+                      </p>
+                      <p>
                         El SDK manda el token en el encabezado <code>X-Order-Token</code>, no en la URL.
                       </p>
                       <p>
-                        <code>simulateDeposit</code> lleva <code>Idempotency-Key</code> automática y el servidor reconoce el pago por su
-                        memo en Horizon: repetirlo devuelve el mismo hash con <code>reused: true</code>.
+                        <code>create</code> y <code>simulateDeposit</code> llevan <code>Idempotency-Key</code> automática. Cada orden acepta un
+                        solo depósito: repetirlo no paga dos veces y responde con <code>reused: true</code>.
                       </p>
                     </>
                   )}
@@ -429,8 +449,8 @@ export default async function SdkPage() {
                       down or timeout), <code>status</code> is <code>0</code>.
                     </p>
                     <p>
-                      Use a new <code>Idempotency-Key</code> for each different payment: the same key with a different destination,
-                      asset, amount or days throws <code>MongliError</code> <code>422 idempotency_mismatch</code>.
+                      Use a new <code>Idempotency-Key</code> for each different order or payment: the same key with a different
+                      destination, asset or amount throws <code>MongliError</code> <code>422 idempotency_mismatch</code>.
                     </p>
                   </>
                 ) : (
@@ -441,8 +461,8 @@ export default async function SdkPage() {
                       tiempo agotado), <code>status</code> vale <code>0</code>.
                     </p>
                     <p>
-                      Usa una <code>Idempotency-Key</code> nueva por cada pago distinto: la misma llave con otro destino, activo, monto o
-                      días lanza <code>MongliError</code> <code>422 idempotency_mismatch</code>.
+                      Usa una <code>Idempotency-Key</code> nueva por cada orden o pago distinto: la misma llave con otro destino, activo o
+                      monto lanza <code>MongliError</code> <code>422 idempotency_mismatch</code>.
                     </p>
                   </>
                 )}
@@ -450,8 +470,9 @@ export default async function SdkPage() {
                   {en ? (
                     <>
                       <p>
-                        The SDK retries only when repeating is safe: a GET, or a POST that moves money (<code>payments.create</code>,{" "}
-                        <code>claims.create</code>, <code>simulateDeposit</code>) with its <code>Idempotency-Key</code> (the same one on
+                        The SDK retries only when repeating is safe: a GET, or a POST that creates an order or moves money (
+                        <code>ramp.orders.create</code>, <code>simulateDeposit</code>, <code>payments.create</code>,{" "}
+                        <code>claims.create</code>) with its <code>Idempotency-Key</code> (the same one on
                         every attempt). It retries on <code>429</code>, <code>5xx</code>, <code>409 idempotency_in_progress</code>, a
                         network failure and a timeout (the timeout only once), up to <code>maxRetries</code> times (2 by default), with
                         exponential backoff. It honors <code>Retry-After</code>; if the server asks to wait more than 30 s, it does not
@@ -459,11 +480,11 @@ export default async function SdkPage() {
                         <code>idempotencyKey</code> so you can repeat later safely.
                       </p>
                       <p>
-                        Repeating a key with the <strong>same</strong> body returns the original movement with{" "}
+                        Repeating a key with the <strong>same</strong> body returns the original order or movement with{" "}
                         <code>replayed: true</code>.
                       </p>
                       <p>
-                        Each attempt has a timeout (130 s on methods that move money, 60 s on the rest) and you can cancel with an{" "}
+                        Each attempt has a timeout (130 s on methods with an Idempotency-Key, 60 s on the rest) and you can cancel with an{" "}
                         <code>AbortSignal</code>. <code>timeoutMs</code> is per attempt, not per call: a payment whose first attempt
                         times out takes about 2 × <code>timeoutMs</code> plus the waits before failing (≈ 260 s by default), and in the
                         worst case <code>(maxRetries + 1) × timeoutMs</code> plus the waits. If your code has its own deadline (for
@@ -493,8 +514,9 @@ export default async function SdkPage() {
                   ) : (
                     <>
                       <p>
-                        El SDK reintenta solo si repetir es seguro: un GET, o un POST que mueve dinero (<code>payments.create</code>,{" "}
-                        <code>claims.create</code>, <code>simulateDeposit</code>) con su <code>Idempotency-Key</code> (la misma en
+                        El SDK reintenta solo si repetir es seguro: un GET, o un POST que crea una orden o mueve dinero (
+                        <code>ramp.orders.create</code>, <code>simulateDeposit</code>, <code>payments.create</code>,{" "}
+                        <code>claims.create</code>) con su <code>Idempotency-Key</code> (la misma en
                         todos los intentos). Reintenta ante <code>429</code>, <code>5xx</code>, <code>409 idempotency_in_progress</code>,
                         una red caída y un tiempo agotado (este, una sola vez), hasta <code>maxRetries</code> veces (2 por omisión), con
                         espera exponencial. Respeta <code>Retry-After</code>; si el servidor pide esperar más de 30 s, no espera y te
@@ -502,11 +524,11 @@ export default async function SdkPage() {
                         <code>idempotencyKey</code> para que repitas más tarde sin riesgo.
                       </p>
                       <p>
-                        Repetir una llave con el <strong>mismo</strong> cuerpo devuelve el movimiento original con{" "}
+                        Repetir una llave con el <strong>mismo</strong> cuerpo devuelve la orden o el movimiento original con{" "}
                         <code>replayed: true</code>.
                       </p>
                       <p>
-                        Cada intento tiene un tiempo máximo (130 s en los métodos que mueven dinero, 60 s en los demás) y puedes
+                        Cada intento tiene un tiempo máximo (130 s en los métodos con Idempotency-Key, 60 s en los demás) y puedes
                         cancelar con un <code>AbortSignal</code>. <code>timeoutMs</code> es por intento, no por llamada: un pago cuyo
                         primer intento se agota tarda unos 2 × <code>timeoutMs</code> más las esperas antes de fallar (≈ 260 s por
                         omisión), y en el peor caso <code>(maxRetries + 1) × timeoutMs</code> más las esperas. Si tu código tiene un

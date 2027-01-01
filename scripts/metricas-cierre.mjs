@@ -40,7 +40,7 @@ const CDMX_MS = 6 * 3_600_000; // UTC−6 todo el año: México ya no cambia de 
 
 /** Lo que este script NO puede medir. Se imprime siempre, para que nadie lo dé por contado. */
 export const NO_SE_MIDE = [
-  "Órdenes del sandbox de Etherfuse: el script no las lee (al 25-dic-2026 la API no las tiene). Las liquidaciones de /evidencia son de la rampa con SPEI simulado y no cuentan para D1.",
+  "Órdenes del sandbox de Etherfuse: el script no las lee. Se cuentan en /evidencia o en el bloque etherfuse de GET /api/v1/evidence; las liquidaciones que paga nuestra cuenta no cuentan para D1.",
   "Conciliación de órdenes: sale de la base de datos, con el SQL de D3-08 (al 25-dic-2026 la base no está conectada).",
   "Días de uptime: salen de la tabla de sondas, con el SQL de docs/sprint/D3-uptime.md (al 25-dic-2026 no hay ninguna corriendo).",
   "Sesiones de piloto y desarrolladores externos: son sesiones con personas; se cuentan en docs/pilotos/RESUMEN.md y docs/sprint/D1-evidencia.md.",
